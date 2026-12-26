@@ -399,6 +399,10 @@ fn parse(args: &[OsString]) -> Result<Command, String> {
             return Err(format!("unexpected argument: {}", arg.to_string_lossy()));
         }
     }
+    if wide.is_some() && smooth {
+        // The frontend's smoothing there is the GPU's, which this picture could not show.
+        return Err("--wide shows the picture unsmoothed: leave --smooth out".into());
+    }
     match command {
         "run" => Ok(Command::Run {
             ticks: ticks.ok_or("run needs --ticks N")?,
@@ -1235,6 +1239,17 @@ mod tests {
                 ..
             })
         ));
+        let both = [
+            "render",
+            "--tick",
+            "5",
+            "--wide",
+            "1920x1080",
+            "--smooth",
+            "--out",
+            "a.png",
+        ];
+        assert!(parse(&args(&both)).is_err(), "--smooth would be ignored");
         for bad in ["1920", "0x1080", "1920x", "99999x1080"] {
             assert!(screen_size(bad).is_err(), "{bad}");
         }
