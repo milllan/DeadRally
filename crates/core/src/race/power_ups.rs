@@ -11,6 +11,7 @@ use crate::campaign::Rand;
 
 use super::buffer::{Buffer, HEIGHT};
 use super::driving::Car;
+use super::hd::{Hd, Sheet};
 use super::raster::ftol;
 
 /// The places, the ones power-ups come and go at, and a power-up's picture: 16x16, drawn
@@ -36,8 +37,9 @@ struct Place {
     /// The ticks before one may come here, and how long the one here has lain.
     wait: i32,
     age: i32,
-    /// The track's pixels under the power-up.
+    /// The track's pixels under the power-up, and whether it is painted over them.
     under: [u8; SIDE * SIDE],
+    painted: bool,
     /// The ticks the last pick-up's note still floats up from here (0x501BB4), its kind and
     /// the repair it gave in percent.
     shown: i32,
@@ -71,6 +73,7 @@ impl PowerUps {
                 wait: rand.next() % 50 + 100,
                 age: 0,
                 under: [0; SIDE * SIDE],
+                painted: false,
                 shown: 0,
                 shown_kind: 0,
                 amount: 0,
@@ -111,8 +114,9 @@ impl PowerUps {
     }
 
     /// The picture of the power-up at `place` painted over the track, its 0 bytes left out.
-    fn paint(&self, image: &mut Image, place: usize) {
-        let spot = &self.places[place];
+    fn paint(&mut self, image: &mut Image, place: usize) {
+        let spot = &mut self.places[place];
+        spot.painted = true;
         let width = image.width as i32;
         let start = usize::try_from(spot.kind - 1).unwrap_or(0) * SIDE * SIDE;
         let [x, y] = spot.at;
@@ -136,8 +140,9 @@ impl PowerUps {
     }
 
     /// The track's pixels put back where the power-up at `place` lay.
-    fn clear(&self, image: &mut Image, place: usize) {
-        let spot = &self.places[place];
+    fn clear(&mut self, image: &mut Image, place: usize) {
+        let spot = &mut self.places[place];
+        spot.painted = false;
         let width = image.width as i32;
         let [x, y] = spot.at;
         for row in 0..SIDE as i32 {
@@ -354,6 +359,16 @@ impl PowerUps {
         taken
     }
 
+    /// The HD race's power-ups, drawn over its track each frame while the original has them
+    /// painted into its own, so its track needs no pixels put back.
+    pub(super) fn draw_in_hd(&self, hd: &mut Hd) {
+        for spot in self.places.iter().filter(|spot| spot.painted) {
+            let which = usize::try_from(spot.kind - 1).unwrap_or(0);
+            let at = hd.pixel((spot.at[0] - 8, spot.at[1] - 8));
+            hd.sprite(Sheet::PowerUps, &self.pictures, which, at);
+        }
+    }
+
     /// `sub_410050`: the notes of what was picked up float up from their places, `$` and the
     /// money for money (`money`, what one is worth in this race), the repair in percent.
     pub(crate) fn draw_notes(
@@ -374,20 +389,23 @@ impl PowerUps {
             let [x, y] = spot.at;
             let column = x - camera_x + left;
             let row = (spot.shown >> 3) - camera_y + y - 10;
-            if (-18..width).contains(&column) && row >= 0 && row + 6 < height {
-                let note = match spot.shown_kind {
-                    3 => Some(format!("${money}")),
-                    5 | 8 => Some(format!("{}%", spot.amount)),
-                    7 => Some(format!("${}", money * 10)),
-                    _ => None,
-                };
-                if let Some(note) = note {
-                    let at = layout.at(column, row);
-                    for (index, c) in note.bytes().enumerate() {
-                        let start = 36 * usize::from(c.saturating_sub(32));
-                        let glyph = font.get(start..start + 36).unwrap_or(&[]);
-                        buffer.draw(glyph, 6, 6, at + 6 * index as i64);
-                    }
+            let note = match spot.shown_kind {
+                3 => format!("${money}"),
+                5 | 8 => format!("{}%", spot.amount),
+                7 => format!("${}", money * 10),
+                _ => String::new(),
+            };
+            let shown = (-18..width).contains(&column) && row >= 0 && row + 6 < height;
+            for (index, c) in (0..).zip(note.bytes()) {
+                let glyph = usize::from(c.saturating_sub(32));
+                if let Some(hd) = &mut buffer.hd {
+                    // An eighth of a pixel a tick: a step every other tick here.
+                    let (x, y) = hd.pixel((x + 6 * index, y - 10));
+                    hd.sprite(Sheet::Font, font, glyph, (x, y + (spot.shown >> 1)));
+                }
+                if shown {
+                    let glyph = font.get(36 * glyph..36 * (glyph + 1)).unwrap_or(&[]);
+                    buffer.draw(glyph, 6, 6, layout.at(column, row) + 6 * i64::from(index));
                 }
             }
             spot.shown -= between;

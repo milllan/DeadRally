@@ -8,14 +8,14 @@ use super::buffer::{HEIGHT, WIDTH};
 
 /// The box: 204x76 (`GEN-MES.BPK`), lines of text 8 rows apart from row 6 and column 6, and
 /// where it lands on the screen beside no HUD (0x406175).
-const BOX_WIDTH: usize = 204;
-const BOX_HEIGHT: usize = 76;
+pub(super) const BOX_WIDTH: usize = 204;
+pub(super) const BOX_HEIGHT: usize = 76;
 const BOX_LEFT: i32 = 57;
 const BOX_TOP: i32 = 64;
 /// The rows the box's flight redraws (64 on).
 const BAND_TOP: usize = 64;
 /// The tiles: 51 columns of 19.
-const TILE: usize = 4;
+pub(super) const TILE: usize = 4;
 const TILES: usize = (BOX_WIDTH / TILE) * (BOX_HEIGHT / TILE);
 /// A tile not yet started, and how many frames its flight takes.
 const WAITING: u8 = 100;
@@ -56,6 +56,15 @@ struct Tile {
     dy: i32,
     pixels: [u8; TILE * TILE],
     age: u8,
+}
+
+/// A tile as drawn: its column and row in the box, and its 16.16 place on the screen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Shown {
+    pub(super) column: usize,
+    pub(super) row: usize,
+    pub(super) x: i32,
+    pub(super) y: i32,
 }
 
 /// How the pause ends.
@@ -101,6 +110,9 @@ pub(crate) struct Pause {
     /// The box with its text (0x479690).
     picture: Vec<u8>,
     tiles: Vec<Tile>,
+    /// The tiles on the screen being drawn, and on the one shown.
+    drawn: Vec<Shown>,
+    drawn_shown: Vec<Shown>,
     /// Where tiles start (0x50E560) and the next to use (0x479268).
     starts: [i32; START_COLUMNS],
     next_start: usize,
@@ -151,6 +163,8 @@ impl Pause {
             shown: frame.to_vec(),
             picture,
             tiles: vec![tile; TILES],
+            drawn: Vec::new(),
+            drawn_shown: Vec::new(),
             starts,
             next_start: 0,
             column: 0,
@@ -175,6 +189,11 @@ impl Pause {
     /// The screen as shown.
     pub(crate) fn screen(&self) -> &[u8] {
         &self.shown
+    }
+
+    /// The tiles over the frame on the screen as shown.
+    pub(super) fn tiles(&self) -> &[Shown] {
+        &self.drawn_shown
     }
 
     /// The keys, as the loop reads them before each wait (0x406657): the first 968 tiles in,
@@ -206,6 +225,7 @@ impl Pause {
         rand: &mut Rand,
         sounds: &mut Vec<Sound>,
     ) -> Step {
+        self.drawn_shown = std::mem::take(&mut self.drawn);
         match self.phase {
             Phase::In { done, .. } => {
                 // 0x4066D9: the band shown, the background restored under it, the tiles on.
@@ -228,6 +248,7 @@ impl Pause {
                 }
                 sounds.push(Sound::Stop);
                 self.shown.copy_from_slice(&self.background);
+                self.drawn_shown.clear();
                 Step::Over(if self.abort {
                     Answer::Abort
                 } else if self.help {
@@ -273,13 +294,13 @@ impl Pause {
                     tile.y = tile.y.wrapping_add(tile.dy.wrapping_mul(self.steps));
                 }
                 let tile = *tile;
-                self.draw(&tile);
+                self.draw(index, &tile);
                 if tile.age < FLIGHT {
                     continue;
                 }
             }
             let tile = self.tiles[index];
-            self.draw(&tile);
+            self.draw(index, &tile);
             self.landed += 1;
         }
         self.steps = 1;
@@ -377,13 +398,21 @@ impl Pause {
                 continue;
             }
             let tile = *tile;
-            self.draw(&tile);
+            self.draw(index, &tile);
         }
         gone
     }
 
-    /// `sub_43AE80`: a tile drawn whole at its rounded place on the screen being drawn.
-    fn draw(&mut self, tile: &Tile) {
+    /// `sub_43AE80`: tile `index` drawn whole at its rounded place on the screen being drawn.
+    fn draw(&mut self, index: usize, tile: &Tile) {
+        // The tiles take the box's squares in their order, down each column.
+        let down = BOX_HEIGHT / TILE;
+        self.drawn.push(Shown {
+            column: index / down * TILE,
+            row: index % down * TILE,
+            x: tile.x,
+            y: tile.y,
+        });
         let x = tile.x.wrapping_add(0x8000) >> 16;
         let y = tile.y.wrapping_add(0x8000) >> 16;
         for (row, line) in tile.pixels.chunks(TILE).enumerate() {

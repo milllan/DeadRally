@@ -8,6 +8,7 @@ use deadrally_gamedata::image::Palette;
 use deadrally_gamedata::text::HelpTexts;
 
 use super::buffer::{HEIGHT, WIDTH};
+use super::hd::Hd;
 
 /// The pages' size, and the fades' steps.
 const PIXELS: usize = WIDTH * HEIGHT;
@@ -32,7 +33,7 @@ pub(crate) struct Pages {
 
 /// What the help shows: the race, or one of its two pages.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Page {
+pub(super) enum Page {
     Race,
     Keys,
     Info,
@@ -191,6 +192,22 @@ impl Help {
 
     pub(crate) fn palette(&self) -> &Palette {
         &self.palette
+    }
+
+    /// What the screen has on it.
+    pub(super) fn page(&self) -> Page {
+        match self.phase {
+            Phase::Out(page, _) | Phase::In(page, _) | Phase::Wait(page) => page,
+        }
+    }
+
+    /// The page on the screen into the HD picture, in its own colours.
+    pub(super) fn show_in_hd(&self, hd: &mut Hd) {
+        match self.page() {
+            Page::Race => hd.show_behind(),
+            Page::Keys => hd.show_page(&self.keys.0, &self.keys.1),
+            Page::Info => hd.show_page(&self.info.0, &self.info.1),
+        }
     }
 
     /// The fades from now on to and from `target`, from their first tick.

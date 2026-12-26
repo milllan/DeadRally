@@ -8,6 +8,7 @@ use crate::campaign::Rand;
 
 use super::buffer::{Buffer, HEIGHT};
 use super::driving::Car;
+use super::hd::Sheet;
 use super::raster::ftol;
 
 /// A sprite's side; three steps for each of four directions for each kind of pedestrian.
@@ -214,8 +215,27 @@ impl Pedestrians {
         let (width, height) = (layout.width as i32, HEIGHT as i32);
         for person in &self.people {
             let (x, y) = (person.x, person.y);
+            if x == 0 || y == 0 {
+                continue;
+            }
+            let (sheet, sprites) = if person.dead {
+                let splat = usize::from(x % 2 != 0);
+                (Sheet::Splats(splat), &self.splats[splat])
+            } else {
+                (Sheet::Pedestrians, &self.sprites)
+            };
+            let frame = if person.dead {
+                person.frame
+            } else {
+                (person.facing + 4 * person.kind) * 3 + person.frame
+            };
+            let frame = usize::try_from(frame).unwrap_or(0);
+            if let Some(hd) = &mut buffer.hd {
+                let at = hd.pixel((x, y));
+                hd.sprite(sheet, sprites, frame, at);
+            }
             let near = x > camera_x - 16 && x < camera_x + width && y > camera_y - 16;
-            if !near || y >= camera_y + height || x == 0 || y == 0 {
+            if !near || y >= camera_y + height {
                 continue;
             }
             let column = x - camera_x + left;
@@ -228,17 +248,7 @@ impl Pedestrians {
             } else {
                 (row, 0, SIDE as i32)
             };
-            let sprites = if person.dead {
-                &self.splats[usize::from(x % 2 != 0)]
-            } else {
-                &self.sprites
-            };
-            let frame = if person.dead {
-                person.frame
-            } else {
-                (person.facing + 4 * person.kind) * 3 + person.frame
-            };
-            let from = usize::try_from(frame).unwrap_or(0) * FRAME + skip as usize * SIDE;
+            let from = frame * FRAME + skip as usize * SIDE;
             let at = layout.at(column, row);
             let picture = sprites.get(from..).unwrap_or(&[]);
             buffer.draw(picture, SIDE, rows.max(0) as usize, at);

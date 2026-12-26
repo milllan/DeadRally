@@ -9,6 +9,7 @@ use crate::trig::{cos, sin};
 
 use super::buffer::Buffer;
 use super::driving::{ACCELERATE, BRAKE, Car, MINE, RADIANS};
+use super::hd::{Hd, Sheet};
 use super::raster::ftol;
 
 /// The puffs each rear wheel has, the age one is gone at, and the skid ticks between them.
@@ -28,6 +29,8 @@ pub(super) struct Track<'a> {
     pub(super) width: i32,
     pub(super) skid: &'a [u8; 256],
     pub(super) blood: &'a [u8; 256],
+    /// The HD race's picture, whose track gets the marks too.
+    pub(super) hd: Option<&'a mut Hd>,
 }
 
 impl Track<'_> {
@@ -40,6 +43,9 @@ impl Track<'_> {
             .is_some_and(|&kind| kind & 15 == 15);
         if !plain {
             return;
+        }
+        if let Some(hd) = &mut self.hd {
+            hd.mark([x, y], table);
         }
         for offset in [0, 1, self.width, self.width + 1] {
             if let Some(pixel) = usize::try_from(at.wrapping_add(offset))
@@ -199,16 +205,19 @@ pub(super) fn draw_puffs(
             if age <= 0 {
                 continue;
             }
+            let which = match age {
+                ..=4 => 0,
+                5..=8 => 1,
+                _ => 2,
+            };
+            if let Some(hd) = &mut buffer.hd {
+                let at = hd.pixel((x - 4, y - 4));
+                hd.sprite(Sheet::Smoke, pictures, which, at);
+            }
             let column = x - camera_x + left - 4;
             let row = y - camera_y - 4;
             if layout.shows(column, row, PUFF_SIDE as i32) {
-                let picture = match age {
-                    ..=4 => 0,
-                    5..=8 => 1,
-                    _ => 2,
-                } * PUFF_SIDE
-                    * PUFF_SIDE;
-                let picture = pictures.get(picture..).unwrap_or(&[]);
+                let picture = pictures.get(which * PUFF_SIDE * PUFF_SIDE..).unwrap_or(&[]);
                 buffer.draw(picture, PUFF_SIDE, PUFF_SIDE, layout.at(column, row));
             }
             let age = age + between;
