@@ -1,7 +1,11 @@
 //! The race's drawing buffer as the original allocates it (`0x464F14`: 0x19400 bytes, used
 //! from byte 512), rows 512 bytes apart, the picture shown from column 96; and its drawing
 //! routines, taking offsets from the buffer's start as the original's do. A widescreen race's
-//! rows are longer ([`Layout`]).
+//! rows are longer ([`Layout`]). An HD race's buffer holds that picture beside the original's
+//! ([`Hd`]).
+
+use super::hd::Hd;
+use super::intro::HUD;
 
 /// Bytes a row in the original's buffer.
 pub(crate) const STRIDE: usize = 512;
@@ -60,10 +64,12 @@ impl Layout {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Buffer {
     data: Vec<u8>,
     layout: Layout,
+    /// The HD race's picture, which every layer paints after the original's.
+    pub(super) hd: Option<Box<Hd>>,
 }
 
 impl Default for Buffer {
@@ -77,6 +83,7 @@ impl Buffer {
         Buffer {
             data: vec![0; ROWS * layout.stride],
             layout,
+            hd: None,
         }
     }
 
@@ -105,6 +112,19 @@ impl Buffer {
         (0..HEIGHT)
             .flat_map(|y| (first..end).map(move |x| self.pixel(x, y)))
             .collect()
+    }
+
+    /// The status bar as the buffer has it, `left` columns of it in view, into the HD picture:
+    /// what is out of view is in the rows' margin.
+    pub(super) fn show_status_bar_in_hd(&mut self, left: i32) {
+        let Some(hd) = &mut self.hd else {
+            return;
+        };
+        let stride = self.layout.stride;
+        let first = stride + LEFT + left.clamp(0, HUD as i32) as usize - HUD;
+        let rows = self.data[first..].chunks(stride).take(HEIGHT);
+        let pixels: Vec<u8> = rows.flat_map(|row| &row[..HUD]).copied().collect();
+        hd.status_bar(&pixels, left);
     }
 
     /// `copyBuffer2Screen` (0x43B0D0): `bytes` copied to `offset`.

@@ -5,6 +5,8 @@
 //! A widescreen race (DeadRally's, [`Setup::wide`]) only shows more: the same view with columns
 //! added, as a picture of its own size. What the original ties to its 4:3 view (the fires' and
 //! the flames' pictures) stays tied to that view, so the race's state is the same either way.
+//! An HD race (DeadRally's too, [`Setup::hd`]) has a second picture painted beside the
+//! original's ([`hd`]), and shows that one.
 
 mod ai;
 mod buffer;
@@ -13,6 +15,7 @@ mod collisions;
 mod driving;
 mod flag;
 mod guns;
+mod hd;
 mod help;
 mod hud;
 mod intro;
@@ -43,6 +46,7 @@ use crate::trig::{cos, sin};
 
 use self::buffer::{Buffer, Layout};
 use self::driving::Car;
+use self::hd::Hd;
 use self::raster::ftol;
 
 /// The race buffer's shown size in the original, and the window rows it is doubled into from.
@@ -380,6 +384,8 @@ pub(crate) struct Setup {
     pub(crate) race_record: Option<[i32; 3]>,
     /// The columns of a widescreen race (DeadRally's); none as the original's 320.
     pub(crate) wide: Option<u32>,
+    /// Whether the race is an HD one (DeadRally's): drawn at 4 times the original's size.
+    pub(crate) hd: bool,
     /// What the last race left in the original's globals.
     pub(crate) session: Session,
 }
@@ -603,6 +609,7 @@ impl Race {
             last_lap_timed,
             race_record,
             wide,
+            hd,
             session,
         } = setup;
         let mut track = Track::load(&archives.tracks[number], number)?;
@@ -619,6 +626,19 @@ impl Race {
                     }
                 })?;
             track = track.reversed(flip);
+        }
+        let mut palette = track.palette.clone();
+        car_ramps(&mut palette, &drivers, spare_ramps);
+        // Never wider than the track's picture, which the view must not leave.
+        let layout = wide.map_or(Layout::ORIGINAL, |columns| {
+            let columns = columns.min(track.info.width) as usize & !3;
+            Layout::new(columns.max(VIEW_WIDTH))
+        });
+        let mut buffer = Buffer::new(layout);
+        if hd {
+            // From the track's picture before anything is painted into it.
+            let hd = Hd::new(layout.width, &track.image, &track.scene, &palette);
+            buffer.hd = Some(Box::new(hd));
         }
         let obstacles = hud::decoded(
             &archives.engine,
@@ -694,13 +714,6 @@ impl Race {
         };
         let tough = drivers.iter().position(is_tough);
         let player_tough = is_tough(&drivers[player]);
-        let mut palette = track.palette.clone();
-        car_ramps(&mut palette, &drivers, spare_ramps);
-        // Never wider than the track's picture, which the view must not leave.
-        let layout = wide.map_or(Layout::ORIGINAL, |columns| {
-            let columns = columns.min(track.info.width) as usize & !3;
-            Layout::new(columns.max(VIEW_WIDTH))
-        });
         let mut race = Race {
             track,
             drivers,
@@ -713,7 +726,7 @@ impl Race {
             shade,
             scene,
             number,
-            buffer: Buffer::new(layout),
+            buffer,
             palette,
             // `setCircuitPalette` (0x4049F0) blacks every entry out before the loop starts.
             shown: Palette::BLACK,
@@ -979,6 +992,7 @@ impl Race {
             let mut track = mines::Track {
                 image: &mut self.track.image.pixels,
                 width,
+                hd: self.buffer.hd.as_deref_mut(),
             };
             let blasts = self.mines.step(
                 &mut self.cars,
@@ -1124,6 +1138,7 @@ impl Race {
             width: self.track.info.width as i32,
             skid: &self.track.skid,
             blood: &self.track.blood,
+            hd: self.buffer.hd.as_deref_mut(),
         };
         for (slot, car) in self.cars.iter_mut().enumerate() {
             let keys = car.keys[tick];
@@ -1210,6 +1225,9 @@ impl Race {
                 sound.set_mask(intro.volume() >> 8);
                 self.screen.copy_from_slice(intro.screen());
                 self.shown = intro.palette().clone();
+                if let Some(hd) = &mut self.buffer.hd {
+                    hd.show_tilted(intro.tilted(), false);
+                }
                 if going {
                     return Outcome::Racing;
                 }
@@ -1234,6 +1252,9 @@ impl Race {
                 let mut asked = Vec::new();
                 let step = pause.wait(|code| keys.held(code), rand, &mut asked);
                 self.screen.copy_from_slice(pause.screen());
+                if let Some(hd) = &mut self.buffer.hd {
+                    hd.show_box(pause.tiles());
+                }
                 Self::pause_sounds(sound, &asked);
                 let answer = match step {
                     pause::Step::Waiting => return Outcome::Racing,
@@ -1261,6 +1282,9 @@ impl Race {
                 let mut asked = Vec::new();
                 let step = pause.wait(|code| keys.held(code), rand, &mut asked);
                 self.screen.copy_from_slice(pause.screen());
+                if let Some(hd) = &mut self.buffer.hd {
+                    hd.show_box(pause.tiles());
+                }
                 Self::pause_sounds(sound, &asked);
                 let answer = match step {
                     pause::Step::Waiting => return Outcome::Racing,
@@ -1309,8 +1333,14 @@ impl Race {
             Stage::Help { help, order, first } => {
                 let waiting = help.waiting();
                 let pressed = waiting && (0..=255).any(|code| keys.held(code));
+                let page = help.page();
                 let going = help.wait(pressed);
                 self.screen.copy_from_slice(help.screen());
+                if let Some(hd) = &mut self.buffer.hd
+                    && help.page() != page
+                {
+                    help.show_in_hd(hd);
+                }
                 self.shown = help.palette().clone();
                 if !waiting && help.waiting() {
                     keys.release_all();
@@ -1339,6 +1369,9 @@ impl Race {
                 let mut asked = Vec::new();
                 let step = pause.wait(|code| keys.held(code), rand, &mut asked);
                 self.screen.copy_from_slice(pause.screen());
+                if let Some(hd) = &mut self.buffer.hd {
+                    hd.show_box(pause.tiles());
+                }
                 Self::pause_sounds(sound, &asked);
                 let answer = match step {
                     pause::Step::Waiting => return Outcome::Racing,
@@ -1372,12 +1405,16 @@ impl Race {
                 }
                 self.screen.copy_from_slice(outro.screen());
                 self.shown = outro.palette().clone();
+                Self::show_outro_in_hd(&mut self.buffer, outro);
                 if going {
                     return Outcome::Racing;
                 }
                 // 0x417969: the screen cleared once the view has tilted away.
                 let outcome = *outcome;
                 self.screen.fill(0);
+                if let Some(hd) = &mut self.buffer.hd {
+                    hd.clear();
+                }
                 return outcome;
             }
         }
@@ -1451,6 +1488,9 @@ impl Race {
             &self.help_texts,
             (&self.controls, &self.pads),
         );
+        if let Some(hd) = &mut self.buffer.hd {
+            hd.open_help();
+        }
         self.stage = Stage::Help {
             help: Box::new(help),
             order,
@@ -1471,10 +1511,23 @@ impl Race {
         }
         self.screen.copy_from_slice(outro.screen());
         self.shown = outro.palette().clone();
+        Self::show_outro_in_hd(&mut self.buffer, &outro);
         self.stage = Stage::Outro {
             outro: Box::new(outro),
             outcome,
         };
+    }
+
+    /// The end's frame into the HD picture; until its first the screen stays as it was.
+    fn show_outro_in_hd(buffer: &mut Buffer, outro: &outro::Outro) {
+        let Some(hd) = &mut buffer.hd else {
+            return;
+        };
+        match outro.drawn() {
+            Some(outro::Drawn::Tilted(factor)) => hd.show_tilted(factor, true),
+            Some(outro::Drawn::Turned(turn)) => hd.show_turned(turn),
+            None => {}
+        }
     }
 
     /// The ticks call `effect` lasts on the calls' channel.
@@ -1584,7 +1637,12 @@ impl Race {
         // 0x406580: the box flies in over the buffer's view as the pass left it, which at the
         // race's end is the last frame drawn and never shown.
         let frame = self.buffer.picture();
-        let (pause, asked) = pause::Pause::new(&frame, picture, self.left(), rand);
+        let left = self.left();
+        if let Some(hd) = &mut self.buffer.hd {
+            hd.open_box(&picture);
+            hd.show_box(&[]);
+        }
+        let (pause, asked) = pause::Pause::new(&frame, picture, left, rand);
         self.screen.copy_from_slice(pause.screen());
         (Box::new(pause), asked)
     }
@@ -1698,7 +1756,7 @@ impl Race {
             let left = self.left();
             waver::show(
                 &mut self.screen,
-                &self.buffer,
+                &mut self.buffer,
                 &self.waves,
                 &mut self.session.waves,
                 left,
@@ -1723,9 +1781,15 @@ impl Race {
     /// The frame in the buffer copied onto the screen (0x4173E0).
     fn show_buffer(&mut self) {
         self.screen = self.buffer.picture();
+        if let Some(hd) = &mut self.buffer.hd {
+            hd.show();
+        }
     }
 
     fn show_intro(&mut self, intro: &intro::Intro) {
+        if let Some(hd) = &mut self.buffer.hd {
+            hd.show_tilted(intro.tilted(), false);
+        }
         self.screen.copy_from_slice(intro.screen());
         self.shown = intro.palette().clone();
     }
@@ -1736,10 +1800,12 @@ impl Race {
         let car = &self.cars[self.player];
         let r = (f64::from(car.angle) + 180.0) * RADIANS;
         let speed = f64::from(car.speed);
-        let target = [
-            ftol(sin(r) * speed * 16.0),
-            ftol(cos(r) * speed * 10.666_666_666_666_666),
+        let towards = [
+            sin(r) * speed * 16.0,
+            cos(r) * speed * 10.666_666_666_666_666,
         ];
+        let target = towards.map(ftol);
+        let place = (car.x, car.y);
         let lead = &mut self.lead;
         let steps = if target == lead.target { lead.steps } else { 5 };
         lead.target = target;
@@ -1751,6 +1817,10 @@ impl Race {
         }
         self.view = self.view_corner(self.view_width);
         self.wide_view = self.view_corner(self.shown_width());
+        let view = (self.left(), self.shown_width());
+        if let Some(hd) = &mut self.buffer.hd {
+            hd.move_view(place, towards, steps, view);
+        }
     }
 
     /// The corner on the track of a view `width` wide centred on the player plus its lead,
@@ -1823,6 +1893,10 @@ impl Race {
             let end = (from + copied).min(image.len());
             self.buffer
                 .copy(layout.at(left, row as i32), &image[from..end]);
+        }
+        if let Some(hd) = &mut self.buffer.hd {
+            hd.track();
+            self.power_ups.draw_in_hd(hd);
         }
         let car = (self.cars[self.player].x, self.cars[self.player].y);
         let now = self.clock.timer;
@@ -1936,6 +2010,7 @@ impl Race {
             &gauge,
             self.laps,
         );
+        self.buffer.show_status_bar_in_hd(left);
         self.damage_calls(sound);
         if !self.weapons {
             self.laps_state.count_down(self.clock.between);
@@ -1971,6 +2046,9 @@ impl Race {
         let gauge = self.gauge();
         let damage = self.cars[self.player].handling.damage;
         hud::draw_small(&mut self.buffer, &self.hud, &gauge, damage);
+        if let Some(hd) = &mut self.buffer.hd {
+            hd.small_board(|buffer| hud::draw_small(buffer, &self.hud, &gauge, damage));
+        }
         self.damage_calls(sound);
         if !self.weapons {
             self.laps_state.count_down(self.clock.between);
@@ -2042,6 +2120,14 @@ impl Race {
         if self::lit(player) {
             cars::headlights(&mut self.buffer, on_screen[self.player], player.angle, lit);
         }
+        if let Some(hd) = &mut self.buffer.hd {
+            for car in std::iter::once(player).chain(others.clone().map(|slot| &self.cars[slot])) {
+                if self::lit(car) {
+                    cars::headlights_in_hd(hd, car, lit);
+                }
+            }
+            cars::draw_sprite_in_hd(hd, player, &self.sprites);
+        }
         for slot in others.clone() {
             let (x, y) = on_screen[slot];
             if layout.near((x, y), left, 40) && self::lit(&self.cars[slot]) {
@@ -2066,6 +2152,9 @@ impl Race {
         }
         for slot in others {
             let (x, y) = on_screen[slot];
+            if let Some(hd) = &mut self.buffer.hd {
+                cars::draw_sprite_in_hd(hd, &self.cars[slot], &self.sprites);
+            }
             if layout.near((x, y), left, 20) {
                 cars::draw_sprite(
                     &mut self.buffer,
@@ -2093,6 +2182,11 @@ impl Race {
     fn draw_shadows(&mut self) {
         let (camera_x, camera_y) = self.camera();
         let shadows = &self.track.shadows;
+        if let Some(hd) = &mut self.buffer.hd {
+            for corners in &shadows.triangles {
+                hd.shadow(corners.map(|corner| shadows.points[corner]), &self.shade);
+            }
+        }
         for corners in &shadows.triangles {
             let points = corners.map(|corner| {
                 let (x, y) = shadows.points[corner];
@@ -2105,24 +2199,36 @@ impl Race {
         }
     }
 
-    /// A widescreen race's screen as a picture of its own, in the original's pixel shape;
-    /// `None` for the original's race, which [`Race::present`] puts into its window.
-    pub(crate) fn wide_frame<'a>(&'a self, palette: &'a Palette) -> Option<Frame<'a>> {
-        let (width, height) = (self.buffer.layout().width as u32, VIEW_HEIGHT as u32);
-        self.wide.then_some(Frame {
-            width,
-            height,
-            pixels: &self.screen,
+    /// Whether the race is shown as a picture of its own: a widescreen or an HD one.
+    fn own_picture(&self) -> bool {
+        self.wide || self.buffer.hd.is_some()
+    }
+
+    /// A widescreen or an HD race's screen as a picture of its own, in the original's pixel
+    /// shape; `None` for the original's race, which [`Race::present`] puts into its window.
+    pub(crate) fn own_frame<'a>(&'a self, palette: &'a Palette) -> Option<Frame<'a>> {
+        let columns = self.buffer.layout().width;
+        let (width, height, pixels) = match &self.buffer.hd {
+            Some(hd) => hd.shown(),
+            None => (columns, VIEW_HEIGHT, self.screen.as_slice()),
+        };
+        self.own_picture().then_some(Frame {
+            width: width as u32,
+            height: height as u32,
+            pixels,
             palette: &palette.0,
-            aspect: (width * PIXEL_ASPECT.0, height * PIXEL_ASPECT.1),
+            aspect: (
+                columns as u32 * PIXEL_ASPECT.0,
+                VIEW_HEIGHT as u32 * PIXEL_ASPECT.1,
+            ),
         })
     }
 
     /// The original's screen doubled into the 640x480 window from row 40; black for a
-    /// widescreen race, which the window does not show.
+    /// widescreen or an HD race, which the window does not show.
     pub(crate) fn present(&self, window: &mut [u8]) {
         window.fill(0);
-        if self.wide {
+        if self.own_picture() {
             return;
         }
         for row in 0..VIEW_HEIGHT {

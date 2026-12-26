@@ -57,6 +57,14 @@ impl Outro {
         }
     }
 
+    /// The frame's view on the screen: how far it has tilted or turned; none before the first.
+    pub(crate) fn drawn(&self) -> Option<Drawn> {
+        match self {
+            Outro::Tilt(tilt) => Some(Drawn::Tilted(tilt.drawn)),
+            Outro::Spin(spin) => spin.drawn.map(Drawn::Turned),
+        }
+    }
+
     /// The sound's volume as the end last set it, 0..=0xFFFF; none before its first frame.
     pub(crate) fn volume(&self) -> Option<u32> {
         match self {
@@ -75,6 +83,14 @@ impl Outro {
     }
 }
 
+/// How the race's last frame shows: tilted these degrees from edge-on, or turned by the angle
+/// with this cosine and sine, times 1024.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Drawn {
+    Tilted(f64),
+    Turned((i32, i32)),
+}
+
 #[derive(Debug)]
 pub(crate) struct Tilt {
     /// The race's palette over 90 (0x4B3400).
@@ -87,6 +103,8 @@ pub(crate) struct Tilt {
     palette: Palette,
     factor: f32,
     step: f32,
+    /// The factor of the frame on the screen.
+    drawn: f64,
     /// The HUD's width at the last frame (0x4AA504).
     hud_width: i32,
     /// The sound's volume as the tilt last set it.
@@ -114,6 +132,7 @@ impl Tilt {
             palette: base.clone(),
             factor: FACTOR_START,
             step: STEP_START,
+            drawn: 0.0,
             hud_width: HUD as i32,
             volume: 0,
         };
@@ -148,6 +167,7 @@ impl Tilt {
         }
         self.volume = ((factor as u32) * 728).min(0xFFFF);
         self.draw(factor);
+        self.drawn = factor;
         if self.factor == FACTOR_END {
             return false;
         }
@@ -213,6 +233,8 @@ pub(crate) struct Spin {
     screen: Vec<u8>,
     palette: Palette,
     factor: f32,
+    /// The turn of the frame on the screen.
+    drawn: Option<(i32, i32)>,
     volume: Option<u32>,
 }
 
@@ -242,6 +264,7 @@ impl Spin {
             screen: screen.to_vec(),
             palette: shown.clone(),
             factor: SPIN_START,
+            drawn: None,
             volume: None,
         }
     }
@@ -258,6 +281,7 @@ impl Spin {
         let step = TURNS as i32 - 1 - (ftol(factor) - SPIN_START as i32);
         let (cos, sin) = self.turns[step.clamp(0, TURNS as i32 - 1) as usize];
         self.draw(cos, sin);
+        self.drawn = Some((cos, sin));
         let mut next = factor;
         for _ in 0..2 {
             if next < SPIN_END {

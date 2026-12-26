@@ -317,6 +317,7 @@ impl Menu {
                     .map(|part| part as i32)
             }),
             wide: self.wide_race,
+            hd: self.hd_race,
             session: self.campaign.race_session,
         };
         let race =

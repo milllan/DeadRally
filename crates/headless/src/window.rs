@@ -28,7 +28,7 @@ pub fn present(frame: &Frame<'_>, smooth: bool) -> Result<Rgb, String> {
 }
 
 /// `frame` as DeadRally's frontend shows it, unsmoothed, on a `screen` of this size: scaled to
-/// its aspect, black round it.
+/// its aspect, black round it; frames as wide as the menus' or wider are filtered.
 pub fn on_screen(frame: &Frame<'_>, screen: (u32, u32)) -> Rgb {
     let view = letterbox(screen.0, screen.1, frame.aspect);
     let mut rgba = vec![0; frame.pixels.len() * 4];
@@ -36,9 +36,17 @@ pub fn on_screen(frame: &Frame<'_>, screen: (u32, u32)) -> Rgb {
     let mut pixels = vec![0; (screen.0 * screen.1 * 3) as usize];
     for y in 0..view.height {
         for x in 0..view.width {
-            let from = y * frame.height / view.height * frame.width + x * frame.width / view.width;
             let to = ((view.y + y) * screen.0 + view.x + x) as usize * 3;
-            pixels[to..to + 3].copy_from_slice(&rgba[from as usize * 4..][..3]);
+            let to = &mut pixels[to..to + 3];
+            if frame.width >= WIDTH {
+                let across = between(x, view.width, frame.width);
+                let down = between(y, view.height, frame.height);
+                to.copy_from_slice(&filtered(&rgba, frame.width, across, down));
+            } else {
+                let from =
+                    y * frame.height / view.height * frame.width + x * frame.width / view.width;
+                to.copy_from_slice(&rgba[from as usize * 4..][..3]);
+            }
         }
     }
     Rgb {
@@ -46,6 +54,30 @@ pub fn on_screen(frame: &Frame<'_>, screen: (u32, u32)) -> Rgb {
         height: screen.1,
         pixels,
     }
+}
+
+/// The two pixels of `from` whose middles pixel `at` of `to` lies between, and how far from
+/// the first to the second, in 256ths.
+fn between(at: u32, to: u32, from: u32) -> (u32, u32, u32) {
+    let place = (u64::from(2 * at + 1) * u64::from(from) * 128 / u64::from(to)) as u32;
+    let place = place.saturating_sub(128);
+    let first = (place >> 8).min(from - 1);
+    (first, (first + 1).min(from - 1), place & 0xFF)
+}
+
+/// The colour between four pixels of an RGBA picture `width` wide, as a GPU's linear filter
+/// takes it.
+fn filtered(
+    rgba: &[u8],
+    width: u32,
+    (left, right, across): (u32, u32, u32),
+    (above, below, down): (u32, u32, u32),
+) -> [u8; 3] {
+    std::array::from_fn(|channel| {
+        let at = |x: u32, y: u32| u32::from(rgba[((y * width + x) * 4) as usize + channel]);
+        let row = |y: u32| at(left, y) * (256 - across) + at(right, y) * across;
+        ((row(above) * (256 - down) + row(below) * down) >> 16) as u8
+    })
 }
 
 #[cfg(test)]
@@ -70,6 +102,25 @@ mod tests {
         let shown = on_screen(&frame, (1000, 600));
         assert_eq!(shown.pixels[..3], [0, 0, 0], "a bar at the side");
         assert_eq!(shown.pixels[20 * 3..][..3], [4, 8, 12]);
+    }
+
+    #[test]
+    fn an_hd_frame_is_filtered_between_its_pixels() {
+        // As the frontend's GPU shows it: judged from unfiltered pixels, an HD race would look
+        // rougher than a player sees it.
+        let mut palette = [[0; 3]; 256];
+        palette[1] = [40, 40, 40];
+        let pixels: Vec<u8> = (0..1280 * 800).map(|at| (at % 2) as u8).collect();
+        let frame = Frame {
+            width: 1280,
+            height: 800,
+            pixels: &pixels,
+            palette: &palette,
+            aspect: (4, 3),
+        };
+        let shown = on_screen(&frame, (2560, 1920));
+        let row: Vec<u8> = shown.pixels[..18].chunks(3).map(|rgb| rgb[0]).collect();
+        assert_eq!(row, [0, 40, 120, 120, 40, 40]);
     }
 
     #[test]

@@ -42,15 +42,19 @@ impl Waves {
 }
 
 /// `sub_404730`: the frame in `buffer` onto `screen` (of its size) wavering right of the HUD's
-/// `left` columns, the waves' `phase` (0x456AF4) moved on 3 first.
-pub(crate) fn show(screen: &mut [u8], buffer: &Buffer, waves: &Waves, phase: &mut i32, left: i32) {
+/// `left` columns, the waves' `phase` (0x456AF4) moved on 3 first. The HD picture wavers by the
+/// same waves, its squares pulled by quarters of the original's pixels.
+pub(crate) fn show(
+    screen: &mut [u8],
+    buffer: &mut Buffer,
+    waves: &Waves,
+    phase: &mut i32,
+    left: i32,
+) {
     *phase += 3;
     if *phase >= ROUND {
         *phase -= ROUND;
     }
-    let p = *phase;
-    let row_step = 2 * waves.at(2 * p) + 4000;
-    let column_step = 2 * waves.at(p + 125) + 4000;
     let width = buffer.layout().width;
     let left_columns = usize::try_from(left).unwrap_or(0).min(width);
     for y in 0..VIEW_HEIGHT {
@@ -58,6 +62,41 @@ pub(crate) fn show(screen: &mut [u8], buffer: &Buffer, waves: &Waves, phase: &mu
             screen[y * width + x] = buffer.pixel(x, y);
         }
     }
+    let mut squares = Vec::with_capacity(width / 2 * VIEW_HEIGHT / 2);
+    pulled(waves, *phase, (left, width as i32), |at, pull| {
+        squares.push((at, pull));
+    });
+    for &((x, y), (across, down)) in &squares {
+        let (from_x, from_y) = (x + (across >> 8), y + (down >> 7));
+        let inside = from_x >= left
+            && from_x < width as i32 - 1
+            && from_y >= 0
+            && from_y < VIEW_HEIGHT as i32 - 1;
+        for (oy, ox) in [(0, 0), (0, 1), (1, 0), (1, 1)] {
+            let pixel = if inside {
+                buffer.pixel((from_x + ox) as usize, (from_y + oy) as usize)
+            } else {
+                0
+            };
+            screen[(y + oy) as usize * width + (x + ox) as usize] = pixel;
+        }
+    }
+    if let Some(hd) = &mut buffer.hd {
+        let in_quarters = |&(at, (across, down)): &(_, (i32, i32))| (at, (across >> 6, down >> 5));
+        hd.show_wavering(left, squares.iter().map(in_quarters));
+    }
+}
+
+/// Each square of 2x2 pixels of the view from column `left` to `width` at the waves' phase
+/// `p`: its corner, and the waves that pull it across (256 a pixel) and down (128 a pixel).
+fn pulled(
+    waves: &Waves,
+    p: i32,
+    (left, width): (i32, i32),
+    mut square: impl FnMut((i32, i32), (i32, i32)),
+) {
+    let row_step = 2 * waves.at(2 * p) + 4000;
+    let column_step = 2 * waves.at(p + 125) + 4000;
     // The rows' wave starts from the phase itself, not the phase in 1/1024ths.
     let mut across = p;
     for (row, y) in (0..VIEW_HEIGHT as i32).step_by(2).enumerate() {
@@ -67,29 +106,16 @@ pub(crate) fn show(screen: &mut [u8], buffer: &Buffer, waves: &Waves, phase: &mu
         }
         let mut down = waves.at(2 * p + row as i32 + 1) << 8;
         let mut k = p + 75;
-        for x in (left..width as i32).step_by(2) {
+        for x in (left..width).step_by(2) {
             k += 1;
             if k >= ROUND {
                 k -= ROUND;
             }
-            let dy = waves.at(SECOND + (((waves.at(k) << 8) + across) >> 10)) >> 7;
-            let dx = waves.at(SECOND + (down >> 10)) >> 8;
+            let pull_down = waves.at(SECOND + (((waves.at(k) << 8) + across) >> 10));
+            square((x, y), (waves.at(SECOND + (down >> 10)), pull_down));
             down += column_step;
             if down >= ROUND_STEPS {
                 down -= ROUND_STEPS;
-            }
-            let (from_x, from_y) = (x + dx, y + dy);
-            let inside = from_x >= left
-                && from_x < width as i32 - 1
-                && from_y >= 0
-                && from_y < VIEW_HEIGHT as i32 - 1;
-            for (oy, ox) in [(0, 0), (0, 1), (1, 0), (1, 1)] {
-                let pixel = if inside {
-                    buffer.pixel((from_x + ox) as usize, (from_y + oy) as usize)
-                } else {
-                    0
-                };
-                screen[(y + oy) as usize * width + (x + ox) as usize] = pixel;
             }
         }
     }
@@ -129,10 +155,10 @@ mod tests {
     /// the HUD steady.
     #[test]
     fn the_view_wavers_in_blocks_and_the_hud_stays() {
-        let buffer = frame();
+        let mut buffer = frame();
         let mut screen = vec![0xFF; VIEW_WIDTH * VIEW_HEIGHT];
         let mut phase = 0;
-        show(&mut screen, &buffer, &Waves::default(), &mut phase, 64);
+        show(&mut screen, &mut buffer, &Waves::default(), &mut phase, 64);
         assert_eq!(phase, 3);
         let at = |x: usize, y: usize| screen[y * VIEW_WIDTH + x];
         assert_eq!(at(200, 100), colour(197, 98));
@@ -146,10 +172,10 @@ mod tests {
     /// The waves move on 3 steps a frame and come round after 120 frames.
     #[test]
     fn the_waves_move_on_each_frame() {
-        let buffer = frame();
+        let mut buffer = frame();
         let mut screen = vec![0; VIEW_WIDTH * VIEW_HEIGHT];
         let mut phase = 357;
-        show(&mut screen, &buffer, &Waves::default(), &mut phase, 64);
+        show(&mut screen, &mut buffer, &Waves::default(), &mut phase, 64);
         assert_eq!(phase, 0);
         assert_eq!(screen[100 * VIEW_WIDTH + 200], colour(197, 98));
     }

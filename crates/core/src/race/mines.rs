@@ -9,6 +9,7 @@ use crate::trig::{cos, sin};
 
 use super::buffer::Buffer;
 use super::driving::{BRAKE, Car, MINE, RADIANS};
+use super::hd::{Hd, Sheet};
 use super::raster::{ftol, nearest};
 
 /// The mines the race keeps (0x481C00, 16 bytes each), and an armed one's state.
@@ -50,11 +51,24 @@ pub(super) type Sound = (usize, u8, u32);
 pub(super) struct Track<'a> {
     pub(super) image: &'a mut [u8],
     pub(super) width: i32,
+    /// The HD race's picture, whose track gets the mines and craters too.
+    pub(super) hd: Option<&'a mut Hd>,
 }
 
 impl Track<'_> {
-    /// A picture's non-zero pixels painted with its top left at (`x`, `y`).
-    fn paint(&mut self, picture: &[u8], side: usize, (x, y): (i32, i32)) {
+    /// Picture `which` of `pictures`, `side` pixels square: its non-zero pixels painted with
+    /// its top left at (`x`, `y`).
+    fn paint(
+        &mut self,
+        sheet: Sheet,
+        (pictures, which): (&[u8], usize),
+        side: usize,
+        (x, y): (i32, i32),
+    ) {
+        if let Some(hd) = &mut self.hd {
+            hd.paint_track(sheet, pictures, which, (x, y));
+        }
+        let picture = pictures.get(which * side * side..).unwrap_or(&[]);
         for row in 0..side {
             for column in 0..side {
                 let pixel = picture.get(row * side + column).copied().unwrap_or(0);
@@ -153,7 +167,7 @@ impl Mines {
                 mine.x = mx + 4;
                 mine.y = my + 4;
                 self.count += 1;
-                track.paint(&self.picture, MINE_SIDE, (mx, my));
+                track.paint(Sheet::Mine, (&self.picture, 0), MINE_SIDE, (mx, my));
                 cars[slot].handling.mines -= 1;
             }
         }
@@ -172,8 +186,8 @@ impl Mines {
             if !over || mine.state != ARMED {
                 continue;
             }
-            let crater = self.blast.get(CRATER * BLAST * BLAST..).unwrap_or(&[]);
-            track.paint(crater, BLAST, (mine.x - 8, mine.y - 8));
+            let place = (mine.x - 8, mine.y - 8);
+            track.paint(Sheet::Blast, (&self.blast, CRATER), BLAST, place);
             self.slots[index].state = 0;
             let car = &mut cars[slot];
             let h = &mut car.handling;
@@ -214,6 +228,13 @@ impl Mines {
             }
             let column = mine.x - camera_x + left - 8;
             let row = mine.y - camera_y - 8;
+            if let Some(hd) = &mut buffer.hd
+                && mine.state != CRATER as i32
+            {
+                let which = usize::try_from(mine.state).unwrap_or(0);
+                let at = hd.pixel((mine.x - 8, mine.y - 8));
+                hd.sprite(Sheet::Blast, &self.blast, which, at);
+            }
             let shown = layout.shows(column, row, BLAST as i32);
             if shown && mine.state != CRATER as i32 {
                 let start = usize::try_from(mine.state).unwrap_or(0) * BLAST * BLAST;
@@ -301,6 +322,7 @@ mod tests {
         let mut track = Track {
             image,
             width: WIDTH,
+            hd: None,
         };
         mines.step(
             cars,

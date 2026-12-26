@@ -12,6 +12,7 @@ use crate::trig::{cos, sin};
 
 use super::buffer::Buffer;
 use super::driving::{Car, RADIANS};
+use super::hd::Sheet;
 use super::pedestrians::Pedestrians;
 use super::raster::{ftol, nearest};
 
@@ -183,8 +184,22 @@ fn loudness(cars: &[Car], from: usize, player: usize, loudest: i32) -> Option<u3
     (volume > 0x1000).then_some(volume as u32)
 }
 
-/// An 8x8 picture at (`x`, `y`) on the track, drawn where the view shows it whole.
-fn put(buffer: &mut Buffer, picture: &[u8], [x, y]: [i32; 2], camera: (i32, i32), left: i32) {
+/// Picture `which` (8x8) of `pictures` at (`x`, `y`) on the track, drawn where the view shows
+/// it whole.
+fn put(
+    buffer: &mut Buffer,
+    sheet: Sheet,
+    (pictures, which): (&[u8], usize),
+    [x, y]: [i32; 2],
+    (camera, left): ((i32, i32), i32),
+) {
+    if let Some(hd) = &mut buffer.hd {
+        let at = hd.pixel((x, y));
+        hd.sprite(sheet, pictures, which, at);
+    }
+    let Some(picture) = pictures.get(which * (SIDE * SIDE) as usize..) else {
+        return;
+    };
     let layout = buffer.layout();
     let column = x - camera.0 + left;
     let row = y - camera.1;
@@ -206,9 +221,15 @@ pub(super) fn draw_flash(
     let guns = &car.handling.guns;
     if car.gunfire.fired {
         let kind = usize::try_from(guns.flash[car.gunfire.active.min(1)]).unwrap_or(0);
-        let start = usize::try_from(car.direction / 2).unwrap_or(0) * 64;
-        if let Some(picture) = flashes.get(kind).and_then(|f| f.get(start..)) {
-            put(buffer, picture, car.gunfire.muzzle, camera, left);
+        let which = usize::try_from(car.direction / 2).unwrap_or(0);
+        if let Some(pictures) = flashes.get(kind) {
+            put(
+                buffer,
+                Sheet::Flashes(kind),
+                (pictures, which),
+                car.gunfire.muzzle,
+                (camera, left),
+            );
         }
         car.gunfire.fired = false;
     }
@@ -227,24 +248,24 @@ pub(super) fn draw_sparks(
     camera: (i32, i32),
     left: i32,
 ) {
-    let picture = |stage: i32| {
-        let start = usize::try_from(stage * 64 - 64).unwrap_or(0);
-        sparks.get(start..).unwrap_or(&[])
+    let mut put = |stage: i32, at: [i32; 2]| {
+        let which = usize::try_from(stage - 1).unwrap_or(0);
+        put(buffer, Sheet::Sparks, (sparks, which), at, (camera, left));
     };
     let stages = &mut car.gunfire.sparks;
     if stages[2].0 > 0 {
-        put(buffer, picture(stages[2].0), stages[2].1, camera, left);
+        put(stages[2].0, stages[2].1);
         stages[2].0 = 0;
     }
     if stages[1].0 > 0 {
         stages[2].1 = stages[1].1;
-        put(buffer, picture(stages[1].0), stages[1].1, camera, left);
+        put(stages[1].0, stages[1].1);
         stages[2].0 = stages[1].0 + 1;
         stages[1].0 = 0;
     }
     if stages[0].0 > 0 {
         stages[1].1 = stages[0].1;
-        put(buffer, picture(stages[0].0), stages[0].1, camera, left);
+        put(stages[0].0, stages[0].1);
         stages[1].0 = stages[0].0 + 1;
         stages[0].0 = 0;
     }
