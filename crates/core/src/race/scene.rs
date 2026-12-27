@@ -345,7 +345,7 @@ pub(crate) fn draw(
     }
     if let Some(hd) = &mut buffer.hd {
         let order = slots.iter().rev().map(|&(_, index)| index);
-        hd.scene(scene, setup, order, width, pictures);
+        hd.buildings(order.collect(), pictures);
     }
 }
 

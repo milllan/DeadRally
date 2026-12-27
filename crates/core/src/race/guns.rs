@@ -12,7 +12,7 @@ use crate::trig::{cos, sin};
 
 use super::buffer::Buffer;
 use super::driving::{Car, RADIANS};
-use super::hd::Sheet;
+use super::hd::{At, Sheet};
 use super::pedestrians::Pedestrians;
 use super::raster::{ftol, nearest};
 
@@ -188,15 +188,10 @@ fn loudness(cars: &[Car], from: usize, player: usize, loudest: i32) -> Option<u3
 /// it whole.
 fn put(
     buffer: &mut Buffer,
-    sheet: Sheet,
     (pictures, which): (&[u8], usize),
     [x, y]: [i32; 2],
     (camera, left): ((i32, i32), i32),
 ) {
-    if let Some(hd) = &mut buffer.hd {
-        let at = hd.pixel((x, y));
-        hd.sprite(sheet, pictures, which, at);
-    }
     let Some(picture) = pictures.get(which * (SIDE * SIDE) as usize..) else {
         return;
     };
@@ -223,9 +218,13 @@ pub(super) fn draw_flash(
         let kind = usize::try_from(guns.flash[car.gunfire.active.min(1)]).unwrap_or(0);
         let which = usize::try_from(car.direction / 2).unwrap_or(0);
         if let Some(pictures) = flashes.get(kind) {
+            if let Some(hd) = &mut buffer.hd {
+                // It stays at the muzzle while the car drives on.
+                let at = At::Beside(car.slot(), car.gunfire.muzzle.map(|at| at * 4).into());
+                hd.picture(Sheet::Flashes(kind), pictures, which, at);
+            }
             put(
                 buffer,
-                Sheet::Flashes(kind),
                 (pictures, which),
                 car.gunfire.muzzle,
                 (camera, left),
@@ -250,7 +249,10 @@ pub(super) fn draw_sparks(
 ) {
     let mut put = |stage: i32, at: [i32; 2]| {
         let which = usize::try_from(stage - 1).unwrap_or(0);
-        put(buffer, Sheet::Sparks, (sparks, which), at, (camera, left));
+        if let Some(hd) = &mut buffer.hd {
+            hd.on_track(Sheet::Sparks, sparks, which, at.into());
+        }
+        put(buffer, (sparks, which), at, (camera, left));
     };
     let stages = &mut car.gunfire.sparks;
     if stages[2].0 > 0 {

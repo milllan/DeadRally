@@ -123,8 +123,8 @@ impl Buffer {
         let stride = self.layout.stride;
         let first = stride + LEFT + left.clamp(0, HUD as i32) as usize - HUD;
         let rows = self.data[first..].chunks(stride).take(HEIGHT);
-        let pixels: Vec<u8> = rows.flat_map(|row| &row[..HUD]).copied().collect();
-        hd.status_bar(&pixels, left);
+        let pixels = rows.flat_map(|row| &row[..HUD]).copied().collect();
+        hd.status_bar(pixels);
     }
 
     /// `copyBuffer2Screen` (0x43B0D0): `bytes` copied to `offset`.

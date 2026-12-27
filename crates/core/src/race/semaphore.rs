@@ -4,7 +4,7 @@
 //! from frame 191 the race starts and the third slides out two pixels a tick.
 
 use super::buffer::Buffer;
-use super::hd::Sheet;
+use super::hd::{At, Sheet};
 
 /// A light's size and how far right of its place, at the view's right (column 240 of the
 /// original's 320), it starts.
@@ -83,7 +83,7 @@ impl Semaphore {
 
     fn picture(&self, buffer: &mut Buffer, which: usize, x: i32) {
         if let Some(hd) = &mut buffer.hd {
-            hd.corner(Sheet::Lights, &self.pictures, which, x);
+            hd.picture(Sheet::Lights, &self.pictures, which, At::Corner(x));
         }
         let size = WIDTH * HEIGHT;
         let picture = self

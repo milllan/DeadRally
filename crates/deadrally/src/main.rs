@@ -7,13 +7,15 @@
 //! `-wide` shows the races as wide as the screen's or the window's shape allows when they start
 //! (not with `-nogl`, whose picture is always 640x480); `-hd` draws the races at 4 times the
 //! original's size (not with `-nogl` either), with the player's own car pictures from the folder
-//! `hd` beside the config file if there are any;
-//! `-novsync` turns vsync off, for measuring present cost; `-testscene` runs the M0 test scene,
+//! `hd` beside the config file if there are any, and shows the movement between the race's
+//! ticks, which `-nosmoothmotion` turns off;
+//! `-novsync` does not wait for the screen, but presents at its rate by the clock; `-testscene` runs the M0 test scene,
 //! which needs no game data; `--data <dir>` names the game data directory (else
 //! `DEADRALLY_DATA`, else `data_path` in the config file, else the folder the player chooses
 //! in the system's dialog, which the config file then keeps). The config file can also keep
-//! `window`, `smooth`, `nogl`, `vsync`, `wide` and `hd`. Alt+Enter toggles fullscreen, F12 toggles the
-//! smoothing, closing the window quits. One stats line per second goes to stdout.
+//! `window`, `smooth`, `nogl`, `vsync`, `wide`, `hd` and `smooth_motion`. Alt+Enter toggles
+//! fullscreen, F12 toggles the smoothing, closing the window quits. One stats line per second
+//! goes to stdout.
 
 // A player's Windows build opens no console window; a debug build keeps it for the stats.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
@@ -26,7 +28,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use deadrally_core::host::{AudioGate, Pacer, RunStats, letterbox, race_columns, whole_scale};
+use deadrally_core::host::{
+    AudioGate, FrameClock, Pacer, RunStats, ShownFrame, letterbox, race_columns, whole_scale,
+};
 use deadrally_core::{
     AUDIO_CHANNELS, AUDIO_SAMPLE_RATE, Game, InputEvent, PadAxis, WINDOW_HEIGHT, WINDOW_WIDTH,
 };
@@ -57,6 +61,7 @@ struct Options {
     nogl: bool,
     wide: bool,
     hd: bool,
+    smooth_motion: bool,
     vsync: bool,
     test_scene: bool,
     data: Option<PathBuf>,
@@ -69,6 +74,7 @@ fn parse_options(args: impl IntoIterator<Item = OsString>) -> Result<Options, St
         nogl: false,
         wide: false,
         hd: false,
+        smooth_motion: true,
         vsync: true,
         test_scene: false,
         data: None,
@@ -81,6 +87,7 @@ fn parse_options(args: impl IntoIterator<Item = OsString>) -> Result<Options, St
             Some("-nogl") => options.nogl = true,
             Some("-wide") => options.wide = true,
             Some("-hd") => options.hd = true,
+            Some("-nosmoothmotion") => options.smooth_motion = false,
             Some("-novsync") => options.vsync = false,
             Some("-testscene") => options.test_scene = true,
             // macOS's Finder may add its process serial number on a first launch.
@@ -93,7 +100,7 @@ fn parse_options(args: impl IntoIterator<Item = OsString>) -> Result<Options, St
             _ => {
                 return Err(format!(
                     "unknown option {}; known: -window, -smooth, -nogl, -wide, -hd, \
-                     -novsync, -testscene, --data <dir>",
+                     -nosmoothmotion, -novsync, -testscene, --data <dir>",
                     arg.to_string_lossy()
                 ));
             }
@@ -104,7 +111,7 @@ fn parse_options(args: impl IntoIterator<Item = OsString>) -> Result<Options, St
 
 impl Options {
     /// The options with the config file's where the command line gave none: the command line's
-    /// flags only turn an option on (or vsync off), so either source can.
+    /// flags only turn an option on (or vsync and the smooth motion off), so either source can.
     fn with_config(self, config: &Config) -> Options {
         Options {
             windowed: self.windowed || config.window.unwrap_or(false),
@@ -112,6 +119,7 @@ impl Options {
             nogl: self.nogl || config.nogl.unwrap_or(false),
             wide: self.wide || config.wide.unwrap_or(false),
             hd: self.hd || config.hd.unwrap_or(false),
+            smooth_motion: self.smooth_motion && config.smooth_motion.unwrap_or(true),
             vsync: self.vsync && config.vsync.unwrap_or(true),
             ..self
         }
@@ -247,6 +255,28 @@ fn nanos(duration: Duration) -> u64 {
     u64::try_from(duration.as_nanos()).unwrap_or(u64::MAX)
 }
 
+/// Sleeps until the clock that `start`ed is at `until`, in nanoseconds, if it is not yet.
+fn sleep_until(start: Instant, until: u64) {
+    let left = until.saturating_sub(nanos(start.elapsed()));
+    if left > 0 {
+        std::thread::sleep(Duration::from_nanos(left));
+    }
+}
+
+/// How many times a second the screen the window is on is refreshed; 0 when it does not tell.
+fn refresh_rate(window: &Window) -> f64 {
+    let mode = window.get_display().and_then(|display| display.get_mode());
+    mode.map_or(0.0, |mode| {
+        // The rate itself is rounded to hundredths: off by that, the beat would run through the
+        // screen's every few minutes.
+        if mode.refresh_rate_numerator > 0 && mode.refresh_rate_denominator > 0 {
+            f64::from(mode.refresh_rate_numerator) / f64::from(mode.refresh_rate_denominator)
+        } else {
+            f64::from(mode.refresh_rate)
+        }
+    })
+}
+
 /// The game on the data the player named or the config file holds; or, when they named none
 /// and none was usable, on the folder they then choose in the system's dialog, which the
 /// config file keeps from then on (spec M7b).
@@ -371,6 +401,7 @@ fn run() -> Result<(), Box<dyn Error>> {
         }
     };
     game.set_hd_race(options.hd_races());
+    game.set_smooth_race(options.smooth_motion);
     if let Some(dir) = options.car_pictures_dir(config_path().as_deref()) {
         let (pictures, warnings) = CarPictures::load(&dir);
         if !warnings.is_empty() {
@@ -418,12 +449,24 @@ fn run() -> Result<(), Box<dyn Error>> {
     let mut pacer = Pacer::new();
     let mut gate = AudioGate::new();
     let mut stats = RunStats::new();
+    let mut clock = FrameClock::new(refresh_rate(canvas.window()));
+    let mut shown = ShownFrame::default();
+    let mut shown_as = None;
+    let mut redraw = true;
     let start = Instant::now();
-    let mut last = start;
+    let mut last = 0;
     let mut last_report = start;
 
     let mut events = sdl.event_pump()?;
     'running: loop {
+        // The moment this pass's frame stands for.
+        let moment = if options.vsync {
+            clock.vsynced(nanos(start.elapsed()))
+        } else {
+            let due = clock.due(nanos(start.elapsed()));
+            sleep_until(start, clock.wake(due));
+            due
+        };
         for event in events.poll_iter() {
             match event {
                 Event::Quit { .. } => break 'running,
@@ -520,13 +563,20 @@ fn run() -> Result<(), Box<dyn Error>> {
                         value,
                     });
                 }
+                Event::Window { .. } => {
+                    // It may have been uncovered, or be on another screen.
+                    redraw = true;
+                    clock.set_refresh(refresh_rate(canvas.window()));
+                }
+                Event::RenderTargetsReset { .. } | Event::RenderDeviceReset { .. } => {
+                    redraw = true;
+                }
                 _ => {}
             }
         }
 
-        let now = Instant::now();
-        let ticks = pacer.advance(nanos(now - last));
-        last = now;
+        let ticks = pacer.advance(moment - last);
+        last = moment;
         if options.wide_races() {
             // The next race takes the shape the screen has as it starts.
             let (width, height) = canvas.output_size()?;
@@ -569,52 +619,73 @@ fn run() -> Result<(), Box<dyn Error>> {
             break 'running;
         }
 
-        let present_start = Instant::now();
+        game.draw_between(pacer.fraction());
         let frame = game.frame();
-        // -nogl: the original's software picture, always 640x480, its pixels kept whole. Only
-        // the test scene has screens of other sizes, which are scaled as without it.
-        let software =
-            options.nogl && matches!((frame.width, frame.height), (640, 480) | (320, 200));
-        let size = if software {
-            (WINDOW_WIDTH, WINDOW_HEIGHT)
-        } else {
-            (frame.width, frame.height)
-        };
-        if texture.is_none() || texture_size != size {
-            texture = Some(texture_creator.create_texture_streaming(
-                PixelFormat::RGBA32,
-                size.0,
-                size.1,
-            )?);
-            texture_size = size;
-            rgba.resize(size.0 as usize * size.1 as usize * 4, 0);
+        let output = canvas.output_size()?;
+        // F12 and the window's size change what is on the screen too.
+        let showing = Some((output, smooth));
+        let changed = shown.change(&frame) | (shown_as != showing) | redraw;
+        (shown_as, redraw) = (showing, false);
+        let upload_start = Instant::now();
+        if changed {
+            // -nogl: the original's software picture, always 640x480, its pixels kept whole.
+            // Only the test scene has screens of other sizes, which are scaled as without it.
+            let software =
+                options.nogl && matches!((frame.width, frame.height), (640, 480) | (320, 200));
+            let size = if software {
+                (WINDOW_WIDTH, WINDOW_HEIGHT)
+            } else {
+                (frame.width, frame.height)
+            };
+            if texture.is_none() || texture_size != size {
+                texture = Some(texture_creator.create_texture_streaming(
+                    PixelFormat::RGBA32,
+                    size.0,
+                    size.1,
+                )?);
+                texture_size = size;
+                rgba.resize(size.0 as usize * size.1 as usize * 4, 0);
+            }
+            let texture = texture.as_mut().expect("created above");
+            let viewport = if software {
+                frame.write_window_rgba(smooth, &mut rgba)?;
+                texture.set_scale_mode(ScaleMode::Nearest);
+                whole_scale(output.0, output.1, size)
+            } else {
+                frame.write_rgba(&mut rgba);
+                texture.set_scale_mode(scale_mode(frame.width, smooth));
+                letterbox(output.0, output.1, frame.aspect)
+            };
+            texture.update(None, &rgba, size.0 as usize * 4)?;
+            canvas.set_draw_color(Color::BLACK);
+            canvas.clear();
+            if viewport.width > 0 && viewport.height > 0 {
+                let target = FRect::new(
+                    viewport.x as f32,
+                    viewport.y as f32,
+                    viewport.width as f32,
+                    viewport.height as f32,
+                );
+                canvas.copy(texture, None, Some(target))?;
+            }
         }
-        let texture = texture.as_mut().expect("created above");
-        let (output_width, output_height) = canvas.output_size()?;
-        let viewport = if software {
-            frame.write_window_rgba(smooth, &mut rgba)?;
-            texture.set_scale_mode(ScaleMode::Nearest);
-            whole_scale(output_width, output_height, size)
-        } else {
-            frame.write_rgba(&mut rgba);
-            texture.set_scale_mode(scale_mode(frame.width, smooth));
-            letterbox(output_width, output_height, frame.aspect)
-        };
-        texture.update(None, &rgba, size.0 as usize * 4)?;
-        canvas.set_draw_color(Color::BLACK);
-        canvas.clear();
-        if viewport.width > 0 && viewport.height > 0 {
-            let target = FRect::new(
-                viewport.x as f32,
-                viewport.y as f32,
-                viewport.width as f32,
-                viewport.height as f32,
-            );
-            canvas.copy(texture, None, Some(target))?;
+        let mut took = upload_start.elapsed();
+        if !options.vsync {
+            clock.ready(moment, nanos(start.elapsed()));
         }
-        canvas.present();
-        stats.add_present(u32::try_from(present_start.elapsed().as_micros()).unwrap_or(u32::MAX));
+        if changed {
+            if !options.vsync {
+                sleep_until(start, moment);
+            }
+            let present_start = Instant::now();
+            canvas.present();
+            took += present_start.elapsed();
+            stats.add_present(u32::try_from(took.as_micros()).unwrap_or(u32::MAX));
+        } else if options.vsync {
+            sleep_until(start, clock.next());
+        }
 
+        let now = Instant::now();
         if now - last_report >= Duration::from_secs(1) {
             last_report = now;
             let queued_frames =
@@ -709,6 +780,19 @@ mod tests {
         assert!(hd.hd_races() && !hd.wide_races());
         assert!(parse(&[]).unwrap().with_config(&config).hd_races());
         assert!(!parse(&["-nogl"]).unwrap().with_config(&config).hd_races());
+    }
+
+    #[test]
+    fn the_smooth_motion_is_on_until_it_is_turned_off() {
+        // HD races come with it; a player who does not want it turns it off for one start or, in
+        // the file, for all.
+        let off = Config {
+            smooth_motion: Some(false),
+            ..Config::default()
+        };
+        assert!(parse(&["-hd"]).unwrap().smooth_motion);
+        assert!(!parse(&["-hd", "-nosmoothmotion"]).unwrap().smooth_motion);
+        assert!(!parse(&["-hd"]).unwrap().with_config(&off).smooth_motion);
     }
 
     #[test]

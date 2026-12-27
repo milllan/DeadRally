@@ -11,24 +11,24 @@ use super::super::pause;
 use super::enlarge::{Enlarger, Source};
 use super::{HEIGHT, Hd, SCALE, TIMES, paint};
 
-impl Hd {
-    /// The picture painted shown as it is.
-    pub(in crate::race) fn show(&mut self) {
-        self.shown.copy_from_slice(&self.picture);
-    }
+/// The effect power-up's waves for a frame, right of column `left` of the original's: each
+/// square of 2 of the original's pixels by its corner, in the original's pixels, and how far
+/// from there it is pulled, in quarters of them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(in crate::race) struct Waves {
+    pub(in crate::race) left: i32,
+    pub(in crate::race) squares: Vec<((i32, i32), (i32, i32))>,
+}
 
-    /// The picture painted shown wavering right of column `left` of the original's: each
-    /// square of 2 of the original's pixels pulled from `from` its corner, in the original's
-    /// pixels and in quarters of them.
-    pub(in crate::race) fn show_wavering(
-        &mut self,
-        left: i32,
-        blocks: impl Iterator<Item = ((i32, i32), (i32, i32))>,
-    ) {
+impl Hd {
+    /// The picture painted shown wavering.
+    pub(super) fn waver(&mut self, waves: &Waves) {
         const SIDE: i32 = 2 * TIMES;
-        self.show();
+        let left = waves.left;
+        self.as_painted = false;
+        self.shown.copy_from_slice(&self.picture);
         let (width, height) = (self.width as i32, HEIGHT as i32);
-        for ((x, y), (dx, dy)) in blocks {
+        for &((x, y), (dx, dy)) in &waves.squares {
             let (x, y) = (x * TIMES, y * TIMES);
             let (from_x, from_y) = (x + dx, y + dy);
             let inside = from_x >= left * TIMES
@@ -58,6 +58,7 @@ impl Hd {
         let bar_shown = ((factor * intro::HUD_PER_DEGREE) as usize * SCALE).min(bar);
         let (row_step, narrowing) = intro::tilt(factor);
         let across = self.width - bar;
+        self.as_painted = false;
         self.shown.fill(0);
         for (y, row) in self.shown.chunks_mut(self.width).enumerate() {
             let line = &self.picture[y * self.width..];
@@ -85,6 +86,7 @@ impl Hd {
     /// The race's other end's view of the picture painted, turned about its top left corner by
     /// the angle whose cosine and sine these are, times 1024 ([`super::outro::Spin`]).
     pub(in crate::race) fn show_turned(&mut self, (cos, sin): (i32, i32)) {
+        self.as_painted = false;
         let (width, height) = (self.width as i32, HEIGHT as i32);
         for (y, row) in (0..).zip(self.shown.chunks_mut(self.width)) {
             let (mut from_x, mut from_y) = (-sin * y, cos * y);
@@ -117,7 +119,8 @@ impl Hd {
     pub(in crate::race) fn show_box(&mut self, tiles: &[pause::Shown]) {
         const SIDE: usize = pause::TILE * SCALE;
         const WIDTH: usize = pause::BOX_WIDTH * SCALE;
-        self.show();
+        self.as_painted = false;
+        self.shown.copy_from_slice(&self.picture);
         for tile in tiles {
             let mut square = [0; SIDE * SIDE];
             for (y, line) in square.chunks_mut(SIDE).enumerate() {
@@ -133,16 +136,22 @@ impl Hd {
 
     /// The help opens over the picture shown.
     pub(in crate::race) fn open_help(&mut self) {
-        self.behind.clone_from(&self.shown);
+        if self.moving {
+            self.show_between(0.0);
+            self.moving = false;
+        }
+        self.behind = self.shown().2.to_vec();
     }
 
     /// The help shows the screen it opened over again.
     pub(in crate::race) fn show_behind(&mut self) {
+        self.as_painted = false;
         self.shown.copy_from_slice(&self.behind);
     }
 
     /// The help shows a page, the original's as wide as the race, in its own `palette`.
     pub(in crate::race) fn show_page(&mut self, pixels: &[u8], palette: &Palette) {
+        self.as_painted = false;
         self.shown = Enlarger::new(palette).whole(Source {
             pixels,
             width: self.width / SCALE,
@@ -153,6 +162,7 @@ impl Hd {
 
     /// The screen cleared.
     pub(in crate::race) fn clear(&mut self) {
+        self.as_painted = false;
         self.shown.fill(0);
     }
 }
@@ -228,12 +238,12 @@ mod tests {
     #[test]
     fn the_help_gives_the_race_s_screen_back() {
         let mut hd = painted();
-        hd.show();
         hd.open_help();
         hd.show_page(&[5; 320 * 200], &Palette::BLACK);
         assert!(hd.shown.iter().all(|&pixel| pixel == 5));
         hd.show_behind();
         assert!(hd.shown == hd.picture);
+        assert!(hd.shown().2 == hd.picture);
     }
 
     /// While the effect power-up lasts, still waves show the picture as it is, a square pulled
@@ -241,12 +251,12 @@ mod tests {
     #[test]
     fn the_wavering_view_pulls_its_squares_from_the_picture() {
         let mut hd = painted();
-        let blocks = [
+        let squares = vec![
             ((100, 50), (0, 0)),
             ((102, 50), (3, -5)),
             ((64, 0), (0, -1)),
         ];
-        hd.show_wavering(64, blocks.into_iter());
+        hd.waver(&Waves { left: 64, squares });
         let at = |picture: &[u8], x: usize, y: usize| picture[y * 1280 + x];
         assert_eq!(at(&hd.shown, 401, 201), at(&hd.picture, 401, 201));
         assert_eq!(at(&hd.shown, 409, 201), at(&hd.picture, 412, 196));

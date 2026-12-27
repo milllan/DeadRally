@@ -144,5 +144,10 @@ fn widescreen_and_hd_races_can_be_switched_on_in_the_file() {
     fs::write(&path, "hd = true\n").unwrap();
     let config = load_config(&path).unwrap().unwrap();
     assert_eq!((config.wide, config.hd), (None, Some(true)));
+    assert_eq!(config.smooth_motion, None);
+    assert!(config.warnings.is_empty(), "{:?}", config.warnings);
+    fs::write(&path, "smooth_motion = false\n").unwrap();
+    let config = load_config(&path).unwrap().unwrap();
+    assert_eq!(config.smooth_motion, Some(false));
     assert!(config.warnings.is_empty(), "{:?}", config.warnings);
 }

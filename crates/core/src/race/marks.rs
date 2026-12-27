@@ -33,9 +33,21 @@ pub(super) struct Track<'a> {
     pub(super) hd: Option<&'a mut Hd>,
 }
 
+/// What a wheel leaves on the track: a skid's mark, or red ones after a pedestrian.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Stain {
+    Skid,
+    Blood,
+}
+
 impl Track<'_> {
-    /// A mark at a wheel: the 2x2 pixels from it turned through `table`, on plain track only.
-    fn mark(&mut self, [x, y]: [f32; 2], table: &[u8; 256]) {
+    /// A mark at a wheel: the 2x2 pixels from it turned through the table of `stain`, on plain
+    /// track only. `when` is how much of the tick had passed, for the HD picture.
+    fn mark(&mut self, [x, y]: [f32; 2], stain: Stain, when: f64) {
+        let table = match stain {
+            Stain::Skid => self.skid,
+            Stain::Blood => self.blood,
+        };
         let at = nearest(y).wrapping_mul(self.width).wrapping_add(nearest(x));
         let plain = usize::try_from(at)
             .ok()
@@ -45,7 +57,7 @@ impl Track<'_> {
             return;
         }
         if let Some(hd) = &mut self.hd {
-            hd.mark([x, y], table);
+            hd.mark([x, y], stain, when);
         }
         for offset in [0, 1, self.width, self.width + 1] {
             if let Some(pixel) = usize::try_from(at.wrapping_add(offset))
@@ -106,9 +118,10 @@ pub(super) fn roll(
     if car.bloody > 0 && bloody {
         car.bloody -= 1;
         let (steps, step) = steps(car);
-        for _ in 0..steps.max(0) {
+        for done in 0..steps.max(0) {
+            let when = passed(done, steps);
             for trail in car.trail {
-                track.mark(trail, track.blood);
+                track.mark(trail, Stain::Blood, when);
             }
             car.advance_trail(step);
         }
@@ -135,18 +148,25 @@ pub(super) fn roll(
             }
             // The front wheels leave no marks while the car pulls away.
             let front = speed < 0.0 || engine * 0.85 < speed || keys & ACCELERATE == 0;
-            for _ in 0..steps.max(0) {
+            for done in 0..steps.max(0) {
+                let when = passed(done, steps);
                 if front {
-                    track.mark(car.trail[0], track.skid);
-                    track.mark(car.trail[1], track.skid);
+                    track.mark(car.trail[0], Stain::Skid, when);
+                    track.mark(car.trail[1], Stain::Skid, when);
                 }
-                track.mark(car.trail[2], track.skid);
-                track.mark(car.trail[3], track.skid);
+                track.mark(car.trail[2], Stain::Skid, when);
+                track.mark(car.trail[3], Stain::Skid, when);
                 car.advance_trail(step);
             }
         }
     }
     car.trail = car.wheels;
+}
+
+/// How much of the tick has passed with `done` of its `steps`' marks made and the next one
+/// under the wheel.
+fn passed(done: i32, steps: i32) -> f64 {
+    f64::from(done + 1) / f64::from(steps)
 }
 
 /// The marks' steps this tick, one a pixel of speed, and each wheel's move a step.
@@ -211,8 +231,7 @@ pub(super) fn draw_puffs(
                 _ => 2,
             };
             if let Some(hd) = &mut buffer.hd {
-                let at = hd.pixel((x - 4, y - 4));
-                hd.sprite(Sheet::Smoke, pictures, which, at);
+                hd.on_track(Sheet::Smoke, pictures, which, (x - 4, y - 4));
             }
             let column = x - camera_x + left - 4;
             let row = y - camera_y - 4;

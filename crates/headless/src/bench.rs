@@ -1,16 +1,25 @@
 //! `bench`: how long a race's ticks take, each 14 ms of the game, and turning their frames into
-//! the colours the frontend uploads. The ticks before the race run unmeasured.
+//! the colours the frontend uploads. The ticks before the race run unmeasured. With `hz`, how
+//! long drawing the movement between ticks takes, for a screen refreshed that often.
+//!
+//! [`motion`] is `motion`: how far the track moves from one of the screen's frames to the next,
+//! with that movement and without it.
 
 use std::fmt::Write;
 use std::time::{Duration, Instant};
 
-use deadrally_core::Game;
+use deadrally_core::host::Pacer;
+use deadrally_core::{Game, TICK_NANOS};
 
 use crate::{Press, press_due};
 
-/// Plays `ticks` ticks with `keys` and reports the race's.
-pub fn run(game: &mut Game, ticks: u64, keys: &[Press]) -> String {
-    let (mut in_race, mut colours) = (Vec::new(), Vec::new());
+/// Plays `ticks` ticks with `keys` and reports the race's; its frames those of a screen
+/// refreshed `hz` times a second, if given, with the movement between ticks.
+pub fn run(game: &mut Game, ticks: u64, keys: &[Press], hz: Option<u64>) -> String {
+    if hz.is_some() {
+        game.set_smooth_race(true);
+    }
+    let (mut in_race, mut between, mut colours) = (Vec::new(), Vec::new(), Vec::new());
     let mut load = None;
     let mut size = (0, 0);
     let mut rgba = Vec::new();
@@ -31,12 +40,24 @@ pub fn run(game: &mut Game, ticks: u64, keys: &[Press]) -> String {
             continue;
         }
         in_race.push(tick);
-        let frame = game.frame();
-        size = (frame.width, frame.height);
-        rgba.resize(frame.pixels.len() * 4, 0);
-        let start = Instant::now();
-        frame.write_rgba(&mut rgba);
-        colours.push(start.elapsed());
+        let mut to_colours = |game: &Game| {
+            let frame = game.frame();
+            size = (frame.width, frame.height);
+            rgba.resize(frame.pixels.len() * 4, 0);
+            let start = Instant::now();
+            frame.write_rgba(&mut rgba);
+            colours.push(start.elapsed());
+        };
+        let Some(hz) = hz else {
+            to_colours(game);
+            continue;
+        };
+        for fraction in fractions(done, hz) {
+            let start = Instant::now();
+            game.draw_between(fraction);
+            between.push(start.elapsed());
+            to_colours(game);
+        }
     }
     let Some(load) = load else {
         return "no race in these ticks\n".to_owned();
@@ -48,7 +69,12 @@ pub fn run(game: &mut Game, ticks: u64, keys: &[Press]) -> String {
         size.1,
         millis(load)
     );
-    for (name, times) in [("tick", &mut in_race), ("to colours", &mut colours)] {
+    let rows = [
+        ("tick", &mut in_race),
+        ("between ticks", &mut between),
+        ("to colours", &mut colours),
+    ];
+    for (name, times) in rows.into_iter().filter(|(_, times)| !times.is_empty()) {
         let [p50, p95, p99, most] = percentiles(times).map(millis);
         let _ = writeln!(
             report,
@@ -59,6 +85,86 @@ pub fn run(game: &mut Game, ticks: u64, keys: &[Press]) -> String {
         let _ = writeln!(report, "peak memory: {peak}");
     }
     report
+}
+
+/// Where in tick `tick` the frames of a screen refreshed `hz` times a second fall, as fractions
+/// of it.
+fn fractions(tick: u64, hz: u64) -> impl Iterator<Item = f64> {
+    let frame = move |k: u64| k * 1_000_000_000 / hz;
+    let start = tick * TICK_NANOS;
+    let first = (start * hz).div_ceil(1_000_000_000);
+    (first..)
+        .map(frame)
+        .skip_while(move |&at| at < start)
+        .take_while(move |&at| at < start + TICK_NANOS)
+        .map(move |at| (at - start) as f64 / TICK_NANOS as f64)
+}
+
+/// Plays `ticks` ticks with `keys` and reports, from tick `from`, how far the HD race's track
+/// moves in its picture from each frame of a screen refreshed `hz` times a second to the next,
+/// in the picture's pixels: with each frame the last tick, and with the movement between ticks.
+/// Paced as the frontend is.
+pub fn motion(game: &mut Game, (from, ticks): (u64, u64), keys: &[Press], hz: u64) -> String {
+    game.set_smooth_race(true);
+    let mut pacer = Pacer::new();
+    let (mut done, mut frames, mut last_nanos) = (0, 0u64, 0);
+    let mut last = None;
+    let mut steps = [Vec::new(), Vec::new()];
+    let mut report = String::from("frame tick fraction ticks between\n");
+    while done < ticks {
+        frames += 1;
+        let now = frames * 1_000_000_000 / hz;
+        for _ in 0..pacer.advance(now - last_nanos) {
+            press_due(game, keys, done);
+            game.tick();
+            done += 1;
+        }
+        last_nanos = now;
+        if done < from {
+            continue;
+        }
+        let views = [0.0, pacer.fraction()].map(|fraction| {
+            game.draw_between(fraction);
+            game.hd_race_view()
+        });
+        let [Some(ticked), Some(between)] = views else {
+            last = None;
+            continue;
+        };
+        if let Some(last) = last.replace([ticked, between]) {
+            let moved = [(ticked, last[0]), (between, last[1])].map(|(to, from)| {
+                let (x, y) = (f64::from(to.0 - from.0), f64::from(to.1 - from.1));
+                (x * x + y * y).sqrt()
+            });
+            let _ = writeln!(
+                report,
+                "{frames} {done} {:.3} {:.1} {:.1}",
+                pacer.fraction(),
+                moved[0],
+                moved[1]
+            );
+            steps[0].push(moved[0]);
+            steps[1].push(moved[1]);
+        }
+    }
+    for (name, steps) in [("ticks", &steps[0]), ("between", &steps[1])] {
+        let _ = writeln!(report, "{name}: {}", spread(steps));
+    }
+    report
+}
+
+/// The mean of `steps`, how far they are spread round it, and the least and the most.
+fn spread(steps: &[f64]) -> String {
+    let count = steps.len().max(1) as f64;
+    let mean = steps.iter().sum::<f64>() / count;
+    let off = steps.iter().map(|step| (step - mean) * (step - mean));
+    let deviation = (off.sum::<f64>() / count).sqrt();
+    let least = steps.iter().copied().fold(f64::INFINITY, f64::min);
+    let most = steps.iter().copied().fold(0.0, f64::max);
+    format!(
+        "{} steps, mean {mean:.2} pixels, standard deviation {deviation:.2}, least {least:.1}, most {most:.1}",
+        steps.len()
+    )
 }
 
 /// The most memory the run has had, as Linux tells it; no other system does this way.
@@ -89,6 +195,22 @@ fn percentiles(times: &mut [Duration]) -> [Duration; 4] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A screen's frames fall into the ticks evenly and each into one: one left out or counted
+    /// twice would show as a jerk the game does not have.
+    #[test]
+    fn every_frame_of_the_screen_falls_into_one_tick() {
+        for hz in [60, 144] {
+            let frames: Vec<f64> = (0..1000)
+                .flat_map(|tick| fractions(tick, hz).map(move |part| tick as f64 + part))
+                .collect();
+            assert_eq!(frames.len() as u64, 14 * hz);
+            let step = 1e9 / hz as f64 / TICK_NANOS as f64;
+            for pair in frames.windows(2) {
+                assert!((pair[1] - pair[0] - step).abs() < 1e-6, "{pair:?}");
+            }
+        }
+    }
 
     /// A slow tick now and then is what a player sees as a jerk: the ranks must not round it
     /// away.
