@@ -6,6 +6,21 @@ Original Death Rally reincarnation for modern systems: a clean, native, 64-bit r
 
 DeadRally contains no game data. You need your own copy of the game: *Death Rally (Classic)* on Steam (free) or Remedy's 2009 freeware release for Windows. DeadRally reads its files and never changes them.
 
+## What this fork adds
+
+This is a fork of [victortrnka/DeadRally](https://github.com/victortrnka/DeadRally), which did the hard part: the whole game. This fork adds a modern picture to the races. Everything is off unless you switch it on, and the race itself stays the same: the same driving, opponents, damage and money.
+
+![The same race four times: the original look, widescreen, HD, and HD with new car pictures](https://github.com/user-attachments/assets/8c23eb9f-a7ba-41c8-ac62-9f4195ac5aa0)
+
+- **[Widescreen races](#widescreen-races)** (`-wide`): more of the track, no bars at the sides.
+- **[HD races](#hd-races)** (`-hd`): drawn at 4 times the size, with sharp buildings.
+- **Smooth motion** in HD races: even scrolling on any screen, with less work for the computer.
+- **[Your own car pictures](#your-own-car-pictures)**: HD cars from a folder on your computer.
+
+These are not in the releases yet: [build this fork from source](#building-from-source) to try them.
+
+*The tracks and the status bar in the pictures are Remedy's original art, shown from a player's own copy of the game.*
+
 ## Playing
 
 1. **Get the game's files.**
@@ -67,6 +82,12 @@ With `-hd` (or `hd = true` in `config.toml`) a race is drawn at 4 times the orig
 #### Your own car pictures
 
 With `-hd`, DeadRally looks for car pictures in a folder `hd` beside `config.toml` and shows them in place of the original's enlarged ones. It comes with none. A car without a file keeps the original's pictures.
+
+![The original car pictures enlarged, beside new ones](https://github.com/user-attachments/assets/c2b9be35-0813-4336-9e8f-7100dd14ad77)
+
+The new cars in these pictures are 3D models made for this fork and rendered in every direction. They are not included:
+
+![The seven new cars: Vagabond, Dervish, Sentinel, Shrieker, Wraith, Deliverator and the Adversary's](docs/images/hd-cars.png)
 
 - **Names:** `KUPLA.png`, `PICKUP.png`, `SEDAN.png`, `CAMARO.png`, `PORCHE.png` and `LOTUS.png`, each also with `-S` for the car with spikes (`KUPLA-S.png`), and `SPECIAL.png` for the Adversary's car. Capitals count on Linux.
 - **Format:** PNG, 8-bit indexed, 2560x960 pixels: 96 pictures of 160x160 in rows of 16. The first has the car's nose up, and each next one is turned 3.75 degrees further to the left.
