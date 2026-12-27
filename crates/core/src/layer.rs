@@ -105,8 +105,12 @@ impl Layer {
             return;
         };
         let end = line.iter().rposition(is_shadow).unwrap_or(first) + 1;
+        // Beside the shadow a car only covers what is there, which is quick.
+        self.cover_by(y, left, &line[..first]);
+        self.cover_by(y, left + end, &line[end..]);
         let row = y * self.width + left;
-        for (pixel, &new) in self.pixels[row..].iter_mut().zip(line) {
+        let pixels = &mut self.pixels[row + first..row + end];
+        for (pixel, &new) in pixels.iter_mut().zip(&line[first..end]) {
             let [colour, light, hides] = *pixel;
             *pixel = if new == shadow {
                 [colour, light, hides.max(by)]
@@ -345,7 +349,7 @@ mod tests {
         layer.pixels[1..].copy_from_slice(&[[0, 0, 51], [7, 153, 0], [7, 255, 127], [9, 255, 255]]);
         layer.used[0][0] = 0..5;
         let mut rgba = [200, 100, 252, 255].repeat(5);
-        layer.lay_over(rgba.as_chunks_mut::<4>().0, &colours, true);
+        layer.lay_over(0, rgba.as_chunks_mut::<4>().0, &colours, true);
         assert_eq!(
             rgba.as_chunks::<4>().0,
             [
@@ -358,13 +362,13 @@ mod tests {
         );
         // The race fades to black, and its lights with it.
         let mut rgba = [0, 0, 0, 255].repeat(5);
-        layer.lay_over(rgba.as_chunks_mut::<4>().0, &[[0, 0, 0, 255]; 256], true);
+        layer.lay_over(0, rgba.as_chunks_mut::<4>().0, &[[0, 0, 0, 255]; 256], true);
         assert_eq!(rgba, [0, 0, 0, 255].repeat(5));
         let every: Vec<u8> = (0..=255).flat_map(|c| [c, c, c, 255]).collect();
         let mut layer = Layer::new(256, 1);
         layer.used[0][0] = 0..256;
         let mut rgba = every.clone();
-        layer.lay_over(rgba.as_chunks_mut::<4>().0, &colours, true);
+        layer.lay_over(0, rgba.as_chunks_mut::<4>().0, &colours, true);
         assert_eq!(rgba, every);
     }
 

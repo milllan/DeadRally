@@ -33,22 +33,18 @@ impl Frame<'_> {
         let lut = colours(self.palette);
         let out = out.as_chunks_mut::<4>().0;
         let ahead = self.layer.and_then(|layer| layer.ahead(self.palette));
-        if let Some((left, ahead)) = ahead {
-            let width = self.width as usize;
-            let rows = out.chunks_mut(width).zip(self.pixels.chunks(width));
-            for ((rgba, pixels), ahead) in rows.zip(ahead.chunks(left)) {
-                rgba[..left].copy_from_slice(ahead);
-                for (rgba, &index) in rgba[left..].iter_mut().zip(&pixels[left..]) {
-                    *rgba = lut[usize::from(index)];
-                }
-            }
-        } else {
-            for (rgba, &index) in out.iter_mut().zip(self.pixels) {
+        let (left, ahead) = ahead.unwrap_or((0, &[]));
+        let width = (self.width as usize).max(1);
+        let rows = out.chunks_mut(width).zip(self.pixels.chunks(width));
+        for (y, (rgba, pixels)) in rows.enumerate() {
+            rgba[..left].copy_from_slice(&ahead[y * left..][..left]);
+            for (rgba, &index) in rgba[left..].iter_mut().zip(&pixels[left..]) {
                 *rgba = lut[usize::from(index)];
             }
-        }
-        if let Some(layer) = self.layer {
-            layer.lay_over(out, &lut, ahead.is_none());
+            if let Some(layer) = self.layer {
+                // Row by row, while the processor still has the row at hand.
+                layer.lay_over(y, rgba, &lut, left == 0);
+            }
         }
     }
 }

@@ -84,15 +84,18 @@ impl Ahead {
 }
 
 impl Layer {
-    /// Lays it over `rgba`, a picture of its size in 8-bit red, green, blue and alpha, whose
-    /// palette is `colours`; only the rows' right parts without `left`.
-    pub(crate) fn lay_over(&self, rgba: &mut [[u8; 4]], colours: &[[u8; 4]; 256], left: bool) {
-        let rows = rgba.chunks_mut(self.width.max(1));
-        for (y, row) in rows.enumerate() {
-            for used in self.used[y].iter().skip(usize::from(!left)) {
-                let from = &self.pixels[y * self.width..][used.clone()];
-                lay_row(&mut row[used.clone()], from, colours);
-            }
+    /// Lays its row `y` over `rgba`, a picture's in 8-bit red, green, blue and alpha, whose
+    /// palette is `colours`; only the right part without `left`.
+    pub(crate) fn lay_over(
+        &self,
+        y: usize,
+        rgba: &mut [[u8; 4]],
+        colours: &[[u8; 4]; 256],
+        left: bool,
+    ) {
+        for used in self.used[y].iter().skip(usize::from(!left)) {
+            let from = &self.pixels[y * self.width..][used.clone()];
+            lay_row(&mut rgba[used.clone()], from, colours);
         }
     }
 
