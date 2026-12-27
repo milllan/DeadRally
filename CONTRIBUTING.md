@@ -51,7 +51,7 @@ cargo fmt --all
 cargo clippy --workspace --all-targets -- -D warnings
 ```
 
-In the game: `-window` starts windowed, `-smooth` and `-nogl` work as the original's, `-wide` widens the races and `-hd` draws them at 4 times the size (see the README), `-testscene` shows the M0 test scene instead (no game data needed), `--data <dir>` names the data directory; Alt+Enter toggles fullscreen, F12 toggles smoothing.
+In the game: `-window` starts windowed, `-smooth` and `-nogl` work as the original's, `-wide` widens the races and `-hd` draws them at 4 times the size, with the movement between ticks unless `-nosmoothmotion` is given (see the README), `-testscene` shows the M0 test scene instead (no game data needed), `--data <dir>` names the data directory; Alt+Enter toggles fullscreen, F12 toggles smoothing.
 
 ## Looking at the pictures
 
@@ -136,7 +136,8 @@ xattr -d com.apple.quarantine deadrally     # macOS only
 | `cargo run --release -p deadrally-headless -- dump-assets` | every catalogued image as PNG under `dumps/` (ignored) |
 | `scripts/reference-run.sh scripts/reference/startup.scenario captures/startup` | screenshots of the original under Wine on a virtual display |
 | `target/release/deadrally-headless find captures/startup/*.png` | the ticks of our startup sequence that match each screenshot exactly; `--key-at TICK:KEY` presses keys, `--ticks N` runs on into the menus; `--smooth` smooths our picture as the original's `-smooth` (`reference-run.sh --smooth`); `render --deadrally` plays as DeadRally rather than as the Windows version, for DeadRally's own screens; `render --wide 1920x1080` shows the picture as DeadRally's `-wide` shows it on a screen of that size; `--hd` as its `-hd` does, and `--hd-pictures DIR` with the car pictures in DIR (see the README) |
-| `target/release/deadrally-headless bench --ticks 5000 --save 0:FILE --key-at ...` | how long the ticks of the race in that run take (p50, p95, p99), its load and, on Linux, the peak memory; `--wide WIDTHxHEIGHT`, `--hd` and `--hd-pictures DIR` as for `render` |
+| `target/release/deadrally-headless bench --ticks 5000 --save 0:FILE --key-at ...` | how long the ticks of the race in that run take (p50, p95, p99), its load and, on Linux, the peak memory; `--wide WIDTHxHEIGHT`, `--hd` and `--hd-pictures DIR` as for `render`; `--hz N` with `--hd` draws the movement between ticks for a screen of N Hz |
+| `target/release/deadrally-headless motion --tick FROM --ticks N --save 0:FILE --key-at ...` | how far an HD race's track moves from each frame of a 60 Hz screen (`--hz N` for another) to the next, without and with the movement between ticks: mean, spread, least and most |
 | `target/release/deadrally-headless render-audio --startup --seconds 100 --out captures/startup.wav` | the startup's sound as the game plays it, the intro and then the menu music; also `--music NAME`, `--effect BANK --number K` |
 | `scripts/reference-run.sh --sound scripts/reference/startup-sound.scenario captures/startup-sound` | the original's sound, recorded from a null sink (nothing reaches the speakers); `--cfg FILE` starts it with another `dr.cfg` |
 | `target/release/deadrally-headless compare-audio captures/startup-sound/sound.wav captures/startup-sound/ours.wav --min-overlap 115` | does our render sound like the recording; PASS or FAIL against spec M1b §5 |

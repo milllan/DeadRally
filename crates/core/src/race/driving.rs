@@ -304,6 +304,11 @@ pub(super) struct Car {
     pub(super) handling: Handling,
 }
 
+/// The direction (0 to 95) a car turned `angle` degrees shows, one for each 3.75.
+pub(super) fn direction_of(angle: f64) -> i32 {
+    ftol(angle * 0.266_666_666_666_666_66)
+}
+
 impl Car {
     /// A car on the grid at (`x`, `y`) facing `rotation` (in 3.75 degree steps).
     pub(super) fn new(
@@ -361,6 +366,11 @@ impl Car {
         }
     }
 
+    /// Its place on the grid, which its sprites' place among all the cars' tells.
+    pub(super) fn slot(&self) -> usize {
+        self.sprite / (FRAME * FRAMES)
+    }
+
     /// The whole pixels to `other` as the sounds measure them: each axis and the root
     /// truncated.
     pub(super) fn distance(&self, other: &Car) -> i32 {
@@ -400,7 +410,7 @@ impl Car {
         let front_y = cos(self.radians(180.0)) * 18.333_326 + f(self.step[1]);
         let front = ground.under(f(self.corners[6][0]) + x, front_y + y);
         let ground_at = [near[0], near[1], near[2], near[3], near[4], near[5]];
-        self.direction = ftol(f(self.angle) * 0.266_666_666_666_666_66);
+        self.direction = direction_of(f(self.angle));
         self.sprite = (slot as i32)
             .wrapping_mul(FRAMES as i32)
             .wrapping_add(self.direction)

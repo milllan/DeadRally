@@ -232,8 +232,8 @@ impl Mines {
                 && mine.state != CRATER as i32
             {
                 let which = usize::try_from(mine.state).unwrap_or(0);
-                let at = hd.pixel((mine.x - 8, mine.y - 8));
-                hd.sprite(Sheet::Blast, &self.blast, which, at);
+                let at = (mine.x - 8, mine.y - 8);
+                hd.on_track(Sheet::Blast, &self.blast, which, at);
             }
             let shown = layout.shows(column, row, BLAST as i32);
             if shown && mine.state != CRATER as i32 {

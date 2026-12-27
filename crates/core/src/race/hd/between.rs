@@ -1,0 +1,361 @@
+//! The HD picture painted for a moment: at a tick, or, with the movement between ticks on
+//! (DeadRally's, [`Hd::draw_between`]), `fraction` of the way from the last tick to the next.
+//! What moves is put between its places at the two ticks and rounded to the picture's pixels
+//! only then, the camera and all it moves for the same moment, so nothing shakes against the
+//! track. What comes, goes or changes its picture is the nearer tick's.
+//!
+//! The race draws each frame a tick before it shows it (`race/mod.rs`), as the original does, so
+//! the next tick's is there while the last one's is on the screen: nothing is guessed ahead, and
+//! the picture gets to each tick a tick sooner than without.
+
+use std::rc::Rc;
+
+use super::super::cars::FRAMES;
+use super::super::intro::HUD;
+use super::super::marks::Stain;
+use super::moment::{At, Between, Moment, Paint, Piece};
+use super::{Arm, HEIGHT, Hd, SCALE, Sheet, Still, TIMES, Waves, paint, quarters};
+
+/// A tire's mark, two of the original's pixels each way, turned through `table`; `at` its top
+/// left in `to`, rows of `stride`, and what falls outside is left out.
+fn stain(to: &mut [u8], stride: usize, (x, y): (i32, i32), table: &[u8; 256]) {
+    const SIDE: i32 = 2 * TIMES;
+    let from = |at: i32| usize::try_from(at).unwrap_or(0);
+    let columns = from(x).min(stride)..from(x + SIDE).min(stride);
+    let rows = to.chunks_mut(stride).skip(from(y));
+    for row in rows.take(from(y + SIDE) - from(y)) {
+        for pixel in &mut row[columns.clone()] {
+            *pixel = table[usize::from(*pixel)];
+        }
+    }
+}
+
+impl Still {
+    fn stain(&self, stain: Stain) -> &[u8; 256] {
+        match stain {
+            Stain::Skid => &self.skid,
+            Stain::Blood => &self.blood,
+        }
+    }
+}
+
+impl Hd {
+    /// What a tick has painted into the track, `what`, into a picture of it: `to`, rows of
+    /// `stride`, whose top left is at `corner` of the track.
+    fn put(
+        (sheets, still): (&[Vec<Vec<u8>>], &Still),
+        what: &Paint,
+        (to, stride): (&mut [u8], usize),
+        corner: (i32, i32),
+    ) {
+        let from_corner = |(x, y): (i32, i32)| (x - corner.0, y - corner.1);
+        match *what {
+            Paint::Mark {
+                at, stain: kind, ..
+            } => {
+                stain(to, stride, from_corner(at), still.stain(kind));
+            }
+            Paint::Picture { sheet, which, at } => {
+                let picture = (
+                    sheets[sheet.index()][which].as_slice(),
+                    sheet.size().0 * SCALE,
+                );
+                paint(to, stride, picture, from_corner(at), sheet.clear());
+            }
+        }
+    }
+
+    /// What the next tick has painted into the track, into the track for good.
+    pub(super) fn keep_painted(&mut self) {
+        let still = Rc::clone(&self.still);
+        for what in self.painted.drain(..) {
+            let to = (self.ground.as_mut_slice(), self.ground_width);
+            Hd::put((&self.sheets, &still), &what, to, (0, 0));
+        }
+    }
+
+    /// The tick's frame shown, the next to be drawn from here; wavering when `waves` pull it
+    /// ([`Waves`]). With the movement between ticks on, it is painted when it is asked for.
+    pub(in crate::race) fn show(&mut self, waves: Option<Waves>) {
+        self.keep_painted();
+        self.last.clone_from(&self.next);
+        self.waves = waves;
+        self.moving = true;
+        if !self.smooth {
+            self.show_between(0.0);
+        }
+    }
+
+    /// The race's picture `fraction` of the way to the next tick, if the movement between them
+    /// shows and the race does: the pause, the help and the race's ends stand as they are.
+    pub(in crate::race) fn draw_between(&mut self, fraction: f64) {
+        if self.smooth && self.moving {
+            self.show_between(fraction);
+        }
+    }
+
+    pub(super) fn show_between(&mut self, fraction: f64) {
+        self.paint_between(fraction.clamp(0.0, 1.0));
+        self.as_painted = true;
+        if let Some(waves) = self.waves.take() {
+            self.waver(&waves);
+            self.waves = Some(waves);
+        }
+    }
+
+    /// The frame the race drew last shown, for the screens made of it: the race stands.
+    pub(in crate::race) fn stop(&mut self) {
+        self.show_between(1.0);
+        self.moving = false;
+    }
+
+    fn paint_between(&mut self, fraction: f64) {
+        let last = std::mem::take(&mut self.last);
+        let next = std::mem::take(&mut self.next);
+        self.paint_moment(&Between::new(&last, &next, fraction), fraction);
+        (self.last, self.next) = (last, next);
+    }
+
+    fn paint_moment(&mut self, between: &Between, fraction: f64) {
+        let Moment { view, pieces, .. } = between.shown;
+        let Some(player) = between.cars.get(view.player) else {
+            // Nothing drawn yet.
+            return;
+        };
+        let (lead, left) = between.view();
+        self.look(player.quarters(), lead, left);
+        self.track();
+        let still = Rc::clone(&self.still);
+        let corner = (self.camera.0 - self.left, self.camera.1);
+        for what in self.painted.iter().filter(|what| what.when() <= fraction) {
+            let to = (self.picture.as_mut_slice(), self.width);
+            Hd::put((&self.sheets, &still), what, to, corner);
+        }
+        for piece in pieces {
+            self.piece(piece, between, &still);
+        }
+    }
+
+    fn piece(&mut self, piece: &Piece, between: &Between, still: &Still) {
+        match piece {
+            Piece::Picture { sheet, which, at } => {
+                let place = self.top_left(*sheet, *at, between);
+                self.sprite(*sheet, *which, place);
+            }
+            Piece::Car(slot) => {
+                let which = slot * FRAMES + between.cars[*slot].picture();
+                let place = self.top_left(Sheet::Cars, At::Car(*slot, Arm::MIDDLE), between);
+                self.sprite(Sheet::Cars, which, place);
+            }
+            Piece::Light(slot, far) => {
+                let car = &between.cars[*slot];
+                let far = far.map(|arm| arm.end(car.angle));
+                self.light(self.in_picture(car.quarters()), far, &still.lit);
+            }
+            Piece::Shadows => {
+                for corners in &still.shadows.triangles {
+                    self.shadow(
+                        corners.map(|corner| still.shadows.points[corner]),
+                        &still.shade,
+                    );
+                }
+            }
+            Piece::Scene(order, pictures) => self.scene(still, order, *pictures),
+            Piece::StatusBar(pixels) => {
+                let enlarged = self.status_bar.enlarged(&self.enlarger, pixels);
+                let at = (self.left - HUD as i32 * TIMES, 0);
+                let board = (enlarged, HUD * SCALE);
+                paint(&mut self.picture, self.width, board, at, false);
+            }
+            Piece::SmallBoard(pixels) => {
+                let enlarged = self.small_board.enlarged(&self.enlarger, pixels);
+                let board = (enlarged, HUD * SCALE);
+                paint(&mut self.picture, self.width, board, (0, 0), true);
+            }
+        }
+    }
+
+    /// Where a picture of `sheet` that is `at` goes: its top left in the picture.
+    fn top_left(&self, sheet: Sheet, at: At, between: &Between) -> (i32, i32) {
+        match at {
+            At::Track(at) => self.in_picture(at),
+            At::Car(slot, arm) => {
+                let car = &between.cars[slot];
+                let (x, y) = self.in_picture(car.quarters());
+                let off = arm.end(car.angle);
+                let half = (sheet.size().0 * SCALE / 2) as i32;
+                (x + quarters(off.0) - half, y + quarters(off.1) - half)
+            }
+            At::Beside(slot, (x, y)) => {
+                let (dx, dy) = between.moved(slot);
+                self.in_picture((x + dx, y + dy))
+            }
+            At::Corner(slide) => {
+                let width = (sheet.size().0 * SCALE) as i32;
+                let slide = between.slide(sheet, slide);
+                (self.width as i32 - width + slide, 0)
+            }
+        }
+    }
+
+    /// The camera over a car at `car`, in quarters of the original's pixels, with this lead
+    /// ahead of it, for a view from the picture's column `left`: as the original's
+    /// (`recalculateCircuitImageOffset` 0x40D560), but nothing is rounded before the end.
+    fn look(&mut self, car: (i32, i32), lead: [f64; 2], left: i32) {
+        let across = self.width as i32 - left;
+        let down = HEIGHT as i32;
+        let size = (
+            self.ground_width as i32,
+            (self.ground.len() / self.ground_width) as i32,
+        );
+        let corner = |car: i32, lead: f64, shown: i32, size: i32| {
+            (car - (shown >> 1) + quarters(lead)).clamp(0, (size - shown).max(0))
+        };
+        self.left = left;
+        self.camera = (
+            corner(car.0, lead[0], across, size.0),
+            corner(car.1, lead[1], down, size.1),
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use deadrally_gamedata::image::Palette;
+
+    use super::super::tests::{car, find, frame, smooth_or_not};
+    use super::*;
+
+    /// A race of a few ticks, everything in it moving or coming and going, on two pictures:
+    /// one that shows the ticks, and one that shows the movement between them too.
+    fn race(mut each: impl FnMut(usize, &mut Hd, &mut Hd)) {
+        let (mut ticks, mut smooth) = (smooth_or_not(384, false), smooth_or_not(384, true));
+        for tick in 0..12u8 {
+            let step = f32::from(tick);
+            for hd in [&mut ticks, &mut smooth] {
+                if tick > 0 {
+                    hd.show(None);
+                }
+                hd.mark([190.0 + step, 160.0], Stain::Skid, 0.4);
+                hd.mark([190.5 + step, 160.0], Stain::Skid, 1.0);
+                let car = car(
+                    (200.3 + 3.1 * step, 150.6 + 1.7 * step),
+                    (350.0 + 2.5 * step) % 360.0,
+                );
+                frame(hd, car, |hd| {
+                    let arm = Arm {
+                        degrees: 180.0,
+                        across: -20.0,
+                        down: -17.0,
+                    };
+                    hd.headlight(
+                        0,
+                        [
+                            arm,
+                            Arm {
+                                degrees: 190.0,
+                                ..arm
+                            },
+                        ],
+                    );
+                    hd.picture(Sheet::Fire, &[8; 256], 0, At::Car(0, arm));
+                    if tick % 3 == 1 {
+                        hd.on_track(Sheet::Smoke, &[7; 64], 0, (210, 140));
+                    }
+                    let slide = At::Corner(i32::from(20 - tick));
+                    hd.picture(Sheet::Lights, &[11; 80 * 60], 0, slide);
+                });
+            }
+            each(usize::from(tick), &mut ticks, &mut smooth);
+        }
+    }
+
+    /// The picture at a tick is the one without the movement, to the bit, however the ones
+    /// before it were asked for; and the way to the next tick ends on that tick's. Anything else
+    /// would jump once a tick, or show a race the player does not have.
+    #[test]
+    fn the_movement_starts_and_ends_on_the_ticks_own_pictures() {
+        let mut ended: Option<Vec<u8>> = None;
+        race(|tick, ticks, smooth| {
+            if tick == 0 {
+                return;
+            }
+            let shown = ticks.shown().2;
+            if let Some(ended) = &ended {
+                assert!(ended == shown, "the way to tick {tick}");
+            }
+            // Backwards too: a picture must not depend on the one before it.
+            for fraction in [0.7, 0.3, 0.999, 0.0] {
+                smooth.draw_between(fraction);
+            }
+            assert!(smooth.shown().2 == shown, "tick {tick}");
+            smooth.draw_between(0.5);
+            assert!(smooth.shown().2 != shown, "tick {tick}");
+            smooth.draw_between(1.0);
+            ended = Some(smooth.shown().2.to_vec());
+        });
+    }
+
+    /// Without the movement, asking for it changes nothing.
+    #[test]
+    fn a_race_without_the_movement_shows_the_ticks() {
+        race(|_, ticks, _| {
+            let shown = ticks.shown().2.to_vec();
+            ticks.draw_between(0.6);
+            assert!(ticks.shown().2 == shown);
+        });
+    }
+
+    /// The marks come as the wheels get there: all at once, they would run ahead of the car's
+    /// front wheels and pull back under them at each tick.
+    #[test]
+    fn a_skid_mark_grows_with_the_tick() {
+        let mut hd = smooth_or_not(320, true);
+        hd.ground.fill(1);
+        for x in [190.0, 200.0] {
+            frame(&mut hd, car((x, 150.0), 0.0), |_| {});
+            hd.show(None);
+            for (at, when) in [(0.0, 0.25), (4.0, 0.5), (8.0, 1.0)] {
+                hd.mark([x + at, 170.0], Stain::Skid, when);
+            }
+        }
+        frame(&mut hd, car((210.0, 150.0), 0.0), |_| {});
+        let marked = |hd: &Hd| hd.shown().2.iter().filter(|&&pixel| pixel == 5).count() / 64;
+        // Three from the tick before.
+        for (fraction, marks) in [(0.0, 3), (0.3, 4), (0.6, 5), (0.99, 5), (1.0, 6)] {
+            hd.draw_between(fraction);
+            assert_eq!(marked(&hd), marks, "{fraction}");
+        }
+    }
+
+    /// The pause, the help and the race's ends stand on the frame they came over: a race still
+    /// moving behind the box would twitch between two ticks for as long as the game is paused.
+    #[test]
+    fn nothing_moves_once_the_race_stands() {
+        let mut hd = smooth_or_not(320, true);
+        hd.ground.fill(1);
+        // A stone, which tells where the view is.
+        hd.ground[140 * SCALE * 1600 + 220 * SCALE] = 2;
+        for x in [190.0, 200.0] {
+            hd.show(None);
+            frame(&mut hd, car((x, 150.0), 0.0), |_| {});
+        }
+        hd.stop();
+        let stands = hd.shown().2.to_vec();
+        assert_eq!((find(&hd, 9), find(&hd, 2)), ((768, 400), (848, 360)));
+        for fraction in [0.0, 0.5] {
+            hd.draw_between(fraction);
+            assert!(hd.shown().2 == stands);
+        }
+        // The help opens over the last tick, before the next is drawn.
+        hd.show(None);
+        hd.draw_between(0.4);
+        hd.open_help();
+        hd.draw_between(0.4);
+        assert!(hd.shown().2 == stands);
+        hd.show_page(&[5; 320 * 200], &Palette::BLACK);
+        hd.draw_between(0.4);
+        let page = hd.shown().2;
+        assert!(page.iter().all(|&pixel| pixel == 5), "the page stays");
+    }
+}

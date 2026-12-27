@@ -6,7 +6,8 @@
 //! image as a PNG. `render`, `compare` and `find` check the startup sequence and the menus
 //! against screenshots of the original (scripts/reference-run.sh). `render-audio` writes what
 //! the game plays as a WAV, and `compare-audio` checks it against a recording of the original
-//! (spec M1b sections 4.4 and 5). `bench` measures how long a race's ticks take.
+//! (spec M1b sections 4.4 and 5). `bench` measures how long a race's ticks take, and `motion` how
+//! evenly an HD race's track moves on a screen.
 
 mod audio_compare;
 mod bench;
@@ -40,7 +41,8 @@ const USAGE: &str = "usage:
   deadrally-headless dump-assets [--data PATH] [--out DIR]
   deadrally-headless render [--data PATH] --tick T [--key-at T[:KEY[+N]]]... [--smooth] [--cfg DR.CFG] [--deadrally] [--wide WIDTHxHEIGHT] [--hd [--hd-pictures DIR]] --out FILE.png
   deadrally-headless trace [--data PATH] --tick T [--key-at T[:KEY[+N]]]... [--menus] [--cfg DR.CFG] [--wide WIDTHxHEIGHT] [--hd [--hd-pictures DIR]]
-  deadrally-headless bench [--data PATH] --ticks N [--key-at T[:KEY[+N]]]... [--save SLOT:FILE]... [--cfg DR.CFG] [--wide WIDTHxHEIGHT] [--hd [--hd-pictures DIR]]
+  deadrally-headless bench [--data PATH] --ticks N [--key-at T[:KEY[+N]]]... [--save SLOT:FILE]... [--cfg DR.CFG] [--wide WIDTHxHEIGHT] [--hd [--hd-pictures DIR] [--hz N]]
+  deadrally-headless motion [--data PATH] [--tick FROM] --ticks N [--hz N] [--key-at T[:KEY[+N]]]... [--save SLOT:FILE]... [--cfg DR.CFG] [--wide WIDTHxHEIGHT]
   deadrally-headless compare A.png B.png
   deadrally-headless find [--data PATH] [--key-at T[:KEY[+N]]]... [--sabotage-clock MS] [--no-ai] [--smooth] [--cfg DR.CFG] [--ticks N] SHOT.png...
   deadrally-headless render-audio [--data PATH] --startup [--key-at T[:KEY[+N]]]... [--save SLOT:FILE]... [--no-ai] [--cfg DR.CFG] [--seconds S] --out FILE.wav
@@ -58,6 +60,9 @@ const FIND_TICKS: u64 = 7_000;
 /// `render-audio --startup` renders the whole intro and then this many ticks (2 s) by default:
 /// the menu music starting.
 const STARTUP_AFTER_INTRO_TICKS: u64 = 143;
+
+/// `motion`'s screen is refreshed this many times a second by default.
+const USUAL_HZ: u64 = 60;
 
 /// `render-audio --music` renders this many seconds by default.
 const MUSIC_SECONDS: u64 = 30;
@@ -125,6 +130,9 @@ enum Command {
         still: bool,
         cfg: Option<PathBuf>,
         look: Look,
+        hz: Option<u64>,
+        /// `motion` from this tick instead of the times.
+        motion: Option<u64>,
     },
     Find {
         data: Option<PathBuf>,
@@ -235,6 +243,8 @@ fn main() -> ExitCode {
             still,
             cfg,
             look,
+            hz,
+            motion,
         } => locate_data(data.as_deref())
             .and_then(|located| {
                 started(&located, (seed, &saves, clock, still), cfg.as_deref(), true)
@@ -246,7 +256,13 @@ fn main() -> ExitCode {
                     let read = start.elapsed().as_secs_f64() * 1000.0;
                     println!("car pictures: read in {read:.1} ms");
                 }
-                print!("{}", bench::run(&mut game, ticks, &keys));
+                let report = match motion {
+                    Some(from) => {
+                        bench::motion(&mut game, (from, ticks), &keys, hz.unwrap_or(USUAL_HZ))
+                    }
+                    None => bench::run(&mut game, ticks, &keys, hz),
+                };
+                print!("{report}");
                 Ok(ExitCode::SUCCESS)
             }),
         Command::Find {
@@ -332,9 +348,10 @@ fn parse(args: &[OsString]) -> Result<Command, String> {
             "--wide",
             "--hd-pictures",
         ],
-        "bench" => &[
+        "bench" | "motion" => &[
             "--data",
             "--ticks",
+            "--hz",
             "--key-at",
             "--seed",
             "--save",
@@ -382,13 +399,14 @@ fn parse(args: &[OsString]) -> Result<Command, String> {
     let mut deadrally = false;
     let mut look = Look::default();
     let mut files = Vec::new();
+    let mut hz = None;
     while let Some(arg) = args.next() {
         let name = arg.to_str().unwrap_or_default();
         if command == "render-audio" && name == "--startup" {
             startup = true;
         } else if matches!(
             command,
-            "render" | "trace" | "bench" | "find" | "render-audio"
+            "render" | "trace" | "bench" | "motion" | "find" | "render-audio"
         ) && name == "--no-ai"
         {
             still = true;
@@ -400,7 +418,7 @@ fn parse(args: &[OsString]) -> Result<Command, String> {
             deadrally = true;
         } else if matches!(command, "render" | "trace" | "bench") && name == "--hd" {
             look.hd = true;
-        } else if options.contains(&name) {
+        } else if options.contains(&name) || (command == "motion" && name == "--tick") {
             let value = args.next().ok_or(format!("{name} needs a value"))?;
             let number = || {
                 value
@@ -416,6 +434,12 @@ fn parse(args: &[OsString]) -> Result<Command, String> {
                 "--hd-pictures" => look.pictures = Some(PathBuf::from(value)),
                 "--ticks" => ticks = Some(number()?),
                 "--tick" => tick = Some(number()?),
+                "--hz" => {
+                    hz = Some(number()?);
+                    if !hz.is_some_and(|hz| (1..=1000).contains(&hz)) {
+                        return Err("--hz: a screen's refresh rate, 1 to 1000".into());
+                    }
+                }
                 "--key-at" => keys.push(press(&value.to_string_lossy())?),
                 "--save" => {
                     let text = value.to_string_lossy();
@@ -454,6 +478,13 @@ fn parse(args: &[OsString]) -> Result<Command, String> {
         } else {
             return Err(format!("unexpected argument: {}", arg.to_string_lossy()));
         }
+    }
+    if command == "motion" {
+        // Only an HD race has any.
+        look.hd = true;
+    }
+    if hz.is_some() && !look.hd {
+        return Err("--hz is for HD races: give --hd too".into());
     }
     if look.pictures.is_some() && !look.hd {
         return Err("--hd-pictures are for HD races: give --hd too".into());
@@ -497,9 +528,9 @@ fn parse(args: &[OsString]) -> Result<Command, String> {
             cfg: cfg.clone(),
             look,
         }),
-        "bench" => Ok(Command::Bench {
+        "bench" | "motion" => Ok(Command::Bench {
             data,
-            ticks: ticks.ok_or("bench needs --ticks N")?,
+            ticks: ticks.ok_or(format!("{command} needs --ticks N"))?,
             keys,
             seed,
             saves,
@@ -507,6 +538,8 @@ fn parse(args: &[OsString]) -> Result<Command, String> {
             still,
             cfg,
             look,
+            hz,
+            motion: (command == "motion").then(|| tick.unwrap_or(0)),
         }),
         "compare" => match <[PathBuf; 2]>::try_from(files) {
             Ok([a, b]) => Ok(Command::Compare { a, b }),
@@ -1282,6 +1315,24 @@ mod tests {
         .unwrap_err();
         assert!(error.contains("unknown key enetr"), "{error}");
         assert!(error.contains("escape"), "{error}");
+    }
+
+    #[test]
+    fn a_screens_rate_is_for_hd_races_only() {
+        // The original's races have no movement between their ticks: measured all the same, they
+        // would report numbers that are no race's.
+        let args = |list: &[&str]| parse(&list.iter().map(OsString::from).collect::<Vec<_>>());
+        assert!(args(&["bench", "--ticks", "5", "--hz", "60"]).is_err());
+        assert!(args(&["bench", "--ticks", "5", "--hz", "0", "--hd"]).is_err());
+        let motion = args(&["motion", "--ticks", "5", "--tick", "3"]).unwrap();
+        assert!(matches!(
+            motion,
+            Command::Bench {
+                look: Look { hd: true, .. },
+                motion: Some(3),
+                ..
+            }
+        ));
     }
 
     #[test]

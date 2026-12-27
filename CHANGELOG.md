@@ -4,6 +4,9 @@
 
 - Widescreen races, off by default: `-wide`, or `wide = true` in `config.toml`, shows as much of the track as the screen's shape has room for, up to 21:9. The race itself stays the same.
 - HD races, off by default: `-hd`, or `hd = true` in `config.toml`, draws a race at 4 times the original's size, with or without `-wide`. The race itself stays the same.
+- Smooth motion in HD races: each frame shows the race at the moment it is presented, between the original's 71 steps a second, so the track scrolls evenly on a 60 Hz screen. The race itself stays the same. `-nosmoothmotion`, or `smooth_motion = false`, turns it off.
+- `-novsync` presents at the screen's refresh rate instead of as often as it can. A picture that has not changed is no longer presented again, with vsync or without.
+- `deadrally-headless motion` measures how evenly an HD race's track moves, and `bench --hz N` what drawing between ticks costs.
 - Your own car pictures in HD races: PNG files in a folder `hd` beside `config.toml` show in place of the original's enlarged ones. `deadrally-headless render`, `trace` and `bench` take them with `--hd-pictures DIR`. DeadRally comes with none.
 - `deadrally-headless render` and `trace` take `--wide WIDTHxHEIGHT` for a widescreen race on a screen of that size, and `--hd` for an HD one.
 - `deadrally-headless bench` measures how long a race's ticks take.

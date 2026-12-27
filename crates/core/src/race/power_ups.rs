@@ -11,7 +11,7 @@ use crate::campaign::Rand;
 
 use super::buffer::{Buffer, HEIGHT};
 use super::driving::Car;
-use super::hd::{Hd, Sheet};
+use super::hd::{At, Hd, Sheet};
 use super::raster::ftol;
 
 /// The places, the ones power-ups come and go at, and a power-up's picture: 16x16, drawn
@@ -364,8 +364,8 @@ impl PowerUps {
     pub(super) fn draw_in_hd(&self, hd: &mut Hd) {
         for spot in self.places.iter().filter(|spot| spot.painted) {
             let which = usize::try_from(spot.kind - 1).unwrap_or(0);
-            let at = hd.pixel((spot.at[0] - 8, spot.at[1] - 8));
-            hd.sprite(Sheet::PowerUps, &self.pictures, which, at);
+            let at = (spot.at[0] - 8, spot.at[1] - 8);
+            hd.on_track(Sheet::PowerUps, &self.pictures, which, at);
         }
     }
 
@@ -400,8 +400,8 @@ impl PowerUps {
                 let glyph = usize::from(c.saturating_sub(32));
                 if let Some(hd) = &mut buffer.hd {
                     // An eighth of a pixel a tick: a step every other tick here.
-                    let (x, y) = hd.pixel((x + 6 * index, y - 10));
-                    hd.sprite(Sheet::Font, font, glyph, (x, y + (spot.shown >> 1)));
+                    let (x, y) = (4 * (x + 6 * index), 4 * (y - 10) + (spot.shown >> 1));
+                    hd.picture(Sheet::Font, font, glyph, At::Track((x, y)));
                 }
                 if shown {
                     let glyph = font.get(36 * glyph..36 * (glyph + 1)).unwrap_or(&[]);

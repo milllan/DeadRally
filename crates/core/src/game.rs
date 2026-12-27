@@ -16,6 +16,8 @@ pub struct Game {
     wide_race: Option<u32>,
     /// Whether they are HD ones (see [`Game::set_hd_race`]).
     hd_race: bool,
+    /// Whether those show the movement between ticks (see [`Game::set_smooth_race`]).
+    smooth_race: bool,
     /// The player's own car pictures, until the menu takes them (see
     /// [`Game::set_car_pictures`]).
     car_pictures: CarPictures,
@@ -52,6 +54,7 @@ impl Game {
             scene: Scene::Startup(Box::new(Startup::new(assets, config, seed))),
             wide_race: None,
             hd_race: false,
+            smooth_race: false,
             car_pictures: CarPictures::default(),
         }
     }
@@ -117,6 +120,27 @@ impl Game {
         }
     }
 
+    /// The HD races that start from now on show the movement between their ticks when `on`: the
+    /// frontend then calls [`Game::draw_between`] before each [`Game::frame`]. Off at the start,
+    /// when a frame shows the last tick, as the original does. Only the picture changes.
+    pub fn set_smooth_race(&mut self, on: bool) {
+        self.smooth_race = on;
+        if let Scene::Menu(menu) = &mut self.scene {
+            menu.smooth_race = on;
+        }
+    }
+
+    /// Draws a race that shows the movement between its ticks as it is `fraction` of a tick
+    /// after the last one, from 0 up to 1 ([`crate::host::Pacer::fraction`]), for
+    /// [`Game::frame`] to give out. At 0 it is the frame the race shows without the movement.
+    /// Anything else on the screen stays as the last tick left it, and nothing but the picture
+    /// changes.
+    pub fn draw_between(&mut self, fraction: f64) {
+        if let Scene::Menu(menu) = &mut self.scene {
+            menu.draw_between(fraction);
+        }
+    }
+
     /// The HD races that start from now on show `pictures` in the place of the original's cars
     /// enlarged, for the sheets it has; none at the start. Only the picture changes: the cars
     /// still meet as the original's pictures do.
@@ -144,6 +168,7 @@ impl Game {
             scene: Scene::Test(Box::new(TestScene::new())),
             wide_race: None,
             hd_race: false,
+            smooth_race: false,
             car_pictures: CarPictures::default(),
         }
     }
@@ -171,6 +196,7 @@ impl Game {
             let mut menu = startup.into_menu();
             menu.wide_race = self.wide_race;
             menu.hd_race = self.hd_race;
+            menu.smooth_race = self.smooth_race;
             menu.car_pictures = std::mem::take(&mut self.car_pictures);
             self.scene = Scene::Menu(Box::new(menu));
         }
@@ -182,6 +208,16 @@ impl Game {
     pub fn race_trace(&self) -> Option<String> {
         match &self.scene {
             Scene::Menu(scene) => scene.race_trace(),
+            _ => None,
+        }
+    }
+
+    /// While an HD race moves, where its frame's view has its top left corner on the track, in the
+    /// frame's pixels, for measuring how evenly the track moves (`deadrally-headless motion`).
+    #[must_use]
+    pub fn hd_race_view(&self) -> Option<(i32, i32)> {
+        match &self.scene {
+            Scene::Menu(scene) => scene.hd_race_view(),
             _ => None,
         }
     }

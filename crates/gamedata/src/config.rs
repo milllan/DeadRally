@@ -20,6 +20,9 @@ pub struct Config {
     pub wide: Option<bool>,
     /// `hd`: DeadRally's HD races (`-hd`).
     pub hd: Option<bool>,
+    /// `smooth_motion`: whether HD races show the movement between ticks (`-nosmoothmotion`
+    /// says no).
+    pub smooth_motion: Option<bool>,
     /// Human-readable notes about keys that were ignored.
     pub warnings: Vec<String>,
 }
@@ -130,7 +133,7 @@ pub fn load_config(path: &Path) -> Result<Option<Config>, ConfigError> {
                     });
                 }
             },
-            key @ ("window" | "smooth" | "nogl" | "vsync" | "wide" | "hd") => {
+            key @ ("window" | "smooth" | "nogl" | "vsync" | "wide" | "hd" | "smooth_motion") => {
                 // A display option is no reason to refuse the file's `data_path`.
                 let Some(on) = value.as_bool() else {
                     config.warnings.push(format!(
@@ -145,6 +148,7 @@ pub fn load_config(path: &Path) -> Result<Option<Config>, ConfigError> {
                     "nogl" => &mut config.nogl,
                     "wide" => &mut config.wide,
                     "hd" => &mut config.hd,
+                    "smooth_motion" => &mut config.smooth_motion,
                     _ => &mut config.vsync,
                 };
                 *slot = Some(on);

@@ -441,6 +441,8 @@ pub(crate) struct Menu {
     pub(crate) wide_race: Option<u32>,
     /// Whether they are HD ones (see [`crate::Game::set_hd_race`]).
     pub(crate) hd_race: bool,
+    /// Whether HD ones show the movement between ticks (see [`crate::Game::set_smooth_race`]).
+    pub(crate) smooth_race: bool,
     /// The player's own car pictures for those (see [`crate::Game::set_car_pictures`]).
     pub(crate) car_pictures: CarPictures,
 }
@@ -528,6 +530,7 @@ impl Menu {
             race: None,
             wide_race: None,
             hd_race: false,
+            smooth_race: false,
             car_pictures: CarPictures::default(),
         }
     }
@@ -546,6 +549,18 @@ impl Menu {
         self.race
             .as_ref()
             .map(|race| race.trace(&self.campaign.rand))
+    }
+
+    /// The HD race's picture for a moment between ticks ([`crate::Game::draw_between`]).
+    pub(crate) fn draw_between(&mut self, fraction: f64) {
+        if let Some(race) = &mut self.race {
+            race.draw_between(fraction);
+        }
+    }
+
+    /// The HD race's view, while one runs ([`crate::Game::hd_race_view`]).
+    pub(crate) fn hd_race_view(&self) -> Option<(i32, i32)> {
+        self.race.as_ref().and_then(crate::race::Race::hd_view)
     }
 
     pub(crate) fn quit_requested(&self) -> bool {
