@@ -2,7 +2,13 @@
 //! linear offsets, `y * 640 + x`, as the original passes them: a picture drawn past the right
 //! edge goes on at the start of the next row, as it does there. Nothing is drawn past the end.
 
+use std::ops::Range;
+use std::sync::Arc;
+
 use deadrally_gamedata::image::Image;
+
+use crate::large::MenuPictures;
+use crate::large::canvas::Large;
 
 /// Menu screens are 640x480.
 pub(crate) const WIDTH: usize = 640;
@@ -16,12 +22,15 @@ pub(crate) const fn at(x: usize, y: usize) -> usize {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Canvas {
     pixels: Vec<u8>,
+    /// The same picture larger and sharp, in an HD game.
+    large: Option<Large>,
 }
 
 impl Default for Canvas {
     fn default() -> Canvas {
         Canvas {
             pixels: vec![0; WIDTH * HEIGHT],
+            large: None,
         }
     }
 }
@@ -31,19 +40,37 @@ impl Canvas {
         &self.pixels
     }
 
+    /// The canvas's own pixels alone: the larger picture stays as it is.
     pub(crate) fn pixels_mut(&mut self) -> &mut [u8] {
         &mut self.pixels
+    }
+
+    /// Keeps the larger picture too from now on, drawn from `pictures`.
+    pub(crate) fn sharpen(&mut self, pictures: &Arc<MenuPictures>) {
+        let shown = Image::new(WIDTH as u32, HEIGHT as u32, self.pixels.clone());
+        self.large = Some(Large::of(&shown, Arc::clone(pictures)));
+    }
+
+    /// The larger picture, if it is kept.
+    pub(crate) fn large(&self) -> Option<&[u8]> {
+        self.large.as_ref().map(Large::pixels)
     }
 
     /// Copies the whole of `picture`, which must be 640x480.
     pub(crate) fn copy_all(&mut self, picture: &Image) {
         self.pixels.copy_from_slice(&picture.pixels);
+        if let Some(large) = &mut self.large {
+            large.restore(picture, 0, WIDTH, HEIGHT);
+        }
     }
 
     /// Copies rows `first..first + rows` of `picture` (640 wide) into the same rows.
     pub(crate) fn copy_rows(&mut self, picture: &Image, first: usize, rows: usize) {
         let range = at(0, first)..at(0, first + rows).min(self.pixels.len());
         self.pixels[range.clone()].copy_from_slice(&picture.pixels[range]);
+        if let Some(large) = &mut self.large {
+            large.restore(picture, at(0, first), WIDTH, rows);
+        }
     }
 
     /// Copies a `width` x `height` region of `picture` (640 wide) at `offset` into the same place.
@@ -55,6 +82,9 @@ impl Canvas {
                 break;
             }
             self.pixels[start..end].copy_from_slice(&picture.pixels[start..end]);
+        }
+        if let Some(large) = &mut self.large {
+            large.restore(picture, offset, width, height);
         }
     }
 
@@ -70,6 +100,9 @@ impl Canvas {
                 }
             }
         }
+        if let (Some(large), Some(other)) = (&mut self.large, &other.large) {
+            large.blit_mask(mask, other, offset);
+        }
     }
 
     /// Copies a `width` x `height` region at `offset` from `other` into the same place
@@ -83,6 +116,9 @@ impl Canvas {
             }
             self.pixels[start..end].copy_from_slice(&other.pixels[start..end]);
         }
+        if let (Some(large), Some(other)) = (&mut self.large, &other.large) {
+            large.copy_from(other, offset, width, height);
+        }
     }
 
     /// Fills `width` x `height` pixels from `offset` with `colour`.
@@ -95,12 +131,27 @@ impl Canvas {
             }
             self.pixels[start..end].fill(colour);
         }
+        if let Some(large) = &mut self.large {
+            large.fill(offset, width, height, colour);
+        }
     }
 
     /// Draws `image` at `offset`; with `transparent`, colour 0 leaves the canvas as it is.
     pub(crate) fn draw(&mut self, image: &Image, offset: usize, transparent: bool) {
+        self.draw_rows(image, 0..image.height as usize, offset, transparent);
+    }
+
+    /// The same with `rows` of `image` alone, the first of them at `offset`.
+    pub(crate) fn draw_rows(
+        &mut self,
+        image: &Image,
+        rows: Range<usize>,
+        offset: usize,
+        transparent: bool,
+    ) {
         let width = image.width as usize;
-        for (row, source) in image.pixels.chunks_exact(width.max(1)).enumerate() {
+        let lines = image.pixels.chunks_exact(width.max(1));
+        for (row, source) in lines.skip(rows.start).take(rows.len()).enumerate() {
             let start = offset + row * WIDTH;
             if start >= self.pixels.len() {
                 break;
@@ -112,6 +163,9 @@ impl Canvas {
                     *pixel = colour;
                 }
             }
+        }
+        if let Some(large) = &mut self.large {
+            large.draw(image, rows, offset, transparent);
         }
     }
 }

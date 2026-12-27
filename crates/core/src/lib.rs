@@ -18,6 +18,7 @@ mod game;
 pub mod host;
 mod input;
 mod keys;
+mod large;
 mod layer;
 mod menu;
 mod race;
@@ -30,6 +31,7 @@ pub use audio::{render_effect, render_music};
 pub use frame::{Frame, WINDOW_HEIGHT, WINDOW_WIDTH, expand_6bit};
 pub use game::Game;
 pub use input::{InputEvent, Key, PadAxis, PadButton};
+pub use large::MenuPictures;
 pub use layer::Layer;
 
 /// Length of one simulation tick: 14 ms, as in the Windows version, which counts time as

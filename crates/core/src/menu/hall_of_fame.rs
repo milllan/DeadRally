@@ -31,7 +31,7 @@ const FULL_MASK: u32 = 0x1_0000 >> 8;
 const STEP_SOUND: u8 = 26;
 const ARROW_WAITS: u32 = 8;
 /// The snapshots are drawn 98 rows high.
-const SNAPSHOT_ROWS: u32 = 98;
+const SNAPSHOT_ROWS: usize = 98;
 /// DeadRally's race records' heading, their laps: the records bar's third heading box
 /// (`RECOBAR`, drawn from row 132), its text cleared from column 502 to 602 on rows 50 to 65
 /// by repeating the eight columns from 494 before it, which hold one turn of its grid and no
@@ -396,12 +396,10 @@ impl Menu {
         } else {
             &menu.snapshots[circuit]
         };
-        let rows = (frame.width * SNAPSHOT_ROWS) as usize;
-        if frame.pixels.len() < rows {
+        if (frame.height as usize) < SNAPSHOT_ROWS {
             return;
         }
-        let snapshot = Image::new(frame.width, SNAPSHOT_ROWS, frame.pixels[..rows].to_vec());
-        canvas.draw(&snapshot, at(x, y), false);
+        canvas.draw_rows(frame, 0..SNAPSHOT_ROWS, at(x, y), false);
         if circuit == ARENA {
             let name = arena_name(&menu.texts.campaign.race_kinds[crate::campaign::ARENA]);
             let name = name.to_ascii_uppercase();
@@ -455,26 +453,21 @@ impl Menu {
         const HALF: usize = 12;
         const LINE: u8 = 0x16;
         let corners = &self.assets.menu.border_corners;
-        let half = |corner: usize, bottom: bool| {
+        let mut half = |corner: usize, bottom: bool, offset: usize| {
             let image = &corners[corner];
-            let w = image.width as usize;
             let first = if bottom {
                 image.height as usize - HALF
             } else {
                 0
             };
-            Image::new(
-                image.width,
-                HALF as u32,
-                image.pixels[first * w..(first + HALF) * w].to_vec(),
-            )
+            canvas.draw_rows(image, first..first + HALF, offset, true);
         };
         let right = x + width - CORNER;
         let bottom = y + height - HALF;
-        canvas.draw(&half(0, false), at(x, y), true);
-        canvas.draw(&half(1, false), at(right, y), true);
-        canvas.draw(&half(2, true), at(x, bottom), true);
-        canvas.draw(&half(3, true), at(right, bottom), true);
+        half(0, false, at(x, y));
+        half(1, false, at(right, y));
+        half(2, true, at(x, bottom));
+        half(3, true, at(right, bottom));
         let across = width.saturating_sub(2 * CORNER);
         let down = height.saturating_sub(2 * CORNER);
         canvas.fill(at(x + CORNER, y + 2), across, 1, LINE);

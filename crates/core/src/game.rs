@@ -1,7 +1,10 @@
+use std::sync::Arc;
+
 use deadrally_gamedata::assets::Assets;
 use deadrally_gamedata::car_pictures::CarPictures;
 use deadrally_gamedata::dr_cfg::DrCfg;
 
+use crate::large::MenuPictures;
 use crate::menu::Menu;
 use crate::startup::Startup;
 use crate::test_scene::TestScene;
@@ -117,6 +120,17 @@ impl Game {
         self.hd_race = on;
         if let Scene::Menu(menu) = &mut self.scene {
             menu.hd_race = on;
+        }
+    }
+
+    /// Shows the startup's screens and the menus at twice the original's size and sharp, made from
+    /// the original's pictures; for a game that has not reached its menu yet. The animations stay
+    /// as they are, and only the picture changes. A menu's pictures are made when it first shows;
+    /// a frontend that calls [`MenuPictures::make_all`] on threads of its own has them ready then.
+    pub fn sharpen_menus(&mut self) -> Option<Arc<MenuPictures>> {
+        match &mut self.scene {
+            Scene::Startup(startup) => Some(startup.sharpen()),
+            _ => None,
         }
     }
 
