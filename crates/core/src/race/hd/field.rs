@@ -7,8 +7,8 @@
 //! So between two pixels there are the shades between theirs, and nothing here knows a colour.
 
 use super::SCALE;
-use super::enlarge::Source;
 use super::lines::doubled;
+use crate::sharp::Source;
 
 /// How many pixels of the original's an effect's picture reaches past the original's at each
 /// side: its outline's soft edge.

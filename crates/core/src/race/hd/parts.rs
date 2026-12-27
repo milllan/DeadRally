@@ -2,9 +2,9 @@
 
 use std::ops::Range;
 
+use super::PLACES;
 use super::SCALE;
 use super::picture::Picture;
-use super::sharper::PLACES;
 
 impl Picture {
     /// Shows `track` from column `x` of row `y` on, from column `left` on; what of it goes on past

@@ -1,14 +1,14 @@
-//! A picture of the original's as [`super::painter`] enlarges it.
+//! A picture of the original's as [`super::brush`] enlarges it.
 
-use super::enlarge::Source;
+use super::Source;
 use super::sharper::BORDER;
 
 /// What a pixel that is clear has more than the entry whose colour it takes.
-const CLEAR: u16 = 256;
+pub(super) const CLEAR: u16 = 256;
 
 /// A picture of the original's, going on by [`BORDER`] pixels at each side.
 #[derive(Clone, Debug, PartialEq)]
-pub(super) struct Original {
+pub(crate) struct Original {
     pub(super) pixels: Vec<u16>,
     /// With the border.
     pub(super) width: usize,
@@ -17,7 +17,7 @@ pub(super) struct Original {
 impl Original {
     /// `source`, which has at least one pixel. A clear one has the entry of one next to it, whose
     /// colour does not run out then, and [`CLEAR`] more.
-    pub(super) fn of(source: Source) -> Original {
+    pub(crate) fn of(source: Source) -> Original {
         let width = source.width + 2 * BORDER;
         let mut pixels = Vec::with_capacity(width * (source.height + 2 * BORDER));
         let inside = |at: usize, size: usize| at.saturating_sub(BORDER).min(size - 1);

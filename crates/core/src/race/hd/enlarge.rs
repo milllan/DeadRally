@@ -13,44 +13,16 @@
 use deadrally_gamedata::image::Palette;
 
 use super::SCALE;
+use crate::sharp::{CHANNELS, Source};
 
 /// For each of the 4 places across a pixel, whether its other neighbour is the pixel before (0)
 /// or after (2), and that one's share of the blend, in eighths.
 const NEXT: [(usize, f32); SCALE] = [(0, 3.0), (0, 1.0), (2, 1.0), (2, 3.0)];
 const WHOLE: f32 = 8.0;
-/// How much a difference in red, green and blue counts.
-pub(super) const CHANNELS: [f32; 3] = [1.4, 1.9, 1.0];
-
 /// A palette's colours as the enlarging compares them.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Enlarger {
     colours: Vec<[f32; 3]>,
-}
-
-/// A picture to enlarge: its pixels, its size, and whether its 0 bytes are clear, as in the
-/// original's sprites, or colour 0.
-#[derive(Clone, Copy, Debug)]
-pub(super) struct Source<'a> {
-    pub(super) pixels: &'a [u8],
-    pub(super) width: usize,
-    pub(super) height: usize,
-    pub(super) clear: bool,
-}
-
-impl Source<'_> {
-    /// The pixel at (`x`, `y`); past the picture's sides clear, or the pixel at the side. Asked
-    /// nine times for each: called and not inlined, that takes three times as long.
-    #[inline(always)]
-    pub(super) fn at(&self, x: isize, y: isize) -> u8 {
-        let (width, height) = (self.width as isize, self.height as isize);
-        let outside = x < 0 || y < 0 || x >= width || y >= height;
-        if outside && self.clear {
-            return 0;
-        }
-        let (x, y) = (x.clamp(0, width - 1), y.clamp(0, height - 1));
-        let at = y as usize * self.width + x as usize;
-        self.pixels.get(at).copied().unwrap_or(0)
-    }
 }
 
 impl Enlarger {

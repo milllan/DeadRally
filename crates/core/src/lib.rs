@@ -21,6 +21,7 @@ mod keys;
 mod layer;
 mod menu;
 mod race;
+mod sharp;
 mod startup;
 mod test_scene;
 mod trig;

@@ -8,9 +8,9 @@
 use std::ops::Range;
 
 use super::SCALE;
-use super::enlarge::Source;
 use super::field::{MARGIN, cover, shades};
 use crate::layer::Pixel;
+use crate::sharp::Source;
 
 /// How much of the pixels round a place has to be there for the outline to be there, and how
 /// wide its edge is in the same measure. By count: as large as the original's, to a fiftieth.

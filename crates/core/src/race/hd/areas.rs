@@ -12,9 +12,9 @@ use std::ops::RangeInclusive;
 
 use super::SCALE;
 use super::effect_pictures::{Effect, OUTLINE, pixel};
-use super::enlarge::Source;
 use super::field::{MARGIN, cover_along, shades_along};
 use super::shapes::mixed;
+use crate::sharp::Source;
 
 /// The palette's ramps of shades these pictures are in, the same on every track: black (their
 /// shadows, apart from the greys so that metal does not run into them), greys, fire, greens, reds

@@ -14,7 +14,6 @@
 //! drawn at this size ([`scene`]).
 //! [`screens`] has what shows it another way: the intro, the race's ends, the pause, the help.
 
-mod angles;
 mod areas;
 mod between;
 mod blank;
@@ -22,7 +21,6 @@ mod boards;
 mod cutout;
 mod damage;
 mod dial;
-mod edges;
 mod effect_pictures;
 mod effects;
 mod enlarge;
@@ -34,7 +32,6 @@ mod letters;
 mod lines;
 mod making;
 mod moment;
-mod original;
 mod painter;
 mod panels;
 mod parts;
@@ -44,7 +41,6 @@ mod raster;
 mod scene;
 mod screens;
 mod shapes;
-mod sharper;
 mod small_board;
 mod stains;
 mod status_bar;
@@ -56,6 +52,7 @@ use deadrally_gamedata::image::{Image, Palette};
 use deadrally_gamedata::race::{Scene, Shadows};
 
 use crate::layer::Layer;
+use crate::sharp::Source;
 
 use super::buffer::HEIGHT as ORIGINAL_HEIGHT;
 use super::cars::FRAMES;
@@ -67,7 +64,7 @@ use super::scene::Setup;
 
 use self::damage::Soot;
 use self::effect_pictures::Effect;
-use self::enlarge::{Enlarger, Source};
+use self::enlarge::Enlarger;
 use self::letters::Letters;
 use self::making::{Making, StuckOn};
 use self::moment::{Moment, Paint, Piece, Place, View};
@@ -83,6 +80,8 @@ pub(super) use self::screens::Waves;
 
 /// How many times as wide and as high as the original's the HD picture is.
 pub(crate) const SCALE: usize = 4;
+/// The places in a pixel of the original's.
+const PLACES: usize = SCALE * SCALE;
 const TIMES: i32 = SCALE as i32;
 const HEIGHT: usize = ORIGINAL_HEIGHT * SCALE;
 /// A car's picture's side.
