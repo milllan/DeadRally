@@ -1,8 +1,10 @@
 //! The HD race (DeadRally's, off unless asked for): the race's picture at 4 times the
-//! original's size each way, painted beside the original's from the same state. Each layer
-//! paints the original's picture as ever, then this one if there is one ([`super::buffer::Buffer`]
-//! holds both), so what the original's drawing moves on (the fires' pictures, the puffs'
-//! ages) moves on once, and nothing the race computes comes from here.
+//! original's size each way, made beside the original's from the same state. Each layer
+//! paints the original's picture as ever, then puts down here what it shows and where
+//! ([`moment`]) if there is an HD picture ([`super::buffer::Buffer`] holds both), so what the
+//! original's drawing moves on (the fires' pictures, the puffs' ages) moves on once, and
+//! nothing the race computes comes from here. The picture is painted from that ([`between`]),
+//! for a tick or for a moment between two.
 //!
 //! Places on the track are in quarters of the original's pixels, this picture's own: the
 //! camera, the cars and all else are rounded to them once, before they are taken from each
@@ -11,20 +13,32 @@
 //! drawn at this size ([`scene`]).
 //! [`screens`] has what shows it another way: the intro, the race's ends, the pause, the help.
 
+mod between;
 mod enlarge;
+mod moment;
 mod raster;
 mod scene;
 mod screens;
 
+use std::rc::Rc;
+
 use deadrally_gamedata::image::{Image, Palette};
-use deadrally_gamedata::race::Scene;
+use deadrally_gamedata::race::{Scene, Shadows};
 
 use super::buffer::{Buffer, HEIGHT as ORIGINAL_HEIGHT, Layout};
+use super::cars::FRAMES;
+use super::driving::Car;
 use super::intro::HUD;
+use super::marks::Stain;
 use super::raster::ftol;
+use super::scene::Setup;
 
 use self::enlarge::{Enlarger, Kept, Source};
+use self::moment::{Moment, Paint, Piece, Place, View};
 use self::raster::{Point, Target};
+
+pub(super) use self::moment::{Arm, At};
+pub(super) use self::screens::Waves;
 
 /// How many times as wide and as high as the original's the HD picture is.
 pub(crate) const SCALE: usize = 4;
@@ -87,11 +101,6 @@ impl Sheet {
         }
     }
 
-    /// Half its pictures' width in the HD picture.
-    pub(super) fn half_in_hd(self) -> i32 {
-        (self.size().0 * SCALE / 2) as i32
-    }
-
     /// Whether its 0 bytes are clear: the lights and the flag are drawn whole.
     fn clear(self) -> bool {
         !matches!(self, Sheet::Lights | Sheet::Flag)
@@ -133,19 +142,49 @@ fn paint(
     }
 }
 
+/// What of the race stays as it is while it runs: the scene and what the original has worked out
+/// of it, the shadows' triangles, and the tables the headlights, the shadows, the skid marks and
+/// the red tracks turn colours through.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Still {
+    pub(super) scene: Scene,
+    pub(super) setup: Setup,
+    pub(super) shadows: Shadows,
+    pub(super) lit: [u8; 256],
+    pub(super) shade: [u8; 256],
+    pub(super) skid: [u8; 256],
+    pub(super) blood: [u8; 256],
+}
+
 /// The HD picture and what it is painted from.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Hd {
     /// Its columns.
     width: usize,
-    /// The picture being painted, and the one shown (the original's buffer and its screen).
+    /// The race's picture as painted last, and the picture shown when that is not it as it is
+    /// (`as_painted`).
     picture: Vec<u8>,
     shown: Vec<u8>,
+    as_painted: bool,
+    /// Whether the movement between the ticks shows, and whether the race is what shows.
+    smooth: bool,
+    moving: bool,
+    /// The race as the last tick showed it, and as the race has drawn it for the next (the
+    /// original's screen and its buffer).
+    last: Moment,
+    next: Moment,
+    /// What pulls the picture shown while the effect power-up lasts.
+    waves: Option<Waves>,
+    still: Rc<Still>,
     enlarger: Enlarger,
-    /// The track's picture, with the skid marks, the mines and the craters painted in.
+    /// The track's picture, with the skid marks, the mines and the craters painted in; what the
+    /// next tick's frame has more than that; and what has come since that frame was drawn.
     ground: Vec<u8>,
     ground_width: usize,
-    /// The view's corner on the track, and the picture's column the view starts at.
+    painted: Vec<Paint>,
+    to_paint: Vec<Paint>,
+    /// The view's corner on the track, and the picture's column the view starts at, for the
+    /// picture painted last.
     camera: (i32, i32),
     left: i32,
     /// The view's lead ahead of the player's car in the original's pixels, unrounded.
@@ -165,9 +204,15 @@ pub(crate) struct Hd {
 
 impl Hd {
     /// The HD picture for a race `width` of the original's columns wide on the track whose
-    /// picture is `track`, before anything is painted into it, and whose scene is `scene`, in
-    /// the race's `palette`.
-    pub(super) fn new(width: usize, track: &Image, scene: &Scene, palette: &Palette) -> Hd {
+    /// picture is `track`, before anything is painted into it, with `still` on it, in the race's
+    /// `palette`; `smooth` with the movement between ticks.
+    pub(super) fn new(
+        width: usize,
+        track: &Image,
+        mut still: Still,
+        palette: &Palette,
+        smooth: bool,
+    ) -> Hd {
         let enlarger = Enlarger::new(palette);
         let ground = enlarger.whole(Source {
             pixels: &track.pixels,
@@ -175,6 +220,8 @@ impl Hd {
             height: track.height as usize,
             clear: false,
         });
+        let scene = &mut still.scene;
+        let pixels = std::mem::take(&mut scene.pixels);
         let stuck_on = scene
             .textures
             .iter()
@@ -185,7 +232,7 @@ impl Hd {
                     return Vec::new();
                 }
                 enlarger.whole(Source {
-                    pixels: scene.pixels.get(size(picture.offset)..).unwrap_or(&[]),
+                    pixels: pixels.get(size(picture.offset)..).unwrap_or(&[]),
                     width,
                     height,
                     clear: true,
@@ -197,9 +244,18 @@ impl Hd {
             width,
             picture: vec![0; width * HEIGHT],
             shown: vec![0; width * HEIGHT],
+            as_painted: true,
+            smooth,
+            moving: false,
+            last: Moment::default(),
+            next: Moment::default(),
+            waves: None,
+            still: Rc::new(still),
             enlarger,
             ground,
             ground_width: track.width as usize * SCALE,
+            painted: Vec::new(),
+            to_paint: Vec::new(),
             camera: (0, 0),
             left: 0,
             lead: [0.0; 2],
@@ -221,62 +277,55 @@ impl Hd {
 
     /// Its columns and rows, and the picture shown.
     pub(super) fn shown(&self) -> (usize, usize, &[u8]) {
-        (self.width, HEIGHT, &self.shown)
+        let picture = if self.as_painted {
+            &self.picture
+        } else {
+            &self.shown
+        };
+        (self.width, HEIGHT, picture)
     }
 
-    /// The camera for this frame over the car at `car`, the view `width` of the original's
-    /// pixels wide from column `left`: as the original's (`recalculateCircuitImageOffset`
-    /// 0x40D560), but nothing is rounded before the end. The lead goes towards `target` in the
-    /// original's `steps`.
+    /// Where the view's corner is on the track for the picture painted last, in its pixels, while
+    /// the race moves.
+    pub(super) fn view(&self) -> Option<(i32, i32)> {
+        self.moving.then_some(self.camera)
+    }
+
+    /// The race's next frame, from the view on: its `cars`, the view over the one in place
+    /// `player` and `left` of the original's pixels from the picture's left. The view's lead
+    /// goes towards `target` in the original's `steps`, but unrounded.
     pub(super) fn move_view(
         &mut self,
-        car: (f32, f32),
+        (cars, player): (&[Car], usize),
         target: [f64; 2],
         steps: i32,
-        (left, width): (i32, i32),
+        left: i32,
     ) {
         if steps > 0 {
             for (at, target) in self.lead.iter_mut().zip(target) {
                 *at += (target - *at) / f64::from(steps);
             }
         }
-        let size = (
-            self.ground_width as i32,
-            (self.ground.len() / self.ground_width) as i32,
-        );
-        let corner = |car: f32, lead: f64, half: i32, most: i32| {
-            (quarters(f64::from(car)) - half * TIMES + quarters(lead)).clamp(0, most.max(0))
+        // A frame the race has drawn but not shown leaves its marks too.
+        self.keep_painted();
+        self.painted.append(&mut self.to_paint);
+        self.next.view = View {
+            player,
+            lead: self.lead,
+            left,
         };
-        self.left = left * TIMES;
-        self.camera = (
-            corner(car.0, self.lead[0], width >> 1, size.0 - width * TIMES),
-            corner(
-                car.1,
-                self.lead[1],
-                ORIGINAL_HEIGHT as i32 / 2,
-                size.1 - HEIGHT as i32,
-            ),
-        );
+        self.next.cars.clear();
+        self.next.cars.extend(cars.iter().map(Place::of));
+        self.next.pieces.clear();
     }
 
-    /// Where a place on the track, in the original's pixels, is in the picture.
-    pub(super) fn place(&self, (x, y): (f32, f32)) -> (i32, i32) {
-        (
-            quarters(f64::from(x)) - self.camera.0 + self.left,
-            quarters(f64::from(y)) - self.camera.1,
-        )
-    }
-
-    /// The same for a whole pixel of the original's.
-    pub(super) fn pixel(&self, (x, y): (i32, i32)) -> (i32, i32) {
-        (
-            x * TIMES - self.camera.0 + self.left,
-            y * TIMES - self.camera.1,
-        )
+    /// Where a place on the track, in quarters of the original's pixels, is in the picture.
+    fn in_picture(&self, (x, y): (i32, i32)) -> (i32, i32) {
+        (x - self.camera.0 + self.left, y - self.camera.1)
     }
 
     /// The track under the camera.
-    pub(super) fn track(&mut self) {
+    fn track(&mut self) {
         let (x, y) = (self.camera.0 as usize, self.camera.1 as usize);
         let left = self.left as usize;
         let across = (self.width - left).min(self.ground_width - x);
@@ -303,21 +352,46 @@ impl Hd {
         }
     }
 
-    /// Picture `which` of `pictures`, `sheet`'s in the original, its top left at `at` of the
-    /// picture.
-    pub(super) fn sprite(
+    /// Picture `which` of `pictures`, `sheet`'s in the original, for the race's next frame.
+    pub(super) fn picture(&mut self, sheet: Sheet, pictures: &[u8], which: usize, at: At) {
+        self.enlarge(sheet, pictures, which);
+        self.next.pieces.push(Piece::Picture { sheet, which, at });
+    }
+
+    /// The same, its top left at a whole pixel of the original's track.
+    pub(super) fn on_track(
         &mut self,
         sheet: Sheet,
         pictures: &[u8],
         which: usize,
         (x, y): (i32, i32),
     ) {
+        self.picture(sheet, pictures, which, At::Track((x * TIMES, y * TIMES)));
+    }
+
+    /// The car in place `slot` for the race's next frame, `sprites` all the cars' in the
+    /// original.
+    pub(super) fn car(&mut self, slot: usize, sprites: &[u8]) {
+        const ROUND: i32 = FRAMES as i32;
+        let next = self.next.cars[slot].picture() as i32;
+        let last = self.last.cars.get(slot);
+        let last = last.map_or(next, |car| car.picture() as i32);
+        // Between the two ticks it shows the pictures between theirs, the short way round.
+        let by = (next - last + ROUND + ROUND / 2) % ROUND - ROUND / 2;
+        for step in 0..=by.abs() {
+            let direction = (last + step * by.signum()).rem_euclid(ROUND) as usize;
+            self.enlarge(Sheet::Cars, sprites, slot * FRAMES + direction);
+        }
+        self.next.pieces.push(Piece::Car(slot));
+    }
+
+    /// Picture `which` of `sheet`, enlarged already, its top left at (`x`, `y`) of the picture.
+    fn sprite(&mut self, sheet: Sheet, which: usize, (x, y): (i32, i32)) {
         let (width, height) = sheet.size();
         let (across, down) = ((width * SCALE) as i32, (height * SCALE) as i32);
         if x <= -across || y <= -down || x >= self.width as i32 || y >= HEIGHT as i32 {
             return;
         }
-        self.enlarge(sheet, pictures, which);
         paint(
             &mut self.picture,
             self.width,
@@ -327,28 +401,8 @@ impl Hd {
         );
     }
 
-    /// The same, centred `off` in the original's pixels from the car at `at`.
-    pub(super) fn sprite_from(
-        &mut self,
-        sheet: Sheet,
-        pictures: &[u8],
-        which: usize,
-        (x, y): (i32, i32),
-        off: (f64, f64),
-    ) {
-        let half = sheet.half_in_hd();
-        let at = (x + quarters(off.0) - half, y + quarters(off.1) - half);
-        self.sprite(sheet, pictures, which, at);
-    }
-
-    /// The same at the picture's top right, `slide` of the original's pixels right of its
-    /// place there.
-    pub(super) fn corner(&mut self, sheet: Sheet, pictures: &[u8], which: usize, slide: i32) {
-        let x = self.width as i32 + (slide - sheet.size().0 as i32) * TIMES;
-        self.sprite(sheet, pictures, which, (x, 0));
-    }
-
-    /// The same painted into the track, its top left at (`x`, `y`) of the original's track.
+    /// Picture `which` of `pictures` painted into the track, its top left at (`x`, `y`) of the
+    /// original's track.
     pub(super) fn paint_track(
         &mut self,
         sheet: Sheet,
@@ -357,27 +411,38 @@ impl Hd {
         (x, y): (i32, i32),
     ) {
         self.enlarge(sheet, pictures, which);
-        paint(
-            &mut self.ground,
-            self.ground_width,
-            (&self.sheets[sheet.index()][which], sheet.size().0 * SCALE),
-            (x * TIMES, y * TIMES),
-            sheet.clear(),
-        );
+        let at = (x * TIMES, y * TIMES);
+        self.to_paint.push(Paint::Picture { sheet, which, at });
     }
 
-    /// A tire's mark on the track: the original's 2x2 pixels from the wheel's place turned
-    /// through `table`, from its place in quarters.
-    pub(super) fn mark(&mut self, [x, y]: [f32; 2], table: &[u8; 256]) {
-        let quarter = |at: f32| usize::try_from(quarters(f64::from(at) + 0.125)).unwrap_or(0);
-        let (left, top) = (quarter(x).min(self.ground_width), quarter(y));
-        let right = (left + 2 * SCALE).min(self.ground_width);
-        let rows = self.ground.chunks_mut(self.ground_width).skip(top);
-        for row in rows.take(2 * SCALE) {
-            for pixel in &mut row[left..right] {
-                *pixel = table[usize::from(*pixel)];
-            }
-        }
+    /// A tire's mark on the track, `when` of the tick gone as it was made: the original's 2x2
+    /// pixels from the wheel's place, from its place in quarters.
+    pub(super) fn mark(&mut self, [x, y]: [f32; 2], stain: Stain, when: f64) {
+        let quarter = |at: f32| quarters(f64::from(at) + 0.125).max(0);
+        let at = (quarter(x), quarter(y));
+        self.to_paint.push(Paint::Mark { at, stain, when });
+    }
+
+    /// The track's shadows for the race's next frame.
+    pub(super) fn shadows(&mut self) {
+        self.next.pieces.push(Piece::Shadows);
+    }
+
+    /// The scene for the race's next frame, its objects in `order`; the pictures stuck on them
+    /// only with `pictures`.
+    pub(super) fn buildings(&mut self, order: Vec<usize>, pictures: bool) {
+        self.next.pieces.push(Piece::Scene(order, pictures));
+    }
+
+    /// A triangle of the headlights' cone of the car in place `slot` for the race's next frame:
+    /// its two far corners.
+    pub(super) fn headlight(&mut self, slot: usize, far: [Arm; 2]) {
+        self.next.pieces.push(Piece::Light(slot, far));
+    }
+
+    /// The status bar for the race's next frame, the original's as `pixels` has it.
+    pub(super) fn status_bar(&mut self, pixels: Vec<u8>) {
+        self.next.pieces.push(Piece::StatusBar(pixels));
     }
 
     fn target(&mut self) -> Target<'_> {
@@ -388,17 +453,17 @@ impl Hd {
     }
 
     /// One of the track's shadows, its corners whole pixels of the original's track.
-    pub(super) fn shadow(&mut self, corners: [(i32, i32); 3], table: &[u8; 256]) {
-        let corners = corners.map(|corner| {
-            let (x, y) = self.pixel(corner);
+    fn shadow(&mut self, corners: [(i32, i32); 3], table: &[u8; 256]) {
+        let corners = corners.map(|(x, y)| {
+            let (x, y) = self.in_picture((x * TIMES, y * TIMES));
             (x as f32, y as f32)
         });
         self.target().turn(corners, table);
     }
 
-    /// A triangle of a headlight's cone from the car at `at`: its two far corners from there,
-    /// in the original's pixels.
-    pub(super) fn light(&mut self, (x, y): (i32, i32), far: [(f64, f64); 2], table: &[u8; 256]) {
+    /// A triangle of a headlight's cone from the car at (`x`, `y`) of the picture: its two far
+    /// corners from there, in the original's pixels.
+    fn light(&mut self, (x, y): (i32, i32), far: [(f64, f64); 2], table: &[u8; 256]) {
         let from = (x as f32, y as f32);
         let times = f64::from(TIMES);
         let [a, b] = far.map(|(dx, dy)| -> Point {
@@ -407,22 +472,8 @@ impl Hd {
         self.target().turn([from, a, b], table);
     }
 
-    /// The status bar, the original's as `pixels` has it, `left` of the original's pixels of
-    /// it in view.
-    pub(super) fn status_bar(&mut self, pixels: &[u8], left: i32) {
-        let enlarged = self.status_bar.enlarged(&self.enlarger, pixels);
-        let at = ((left - HUD as i32) * TIMES, 0);
-        paint(
-            &mut self.picture,
-            self.width,
-            (enlarged, HUD * SCALE),
-            at,
-            false,
-        );
-    }
-
-    /// The small board over the track, as `draw` draws it into a buffer: drawn over 0 and over
-    /// 1, what stays different is clear.
+    /// The small board over the track for the race's next frame, as `draw` draws it into a
+    /// buffer: drawn over 0 and over 1, what stays different is clear.
     pub(super) fn small_board(&mut self, draw: impl Fn(&mut Buffer)) {
         let [over_0, over_1] = &mut self.scratch;
         let (width, height) = (HUD as i64, SMALL_BOARD as i64);
@@ -432,7 +483,7 @@ impl Hd {
         }
         // Colour 0 where it is drawn (a bar's used part) must not be taken for clear.
         let black = self.enlarger.like_0();
-        let pixels: Vec<u8> = (0..SMALL_BOARD)
+        let pixels = (0..SMALL_BOARD)
             .flat_map(|y| (0..HUD).map(move |x| (x, y)))
             .map(|(x, y)| match (over_0.pixel(x, y), over_1.pixel(x, y)) {
                 (0, 0) => black,
@@ -440,23 +491,22 @@ impl Hd {
                 _ => 0,
             })
             .collect();
-        let enlarged = self.small_board.enlarged(&self.enlarger, &pixels);
-        paint(
-            &mut self.picture,
-            self.width,
-            (enlarged, HUD * SCALE),
-            (0, 0),
-            true,
-        );
+        self.next.pieces.push(Piece::SmallBoard(pixels));
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::super::driving::Handling;
     use super::*;
 
     /// A track of 400x300 whose colours change every pixel, and no scene.
     pub(super) fn hd(columns: usize) -> Hd {
+        smooth_or_not(columns, false)
+    }
+
+    /// The same, the movement between ticks showing when `smooth`.
+    pub(super) fn smooth_or_not(columns: usize, smooth: bool) -> Hd {
         let track = Image {
             width: 400,
             height: 300,
@@ -466,30 +516,100 @@ mod tests {
         for (index, entry) in palette.0.iter_mut().enumerate() {
             *entry = [(index % 64) as u8, (index / 4) as u8, 10];
         }
-        Hd::new(columns, &track, &Scene::default(), &palette)
+        let scene = Scene::default();
+        let turned = |to: u8| [to; 256];
+        let still = Still {
+            setup: Setup::new(&scene),
+            scene,
+            shadows: Shadows::default(),
+            lit: turned(3),
+            shade: turned(4),
+            skid: turned(5),
+            blood: turned(6),
+        };
+        Hd::new(columns, &track, still, &palette, smooth)
+    }
+
+    /// A car at (`x`, `y`) turned `angle` degrees.
+    pub(super) fn car((x, y): (f32, f32), angle: f32) -> Car {
+        let handling = Handling {
+            car: 1,
+            engine: 2.5,
+            engine_backup: 2.5,
+            tires: 0.5,
+            size: 9.0,
+            steering: 2.5,
+            damage: 0x1_0000,
+            armour: 400,
+            rocket: 1,
+            weapons_bar: 102_400,
+            turbo: 102_400,
+            rocket_used: false,
+            mines: 0,
+            money: 0,
+            weapons: true,
+            guns: Default::default(),
+        };
+        let mut car = Car::new((x, y, 0), 0, handling, 0);
+        car.angle = angle;
+        car.direction = super::super::driving::direction_of(f64::from(angle));
+        car
+    }
+
+    /// The race's next frame over `car`, with the status bar in: what `draw` puts down and
+    /// the car's own picture, a dot of colour 9 in its middle.
+    pub(super) fn frame(hd: &mut Hd, car: Car, draw: impl FnOnce(&mut Hd)) {
+        let mut dot = vec![0; 160 * 160];
+        dot[80 * 160 + 80] = 9;
+        hd.set_cars(vec![dot; FRAMES]);
+        hd.move_view((&[car], 0), [0.0; 2], 0, 64);
+        draw(hd);
+        hd.car(0, &[]);
+        hd.status_bar(vec![0; HUD * ORIGINAL_HEIGHT]);
+    }
+
+    /// Where the only pixel of colour `index` is in the picture shown.
+    pub(super) fn find(hd: &Hd, index: u8) -> (usize, usize) {
+        let (width, _, picture) = hd.shown();
+        let mut found = (0..picture.len()).filter(|&at| picture[at] == index);
+        let at = found.next().expect("shown");
+        assert_eq!(found.next(), None, "only one");
+        (at % width, at / width)
     }
 
     /// Where the player's car and a stone on the track show while the car drives on by less than
-    /// a pixel a tick: the car stands still in the picture and the stone goes one way, never
-    /// back. Rounded apart, the car would shake against the track.
+    /// a pixel a tick, at the ticks and between them: the car stands still in the picture and the
+    /// stone goes one way, never back. Rounded apart, or drawn for different moments, the car
+    /// would shake against the track.
     #[test]
     fn the_car_does_not_shake_against_the_track() {
-        let mut hd = hd(320);
-        let mut before = None;
+        let mut hd = smooth_or_not(320, true);
+        hd.ground.fill(1);
+        hd.ground[140 * SCALE * 1600 + 220 * SCALE] = 2;
+        let mut before: Option<(usize, usize)> = None;
         for tick in 0..40u8 {
-            let car = (
+            let at = (
                 200.3 + f32::from(tick) * 0.37,
                 150.6 - f32::from(tick) * 0.21,
             );
-            hd.move_view(car, [0.0; 2], 0, (64, 256));
-            assert_eq!(hd.place(car), (256 + 512, 400), "tick {tick}");
-            let stone = hd.pixel((220, 140));
-            if let Some((x, y)) = before {
-                assert!((1..=2).contains(&(x - stone.0)), "tick {tick}");
-                assert!((0..=1).contains(&(stone.1 - y)), "tick {tick}");
+            frame(&mut hd, car(at, 80.0), |_| {});
+            for fraction in [0.0, 0.2, 0.45, 0.55, 0.9] {
+                if tick == 0 {
+                    break;
+                }
+                hd.draw_between(fraction);
+                assert_eq!(find(&hd, 9), (256 + 512, 400), "tick {tick} {fraction}");
+                let stone = find(&hd, 2);
+                if let Some((x, y)) = before {
+                    assert!((0..=1).contains(&(x - stone.0)), "tick {tick} {fraction}");
+                    assert!((0..=1).contains(&(stone.1 - y)), "tick {tick} {fraction}");
+                }
+                before = Some(stone);
             }
-            before = Some(stone);
+            hd.show(None);
         }
+        let (first, last) = ((220 - 200) * 4 + 768, before.unwrap().0);
+        assert!((first - last).abs_diff(38 * 37 * 4 / 100) <= 3, "{last}");
     }
 
     /// The lead goes to where the original's goes in as many steps, but not in whole pixels.
@@ -497,8 +617,9 @@ mod tests {
     fn the_lead_closes_in_as_the_original_s_without_its_rounding() {
         let mut hd = hd(320);
         for steps in (1..=5).rev() {
-            hd.move_view((200.0, 150.0), [7.3, -4.1], steps, (64, 256));
+            hd.move_view((&[car((200.0, 150.0), 0.0)], 0), [7.3, -4.1], steps, 64);
         }
+        hd.show(None);
         assert!((hd.lead[0] - 7.3).abs() < 1e-9 && (hd.lead[1] + 4.1).abs() < 1e-9);
         assert_eq!(hd.camera, (72 * 4 + 29, 50 * 4 - 17));
     }
@@ -507,9 +628,9 @@ mod tests {
     #[test]
     fn the_view_stops_at_the_track_s_edges() {
         let mut hd = hd(320);
-        for (car, corner) in [((3.0, 2.0), (0, 0)), ((399.0, 298.0), (144 * 4, 100 * 4))] {
-            hd.move_view(car, [0.0; 2], 0, (64, 256));
-            hd.track();
+        for (at, corner) in [((3.0, 2.0), (0, 0)), ((399.0, 298.0), (144 * 4, 100 * 4))] {
+            frame(&mut hd, car(at, 0.0), |_| {});
+            hd.show(None);
             assert_eq!(hd.camera, corner);
         }
     }
@@ -528,7 +649,8 @@ mod tests {
             ((1280, 0), 0..0, 0..0),
         ] {
             let mut hd = hd(320);
-            hd.sprite(Sheet::Smoke, &[7; 64], 0, at);
+            hd.enlarge(Sheet::Smoke, &[7; 64], 0);
+            hd.sprite(Sheet::Smoke, 0, at);
             let mut painted = 0;
             for (place, _) in hd
                 .picture
@@ -558,11 +680,14 @@ mod tests {
         let mut own = vec![0; 160 * 160];
         own[80 * 160 + 80] = 9;
         hd.set_cars(vec![Vec::new(), own]);
-        hd.sprite(Sheet::Cars, &original, 1, (300, 200));
+        for which in [0, 1] {
+            hd.enlarge(Sheet::Cars, &original, which);
+        }
+        hd.sprite(Sheet::Cars, 1, (300, 200));
         let painted = |hd: &Hd, index| hd.picture.iter().filter(|&&pixel| pixel == index).count();
         assert_eq!((painted(&hd, 7), painted(&hd, 9)), (0, 1));
         assert_eq!(hd.picture[280 * 1280 + 380], 9);
-        hd.sprite(Sheet::Cars, &original, 0, (300, 200));
+        hd.sprite(Sheet::Cars, 0, (300, 200));
         assert!(painted(&hd, 7) > 150 * 150);
     }
 
@@ -595,12 +720,14 @@ mod tests {
     #[test]
     fn the_small_board_s_black_is_drawn_and_its_clear_parts_are_not() {
         let mut hd = hd(320);
-        hd.picture.fill(99);
+        hd.ground.fill(99);
+        hd.move_view((&[car((200.0, 150.0), 0.0)], 0), [0.0; 2], 0, 0);
         hd.small_board(|buffer| {
             let at = Layout::ORIGINAL.at(10, 10);
             buffer.fill(at, 20, 8, 50);
             buffer.fill(at + 4, 8, 8, 0);
         });
+        hd.show(None);
         let at = |x: usize, y: usize| hd.picture[(y * SCALE + 2) * hd.width + x * SCALE + 2];
         assert_eq!((at(5, 14), at(12, 14)), (99, 50));
         let black = at(18, 14);
@@ -614,11 +741,11 @@ mod tests {
     fn a_mark_is_as_wide_as_the_original_s() {
         let mut hd = hd(320);
         hd.ground.fill(1);
-        let mut table = [0; 256];
-        table[1] = 2;
-        hd.mark([50.5, 20.25], &table);
+        hd.mark([50.5, 20.25], Stain::Skid, 1.0);
+        frame(&mut hd, car((60.0, 20.0), 0.0), |_| {});
+        hd.show(None);
         let marked: Vec<usize> = (0..hd.ground.len())
-            .filter(|&at| hd.ground[at] == 2)
+            .filter(|&at| hd.ground[at] == 5)
             .collect();
         assert_eq!(marked.len(), 8 * 8);
         assert_eq!((marked[0] % 1600, marked[0] / 1600), (202, 81));

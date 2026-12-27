@@ -4,6 +4,7 @@
 //! view and moving on 3 steps a frame. The HUD left of the view is shown as it is.
 
 use super::buffer::{Buffer, HEIGHT as VIEW_HEIGHT};
+use super::hd;
 use super::raster::ftol;
 use crate::trig::sin;
 
@@ -43,7 +44,8 @@ impl Waves {
 
 /// `sub_404730`: the frame in `buffer` onto `screen` (of its size) wavering right of the HUD's
 /// `left` columns, the waves' `phase` (0x456AF4) moved on 3 first. The HD picture wavers by the
-/// same waves, its squares pulled by quarters of the original's pixels.
+/// same waves, its squares pulled by quarters of the original's pixels; between two ticks they
+/// stand.
 pub(crate) fn show(
     screen: &mut [u8],
     buffer: &mut Buffer,
@@ -82,8 +84,10 @@ pub(crate) fn show(
         }
     }
     if let Some(hd) = &mut buffer.hd {
-        let in_quarters = |&(at, (across, down)): &(_, (i32, i32))| (at, (across >> 6, down >> 5));
-        hd.show_wavering(left, squares.iter().map(in_quarters));
+        for (_, (across, down)) in &mut squares {
+            (*across, *down) = (*across >> 6, *down >> 5);
+        }
+        hd.show(Some(hd::Waves { left, squares }));
     }
 }
 

@@ -2,7 +2,7 @@
 //! letterbox and report in exactly the same way. Nothing here reads a clock: the frontend
 //! measures time and passes it in.
 
-use crate::{AUDIO_CHANNELS, AUDIO_FRAMES_PER_TICK, AUDIO_SAMPLE_RATE, TICK_NANOS};
+use crate::{AUDIO_CHANNELS, AUDIO_FRAMES_PER_TICK, AUDIO_SAMPLE_RATE, Frame, TICK_NANOS};
 
 /// The most ticks a frontend runs before presenting a frame. After a stall (a dragged window,
 /// a breakpoint, a laptop waking up) the game skips ahead instead of fast-forwarding.
@@ -58,6 +58,139 @@ impl Pacer {
     #[must_use]
     pub fn dropped_ticks(&self) -> u64 {
         self.dropped_ticks
+    }
+
+    /// How much of a tick has passed since the last one run, from 0 up to 1, for
+    /// [`crate::Game::draw_between`].
+    #[must_use]
+    pub fn fraction(&self) -> f64 {
+        self.backlog as f64 / TICK_NANOS as f64
+    }
+}
+
+/// Tells a frontend when its frames are due and which moment each stands for, all in
+/// nanoseconds of the frontend's clock, so that they come as evenly as the screen's.
+///
+/// Without vsync the frames keep a beat of the screen's own rate: each is made ready a little
+/// before it is due ([`FrameClock::wake`]) and presented when it is, so neither how long it took
+/// nor how late the system wakes the game shows. With vsync the present waits for the screen,
+/// and [`FrameClock::vsynced`] takes the unevenness out of when it comes back.
+#[derive(Debug)]
+pub struct FrameClock {
+    /// The time from one of the screen's refreshes to the next.
+    period: u64,
+    /// The moment the last frame stood for.
+    last: Option<u64>,
+    /// How long the last frames took to be ready, and where the next goes.
+    took: [u64; FRAMES_KEPT],
+    at: usize,
+}
+
+/// Half a second of frames: one slow frame is forgotten after that.
+const FRAMES_KEPT: usize = 32;
+/// How much longer than the slowest of them a frame may take and still be ready in time.
+const TO_SPARE: u64 = NANOS_PER_SECOND / 2000;
+
+/// The refresh rate of a screen that does not tell its own.
+const USUAL_REFRESH_HZ: f64 = 60.0;
+
+impl FrameClock {
+    /// A clock for a screen refreshed `hz` times a second; 0 when it does not tell.
+    #[must_use]
+    pub fn new(hz: f64) -> FrameClock {
+        let mut clock = FrameClock {
+            period: 0,
+            last: None,
+            took: [0; FRAMES_KEPT],
+            at: 0,
+        };
+        clock.set_refresh(hz);
+        clock
+    }
+
+    /// The window is on a screen refreshed `hz` times a second now; 0 when it does not tell.
+    pub fn set_refresh(&mut self, hz: f64) {
+        let hz = if hz >= 1.0 { hz } else { USUAL_REFRESH_HZ };
+        self.period = (NANOS_PER_SECOND as f64 / hz) as u64;
+    }
+
+    /// Without vsync, `now`: when the next frame is due, which is also the moment it stands for.
+    /// It is a refresh after the last; after a stall the ones missed whole are left out and the
+    /// beat goes on.
+    pub fn due(&mut self, now: u64) -> u64 {
+        let due = self.last.map_or(now, |last| {
+            last + (now.saturating_sub(last) / self.period).max(1) * self.period
+        });
+        self.last = Some(due);
+        due
+    }
+
+    /// When to start on the frame that is `due`: a little longer before than the slowest of the
+    /// last ones took, but no more than a refresh.
+    #[must_use]
+    pub fn wake(&self, due: u64) -> u64 {
+        let slowest = self.took.iter().max().unwrap_or(&0);
+        due.saturating_sub((slowest + TO_SPARE).min(self.period))
+    }
+
+    /// The frame that is `due` was ready to be presented at `now`.
+    pub fn ready(&mut self, due: u64, now: u64) {
+        self.took[self.at] = now.saturating_sub(self.wake(due));
+        self.at = (self.at + 1) % FRAMES_KEPT;
+    }
+
+    /// With vsync, `now` as the last present came back: the moment the next frame stands for.
+    /// Presents come back a little early or late, though the screen shows them evenly; the
+    /// movement must not follow that. Where they do not keep to the screen's rate it is `now`.
+    pub fn vsynced(&mut self, now: u64) -> u64 {
+        let moment = self.last.map_or(now, |last| {
+            let since = now.saturating_sub(last);
+            let refreshes = (since + self.period / 2) / self.period;
+            let even = last + refreshes * self.period;
+            if refreshes == 0 || even.abs_diff(now) > self.period / 4 {
+                // The last moment may be a little ahead of its present: never back from it.
+                now.max(last)
+            } else if now >= even {
+                even + (now - even) / 8
+            } else {
+                even - (even - now) / 8
+            }
+        });
+        self.last = Some(moment);
+        moment
+    }
+
+    /// When the screen is refreshed after the last frame's moment: how long to wait with vsync
+    /// for a frame that is not presented, whose present would have waited.
+    #[must_use]
+    pub fn next(&self) -> u64 {
+        self.last.unwrap_or(0) + self.period
+    }
+}
+
+/// The picture a frontend has on the screen, to tell whether the next is another one: the same
+/// one need not be uploaded and presented again.
+#[derive(Debug, Default)]
+pub struct ShownFrame {
+    /// Its size and its aspect.
+    shape: [u32; 4],
+    pixels: Vec<u8>,
+    palette: Vec<[u8; 3]>,
+}
+
+impl ShownFrame {
+    /// Takes `frame` for the one shown from now on; whether it is another picture.
+    pub fn change(&mut self, frame: &Frame) -> bool {
+        let shape = [frame.width, frame.height, frame.aspect.0, frame.aspect.1];
+        if self.shape == shape && self.palette == frame.palette && self.pixels == frame.pixels {
+            return false;
+        }
+        self.shape = shape;
+        self.pixels.clear();
+        self.pixels.extend_from_slice(frame.pixels);
+        self.palette.clear();
+        self.palette.extend_from_slice(frame.palette);
+        true
     }
 }
 
@@ -362,6 +495,145 @@ mod tests {
         let mut pacer = Pacer::new();
         assert_eq!(pacer.advance(u64::MAX), MAX_CATCH_UP_TICKS);
         assert_eq!(pacer.advance(0), 0);
+    }
+
+    #[test]
+    fn the_fraction_runs_from_one_tick_to_the_next() {
+        // It places the cars between two ticks: a wrong one makes them jump at every tick.
+        let mut pacer = Pacer::new();
+        assert_eq!(pacer.advance(TICK_NANOS / 4), 0);
+        assert_eq!(pacer.fraction(), 0.25);
+        assert_eq!(pacer.advance(TICK_NANOS / 2), 0);
+        assert_eq!(pacer.fraction(), 0.75);
+        assert_eq!(pacer.advance(TICK_NANOS / 2), 1);
+        assert_eq!(pacer.fraction(), 0.25);
+    }
+
+    const MILLI: u64 = 1_000_000;
+
+    /// Runs a clock at 60 Hz without vsync for frames that take `takes` milliseconds each, the
+    /// system waking the game `late` microseconds late: when each is due, and presented.
+    fn presents(takes: &[u64], late: u64) -> Vec<(u64, u64)> {
+        let mut clock = FrameClock::new(60.0);
+        let mut now = 5 * MILLI;
+        let wait = |now: u64, until: u64| {
+            if until > now {
+                until + late * 1000
+            } else {
+                now
+            }
+        };
+        takes
+            .iter()
+            .map(|took| {
+                let due = clock.due(now);
+                now = wait(now, clock.wake(due)) + took * MILLI;
+                clock.ready(due, now);
+                now = wait(now, due);
+                (due, now)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn frames_come_on_the_beat_however_long_they_take() {
+        // Presented as soon as they are ready, frames of one tick and of two would come 1 to 2 ms
+        // apart from their beat, and near the screen's refresh be shown twice or not at all.
+        let takes: Vec<u64> = (0..200).map(|k| 3 + k % 3).collect();
+        let presents = presents(&takes, 80);
+        for pair in presents[4..].windows(2) {
+            let step = pair[1].1 - pair[0].1;
+            assert!(step.abs_diff(FRAME_60HZ_NANOS) < 10, "{pair:?}");
+        }
+    }
+
+    #[test]
+    fn a_frame_too_late_leaves_the_beat_where_it_is() {
+        // After a stall the frames missed are left out: made up for, they would run the game in
+        // fast motion, and from another beat the ones after would drift.
+        let mut takes = vec![2; 20];
+        takes[10] = 40;
+        let presents = presents(&takes, 0);
+        let first = presents[0].0;
+        for (frame, &(due, _)) in presents.iter().enumerate() {
+            let beats = (due - first + MILLI) / FRAME_60HZ_NANOS;
+            let missed = u64::from(frame > 10);
+            assert_eq!(beats, frame as u64 + missed);
+            assert!((due - first).abs_diff(beats * FRAME_60HZ_NANOS) < 100);
+        }
+        assert_eq!(presents[12].0, presents[12].1, "on time again");
+    }
+
+    #[test]
+    fn a_screen_that_does_not_tell_its_rate_gets_60_frames_a_second() {
+        // Some report 0; the game must neither divide by it nor draw as fast as it can.
+        let mut clock = FrameClock::new(0.0);
+        let first = clock.due(0);
+        assert!((clock.due(first) - first).abs_diff(FRAME_60HZ_NANOS) < 2);
+        clock.set_refresh(144.0);
+        let next = clock.due(first);
+        assert!((clock.due(next) - next).abs_diff(6_944_444) < 2);
+    }
+
+    #[test]
+    fn presents_that_come_back_unevenly_do_not_shake_the_movement() {
+        // Vsync shows the frames evenly though the present comes back up to a millisecond early
+        // or late: moments that far off would move the track up to two pixels too far.
+        let mut clock = FrameClock::new(60.0);
+        let off = [0, 900, 100, 1_000, 300, 700, 0, 1_000];
+        let moments: Vec<u64> = (0..400u64)
+            .map(|k| clock.vsynced(k * FRAME_60HZ_NANOS + off[k as usize % 8] * 1000))
+            .collect();
+        for pair in moments[100..].windows(2) {
+            let step = pair[1] - pair[0];
+            assert!(step.abs_diff(FRAME_60HZ_NANOS) < 150_000, "{step}");
+        }
+        // They stay with the real time, so that the sound does not run away.
+        let last = moments[399].abs_diff(399 * FRAME_60HZ_NANOS);
+        assert!(last < MILLI, "{last}");
+    }
+
+    #[test]
+    fn time_never_runs_back() {
+        // A present that comes back early gives a moment after it, and the next may come back at
+        // once (a window just shown does this): time run back from there stopped the game.
+        let mut clock = FrameClock::new(60.0);
+        let presents = [0, 13_000, 13_100, 13_200, 29_000, 29_001, 90_000];
+        let moments = presents.map(|micros| clock.vsynced(micros * 1000));
+        assert!(moments.is_sorted(), "{moments:?}");
+        assert!(moments[1] > 13_000_000, "ahead of the present");
+    }
+
+    #[test]
+    fn a_screen_with_another_rate_than_it_tells_keeps_the_real_time() {
+        // Taken for 60 Hz, a 144 Hz screen's frames must not run the game at 2.4 times its speed.
+        let mut clock = FrameClock::new(60.0);
+        let moments: Vec<u64> = (0..1000u64).map(|k| clock.vsynced(k * 6_944_444)).collect();
+        assert!(moments.is_sorted());
+        assert!(moments[999].abs_diff(999 * 6_944_444) < 5 * MILLI);
+    }
+
+    #[test]
+    fn only_another_picture_is_another_frame() {
+        // The palette alone changes in every fade: missed, the menus would not come up. The same
+        // picture presented again only makes heat.
+        let mut palette = [[0; 3]; 256];
+        let pixels = [1, 2, 3, 4];
+        let frame = |palette, pixels| Frame {
+            width: 2,
+            height: 2,
+            pixels,
+            palette,
+            aspect: (4, 3),
+        };
+        let mut shown = ShownFrame::default();
+        let black = palette;
+        assert!(shown.change(&frame(&black, &pixels)));
+        assert!(!shown.change(&frame(&black, &pixels)));
+        palette[7] = [1, 0, 0];
+        assert!(shown.change(&frame(&palette, &pixels)));
+        assert!(shown.change(&frame(&palette, &[1, 2, 3, 5])));
+        assert!(!shown.change(&frame(&palette, &[1, 2, 3, 5])));
     }
 
     /// One tick of recognisable, non-silent samples.

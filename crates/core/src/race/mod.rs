@@ -6,7 +6,7 @@
 //! added, as a picture of its own size. What the original ties to its 4:3 view (the fires' and
 //! the flames' pictures) stays tied to that view, so the race's state is the same either way.
 //! An HD race (DeadRally's too, [`Setup::hd`]) has a second picture painted beside the
-//! original's ([`hd`]), and shows that one.
+//! original's ([`hd`]), and shows that one, for the ticks and for the moments between them.
 
 mod ai;
 mod buffer;
@@ -387,6 +387,8 @@ pub(crate) struct Setup {
     pub(crate) wide: Option<u32>,
     /// Whether the race is an HD one (DeadRally's): drawn at 4 times the original's size.
     pub(crate) hd: bool,
+    /// Whether an HD race shows the movement between its ticks ([`Race::draw_between`]).
+    pub(crate) smooth: bool,
     /// What the last race left in the original's globals.
     pub(crate) session: Session,
 }
@@ -613,6 +615,7 @@ impl Race {
             race_record,
             wide,
             hd,
+            smooth,
             session,
         } = setup;
         let mut track = Track::load(&archives.tracks[number], number)?;
@@ -637,10 +640,22 @@ impl Race {
             let columns = columns.min(track.info.width) as usize & !3;
             Layout::new(columns.max(VIEW_WIDTH))
         });
+        let mut shade = [0; 256];
+        let table = archives.engine.read("VARJO.TAB")?;
+        shade[..table.len().min(256)].copy_from_slice(&table[..table.len().min(256)]);
         let mut buffer = Buffer::new(layout);
         if hd {
+            let still = hd::Still {
+                scene: track.scene.clone(),
+                setup: scene.clone(),
+                shadows: track.shadows.clone(),
+                lit: track.lit,
+                shade,
+                skid: track.skid,
+                blood: track.blood,
+            };
             // From the track's picture before anything is painted into it.
-            let hd = Hd::new(layout.width, &track.image, &track.scene, &palette);
+            let hd = Hd::new(layout.width, &track.image, still, &palette, smooth);
             buffer.hd = Some(Box::new(hd));
         }
         let obstacles = hud::decoded(
@@ -692,9 +707,6 @@ impl Race {
         if let Some(hd) = &mut buffer.hd {
             hd.set_cars(cars::own_pictures(car_pictures, &looks, reversed));
         }
-        let mut shade = [0; 256];
-        let table = archives.engine.read("VARJO.TAB")?;
-        shade[..table.len().min(256)].copy_from_slice(&table[..table.len().min(256)]);
         let music = sound::load_music(&archives.musics, &format!("TR{number}-MUS.CMF"))
             .map_err(RaceError::Sound)?;
         let mut effects =
@@ -1508,6 +1520,9 @@ impl Race {
     /// buffer and the race's palette (0x4A9BA0, the intro's too), over the screen as shown, up
     /// to its first wait; or, the status bar not all in (TAB), the frame spinning away.
     fn start_outro(&mut self, sound: &mut Sound, outcome: Outcome) {
+        if let Some(hd) = &mut self.buffer.hd {
+            hd.stop();
+        }
         let frame = self.buffer.picture();
         let shown = (self.screen.as_slice(), &self.shown);
         let left = i64::from(self.left());
@@ -1645,6 +1660,7 @@ impl Race {
         let frame = self.buffer.picture();
         let left = self.left();
         if let Some(hd) = &mut self.buffer.hd {
+            hd.stop();
             hd.open_box(&picture);
             hd.show_box(&[]);
         }
@@ -1788,12 +1804,13 @@ impl Race {
     fn show_buffer(&mut self) {
         self.screen = self.buffer.picture();
         if let Some(hd) = &mut self.buffer.hd {
-            hd.show();
+            hd.show(None);
         }
     }
 
     fn show_intro(&mut self, intro: &intro::Intro) {
         if let Some(hd) = &mut self.buffer.hd {
+            hd.stop();
             hd.show_tilted(intro.tilted(), false);
         }
         self.screen.copy_from_slice(intro.screen());
@@ -1811,7 +1828,6 @@ impl Race {
             cos(r) * speed * 10.666_666_666_666_666,
         ];
         let target = towards.map(ftol);
-        let place = (car.x, car.y);
         let lead = &mut self.lead;
         let steps = if target == lead.target { lead.steps } else { 5 };
         lead.target = target;
@@ -1823,9 +1839,9 @@ impl Race {
         }
         self.view = self.view_corner(self.view_width);
         self.wide_view = self.view_corner(self.shown_width());
-        let view = (self.left(), self.shown_width());
+        let left = self.left();
         if let Some(hd) = &mut self.buffer.hd {
-            hd.move_view(place, towards, steps, view);
+            hd.move_view((&self.cars, self.player), towards, steps, left);
         }
     }
 
@@ -1901,7 +1917,6 @@ impl Race {
                 .copy(layout.at(left, row as i32), &image[from..end]);
         }
         if let Some(hd) = &mut self.buffer.hd {
-            hd.track();
             self.power_ups.draw_in_hd(hd);
         }
         let car = (self.cars[self.player].x, self.cars[self.player].y);
@@ -2129,10 +2144,10 @@ impl Race {
         if let Some(hd) = &mut self.buffer.hd {
             for car in std::iter::once(player).chain(others.clone().map(|slot| &self.cars[slot])) {
                 if self::lit(car) {
-                    cars::headlights_in_hd(hd, car, lit);
+                    cars::headlights_in_hd(hd, car);
                 }
             }
-            cars::draw_sprite_in_hd(hd, player, &self.sprites);
+            hd.car(self.player, &self.sprites);
         }
         for slot in others.clone() {
             let (x, y) = on_screen[slot];
@@ -2159,7 +2174,7 @@ impl Race {
         for slot in others {
             let (x, y) = on_screen[slot];
             if let Some(hd) = &mut self.buffer.hd {
-                cars::draw_sprite_in_hd(hd, &self.cars[slot], &self.sprites);
+                hd.car(slot, &self.sprites);
             }
             if layout.near((x, y), left, 20) {
                 cars::draw_sprite(
@@ -2189,9 +2204,7 @@ impl Race {
         let (camera_x, camera_y) = self.camera();
         let shadows = &self.track.shadows;
         if let Some(hd) = &mut self.buffer.hd {
-            for corners in &shadows.triangles {
-                hd.shadow(corners.map(|corner| shadows.points[corner]), &self.shade);
-            }
+            hd.shadows();
         }
         for corners in &shadows.triangles {
             let points = corners.map(|corner| {
@@ -2228,6 +2241,20 @@ impl Race {
                 VIEW_HEIGHT as u32 * PIXEL_ASPECT.1,
             ),
         })
+    }
+
+    /// An HD race's picture `fraction` (0 to 1) of the way from the last tick to the next, when
+    /// it shows the movement between them; nothing else of the race changes.
+    pub(crate) fn draw_between(&mut self, fraction: f64) {
+        if let Some(hd) = &mut self.buffer.hd {
+            hd.draw_between(fraction);
+        }
+    }
+
+    /// Where an HD race's picture has the view's corner on the track, in its own pixels, while
+    /// the race moves.
+    pub(crate) fn hd_view(&self) -> Option<(i32, i32)> {
+        self.buffer.hd.as_ref().and_then(|hd| hd.view())
     }
 
     /// The original's screen doubled into the 640x480 window from row 40; black for a

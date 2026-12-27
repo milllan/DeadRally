@@ -10,7 +10,7 @@ use crate::trig::{cos, sin};
 
 use super::buffer::{Buffer, HEIGHT, Layout};
 use super::driving::{Car, RADIANS};
-use super::hd::{Hd, SCALE, Sheet};
+use super::hd::{Arm, At, Hd, SCALE, Sheet};
 use super::raster::nearest;
 
 /// The cars' sprite files in `ENGINE.BPA` by car (0x445038), `-S` with spikes.
@@ -145,29 +145,21 @@ pub(crate) fn headlights(buffer: &mut Buffer, (x, y): (i32, i32), angle: f32, ta
 }
 
 /// [`headlights`] into the HD picture, the cone's corners unrounded.
-pub(super) fn headlights_in_hd(hd: &mut Hd, car: &Car, table: &[u8; 256]) {
-    let from = hd.place((car.x, car.y));
-    let corner = |degrees: f64, across: f64, down: f64| {
-        let turn = (f64::from(car.angle) + degrees) * RADIANS;
-        (sin(turn) * across, cos(turn) * down)
+pub(super) fn headlights_in_hd(hd: &mut Hd, car: &Car) {
+    let far = |degrees: f64| Arm {
+        degrees,
+        across: 40.0,
+        down: 33.333_32,
     };
-    let far = |degrees: f64| corner(degrees, 40.0, 33.333_32);
-    let near = |degrees: f64| corner(degrees, 36.0, 29.999_988);
-    hd.light(from, [far(190.0), far(170.0)], table);
-    hd.light(from, [near(198.0), far(190.0)], table);
-    hd.light(from, [far(170.0), near(162.0)], table);
-}
-
-/// The car's sprite into the HD picture, centred on it.
-pub(super) fn draw_sprite_in_hd(hd: &mut Hd, car: &Car, sprites: &[u8]) {
-    centred_in_hd(hd, car, Sheet::Cars, (sprites, car.sprite / FRAME));
-}
-
-/// Picture `which` of `pictures` into the HD picture, centred on the car.
-fn centred_in_hd(hd: &mut Hd, car: &Car, sheet: Sheet, (pictures, which): (&[u8], usize)) {
-    let (x, y) = hd.place((car.x, car.y));
-    let half = sheet.half_in_hd();
-    hd.sprite(sheet, pictures, which, (x - half, y - half));
+    let near = |degrees: f64| Arm {
+        degrees,
+        across: 36.0,
+        down: 29.999_988,
+    };
+    let slot = car.slot();
+    hd.headlight(slot, [far(190.0), far(170.0)]);
+    hd.headlight(slot, [near(198.0), far(190.0)]);
+    hd.headlight(slot, [far(170.0), near(162.0)]);
 }
 
 /// The timer's ticks between a wreck's fire's pictures (`BURN1A.BPK`, eight).
@@ -197,7 +189,8 @@ pub(super) fn draw_fire_beside(buffer: &mut Buffer, car: &Car, fire: &[u8], now:
 
 fn fire_picture(buffer: &mut Buffer, car: &Car, fire: &[u8], which: usize) {
     if let Some(hd) = &mut buffer.hd {
-        centred_in_hd(hd, car, Sheet::Fire, (fire, which));
+        let at = At::Car(car.slot(), Arm::MIDDLE);
+        hd.picture(Sheet::Fire, fire, which, at);
     }
     let layout = buffer.layout();
     let end = HEIGHT as i64 * layout.stride as i64;
@@ -248,9 +241,13 @@ pub(super) fn draw_flame(
             buffer.draw(picture, FLAME, FLAME, layout.at(x, y));
         }
         if let Some(hd) = &mut buffer.hd {
-            let from = hd.place((car.x, car.y));
-            let sheet = Sheet::Flames(which);
-            hd.sprite_from(sheet, &flames[which], direction, from, (across, down));
+            let arm = Arm {
+                degrees: 180.0,
+                across: behind,
+                down: behind * 0.833_333,
+            };
+            let at = At::Car(car.slot(), arm);
+            hd.picture(Sheet::Flames(which), &flames[which], direction, at);
         }
         if in_original && now >= car.fire_time.wrapping_add(FLAME_TICKS) {
             *phase = if *phase + 1 > 1 { 0 } else { *phase + 1 };

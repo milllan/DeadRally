@@ -231,8 +231,7 @@ impl Pedestrians {
             };
             let frame = usize::try_from(frame).unwrap_or(0);
             if let Some(hd) = &mut buffer.hd {
-                let at = hd.pixel((x, y));
-                hd.sprite(sheet, sprites, frame, at);
+                hd.on_track(sheet, sprites, frame, (x, y));
             }
             let near = x > camera_x - 16 && x < camera_x + width && y > camera_y - 16;
             if !near || y >= camera_y + height {

@@ -28,10 +28,11 @@ The 2009 version's command-line options work as they did, and DeadRally adds a f
 | `-nogl` | the original's software picture: 640x480, the race doubled, shown at a whole scale |
 | `-wide` | DeadRally's: races as wide as the screen, see [Widescreen races](#widescreen-races) |
 | `-hd` | DeadRally's: races drawn at 4 times the original's size, see [HD races](#hd-races) |
+| `-nosmoothmotion` | DeadRally's: HD races show only the original's 71 steps a second, not the movement between them |
 | `--data <dir>` | the game's folder, for this start only |
-| `-novsync` | does not wait for the screen's refresh (for measuring) |
+| `-novsync` | does not wait for the screen's refresh, but shows frames at its rate by the clock; try it if the game stutters |
 
-To keep options for every start, write them into DeadRally's `config.toml`. As in the original, the command line can only switch an option on, so one written there stays on for every start until it is taken out of the file.
+To keep options for every start, write them into DeadRally's `config.toml`. As in the original, the command line can only switch an option on (or, with `-novsync` and `-nosmoothmotion`, vsync and the smooth motion off), so one written there stays for every start until it is taken out of the file.
 
 ```toml
 data_path = "/home/me/games/DeathRally"
@@ -41,6 +42,7 @@ nogl = false
 vsync = true
 wide = false
 hd = false
+smooth_motion = true
 ```
 
 ### Widescreen races
@@ -57,6 +59,7 @@ With `-wide` (or `wide = true` in `config.toml`) a race fills the screen: 384 of
 With `-hd` (or `hd = true` in `config.toml`) a race is drawn at 4 times the original's size each way: sharp buildings, smoother cars and track, and smoother movement. It works with `-wide` or without it, and is off unless you switch it on. The pictures are made from your own copy of the game each time a race loads, which takes about a third of a second longer.
 
 - The race itself stays the same, as with `-wide`.
+- The race moves as often as your screen shows a frame, not only at the original's 71 steps a second, so the track scrolls evenly. `-nosmoothmotion` (or `smooth_motion = false`) turns that off.
 - The picture is always filtered when it is scaled to the screen, so `-smooth` and F12 do not change it.
 - The menus and the animations stay as they are.
 - With `-nogl` it does nothing: that picture is the original's 640x480 window.

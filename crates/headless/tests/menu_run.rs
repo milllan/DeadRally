@@ -6260,13 +6260,22 @@ struct Played {
     race_widths: std::collections::BTreeSet<u32>,
     /// The race's picture once it is under way.
     picture: Vec<u8>,
+    /// The race's picture at every so many ticks ([`PICTURES_EVERY`]).
+    pictures: Vec<(u64, String)>,
 }
+
+/// The ticks from one of [`Played`]'s pictures of the race to the next: a prime, so that they
+/// fall anywhere in what comes round.
+const PICTURES_EVERY: u64 = 7;
+
+/// Where between two ticks the frames of screens of many rates come, forwards and back.
+const FRACTIONS: [f64; 9] = [0.0, 0.07, 0.43, 0.857, 0.499, 0.5, 0.999, 0.25, 1.0];
 
 /// The race's tick whose picture [`Played`] keeps: past the intro, the cars in view.
 const KEPT_PICTURE: usize = 400;
 
 /// How the races are drawn: how many columns wide, if not the original's; whether in HD, and
-/// then whether with [`own_car_pictures`].
+/// then whether with [`own_car_pictures`] or with the movement between ticks.
 type Look = (Option<u32>, Hd);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -6274,6 +6283,7 @@ enum Hd {
     Off,
     Enlarged,
     OwnCars,
+    Smooth,
 }
 
 /// Pictures as unlike the original's cars as can be, for every sheet: no pixel of them clear,
@@ -6304,7 +6314,10 @@ fn played(save: &[u8], keys: &[(u64, Key)], held: &[Held], ticks: u64, (wide, hd
     if hd == Hd::OwnCars {
         game.set_car_pictures(own_car_pictures());
     }
+    game.set_smooth_race(hd == Hd::Smooth);
     let mut played = Played::default();
+    // The picture a tick's movement ended on.
+    let mut reached: Option<Vec<u8>> = None;
     for done in 0..ticks {
         for &(_, key) in keys.iter().filter(|(at, _)| *at == done) {
             for pressed in [true, false] {
@@ -6320,6 +6333,24 @@ fn played(save: &[u8], keys: &[(u64, Key)], held: &[Held], ticks: u64, (wide, hd
             }
         }
         game.tick();
+        if hd == Hd::Smooth {
+            if let Some(reached) = reached.take() {
+                game.draw_between(0.0);
+                let shown = game.frame().pixels;
+                assert!(
+                    game.hd_race_view().is_none() || shown == reached,
+                    "the way to tick {done} ends on another picture"
+                );
+            }
+            if done % PICTURES_EVERY == 0 {
+                for fraction in FRACTIONS {
+                    game.draw_between(fraction);
+                }
+                reached = game.hd_race_view().map(|_| game.frame().pixels.to_vec());
+            }
+            // The one kept is the tick's own, which must not depend on those before it.
+            game.draw_between(0.0);
+        }
         game.take_audio(&mut played.sound);
         played.saved.extend(game.take_saved_game());
         played.configs.extend(game.take_config());
@@ -6327,6 +6358,11 @@ fn played(save: &[u8], keys: &[(u64, Key)], held: &[Held], ticks: u64, (wide, hd
         if let Some(state) = game.race_trace() {
             played.states.push((done, state));
             played.race_widths.insert(frame.width);
+            if done % PICTURES_EVERY == 0 {
+                played
+                    .pictures
+                    .push((done, hex(Sha256::new_with_prefix(frame.pixels))));
+            }
             if played.states.len() == KEPT_PICTURE {
                 played.picture = frame.pixels.to_vec();
             }
@@ -6354,6 +6390,7 @@ fn check_looks_change_nothing(
     // The race's first frame is still the preview's window.
     assert_eq!(Vec::from_iter(&original.race_widths), [&640]);
     let mut pictures = Vec::new();
+    let mut every = std::collections::BTreeMap::new();
     for &(wide, hd) in looks {
         let look = format!("{wide:?} columns, HD {hd:?}");
         let run = played(save, keys, held, ticks, (wide, hd));
@@ -6369,6 +6406,15 @@ fn check_looks_change_nothing(
         assert_eq!(run.menus, original.menus, "{look}");
         assert!(run.saved == original.saved, "saved games at {look}");
         assert!(run.configs == original.configs, "dr.cfg at {look}");
+        if hd == Hd::Smooth {
+            // At the ticks it shows what an HD race without it does.
+            assert!(run.pictures.len() > 150, "{look}");
+            assert_eq!(Some(&run.pictures), every.get(&wide), "{look}");
+            continue;
+        }
+        if hd == Hd::Enlarged {
+            every.insert(wide, run.pictures);
+        }
         // Each look must have been seen, the player's own cars too.
         assert!(!pictures.contains(&run.picture), "the picture at {look}");
         pictures.push(run.picture);
@@ -6377,10 +6423,12 @@ fn check_looks_change_nothing(
 
 /// A 16:9 screen's races and the widest.
 const WIDE: [Look; 2] = [(Some(424), Hd::Off), (Some(560), Hd::Off)];
-/// HD races, 4:3 and as wide as a 16:9 screen, and that with the player's own car pictures.
-const HD: [Look; 3] = [
+/// HD races, 4:3 and as wide as a 16:9 screen, and that with the movement between ticks and
+/// with the player's own car pictures.
+const HD: [Look; 4] = [
     (None, Hd::Enlarged),
     (Some(424), Hd::Enlarged),
+    (Some(424), Hd::Smooth),
     (Some(424), Hd::OwnCars),
 ];
 
@@ -6441,7 +6489,9 @@ fn an_hd_race_against_armed_opponents_is_the_same_race() {
     // The HD picture is painted while the original's drawing moves the fires, the puffs, the
     // blasts and the sparks on, and gets the skid marks and craters while the race runs: a
     // player who switches it on must still get the same race, results and next races. So must
-    // one with car pictures of their own: the cars meet, and are hit, as the original's are.
+    // one with car pictures of their own: the cars meet, and are hit, as the original's are. And
+    // so must one on any screen: however often the movement between the ticks is drawn, the race
+    // knows nothing of it.
     let assets = Assets::load(&located().validation).unwrap_or_else(|error| panic!("{error}"));
     let save = armed_save(&assets.menu.texts, 99, [1, 0, 0]);
     check_looks_change_nothing(&save, &RESULTS_KEYS, &RESULTS_HELD, 7_160, &HD);
