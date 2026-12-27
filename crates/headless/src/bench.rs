@@ -1,15 +1,17 @@
 //! `bench`: how long a race's ticks take, each 14 ms of the game, and turning their frames into
 //! the colours the frontend uploads. The ticks before the race run unmeasured. With `hz`, how
-//! long drawing the movement between ticks takes, for a screen refreshed that often.
+//! long drawing the movement between ticks takes, for a screen refreshed that often. [`menus`] is
+//! `bench --menus`, the same for the screens before and after the races.
 //!
 //! [`motion`] is `motion`: how far the track moves from one of the screen's frames to the next,
 //! with that movement and without it.
 
 use std::fmt::Write;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use deadrally_core::host::Pacer;
-use deadrally_core::{Game, TICK_NANOS};
+use deadrally_core::host::{Pacer, ShownFrame};
+use deadrally_core::{Game, MenuPictures, TICK_NANOS};
 
 use crate::{Press, press_due};
 
@@ -75,16 +77,93 @@ pub fn run(game: &mut Game, ticks: u64, keys: &[Press], hz: Option<u64>) -> Stri
         ("to colours", &mut colours),
     ];
     for (name, times) in rows.into_iter().filter(|(_, times)| !times.is_empty()) {
-        let [p50, p95, p99, most] = percentiles(times).map(millis);
-        let _ = writeln!(
-            report,
-            "{name}: p50 {p50:.2} ms, p95 {p95:.2} ms, p99 {p99:.2} ms, most {most:.2} ms"
-        );
+        write_times(&mut report, name, times);
     }
     if let Some(peak) = peak_memory() {
         let _ = writeln!(report, "peak memory: {peak}");
     }
     report
+}
+
+/// Plays `ticks` ticks with `keys` and reports those of the screens before and after the races:
+/// how long each takes with turning its frame into colours, where that has changed, and the ones
+/// that take longest. `pictures` are the sharp ones of an HD game. As in the frontend threads make
+/// them ahead, and every tick starts at its time: so they are as far, and the processor is as awake.
+pub fn menus(
+    game: &mut Game,
+    ticks: u64,
+    keys: &[Press],
+    pictures: Option<Arc<MenuPictures>>,
+) -> String {
+    const LONGEST: usize = 5;
+    const THREADS: usize = 4;
+    for pictures in pictures.iter().flat_map(|all| [all; THREADS]) {
+        let pictures = Arc::clone(pictures);
+        std::thread::spawn(move || pictures.make_all());
+    }
+    let (mut in_menus, mut colours, mut both) = (Vec::new(), Vec::new(), Vec::new());
+    let mut size = (0, 0);
+    let (mut rgba, mut samples) = (Vec::new(), Vec::new());
+    let mut shown = ShownFrame::default();
+    let begun = Instant::now();
+    for done in 0..ticks {
+        let due = Duration::from_nanos(done * TICK_NANOS);
+        std::thread::sleep(due.saturating_sub(begun.elapsed()));
+        press_due(game, keys, done);
+        let start = Instant::now();
+        game.tick();
+        let tick = start.elapsed();
+        samples.clear();
+        game.take_audio(&mut samples);
+        let frame = game.frame();
+        // The animations are the original's 320x200, and a race has its own times.
+        if game.race_trace().is_some() || frame.height < 480 {
+            continue;
+        }
+        size = (frame.width, frame.height);
+        rgba.resize(frame.pixels.len() * 4, 0);
+        let start = Instant::now();
+        if shown.change(&frame) {
+            frame.write_rgba(&mut rgba);
+        }
+        let to_colours = start.elapsed();
+        in_menus.push(tick);
+        colours.push(to_colours);
+        both.push((tick + to_colours, done));
+    }
+    let mut report = format!(
+        "menus: {} ticks, frames {}x{}\n",
+        both.len(),
+        size.0,
+        size.1
+    );
+    let mut together = both.iter().map(|&(time, _)| time).collect();
+    for (name, times) in [
+        ("tick", &mut in_menus),
+        ("to colours", &mut colours),
+        ("both", &mut together),
+    ] {
+        write_times(&mut report, name, times);
+    }
+    both.sort_unstable();
+    let longest = both.iter().rev().take(LONGEST);
+    let longest: Vec<String> = longest
+        .map(|&(time, tick)| format!("{:.2} ms at tick {tick}", millis(time)))
+        .collect();
+    let _ = writeln!(report, "longest: {}", longest.join(", "));
+    if let Some(peak) = peak_memory() {
+        let _ = writeln!(report, "peak memory: {peak}");
+    }
+    report
+}
+
+/// A line of `report`: how long `times` are.
+fn write_times(report: &mut String, name: &str, times: &mut [Duration]) {
+    let [p50, p95, p99, most] = percentiles(times).map(millis);
+    let _ = writeln!(
+        report,
+        "{name}: p50 {p50:.2} ms, p95 {p95:.2} ms, p99 {p99:.2} ms, most {most:.2} ms"
+    );
 }
 
 /// Where in tick `tick` the frames of a screen refreshed `hz` times a second fall, as fractions
