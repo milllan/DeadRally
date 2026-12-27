@@ -2,10 +2,8 @@
 
 use std::ops::Range;
 
+use super::used::BLOCK as AT_ONCE;
 use super::{EMPTY, Layer, Pixel};
-
-/// How many pixels are blended at once.
-const AT_ONCE: usize = 32;
 
 /// Lays `from` over `to`, as many pixels in red, green, blue and alpha. Looked up first and then
 /// blended all alike, so that the compiler does many at once; and none of the sums is past its
@@ -48,20 +46,17 @@ fn blend(to: &mut [[u8; 4]; AT_ONCE], from: &[Pixel; AT_ONCE], colours: &[[u8; 4
     }
 }
 
-/// The same for as many as there are.
-fn lay_row(to: &mut [[u8; 4]], from: &[Pixel], colours: &[[u8; 4]; 256]) {
-    for (to, from) in to.chunks_mut(AT_ONCE).zip(from.chunks(AT_ONCE)) {
-        if let (Ok(to), Ok(from)) = ((&mut *to).try_into(), from.try_into()) {
-            blend(to, from, colours);
-        } else {
-            // The last few.
-            let (mut under, mut over) = ([[0; 4]; AT_ONCE], [EMPTY; AT_ONCE]);
-            under[..to.len()].copy_from_slice(to);
-            over[..from.len()].copy_from_slice(from);
-            blend(&mut under, &over, colours);
-            to.copy_from_slice(&under[..to.len()]);
-        }
+/// The same for a block that may be cut at the picture's side.
+fn lay(to: &mut [[u8; 4]], from: &[Pixel], colours: &[[u8; 4]; 256]) {
+    if let (Ok(to), Ok(from)) = ((&mut *to).try_into(), from.try_into()) {
+        blend(to, from, colours);
+        return;
     }
+    let (mut under, mut over) = ([[0; 4]; AT_ONCE], [EMPTY; AT_ONCE]);
+    under[..to.len()].copy_from_slice(to);
+    over[..from.len()].copy_from_slice(from);
+    blend(&mut under, &over, colours);
+    to.copy_from_slice(&under[..to.len()]);
 }
 
 /// The colours of the rows' left parts worked out ahead: the status bar stays the same from
@@ -93,9 +88,9 @@ impl Layer {
         colours: &[[u8; 4]; 256],
         left: bool,
     ) {
-        for used in self.used[y].iter().skip(usize::from(!left)) {
-            let from = &self.pixels[y * self.width..][used.clone()];
-            lay_row(&mut rgba[used.clone()], from, colours);
+        let first = if left { 0 } else { self.split };
+        for (x, from) in self.parts(y, first..self.width) {
+            lay(&mut rgba[x..x + from.len()], from, colours);
         }
     }
 
@@ -125,9 +120,9 @@ impl Layer {
             return;
         }
         let colours = crate::frame::colours(palette);
-        let all = 0..self.used.len();
+        let all = 0..self.blocks.height();
         let changed = if self.ahead.rgba.is_empty() {
-            self.ahead.rgba.resize(self.split * self.used.len(), [0; 4]);
+            self.ahead.rgba.resize(self.split * all.len(), [0; 4]);
             std::slice::from_ref(&all)
         } else {
             changed
@@ -137,9 +132,9 @@ impl Layer {
             for (to, &index) in row.iter_mut().zip(&pixels[y * self.width..]) {
                 *to = colours[usize::from(index)];
             }
-            let used = self.used[y][0].clone();
-            let from = &self.pixels[y * self.width..][used.clone()];
-            lay_row(&mut row[used], from, &colours);
+            for (x, from) in self.blocks.parts(y, 0..self.split) {
+                lay(&mut row[x..x + from.len()], from, &colours);
+            }
         }
         self.ahead.good = true;
     }
@@ -177,7 +172,7 @@ mod tests {
     /// or in a palette that has moved on, the ones from before do not count.
     #[test]
     fn what_was_worked_out_ahead_is_what_the_picture_has() {
-        let mut layer = Layer::split_at(WIDTH, 3, 70);
+        let mut layer = Layer::split_at(WIDTH, 3, 64);
         let mut pixels: Vec<u8> = (0..WIDTH * 3).map(|at| (at % 251) as u8).collect();
         for x in (0..WIDTH).filter(|x| x % 3 > 0) {
             layer.put(x, 1, [x as u8, 100, 100]);

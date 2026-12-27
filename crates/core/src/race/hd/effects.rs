@@ -6,13 +6,14 @@
 //! the fades, the intro's grey and the pause change them as they do everything else.
 
 use super::effect_pictures::Effect;
+use super::enlarge::Source;
 use super::field::MARGIN;
 use super::picture::Picture;
 use super::{Hd, SCALE, Sheet};
 use crate::layer::Pixel;
 
 /// An effect's edge, `by` of the pixel in `entry`, over what the layer has there already.
-fn edge([colour, light, hides]: Pixel, [entry, by, alone]: Pixel) -> Pixel {
+pub(super) fn edge([colour, light, hides]: Pixel, [entry, by, alone]: Pixel) -> Pixel {
     if (light, hides) == (0, 0) {
         return [entry, by, alone];
     }
@@ -48,15 +49,16 @@ impl Picture {
                 let of_effect = first..first + columns.len();
                 let new = &effect.over[of_effect.clone()];
                 let to = y * self.width;
-                let over = self.layer.columns(y, columns.clone());
                 if run.whole {
-                    over.copy_from_slice(new);
+                    self.layer.replace((columns.start, y), new);
                     self.pixels[to + columns.start..to + columns.end]
                         .copy_from_slice(&effect.entries[of_effect]);
                 } else {
-                    for (over, new) in over.iter_mut().zip(new) {
-                        *over = edge(*over, *new);
-                    }
+                    self.layer.change(y, columns.clone(), |x, over| {
+                        for (over, new) in over.iter_mut().zip(&new[x - columns.start..]) {
+                            *over = edge(*over, *new);
+                        }
+                    });
                 }
             }
         }
@@ -99,19 +101,35 @@ impl Hd {
     /// Picture `which` of the `pictures` of a sheet with soft edges, enlarged the first time it
     /// shows.
     pub(super) fn enlarge_soft(&mut self, sheet: Sheet, pictures: &[u8], which: usize) {
-        let effects = &mut self.effects[sheet.index()];
-        if effects.len() <= which {
-            effects.resize(which + 1, Effect::default());
-        }
-        if effects[which].entries.is_empty() {
-            let source = sheet.source(pictures, which);
-            effects[which] = if sheet == Sheet::Smoke {
+        self.enlarge_effect(sheet, pictures, which, |source| {
+            if sheet == Sheet::Smoke {
                 Effect::smoke(source, which)
             } else if sheet.has_areas() {
                 Effect::of_areas(source)
             } else {
                 Effect::of(source)
-            };
+            }
+        });
+    }
+
+    /// The same for one that is painted into the track, a mine or a crater.
+    pub(super) fn enlarge_in_colours(&mut self, sheet: Sheet, pictures: &[u8], which: usize) {
+        self.enlarge_effect(sheet, pictures, which, Effect::of_areas);
+    }
+
+    fn enlarge_effect(
+        &mut self,
+        sheet: Sheet,
+        pictures: &[u8],
+        which: usize,
+        enlarge: impl FnOnce(Source) -> Effect,
+    ) {
+        let effects = &mut self.effects[sheet.index()];
+        if effects.len() <= which {
+            effects.resize(which + 1, Effect::default());
+        }
+        if effects[which].entries.is_empty() {
+            effects[which] = enlarge(sheet.source(pictures, which));
         }
     }
 }
@@ -119,7 +137,6 @@ impl Hd {
 #[cfg(test)]
 mod tests {
     use super::super::effect_pictures::Run;
-    use super::super::enlarge::Source;
     use super::*;
 
     /// An effect whose only row starts with an edge, 0.4 of entry 60, and goes on whole, over a

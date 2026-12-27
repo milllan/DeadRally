@@ -12,25 +12,12 @@ use std::rc::Rc;
 
 use super::super::cars::FRAMES;
 use super::super::marks::Stain;
+use super::effect_pictures::Effect;
+use super::field::MARGIN;
 use super::letters::{Ink, SMALL};
 use super::moment::{At, Between, Moment, Paint, Piece};
-use super::picture::paint;
-use super::{Arm, CAR, HEIGHT, Hd, SCALE, Sheet, Still, TIMES, Waves, quarters};
-
-/// A tire's mark, two of the original's pixels each way, turned through `table`; `at` its top
-/// left in `to`, rows of `stride` painted from column `first` on, and what falls outside is left
-/// out.
-fn stain(to: &mut [u8], (first, stride): (usize, usize), (x, y): (i32, i32), table: &[u8; 256]) {
-    const SIDE: i32 = 2 * TIMES;
-    let from = |at: i32| usize::try_from(at).unwrap_or(0);
-    let columns = from(x).clamp(first, stride)..from(x + SIDE).clamp(first, stride);
-    let rows = to.chunks_mut(stride).skip(from(y));
-    for row in rows.take(from(y + SIDE) - from(y)) {
-        for pixel in &mut row[columns.clone()] {
-            *pixel = table[usize::from(*pixel)];
-        }
-    }
-}
+use super::picture::Picture;
+use super::{Arm, CAR, HEIGHT, Hd, SCALE, Sheet, Still, Waves, quarters};
 
 impl Still {
     fn stain(&self, stain: Stain) -> &[u8; 256] {
@@ -42,27 +29,19 @@ impl Still {
 }
 
 impl Hd {
-    /// What a tick has painted into the track, `what`, into a picture of it: `to`, rows of
-    /// `stride`, whose top left is at `corner` of the track.
+    /// What a tick has painted into the track, `what`, into a picture of it whose top left is at
+    /// `corner` of the track.
     fn put(
-        (sheets, still): (&[Vec<Vec<u8>>], &Still),
+        (effects, still): (&[Vec<Effect>], &Still),
         what: &Paint,
-        (to, across): (&mut [u8], (usize, usize)),
+        to: &mut Picture,
         corner: (i32, i32),
     ) {
-        let from_corner = |(x, y): (i32, i32)| (x - corner.0, y - corner.1);
-        match *what {
-            Paint::Mark {
-                at, stain: kind, ..
-            } => {
-                stain(to, across, from_corner(at), still.stain(kind));
-            }
+        match what {
+            Paint::Mark { step, stain, .. } => to.stain(step, corner, still.stain(*stain)),
             Paint::Picture { sheet, which, at } => {
-                let picture = (
-                    sheets[sheet.index()][which].as_slice(),
-                    sheet.size().0 * SCALE,
-                );
-                paint(to, across, picture, from_corner(at), sheet.clear());
+                let at = (at.0 - corner.0, at.1 - corner.1);
+                to.paint_effect(&effects[sheet.index()][*which], at);
             }
         }
     }
@@ -71,8 +50,18 @@ impl Hd {
     pub(super) fn keep_painted(&mut self) {
         let still = Rc::clone(&self.still);
         for what in self.painted.drain(..) {
-            let to = (self.ground.as_mut_slice(), (0, self.ground_width));
-            Hd::put((&self.sheets, &still), &what, to, (0, 0));
+            let ((x, y), size) = match &what {
+                Paint::Mark { step, .. } => step.area(),
+                Paint::Picture { sheet, at, .. } => {
+                    let (edge, side) = (MARGIN * SCALE, (sheet.size().0 + 2 * MARGIN) * SCALE);
+                    ((at.0 - edge as i32, at.1 - edge as i32), (side, side))
+                }
+            };
+            if let Some(making) = &mut self.making {
+                let from = |at: i32| usize::try_from(at).unwrap_or(0);
+                making.make_track(&mut self.ground, (from(x), from(y)), size);
+            }
+            Hd::put((&self.effects, &still), &what, &mut self.ground, (0, 0));
         }
     }
 
@@ -118,7 +107,7 @@ impl Hd {
         (self.last, self.next) = (last, next);
     }
 
-    fn paint_moment(&mut self, between: &Between, fraction: f64) {
+    pub(super) fn paint_moment(&mut self, between: &Between, fraction: f64) {
         let Moment { view, pieces, .. } = between.shown;
         let Some(player) = between.cars.get(view.player) else {
             // Nothing drawn yet.
@@ -130,9 +119,7 @@ impl Hd {
         let still = Rc::clone(&self.still);
         let corner = (self.camera.0 - self.left, self.camera.1);
         for what in self.painted.iter().filter(|what| what.when() <= fraction) {
-            let across = (self.picture.left, self.width);
-            let to = (self.picture.pixels.as_mut_slice(), across);
-            Hd::put((&self.sheets, &still), what, to, corner);
+            Hd::put((&self.effects, &still), what, &mut self.picture, corner);
         }
         for piece in pieces {
             self.piece(piece, between, &still);
@@ -216,10 +203,7 @@ impl Hd {
     fn look(&mut self, car: (i32, i32), lead: [f64; 2], left: i32) {
         let across = self.width as i32 - left;
         let down = HEIGHT as i32;
-        let size = (
-            self.ground_width as i32,
-            (self.ground.len() / self.ground_width) as i32,
-        );
+        let size = (self.ground.width as i32, self.ground.height() as i32);
         let corner = |car: i32, lead: f64, shown: i32, size: i32| {
             (car - (shown >> 1) + quarters(lead)).clamp(0, (size - shown).max(0))
         };
@@ -237,8 +221,19 @@ mod tests {
     use deadrally_gamedata::image::Palette;
 
     use super::super::super::intro::HUD;
-    use super::super::tests::{car, find, frame, places, smooth_or_not};
+    use super::super::super::marks::Wheel;
+    use super::super::tests::{all_of, car, find, frame, places, smooth_or_not};
     use super::*;
+
+    /// A wheel's skid mark at `at`, `long` of the original's pixels to the right.
+    fn skid(hd: &mut Hd, at: [f32; 2], long: f32, when: f64) {
+        let wheel = Wheel {
+            number: 0,
+            at,
+            step: [long, 0.0],
+        };
+        hd.mark(wheel, Stain::Skid, when);
+    }
 
     /// A race of a few ticks, everything in it moving or coming and going, on two pictures:
     /// one that shows the ticks, and one that shows the movement between them too.
@@ -250,8 +245,8 @@ mod tests {
                 if tick > 0 {
                     hd.show(None);
                 }
-                hd.mark([190.0 + step, 160.0], Stain::Skid, 0.4);
-                hd.mark([190.5 + step, 160.0], Stain::Skid, 1.0);
+                skid(hd, [190.0 + step, 160.0], 0.5, 0.4);
+                skid(hd, [190.5 + step, 160.0], 0.5, 1.0);
                 let car = car(
                     (200.3 + 3.1 * step, 150.6 + 1.7 * step),
                     (350.0 + 2.5 * step) % 360.0,
@@ -314,6 +309,7 @@ mod tests {
     #[test]
     fn the_brake_lights_are_the_nearer_tick_s() {
         let mut hd = smooth_or_not(320, true);
+        all_of(&mut hd, 1);
         for braking in [false, true, false] {
             let mut lamp = vec![0; CAR * CAR];
             lamp[80 * CAR + 80] = LAMP;
@@ -346,21 +342,24 @@ mod tests {
     #[test]
     fn a_skid_mark_grows_with_the_tick() {
         let mut hd = smooth_or_not(320, true);
-        hd.ground.fill(1);
+        all_of(&mut hd, 1);
         for x in [190.0, 200.0] {
             frame(&mut hd, car((x, 150.0), 0.0), |_| {});
             hd.show(None);
             for (at, when) in [(0.0, 0.25), (4.0, 0.5), (8.0, 1.0)] {
-                hd.mark([x + at, 170.0], Stain::Skid, when);
+                skid(&mut hd, [x + at, 170.0], 1.0, when);
             }
         }
         frame(&mut hd, car((210.0, 150.0), 0.0), |_| {});
-        let marked = |hd: &Hd| places(hd, 5).count() / 64;
-        // Three from the tick before.
-        for (fraction, marks) in [(0.0, 3), (0.3, 4), (0.6, 5), (0.99, 5), (1.0, 6)] {
+        let marked = |hd: &mut Hd, fraction| {
             hd.draw_between(fraction);
-            assert_eq!(marked(&hd), marks, "{fraction}");
-        }
+            places(hd, 5).count()
+        };
+        let marks = [0.0, 0.3, 0.6, 0.99, 1.0].map(|fraction| marked(&mut hd, fraction));
+        // Some from the tick before.
+        assert!(marks[0] > 0, "{marks:?}");
+        assert!(marks[0] < marks[1] && marks[1] < marks[2], "{marks:?}");
+        assert!(marks[2] == marks[3] && marks[3] < marks[4], "{marks:?}");
     }
 
     /// The pause, the help and the race's ends stand on the frame they came over: a race still
@@ -368,9 +367,9 @@ mod tests {
     #[test]
     fn nothing_moves_once_the_race_stands() {
         let mut hd = smooth_or_not(320, true);
-        hd.ground.fill(1);
+        all_of(&mut hd, 1);
         // A stone, which tells where the view is.
-        hd.ground[140 * SCALE * 1600 + 220 * SCALE] = 2;
+        hd.ground.pixels[140 * SCALE * 1600 + 220 * SCALE] = 2;
         for x in [190.0, 200.0] {
             hd.show(None);
             frame(&mut hd, car((x, 150.0), 0.0), |_| {});

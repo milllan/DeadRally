@@ -7,6 +7,7 @@
 use super::super::driving::{Car, RADIANS, direction_of};
 use super::super::hud::{Instruments, Shown};
 use super::super::marks::Stain;
+use super::stains::Step;
 use super::status_bar::Moving;
 use super::{Sheet, TIMES, quarters};
 use crate::trig::{cos, sin};
@@ -79,13 +80,8 @@ pub(super) enum Piece {
 /// What a tick has painted into the track.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Paint {
-    /// A tire's mark, its top left in quarters of the original's pixels, and how much of the
-    /// tick had passed as the wheel was there.
-    Mark {
-        at: (i32, i32),
-        stain: Stain,
-        when: f64,
-    },
+    /// A tire's mark, and how much of the tick had passed as the wheel was there.
+    Mark { step: Step, stain: Stain, when: f64 },
     Picture {
         sheet: Sheet,
         which: usize,

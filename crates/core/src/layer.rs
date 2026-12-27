@@ -10,28 +10,27 @@
 //! flashes with the rest of the picture.
 
 mod blend;
+mod blocks;
+mod parts;
+mod used;
 
 use std::ops::Range;
 
 use self::blend::Ahead;
+use self::blocks::Blocks;
 
 /// Its light's palette entry, how much of that it adds, and how much it hides.
 pub(crate) type Pixel = [u8; 3];
-const EMPTY: Pixel = [0; 3];
+pub(crate) const EMPTY: Pixel = [0; 3];
 
-/// The layer of a picture as large as itself. Most of it is empty most of the time, so it knows
-/// where it is not, and an empty one costs nothing. It knows it for each row left and right of a
-/// column of its own: the status bar at an HD race's left and a shadow at its right leave what is
-/// between them empty.
+/// The layer of a picture as large as itself. Most of it is empty, which costs nothing.
 #[derive(Debug)]
 pub struct Layer {
     width: usize,
-    /// The first column of a row's right part.
+    /// The first column of a row's right part: what is left of it stays from picture to picture,
+    /// and its colours can be worked out ahead.
     split: usize,
-    pixels: Vec<Pixel>,
-    /// For each row the columns that may have something, of its left part and of its right; the
-    /// others are empty.
-    used: Vec<[Range<usize>; 2]>,
+    blocks: Blocks,
     ahead: Ahead,
 }
 
@@ -45,55 +44,37 @@ impl Layer {
         Layer {
             width,
             split,
-            pixels: vec![EMPTY; width * height],
-            used: vec![[0..0, 0..0]; height],
+            blocks: Blocks::new(width, height),
             ahead: Ahead::NOTHING,
         }
     }
 
+    /// Whether nothing is in it, by its blocks: one cleared part by part still counts as some.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.used.iter().flatten().all(Range::is_empty)
+        self.blocks.is_empty()
     }
 
     pub(crate) fn clear(&mut self) {
-        for y in 0..self.used.len() {
+        for y in 0..self.blocks.height() {
             self.cover(y, 0..self.width);
         }
     }
 
     /// Something opaque is painted under it over `columns` of row `y`: they are empty again.
+    #[inline]
     pub(crate) fn cover(&mut self, y: usize, columns: Range<usize>) {
-        for used in &mut self.used[y] {
-            let both = columns.start.max(used.start)..columns.end.min(used.end);
-            if both.is_empty() {
-                continue;
-            }
-            let row = y * self.width;
-            self.pixels[row + both.start..row + both.end].fill(EMPTY);
-            if both == *used {
-                *used = 0..0;
-            } else if both.start == used.start {
-                used.start = both.end;
-            } else if both.end == used.end {
-                used.end = both.start;
-            }
-        }
+        self.blocks.cover(y, columns);
     }
 
     /// The same where `line`, painted from column `left` of row `y`, is not 0.
     pub(crate) fn cover_by(&mut self, y: usize, left: usize, line: &[u8]) {
-        for used in self.used[y].clone() {
-            let both = left.max(used.start)..(left + line.len()).min(used.end);
-            if both.is_empty() {
-                continue;
-            }
-            let row = y * self.width;
-            let pixels = &mut self.pixels[row + both.start..row + both.end];
-            for (pixel, &new) in pixels.iter_mut().zip(&line[both.start - left..]) {
+        let columns = left..left + line.len();
+        self.blocks.change(y, columns, |x, pixels| {
+            for (pixel, &new) in pixels.iter_mut().zip(&line[x - left..]) {
                 *pixel = if new == 0 { *pixel } else { EMPTY };
             }
-        }
+        });
     }
 
     /// The same, but where `line` is `shadow` nothing is painted: at least `by` of what is under
@@ -110,22 +91,21 @@ impl Layer {
         self.cover_by(y, left, &line[..first]);
         self.cover_by(y, left + end, &line[end..]);
         let dimmed = |of: u8| ((u32::from(of) * u32::from(255 - by) + 127) / 255) as u8;
-        let row = y * self.width + left;
-        let pixels = &mut self.pixels[row + first..row + end];
-        for (pixel, &new) in pixels.iter_mut().zip(&line[first..end]) {
-            let [colour, light, hides] = *pixel;
-            *pixel = if new == shadow && light != 0 && light == hides {
-                // In a shadow already it hides more than its light.
-                [colour, dimmed(light), 255 - dimmed(255 - hides)]
-            } else if new == shadow {
-                [colour, light, hides.max(by)]
-            } else if new == 0 {
-                *pixel
-            } else {
-                EMPTY
-            };
-        }
-        self.use_columns(y, left + first..left + end);
+        self.change(y, left + first..left + end, |x, pixels| {
+            for (pixel, &new) in pixels.iter_mut().zip(&line[x - left..]) {
+                let [colour, light, hides] = *pixel;
+                *pixel = if new == shadow && light != 0 && light == hides {
+                    // In a shadow already it hides more than its light.
+                    [colour, dimmed(light), 255 - dimmed(255 - hides)]
+                } else if new == shadow {
+                    [colour, light, hides.max(by)]
+                } else if new == 0 {
+                    *pixel
+                } else {
+                    EMPTY
+                };
+            }
+        });
     }
 
     /// A light in palette entry `colour` on row `y` from column `left` on, `line` of how bright
@@ -136,184 +116,67 @@ impl Layer {
             return;
         };
         let end = line.iter().rposition(is_lit).unwrap_or(first) + 1;
-        let row = y * self.width + left;
-        for (pixel, &new) in self.pixels[row..].iter_mut().zip(line) {
-            if new > pixel[1] {
-                *pixel = [colour, new, pixel[2]];
+        self.change(y, left + first..left + end, |x, pixels| {
+            for (pixel, &new) in pixels.iter_mut().zip(&line[x - left..]) {
+                if new > pixel[1] {
+                    *pixel = [colour, new, pixel[2]];
+                }
             }
-        }
-        self.use_columns(y, left + first..left + end);
+        });
     }
 
     /// The lights over `columns` of row `y` turned through `table` with what is under them.
     pub(crate) fn turn(&mut self, y: usize, columns: Range<usize>, table: &[u8; 256]) {
-        for used in &self.used[y] {
-            let both = columns.start.max(used.start)..columns.end.min(used.end);
-            if both.is_empty() {
-                continue;
-            }
-            let row = y * self.width;
-            for pixel in &mut self.pixels[row + both.start..row + both.end] {
+        self.blocks.change(y, columns, |_, pixels| {
+            for pixel in pixels {
                 pixel[0] = table[usize::from(pixel[0])];
             }
-        }
+        });
     }
 
-    /// The pixels at `columns` of row `y`, which may all have something then.
-    pub(crate) fn columns(&mut self, y: usize, columns: Range<usize>) -> &mut [Pixel] {
-        self.use_columns(y, columns.clone());
-        let row = y * self.width;
-        &mut self.pixels[row + columns.start..row + columns.end]
-    }
-
-    /// Whether row `y` may have something in `columns`.
-    pub(crate) fn has(&self, y: usize, columns: Range<usize>) -> bool {
-        let both = |used: &Range<usize>| used.start.max(columns.start) < used.end.min(columns.end);
-        self.used[y].iter().any(both)
-    }
-
-    /// Takes the pixel at column `from_x` of row `from_y` of `from` to column `x` of row `y`,
-    /// which is empty.
-    pub(crate) fn take(
+    /// Calls `change` with the pixels at `columns` of row `y`, a few at a time, and the column of
+    /// the first of those.
+    #[inline]
+    pub(crate) fn change(
         &mut self,
-        (x, y): (usize, usize),
-        from: &Layer,
-        (from_x, from_y): (usize, usize),
-    ) {
-        let pixel = from.pixel(from_x, from_y);
-        if pixel != EMPTY {
-            self.put(x, y, pixel);
-        }
-    }
-
-    /// The same for these `columns` one after another, from column `x` of row `y` on.
-    pub(crate) fn take_columns(
-        &mut self,
-        (x, y): (usize, usize),
-        from: &Layer,
-        from_y: usize,
-        columns: impl Iterator<Item = usize>,
-    ) {
-        let line = &from.pixels[from_y * from.width..][..from.width];
-        let row = &mut self.pixels[y * self.width + x..(y + 1) * self.width];
-        let mut taken: Option<Range<usize>> = None;
-        for (at, (to, column)) in row.iter_mut().zip(columns).enumerate() {
-            let pixel = line[column];
-            if pixel != EMPTY {
-                *to = pixel;
-                let first = taken.map_or(at, |taken| taken.start);
-                taken = Some(first..at + 1);
-            }
-        }
-        if let Some(taken) = taken {
-            self.use_columns(y, x + taken.start..x + taken.end);
-        }
-    }
-
-    /// Takes `columns` of row `from_y` of `from` whole, to row `y` from column `x` on.
-    pub(crate) fn take_row(
-        &mut self,
-        (x, y): (usize, usize),
-        from: &Layer,
-        from_y: usize,
+        y: usize,
         columns: Range<usize>,
+        change: impl FnMut(usize, &mut [Pixel]),
     ) {
-        let line = &from.pixels[from_y * from.width..][columns.clone()];
-        self.pixels[y * self.width + x..][..line.len()].copy_from_slice(line);
-        for used in &from.used[from_y] {
-            let both = columns.start.max(used.start)..columns.end.min(used.end);
-            if !both.is_empty() {
-                self.use_columns(
-                    y,
-                    x + both.start - columns.start..x + both.end - columns.start,
-                );
-            }
-        }
+        self.blocks.fill(y, columns, change);
+    }
+
+    /// `line` from column `x` of row `y` on, over what is there.
+    #[inline]
+    pub(crate) fn replace(&mut self, at: (usize, usize), line: &[Pixel]) {
+        self.blocks.replace(at, line);
     }
 
     pub(crate) fn pixel(&self, x: usize, y: usize) -> Pixel {
-        self.pixels[y * self.width + x]
+        self.blocks.pixel((x, y))
     }
 
     pub(crate) fn put(&mut self, x: usize, y: usize, pixel: Pixel) {
-        self.pixels[y * self.width + x] = pixel;
-        if pixel != EMPTY {
-            self.use_columns(y, x..x + 1);
-        }
+        self.blocks.put((x, y), pixel);
     }
 
-    /// `columns` of row `y` have something now.
-    fn use_columns(&mut self, y: usize, columns: Range<usize>) {
-        let parts = [
-            columns.start..columns.end.min(self.split),
-            columns.start.max(self.split)..columns.end,
-        ];
-        for (used, columns) in self.used[y].iter_mut().zip(parts) {
-            if columns.is_empty() {
-                continue;
-            }
-            *used = if Range::is_empty(used) {
-                columns
-            } else {
-                used.start.min(columns.start)..used.end.max(columns.end)
-            };
-        }
+    /// Its pixels, row after row.
+    #[cfg(test)]
+    fn pixels(&self) -> impl Iterator<Item = Pixel> {
+        let rows = 0..self.blocks.height();
+        rows.flat_map(move |y| (0..self.width).map(move |x| self.pixel(x, y)))
     }
 
     /// How much each of its pixels hides.
     #[cfg(test)]
     pub(crate) fn hides(&self) -> Vec<u8> {
-        self.pixels.iter().map(|pixel| pixel[2]).collect()
+        self.pixels().map(|pixel| pixel[2]).collect()
     }
 
     /// How much light each of its pixels adds.
     #[cfg(test)]
     pub(crate) fn lights(&self) -> Vec<u8> {
-        self.pixels.iter().map(|pixel| pixel[1]).collect()
-    }
-}
-
-impl PartialEq for Layer {
-    /// By what they have, not by where they may have something: that depends on what was painted
-    /// before.
-    fn eq(&self, other: &Layer) -> bool {
-        if (self.width, self.used.len()) != (other.width, other.used.len()) {
-            return false;
-        }
-        let mut rows = self.used.iter().zip(&other.used).enumerate();
-        rows.all(|(y, (ours, theirs))| {
-            let row = y * self.width;
-            let both = ours.iter().chain(theirs);
-            both.filter(|used| !used.is_empty()).all(|used| {
-                let columns = row + used.start..row + used.end;
-                self.pixels[columns.clone()] == other.pixels[columns]
-            })
-        })
-    }
-}
-
-impl Clone for Layer {
-    fn clone(&self) -> Layer {
-        let mut layer = Layer::split_at(self.width, self.used.len(), self.split);
-        layer.clone_from(self);
-        layer
-    }
-
-    /// Of one of the same size only what may have something is copied.
-    fn clone_from(&mut self, from: &Layer) {
-        if (self.width, self.used.len(), self.split) != (from.width, from.used.len(), from.split) {
-            *self = Layer::split_at(from.width, from.used.len(), from.split);
-        }
-        self.clear();
-        for (y, used) in from.used.iter().enumerate() {
-            for used in used {
-                let row = y * self.width;
-                let columns = row + used.start..row + used.end;
-                self.pixels[columns.clone()].copy_from_slice(&from.pixels[columns]);
-            }
-        }
-        self.used.clone_from(&from.used);
-        self.forget_ahead();
+        self.pixels().map(|pixel| pixel[1]).collect()
     }
 }
 
@@ -333,14 +196,13 @@ mod tests {
     #[test]
     fn a_table_turns_the_light_with_what_is_under_it() {
         let mut layer = Layer::split_at(8, 1, 4);
-        layer.columns(0, 2..6).fill([9, 100, 120]);
+        layer.replace((2, 0), &[[9, 100, 120]; 4]);
         let mut table = [0; 256];
         table[9] = 7;
         layer.turn(0, 3..5, &table);
         let entries: Vec<u8> = (0..8).map(|x| layer.pixel(x, 0)[0]).collect();
         assert_eq!(entries, [0, 0, 9, 7, 7, 9, 0, 0]);
         assert_eq!(layer.pixel(3, 0), [7, 100, 120]);
-        assert!(layer.has(0, 5..6) && !layer.has(0, 6..8));
     }
 
     /// `rgba` is what the player sees: a shadow darkens the ground by its part and the ground
@@ -351,8 +213,8 @@ mod tests {
         let mut colours = [[0; 4]; 256];
         (colours[7], colours[9]) = ([100, 50, 0, 255], [9, 8, 7, 255]);
         let mut layer = Layer::new(5, 1);
-        layer.pixels[1..].copy_from_slice(&[[0, 0, 51], [7, 153, 0], [7, 255, 127], [9, 255, 255]]);
-        layer.used[0][0] = 0..5;
+        let line = [[0, 0, 51], [7, 153, 0], [7, 255, 127], [9, 255, 255]];
+        layer.replace((1, 0), &line);
         let mut rgba = [200, 100, 252, 255].repeat(5);
         layer.lay_over(0, rgba.as_chunks_mut::<4>().0, &colours, true);
         assert_eq!(
@@ -371,7 +233,7 @@ mod tests {
         assert_eq!(rgba, [0, 0, 0, 255].repeat(5));
         let every: Vec<u8> = (0..=255).flat_map(|c| [c, c, c, 255]).collect();
         let mut layer = Layer::new(256, 1);
-        layer.used[0][0] = 0..256;
+        layer.change(0, 0..256, |_, _| {});
         let mut rgba = every.clone();
         layer.lay_over(0, rgba.as_chunks_mut::<4>().0, &colours, true);
         assert_eq!(rgba, every);
@@ -386,7 +248,6 @@ mod tests {
         layer.light((0, 3), &[15, 15, 0, 0], 5);
         assert_eq!(layer.lights()[..8], [0, 0, 10, 20, 15, 0, 0, 0]);
         assert_eq!(layer.hides()[..8], [0, 0, 100, 100, 0, 0, 0, 0]);
-        assert_eq!(layer.used[0][0], 2..5);
         layer.light((1, 0), &[0; 8], 5);
         assert!(!layer.has(1, 0..8), "no light");
     }
@@ -444,7 +305,7 @@ mod tests {
             let mut layer = darkened(&shadow);
             layer.cover(0, columns.clone());
             assert_eq!(layer.hides()[..8], left, "{columns:?}");
-            assert_eq!(layer.is_empty(), left == [0; 8]);
+            assert!(!layer.is_empty() || left == [0; 8]);
         }
         let mut layer = darkened(&shadow);
         layer.cover_by(0, 1, &[7, 0, 7, 0]);
@@ -469,32 +330,32 @@ mod tests {
             layer.take(to, &other, from);
         }
         assert_eq!(layer.hides()[8..], [0, 0, 0, 100, 0, 0, 0, 0]);
-        assert_eq!(layer.used[1][0], 3..4);
     }
 
-    /// The status bar at the left of a row and a shadow at its right leave what is between them
-    /// empty: laid over all of it, the bar would cost the whole picture's time each frame.
+    /// A part of a layer is taken whole: what was in its place is gone, and its empty pixels are
+    /// empty there too.
     #[test]
-    fn the_two_parts_of_a_row_are_apart() {
-        let mut layer = Layer::split_at(12, 1, 4);
-        for x in [1, 3, 9] {
-            layer.put(x, 0, [5, 50, 50]);
+    fn a_part_is_taken_over_what_was_there() {
+        let mut from = Layer::new(80, 1);
+        for x in [13, 30, 70] {
+            from.put(x, 0, [x as u8, 50, 50]);
         }
-        assert_eq!(layer.used[0], [1..4, 9..10]);
-        assert!(!layer.has(0, 4..9) && layer.has(0, 2..5));
-        layer.darken((0, 2), &[1; 4], 1, 100);
-        assert_eq!(layer.used[0], [1..4, 4..10]);
-        layer.cover(0, 0..5);
-        assert_eq!(layer.used[0], [0..0, 5..10]);
-        let mut same = Layer::split_at(12, 1, 4);
-        same.take_row((5, 0), &layer, 0, 5..10);
-        same.used[0] = [0..4, 4..12];
-        assert!(same == layer && layer == same, "the same pixels");
-        same.put(1, 0, [5, 1, 1]);
-        assert!(same != layer && layer != same);
-        let mut other = Layer::split_at(12, 1, 4);
-        other.take_row((2, 0), &layer, 0, 5..10);
-        assert_eq!(other.used[0], [2..4, 4..7]);
-        assert_eq!(other.pixel(6, 0), [5, 50, 50]);
+        let mut to = Layer::new(80, 2);
+        to.replace((0, 1), &[[5, 1, 1]; 80]);
+        to.take_row((7, 1), &from, 0, 10..50);
+        for x in 0..80 {
+            let expected = match x {
+                10 => [13, 50, 50],
+                27 => [30, 50, 50],
+                7..47 => EMPTY,
+                _ => [5, 1, 1],
+            };
+            assert_eq!((to.pixel(x, 0), to.pixel(x, 1)), (EMPTY, expected), "{x}");
+        }
+        // The columns a narrower row takes, some twice.
+        let mut to = Layer::new(80, 1);
+        to.take_columns((3, 0), &from, 0, (0..60).map(|x| x * 3 / 2));
+        let there: Vec<usize> = (0..80).filter(|&x| to.pixel(x, 0) != EMPTY).collect();
+        assert_eq!(there, [3 + 9, 3 + 20, 3 + 47]);
     }
 }

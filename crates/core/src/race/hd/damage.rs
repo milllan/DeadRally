@@ -130,16 +130,17 @@ impl Picture {
             let whole = |place: f32| (place * ONE) as i32;
             let (mut along, mut across) = (whole(along), whole(across));
             let (forward, aside) = (whole(-sin), whole(cos * side));
-            let over = self.layer.columns(y, left + first..left + end);
-            for (over, pixel) in over.iter_mut().zip(&line[first..end]) {
-                let (row, column) = ((along >> 16) as usize, (across >> 16) as usize);
-                if is_body(pixel) && row < LENGTH && column < WIDTH {
-                    let hides = soot[row * WIDTH + column];
-                    *over = [SOOT, hides, hides];
+            self.layer.change(y, left + first..left + end, |x, over| {
+                for (over, pixel) in over.iter_mut().zip(&line[x - left..]) {
+                    let (row, column) = ((along >> 16) as usize, (across >> 16) as usize);
+                    if is_body(pixel) && row < LENGTH && column < WIDTH {
+                        let hides = soot[row * WIDTH + column];
+                        *over = [SOOT, hides, hides];
+                    }
+                    along += forward;
+                    across += aside;
                 }
-                along += forward;
-                across += aside;
-            }
+            });
         }
     }
 }

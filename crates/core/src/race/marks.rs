@@ -40,14 +40,24 @@ pub(super) enum Stain {
     Blood,
 }
 
+/// A wheel on its way through a tick: which it is of all the cars', where, and how far on it is at
+/// the next of the tick's steps.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Wheel {
+    pub(super) number: usize,
+    pub(super) at: [f32; 2],
+    pub(super) step: [f32; 2],
+}
+
 impl Track<'_> {
     /// A mark at a wheel: the 2x2 pixels from it turned through the table of `stain`, on plain
     /// track only. `when` is how much of the tick had passed, for the HD picture.
-    fn mark(&mut self, [x, y]: [f32; 2], stain: Stain, when: f64) {
+    fn mark(&mut self, wheel: Wheel, stain: Stain, when: f64) {
         let table = match stain {
             Stain::Skid => self.skid,
             Stain::Blood => self.blood,
         };
+        let [x, y] = wheel.at;
         let at = nearest(y).wrapping_mul(self.width).wrapping_add(nearest(x));
         let plain = usize::try_from(at)
             .ok()
@@ -57,7 +67,7 @@ impl Track<'_> {
             return;
         }
         if let Some(hd) = &mut self.hd {
-            hd.mark([x, y], stain, when);
+            hd.mark(wheel, stain, when);
         }
         for offset in [0, 1, self.width, self.width + 1] {
             if let Some(pixel) = usize::try_from(at.wrapping_add(offset))
@@ -120,8 +130,8 @@ pub(super) fn roll(
         let (steps, step) = steps(car);
         for done in 0..steps.max(0) {
             let when = passed(done, steps);
-            for trail in car.trail {
-                track.mark(trail, Stain::Blood, when);
+            for wheel in 0..car.trail.len() {
+                track.mark(car.on_trail(wheel, &step), Stain::Blood, when);
             }
             car.advance_trail(step);
         }
@@ -150,12 +160,9 @@ pub(super) fn roll(
             let front = speed < 0.0 || engine * 0.85 < speed || keys & ACCELERATE == 0;
             for done in 0..steps.max(0) {
                 let when = passed(done, steps);
-                if front {
-                    track.mark(car.trail[0], Stain::Skid, when);
-                    track.mark(car.trail[1], Stain::Skid, when);
+                for wheel in if front { 0 } else { 2 }..car.trail.len() {
+                    track.mark(car.on_trail(wheel, &step), Stain::Skid, when);
                 }
-                track.mark(car.trail[2], Stain::Skid, when);
-                track.mark(car.trail[3], Stain::Skid, when);
                 car.advance_trail(step);
             }
         }
@@ -182,6 +189,14 @@ fn steps(car: &Car) -> (i32, [[f32; 2]; 4]) {
 }
 
 impl Car {
+    fn on_trail(&self, wheel: usize, step: &[[f32; 2]; 4]) -> Wheel {
+        Wheel {
+            number: self.trail.len() * self.slot() + wheel,
+            at: self.trail[wheel],
+            step: step[wheel],
+        }
+    }
+
     fn advance_trail(&mut self, step: [[f32; 2]; 4]) {
         for (trail, step) in self.trail.iter_mut().zip(step) {
             for axis in 0..2 {

@@ -9,26 +9,33 @@
 //! Places on the track are in quarters of the original's pixels, this picture's own: the
 //! camera, the cars and all else are rounded to them once, before they are taken from each
 //! other, so nothing shakes against the track. The pictures are the original's enlarged
-//! ([`enlarge`]; the smoke, the shots, the fires and the blasts with soft edges, [`effects`]), or
+//! ([`enlarge`], the track by [`painter`]; the smoke, the shots, the fires and the blasts with soft edges, [`effects`]), or
 //! the player's own for the cars, scorched when damaged ([`damage`]), and the buildings the original's geometry
 //! drawn at this size ([`scene`]).
 //! [`screens`] has what shows it another way: the intro, the race's ends, the pause, the help.
 
+mod angles;
 mod areas;
 mod between;
 mod blank;
 mod boards;
+mod cutout;
 mod damage;
 mod dial;
+mod edges;
 mod effect_pictures;
 mod effects;
 mod enlarge;
+mod entries;
 mod field;
 mod figures;
 mod letter_shapes;
 mod letters;
 mod lines;
+mod making;
 mod moment;
+mod original;
+mod painter;
 mod panels;
 mod parts;
 mod pause_box;
@@ -37,7 +44,9 @@ mod raster;
 mod scene;
 mod screens;
 mod shapes;
+mod sharper;
 mod small_board;
+mod stains;
 mod status_bar;
 
 use std::ops::Range;
@@ -52,7 +61,7 @@ use super::buffer::HEIGHT as ORIGINAL_HEIGHT;
 use super::cars::FRAMES;
 use super::driving::Car;
 use super::intro::HUD;
-use super::marks::Stain;
+use super::marks::{Stain, Wheel};
 use super::raster::ftol;
 use super::scene::Setup;
 
@@ -60,10 +69,13 @@ use self::damage::Soot;
 use self::effect_pictures::Effect;
 use self::enlarge::{Enlarger, Source};
 use self::letters::Letters;
+use self::making::{Making, StuckOn};
 use self::moment::{Moment, Paint, Piece, Place, View};
 use self::picture::Picture;
 use self::raster::Point;
+pub(super) use self::raster::Table;
 use self::small_board::SmallBoard;
+use self::stains::Step;
 use self::status_bar::StatusBar;
 
 pub(super) use self::moment::{Arm, At};
@@ -158,8 +170,8 @@ pub(super) struct Still {
     pub(super) scene: Scene,
     pub(super) setup: Setup,
     pub(super) shadows: Shadows,
-    pub(super) lit: [u8; 256],
-    pub(super) shade: [u8; 256],
+    pub(super) lit: Table,
+    pub(super) shade: Table,
     pub(super) skid: [u8; 256],
     pub(super) blood: [u8; 256],
 }
@@ -187,10 +199,11 @@ pub(crate) struct Hd {
     enlarger: Enlarger,
     /// The track's picture, with the skid marks, the mines and the craters painted in; what the
     /// next tick's frame has more than that; and what has come since that frame was drawn.
-    ground: Vec<u8>,
-    ground_width: usize,
+    ground: Picture,
     painted: Vec<Paint>,
     to_paint: Vec<Paint>,
+    /// Each wheel's last step that left a mark.
+    steps: Vec<Option<Step>>,
     /// The view's corner on the track, and the picture's column the view starts at, for the
     /// picture painted last.
     camera: (i32, i32),
@@ -203,8 +216,11 @@ pub(crate) struct Hd {
     effects: Vec<Vec<Effect>>,
     /// What a damaged car has over its picture.
     soot: Soot,
-    /// The scene's pictures.
-    stuck_on: Vec<Vec<u8>>,
+    /// The scene's pictures, each that is not the same as another, and which of them each is.
+    stuck_on: Vec<StuckOn>,
+    which_stuck_on: Vec<Option<usize>>,
+    /// What of the track and of those is still to be made.
+    making: Option<Box<Making>>,
     letters: Letters,
     status_bar: StatusBar,
     /// Whether the picture painted last has all of it, and its rows that have changed since its
@@ -229,32 +245,9 @@ impl Hd {
         palette: &Palette,
         smooth: bool,
     ) -> Hd {
-        let enlarger = Enlarger::new(palette);
-        let ground = enlarger.whole(Source {
-            pixels: &track.pixels,
-            width: track.width as usize,
-            height: track.height as usize,
-            clear: false,
-        });
-        let scene = &mut still.scene;
-        let pixels = std::mem::take(&mut scene.pixels);
-        let stuck_on = scene
-            .textures
-            .iter()
-            .map(|picture| {
-                let size = |side: i32| usize::try_from(side).unwrap_or(0);
-                let (width, height) = (size(picture.width), size(picture.height));
-                if width * height == 0 {
-                    return Vec::new();
-                }
-                enlarger.whole(Source {
-                    pixels: pixels.get(size(picture.offset)..).unwrap_or(&[]),
-                    width,
-                    height,
-                    clear: true,
-                })
-            })
-            .collect();
+        let making = Making::new(palette, track, &still);
+        let pixels = std::mem::take(&mut still.scene.pixels);
+        let (stuck_on, which_stuck_on) = making::stuck_on(&still.scene.textures, &pixels);
         let mut letters = Letters::default();
         let width = width * SCALE;
         let picture = || Picture::beside(HUD * SCALE, width, HEIGHT);
@@ -269,11 +262,11 @@ impl Hd {
             next: Moment::default(),
             waves: None,
             still: Rc::new(still),
-            enlarger,
-            ground,
-            ground_width: track.width as usize * SCALE,
+            enlarger: Enlarger::new(palette),
+            ground: Picture::new(track.width as usize * SCALE, track.height as usize * SCALE),
             painted: Vec::new(),
             to_paint: Vec::new(),
+            steps: Vec::new(),
             camera: (0, 0),
             left: 0,
             lead: [0.0; 2],
@@ -281,6 +274,8 @@ impl Hd {
             effects: vec![Vec::new(); SHEETS],
             soot: Soot::new(),
             stuck_on,
+            which_stuck_on,
+            making: Some(Box::new(making)),
             empty_box: pause_box::empty(&mut letters),
             letters,
             status_bar: StatusBar::default(),
@@ -368,14 +363,10 @@ impl Hd {
         };
         self.bar_stays = false;
         self.picture.layer.forget_ahead();
-        for y in 0..HEIGHT {
-            self.picture.layer.cover(y, left..self.width);
+        if let Some(making) = &mut self.making {
+            making.make_track(&mut self.ground, (x, y), (self.width - left, HEIGHT));
         }
-        let across = (self.width - left).min(self.ground_width - x);
-        let ground = self.ground.chunks(self.ground_width).skip(y);
-        for (row, line) in self.picture.pixels.chunks_mut(self.width).zip(ground) {
-            row[left..left + across].copy_from_slice(&line[x..x + across]);
-        }
+        self.picture.show_track(&self.ground, (x, y), left);
     }
 
     /// Picture `which` of `pictures`, enlarged the first time it shows.
@@ -386,11 +377,7 @@ impl Hd {
         }
         if sheet_pictures[which].is_empty() {
             let source = sheet.source(pictures, which);
-            sheet_pictures[which] = if sheet == Sheet::Mine {
-                effect_pictures::mine(source)
-            } else {
-                self.enlarger.whole(source)
-            };
+            sheet_pictures[which] = self.enlarger.whole(source);
         }
     }
 
@@ -469,17 +456,21 @@ impl Hd {
         which: usize,
         (x, y): (i32, i32),
     ) {
-        self.enlarge(sheet, pictures, which);
+        self.enlarge_in_colours(sheet, pictures, which);
         let at = (x * TIMES, y * TIMES);
         self.to_paint.push(Paint::Picture { sheet, which, at });
     }
 
-    /// A tire's mark on the track, `when` of the tick gone as it was made: the original's 2x2
-    /// pixels from the wheel's place, from its place in quarters.
-    pub(super) fn mark(&mut self, [x, y]: [f32; 2], stain: Stain, when: f64) {
-        let quarter = |at: f32| quarters(f64::from(at) + 0.125).max(0);
-        let at = (quarter(x), quarter(y));
-        self.to_paint.push(Paint::Mark { at, stain, when });
+    /// The mark of the tire on `wheel` on the track, `when` of the tick gone as it was made: the
+    /// original's 2x2 pixels from the wheel's place.
+    pub(super) fn mark(&mut self, wheel: Wheel, stain: Stain, when: f64) {
+        if self.steps.len() <= wheel.number {
+            self.steps.resize(wheel.number + 1, None);
+        }
+        let last = &mut self.steps[wheel.number];
+        let step = Step::new(wheel.at, wheel.step, last.as_ref());
+        *last = Some(step);
+        self.to_paint.push(Paint::Mark { step, stain, when });
     }
 
     /// The track's shadows for the race's next frame.
@@ -500,17 +491,17 @@ impl Hd {
     }
 
     /// One of the track's shadows, its corners whole pixels of the original's track.
-    fn shadow(&mut self, corners: [(i32, i32); 3], table: &[u8; 256]) {
+    fn shadow(&mut self, corners: [(i32, i32); 3], table: &Table) {
         let corners = corners.map(|(x, y)| {
             let (x, y) = self.in_picture((x * TIMES, y * TIMES));
             (x as f32, y as f32)
         });
-        self.picture.shade(corners, table);
+        self.picture.turn(corners, table);
     }
 
     /// A triangle of a headlight's cone from the car at (`x`, `y`) of the picture: its two far
     /// corners from there, in the original's pixels.
-    fn light(&mut self, (x, y): (i32, i32), far: [(f64, f64); 2], table: &[u8; 256]) {
+    fn light(&mut self, (x, y): (i32, i32), far: [(f64, f64); 2], table: &Table) {
         let from = (x as f32, y as f32);
         let times = f64::from(TIMES);
         let [a, b] = far.map(|(dx, dy)| -> Point {
@@ -548,12 +539,19 @@ mod tests {
             setup: Setup::new(&scene),
             scene,
             shadows: Shadows::default(),
-            lit: turned(3),
-            shade: turned(4),
+            lit: Table::new(turned(3)),
+            shade: Table::new(turned(4)),
             skid: turned(5),
             blood: turned(6),
         };
         Hd::new(columns, &track, still, &palette, smooth)
+    }
+
+    /// The track all of one entry.
+    pub(super) fn all_of(hd: &mut Hd, entry: u8) {
+        hd.making = None;
+        hd.ground.pixels.fill(entry);
+        hd.ground.layer.clear();
     }
 
     /// A car at (`x`, `y`) turned `angle` degrees.
@@ -642,8 +640,8 @@ mod tests {
     #[test]
     fn the_car_does_not_shake_against_the_track() {
         let mut hd = smooth_or_not(320, true);
-        hd.ground.fill(1);
-        hd.ground[140 * SCALE * 1600 + 220 * SCALE] = 2;
+        all_of(&mut hd, 1);
+        hd.ground.pixels[140 * SCALE * 1600 + 220 * SCALE] = 2;
         let mut before: Option<(usize, usize)> = None;
         for tick in 0..40u8 {
             let at = (
@@ -775,7 +773,7 @@ mod tests {
     #[test]
     fn the_small_board_covers_its_own_place_only() {
         let mut hd = hd(320);
-        hd.ground.fill(99);
+        all_of(&mut hd, 99);
         hd.move_view((&[car((200.0, 150.0), 0.0)], 0), [0.0; 2], 0, 0);
         let mut empty = shown().instruments;
         empty.turbo = 0;
@@ -785,21 +783,5 @@ mod tests {
             let board = at % hd.width < HUD * SCALE && at / hd.width < 32 * SCALE;
             assert_eq!(pixel != 99, board, "({}, {})", at % hd.width, at / hd.width);
         }
-    }
-
-    /// A skid mark lies on the track where the wheel was, to a quarter of a pixel, two of the
-    /// original's pixels wide.
-    #[test]
-    fn a_mark_is_as_wide_as_the_original_s() {
-        let mut hd = hd(320);
-        hd.ground.fill(1);
-        hd.mark([50.5, 20.25], Stain::Skid, 1.0);
-        frame(&mut hd, car((60.0, 20.0), 0.0), |_| {});
-        hd.show(None);
-        let marked: Vec<usize> = (0..hd.ground.len())
-            .filter(|&at| hd.ground[at] == 5)
-            .collect();
-        assert_eq!(marked.len(), 8 * 8);
-        assert_eq!((marked[0] % 1600, marked[0] / 1600), (202, 81));
     }
 }

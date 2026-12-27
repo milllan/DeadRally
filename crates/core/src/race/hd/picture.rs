@@ -229,6 +229,7 @@ impl Picture {
 
 #[cfg(test)]
 mod tests {
+    use super::super::raster::Table;
     use super::*;
 
     /// A car of 4x1: a wheel, two pixels of shadow, and a clear one.
@@ -263,8 +264,7 @@ mod tests {
         // A headlight or a building's shadow turns the ground, and leaves the car's shadow.
         assert_eq!(
             under(|picture| {
-                picture.turn(WALL, &[7; 256]);
-                picture.shade(WALL, &[7; 256]);
+                picture.turn(WALL, &Table::new([7; 256]));
             })
             .1,
             [0, 0, S, S, 0, 0, 0, 0]

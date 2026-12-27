@@ -18,8 +18,6 @@ pub(super) const OUTLINE: f32 = 0.46;
 const EDGE: f32 = 0.3;
 /// How wide the edge of smoke is, in the original's pixels.
 const SMOKE_EDGE: f32 = 0.55;
-/// A fire's shades, dark to bright; a mine's light has them too.
-const FIRE: std::ops::RangeInclusive<u8> = 55..=63;
 
 /// Pixels next to each other in a row of an effect: which columns, and whether they hide all that
 /// is under them, as in the effect's middle, or a part, as at its edge.
@@ -108,7 +106,7 @@ pub(super) fn pixel(shade: f32, hides: u8) -> (u8, Pixel) {
 }
 
 /// Where a row that hides so much of what is under it has something.
-fn runs(hides: &[u8]) -> Vec<Run> {
+pub(super) fn runs(hides: &[u8]) -> Vec<Run> {
     let kind = |hides: u8| (hides != 0, hides == 255);
     let mut at = 0;
     let same = hides.chunk_by(|&a, &b| kind(a) == kind(b)).map(|same| {
@@ -147,31 +145,6 @@ fn outside_puff(which: usize, (x, y): (f32, f32)) -> f32 {
             line - 0.65
         }
     }
-}
-
-/// The mine's picture `source` enlarged for the track, which has one entry for each pixel: its
-/// body, and over it its light.
-pub(super) fn mine(source: Source) -> Vec<u8> {
-    let is_light = |entry| FIRE.contains(&entry);
-    let (body, browns) = (
-        cover(source, |_| true),
-        shades(source, |entry| !is_light(entry)),
-    );
-    let (light, reds) = (cover(source, is_light), shades(source, is_light));
-    let (width, border) = (source.width * SCALE, MARGIN * SCALE);
-    let inside = |at: usize| (at / width + border) * (width + 2 * border) + at % width + border;
-    (0..width * source.height * SCALE)
-        .map(inside)
-        .map(|at| {
-            if light[at] > OUTLINE {
-                (reds[at] + 0.5) as u8
-            } else if body[at] > OUTLINE {
-                (browns[at] + 0.5) as u8
-            } else {
-                0
-            }
-        })
-        .collect()
 }
 
 #[cfg(test)]
@@ -257,26 +230,5 @@ mod tests {
                 run(8..9, true)
             ]
         );
-    }
-
-    /// The mine is painted into the track: only entries of its own two colours, whichever lie
-    /// between them in the palette (a mine with green in it), as large as the original's.
-    #[test]
-    fn a_mine_has_its_own_colours_and_size() {
-        let picture: [u8; 64] = std::array::from_fn(|at| match (at % 8, at / 8) {
-            (3 | 4, 3 | 4) => 59,
-            (1..=6, 1..=6) => 80 + (at % 6) as u8,
-            _ => 0,
-        });
-        let mine = mine(source(&picture));
-        assert_eq!(mine.len(), 32 * 32);
-        let count = |entries: std::ops::RangeInclusive<u8>| {
-            mine.iter().filter(|entry| entries.contains(entry)).count()
-        };
-        let (light, body) = (count(FIRE), count(80..=85));
-        assert_eq!(light + body + count(0..=0), 32 * 32);
-        assert!((48..=72).contains(&light), "{light}");
-        assert!((light + body).abs_diff(36 * 16) < 40, "{}", light + body);
-        assert_eq!(mine[16 * 32 + 16], 59);
     }
 }

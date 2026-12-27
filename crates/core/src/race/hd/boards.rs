@@ -74,11 +74,55 @@ impl Hd {
 
 #[cfg(test)]
 mod tests {
+    use std::rc::Rc;
+
     use deadrally_gamedata::car_pictures::{LAMP, SHADOW};
+    use deadrally_gamedata::race::{Scene, SceneObject, SceneTexture, SceneTriangle};
+
+    use super::super::super::marks::{Stain, Wheel};
+    use super::super::super::scene::Setup;
 
     use super::super::tests::{car, frame, shown, smooth_or_not};
     use super::super::{CAR, FRAMES, Sheet};
     use super::*;
+
+    /// A sign of 24x16, clear all round, stuck on a wall at this place of the track.
+    fn stick_a_sign(hd: &mut Hd, (x, y): (i32, i32)) {
+        let picture = SceneTexture {
+            width: 24,
+            height: 16,
+            offset: 0,
+            position: (x << 8, y << 8),
+            depth: 256,
+            object: 0,
+            triangle: 0,
+        };
+        let wall = SceneObject {
+            points: vec![[0, 0, 256]],
+            triangles: vec![SceneTriangle {
+                corners: [0; 3],
+                colour: 0,
+            }],
+            bounds: [0; 4],
+            position: (x, y),
+        };
+        let scene = Scene {
+            objects: vec![wall],
+            textures: vec![picture],
+            pixels: (0..24 * 16)
+                .map(|at| {
+                    let (x, y) = (at % 24, at / 24);
+                    let inside = (1..23).contains(&x) && (1..15).contains(&y);
+                    if inside { 200 + (x + y) as u8 % 3 } else { 0 }
+                })
+                .collect(),
+        };
+        let (stuck_on, which) = super::super::making::stuck_on(&scene.textures, &scene.pixels);
+        (hd.stuck_on, hd.which_stuck_on) = (stuck_on, which);
+        let still = Rc::make_mut(&mut hd.still);
+        still.setup = Setup::new(&scene);
+        still.scene = scene;
+    }
 
     /// All in, the status bar is not painted again but where it has changed, nor its colours
     /// worked out again. What the player sees must be what painting everything gives: a car, a
@@ -87,6 +131,16 @@ mod tests {
     #[test]
     fn a_bar_that_stays_is_the_bar_painted_anew() {
         let mut stays = smooth_or_not(384, true);
+        stick_a_sign(&mut stays, (36, 130));
+        while stays.making.is_some() {
+            stays.make_some();
+        }
+        // The track has pixels of two entries, as a mine's edge.
+        for y in 0..stays.ground.height() {
+            for x in (0..stays.ground.width).step_by(5) {
+                stays.ground.layer.put(x, y, [8, 90, 90]);
+            }
+        }
         let mut anew = stays.clone();
         let mut palette = Palette::BLACK;
         const STRIPES: [u8; 5] = [58, 59, 0, 8, 75];
@@ -140,6 +194,16 @@ mod tests {
                             .collect();
                         hd.on_track(sheet, &stripes, 0, at);
                     }
+                    // And skid marks, a mine painted into the track, and the picture on the wall.
+                    let wheel = Wheel {
+                        number: 0,
+                        at: [38.0 + f32::from(tick), 200.0],
+                        step: [1.0, 0.2],
+                    };
+                    hd.mark(wheel, Stain::Skid, 0.4);
+                    let mine = (36 + i32::from(tick), 215);
+                    hd.paint_track(Sheet::Mine, &[8; 8 * 8], 0, mine);
+                    hd.buildings(vec![0], true);
                     // The last ones in a third car's shadow.
                     hd.sheets[0].resize(3 * FRAMES, vec![SHADOW; CAR * CAR]);
                     (beside.x, beside.y) = (44.0, 165.0);
