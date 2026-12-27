@@ -1,4 +1,5 @@
 use deadrally_gamedata::assets::Assets;
+use deadrally_gamedata::car_pictures::CarPictures;
 use deadrally_gamedata::dr_cfg::DrCfg;
 
 use crate::menu::Menu;
@@ -15,6 +16,9 @@ pub struct Game {
     wide_race: Option<u32>,
     /// Whether they are HD ones (see [`Game::set_hd_race`]).
     hd_race: bool,
+    /// The player's own car pictures, until the menu takes them (see
+    /// [`Game::set_car_pictures`]).
+    car_pictures: CarPictures,
 }
 
 #[derive(Debug)]
@@ -48,6 +52,7 @@ impl Game {
             scene: Scene::Startup(Box::new(Startup::new(assets, config, seed))),
             wide_race: None,
             hd_race: false,
+            car_pictures: CarPictures::default(),
         }
     }
 
@@ -112,6 +117,17 @@ impl Game {
         }
     }
 
+    /// The HD races that start from now on show `pictures` in the place of the original's cars
+    /// enlarged, for the sheets it has; none at the start. Only the picture changes: the cars
+    /// still meet as the original's pictures do.
+    pub fn set_car_pictures(&mut self, pictures: CarPictures) {
+        if let Scene::Menu(menu) = &mut self.scene {
+            menu.car_pictures = pictures;
+        } else {
+            self.car_pictures = pictures;
+        }
+    }
+
     /// A game the player saved since the last call: its slot and the file to write, which
     /// the host keeps out of the game folder.
     pub fn take_saved_game(&mut self) -> Option<(usize, Vec<u8>)> {
@@ -128,6 +144,7 @@ impl Game {
             scene: Scene::Test(Box::new(TestScene::new())),
             wide_race: None,
             hd_race: false,
+            car_pictures: CarPictures::default(),
         }
     }
 
@@ -154,6 +171,7 @@ impl Game {
             let mut menu = startup.into_menu();
             menu.wide_race = self.wide_race;
             menu.hd_race = self.hd_race;
+            menu.car_pictures = std::mem::take(&mut self.car_pictures);
             self.scene = Scene::Menu(Box::new(menu));
         }
     }

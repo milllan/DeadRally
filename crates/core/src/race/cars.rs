@@ -3,13 +3,14 @@
 //! (`sub_43D530`), then the sprites (`sub_43AEC0`), the player's first and the others over it.
 
 use deadrally_gamedata::bpa::Archive;
+use deadrally_gamedata::car_pictures::{self, CarPictures};
 use deadrally_gamedata::race::RaceError;
 
 use crate::trig::{cos, sin};
 
 use super::buffer::{Buffer, HEIGHT, Layout};
 use super::driving::{Car, RADIANS};
-use super::hd::{Hd, Sheet};
+use super::hd::{Hd, SCALE, Sheet};
 use super::raster::nearest;
 
 /// The cars' sprite files in `ENGINE.BPA` by car (0x445038), `-S` with spikes.
@@ -37,14 +38,8 @@ pub(crate) fn sprites(
     reversed: bool,
 ) -> Result<Vec<u8>, RaceError> {
     let mut all = vec![0; cars.len() * SPRITES];
-    for (slot, &(car, spikes)) in cars.iter().enumerate() {
-        let suffix = if spikes && car < SPECIAL {
-            "-S.BPK"
-        } else {
-            ".BPK"
-        };
-        let name = format!("{}{suffix}", NAMES[car]);
-        let decoded = super::hud::decoded(engine, &name)?;
+    for (slot, &look) in cars.iter().enumerate() {
+        let decoded = super::hud::decoded(engine, &format!("{}.BPK", sheet_name(look)))?;
         let own = &mut all[slot * SPRITES..(slot + 1) * SPRITES];
         let len = decoded.len().min(SPRITES);
         own[..len].copy_from_slice(&decoded[..len]);
@@ -56,13 +51,46 @@ pub(crate) fn sprites(
     Ok(all)
 }
 
+/// The name of the sheet of a car, with spikes or without.
+fn sheet_name((car, spikes): (usize, bool)) -> String {
+    let suffix = if spikes && car < SPECIAL { "-S" } else { "" };
+    format!("{}{suffix}", NAMES[car])
+}
+
+// The player's own pictures are the original's at the HD picture's size.
+const _: () = assert!(car_pictures::SIDE == SIDE * SCALE && car_pictures::FRAMES == FRAMES);
+
+/// The player's own `pictures` for the HD picture, every driver's one after another and made
+/// theirs as [`sprites`] makes the original's; empty where the player has none.
+pub(super) fn own_pictures(
+    pictures: &CarPictures,
+    cars: &[(usize, bool)],
+    reversed: bool,
+) -> Vec<Vec<u8>> {
+    let mut all = Vec::with_capacity(cars.len() * FRAMES);
+    for (slot, &look) in cars.iter().enumerate() {
+        let Some(sheet) = pictures.frames(&sheet_name(look)) else {
+            all.resize(all.len() + FRAMES, Vec::new());
+            continue;
+        };
+        let mut own = sheet.to_vec();
+        recolour(&mut own, slot);
+        if reversed {
+            turn_round(&mut own);
+        }
+        all.extend(own.chunks(own.len() / FRAMES).map(<[u8]>::to_vec));
+    }
+    all
+}
+
 /// A car's sprites turned half round, as `calculateCircuitReversed` turns them: all read
 /// backwards, then each half's frames in the other order, so that the frame for a direction
-/// holds the old frame for the opposite direction upside down.
+/// holds the old frame for the opposite direction upside down. They may be of any size.
 fn turn_round(sprites: &mut [u8]) {
+    let frame = sprites.len() / FRAMES;
     sprites.reverse();
-    for half in sprites.chunks_mut(SPRITES / 2) {
-        let mut frames: Vec<Vec<u8>> = half.chunks(FRAME).map(<[u8]>::to_vec).collect();
+    for half in sprites.chunks_mut(frame * FRAMES / 2) {
+        let mut frames: Vec<Vec<u8>> = half.chunks(frame).map(<[u8]>::to_vec).collect();
         frames.reverse();
         half.copy_from_slice(&frames.concat());
     }
@@ -265,6 +293,67 @@ mod tests {
         let mut sprites = vec![14, 15, 24, 25, 0];
         recolour(&mut sprites, 2);
         assert_eq!(sprites, [14, 35, 44, 25, 0]);
+    }
+
+    /// A sheet of the player's own: in each picture its number, and in two corners the ends of
+    /// the car's colour, so that the picture's way up and its colour can be told.
+    fn own_sheet() -> Vec<u8> {
+        use car_pictures::{HEIGHT, SIDE, WIDTH};
+        let mut sheet = vec![0; WIDTH * HEIGHT];
+        for frame in 0..FRAMES {
+            let corner = frame / 16 * SIDE * WIDTH + frame % 16 * SIDE;
+            sheet[corner] = 15;
+            sheet[corner + SIDE - 1] = 24;
+            sheet[corner + 80 * WIDTH + 80] = 100 + frame as u8;
+        }
+        sheet
+    }
+
+    /// The player's own pictures show as the original's do: for the car and its spikes, in the
+    /// driver's own colour, and on a reversed circuit the picture for the opposite direction
+    /// upside down. A car without pictures of its own keeps the original's.
+    #[test]
+    fn the_player_s_own_pictures_are_coloured_and_turned_as_the_original_s() {
+        const SIDE: usize = car_pictures::SIDE;
+        let mut pictures = CarPictures::default();
+        pictures.insert("SEDAN-S", &own_sheet());
+        pictures.insert("SPECIAL", &own_sheet());
+        // On the grid's third place a sedan with spikes, on the fourth the Adversary's car,
+        // which has one sheet with spikes or without.
+        let cars = [(2, false), (0, true), (2, true), (6, true)];
+        for reversed in [false, true] {
+            let all = own_pictures(&pictures, &cars, reversed);
+            assert_eq!(all.len(), 4 * FRAMES);
+            assert!(all[..2 * FRAMES].iter().all(Vec::is_empty));
+            for (slot, frame) in [2, 3]
+                .into_iter()
+                .flat_map(|s| (0..FRAMES).map(move |f| (s, f)))
+            {
+                let picture = &all[slot * FRAMES + frame];
+                let mut expected = vec![0; SIDE * SIDE];
+                let shows = if reversed {
+                    (frame + 48) % FRAMES
+                } else {
+                    frame
+                };
+                expected[0] = 15 + 10 * slot as u8;
+                expected[SIDE - 1] = 24 + 10 * slot as u8;
+                expected[80 * SIDE + 80] = 100 + shows as u8;
+                if reversed {
+                    expected.reverse();
+                }
+                assert!(picture == &expected, "{slot} {frame} {reversed}");
+            }
+        }
+    }
+
+    /// Every file a player can give is some car's: a name spelled otherwise here would never show.
+    #[test]
+    fn every_sheet_of_the_player_s_is_a_car_s() {
+        let names: std::collections::BTreeSet<String> = (0..NAMES.len())
+            .flat_map(|car| [false, true].map(|spikes| sheet_name((car, spikes))))
+            .collect();
+        assert_eq!(names, car_pictures::SHEETS.map(String::from).into());
     }
 
     /// A car half off the top of the view shows its lower rows, and its sprite's 0 bytes let

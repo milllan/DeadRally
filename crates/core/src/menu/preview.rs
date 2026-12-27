@@ -320,8 +320,13 @@ impl Menu {
             hd: self.hd_race,
             session: self.campaign.race_session,
         };
-        let race =
-            crate::race::Race::new(&self.assets.race, setup, drivers, &mut self.campaign.rand);
+        let race = crate::race::Race::new(
+            &self.assets.race,
+            &self.car_pictures,
+            setup,
+            drivers,
+            &mut self.campaign.rand,
+        );
         match race {
             Ok(mut race) => {
                 let volumes = (self.config.music_volume(), self.config.effects_volume());

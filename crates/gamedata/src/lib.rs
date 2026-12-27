@@ -7,6 +7,7 @@ pub mod assets;
 pub mod bmp;
 pub mod bpa;
 pub mod bpk;
+pub mod car_pictures;
 pub mod catalog;
 pub mod cmf;
 mod config;
