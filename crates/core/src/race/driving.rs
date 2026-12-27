@@ -266,6 +266,8 @@ pub(super) struct Car {
     pub(super) shake_reach: i32,
     pub(super) shake_count: i32,
     pub(super) finished: bool,
+    /// DeadRally's, for the HD picture's brake lights: whether it braked in the last tick.
+    pub(super) braking: bool,
     /// The ticks before it may drop another mine (0x4A7EA8), and whether its horn sounds
     /// (0x4A8058).
     pub(super) mine_cooldown: i32,
@@ -349,6 +351,7 @@ impl Car {
             fire_time: 0,
             fire: 0,
             previous: [x, y, angle],
+            braking: false,
             keys: [0; 16],
             lap: 1,
             place: slot as i32 + 1,
@@ -392,6 +395,7 @@ impl Car {
     ) {
         let f = f64::from;
         self.step = [0.0; 2];
+        self.braking = false;
         let mut lateral = 0.0f32;
         self.speed = (f(self.speed) - f(self.speed) * f(0.02f32)) as f32;
         if self.handling.damage > 0 {
@@ -468,6 +472,7 @@ impl Car {
                 }
             }
             if keys & BRAKE != 0 && keys & MINE == 0 {
+                self.braking = true;
                 let t = f(self.speed) - f(h.engine) * f(1.0f32 / 3.0) * (1.0 / 30.0);
                 let t = t - thirtieth * t;
                 self.speed = (f(0.02f32) * t + t) as f32;
@@ -913,6 +918,27 @@ mod tests {
         assert_eq!(car.angle, 267.5);
         drive(&mut car, &open_road(), LEFT, 2);
         assert_eq!(car.angle, 272.5);
+    }
+
+    /// The brake lights are lit in the ticks the brake slows the car, and no other: not for the
+    /// horn, which sets the brake's bit too, and not once the car is a wreck or has finished,
+    /// when its keys do nothing.
+    #[test]
+    fn a_car_brakes_when_its_brake_slows_it() {
+        let after = |car: &mut Car, keys| {
+            car.speed = 3.0;
+            drive(car, &open_road(), keys, 1);
+            car.braking
+        };
+        let mut car = car();
+        assert!(after(&mut car, BRAKE) && after(&mut car, BRAKE | ACCELERATE | LEFT));
+        assert!(!after(&mut car, BRAKE | MINE), "the horn");
+        assert!(!after(&mut car, ACCELERATE));
+        car.finished = true;
+        assert!(!after(&mut car, BRAKE), "finished");
+        car.finished = false;
+        car.handling.damage = 0;
+        assert!(!after(&mut car, BRAKE), "a wreck");
     }
 
     /// Driven into a wall ahead, a car slows to an eighth less each tick and is pushed back

@@ -15,7 +15,7 @@ use super::super::intro::HUD;
 use super::super::marks::Stain;
 use super::moment::{At, Between, Moment, Paint, Piece};
 use super::picture::paint;
-use super::{Arm, HEIGHT, Hd, SCALE, Sheet, Still, TIMES, Waves, quarters};
+use super::{Arm, CAR, HEIGHT, Hd, SCALE, Sheet, Still, TIMES, Waves, quarters};
 
 /// A tire's mark, two of the original's pixels each way, turned through `table`; `at` its top
 /// left in `to`, rows of `stride`, and what falls outside is left out.
@@ -143,10 +143,14 @@ impl Hd {
                 let place = self.top_left(*sheet, *at, between);
                 self.sprite(*sheet, *which, place);
             }
-            Piece::Car(slot) => {
+            Piece::Car(slot, braking) => {
                 let which = slot * FRAMES + between.cars[*slot].picture();
                 let place = self.top_left(Sheet::Cars, At::Car(*slot, Arm::MIDDLE), between);
                 self.sprite(Sheet::Cars, which, place);
+                if *braking {
+                    let car = (&*self.sheets[Sheet::Cars.index()][which], CAR);
+                    self.picture.light_lamps(car, place);
+                }
             }
             Piece::Light(slot, far) => {
                 let car = &between.cars[*slot];
@@ -222,6 +226,7 @@ impl Hd {
 
 #[cfg(test)]
 mod tests {
+    use deadrally_gamedata::car_pictures::LAMP;
     use deadrally_gamedata::image::Palette;
 
     use super::super::tests::{car, find, frame, smooth_or_not};
@@ -295,6 +300,24 @@ mod tests {
             smooth.draw_between(1.0);
             ended = Some(smooth.shown().2.to_vec());
         });
+    }
+
+    /// The brake lights are the nearer tick's, as all that comes and goes, and go out with it.
+    #[test]
+    fn the_brake_lights_are_the_nearer_tick_s() {
+        let mut hd = smooth_or_not(320, true);
+        for braking in [false, true, false] {
+            let mut lamp = vec![0; CAR * CAR];
+            lamp[80 * CAR + 80] = LAMP;
+            frame(&mut hd, car((200.0, 150.0), 0.0), |_| {});
+            hd.set_cars(vec![lamp; FRAMES]);
+            hd.next.pieces[0] = Piece::Car(0, braking);
+            for (fraction, lit) in [(0.4, !braking), (0.6, braking)] {
+                hd.draw_between(fraction);
+                assert_eq!(hd.layer().is_some(), lit && hd.moving, "{fraction}");
+            }
+            hd.show(None);
+        }
     }
 
     /// Without the movement, asking for it changes nothing.

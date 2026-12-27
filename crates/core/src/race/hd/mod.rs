@@ -48,6 +48,8 @@ pub(super) use self::screens::Waves;
 pub(crate) const SCALE: usize = 4;
 const TIMES: i32 = SCALE as i32;
 const HEIGHT: usize = ORIGINAL_HEIGHT * SCALE;
+/// A car's picture's side.
+const CAR: usize = 40 * SCALE;
 /// The small board's rows.
 const SMALL_BOARD: usize = 32;
 
@@ -353,9 +355,9 @@ impl Hd {
         self.picture(sheet, pictures, which, At::Track((x * TIMES, y * TIMES)));
     }
 
-    /// The car in place `slot` for the race's next frame, `sprites` all the cars' in the
-    /// original.
-    pub(super) fn car(&mut self, slot: usize, sprites: &[u8]) {
+    /// The car in place `slot` for the race's next frame, its brake lights lit when it is
+    /// `braking`; `sprites` all the cars' in the original.
+    pub(super) fn car(&mut self, slot: usize, braking: bool, sprites: &[u8]) {
         const ROUND: i32 = FRAMES as i32;
         let next = self.next.cars[slot].picture() as i32;
         let last = self.last.cars.get(slot);
@@ -366,7 +368,7 @@ impl Hd {
             let direction = (last + step * by.signum()).rem_euclid(ROUND) as usize;
             self.enlarge(Sheet::Cars, sprites, slot * FRAMES + direction);
         }
-        self.next.pieces.push(Piece::Car(slot));
+        self.next.pieces.push(Piece::Car(slot, braking));
     }
 
     /// Picture `which` of `sheet`, enlarged already, its top left at (`x`, `y`) of the picture.
@@ -540,7 +542,7 @@ mod tests {
         hd.set_cars(vec![dot; FRAMES]);
         hd.move_view((&[car], 0), [0.0; 2], 0, 64);
         draw(hd);
-        hd.car(0, &[]);
+        hd.car(0, false, &[]);
         hd.status_bar(vec![0; HUD * ORIGINAL_HEIGHT]);
     }
 

@@ -2,13 +2,41 @@
 //! opaque goes into the indices and covers the colours that were there, so what is painted
 //! later lies over a shadow painted before it.
 
-use deadrally_gamedata::car_pictures::SHADOW;
+use deadrally_gamedata::car_pictures::{LAMP, SHADOW};
 
 use crate::layer::Layer;
 
 /// How much of the ground a car's shadow hides, of 255. By eye: the lines on a light track still
 /// show through it, and it still shows on a dark one.
 const SHADE: u8 = 153;
+/// The entries of a tail lamp, dark and lit, much the same red on every track; and the lit one's
+/// light is of the same.
+const DARK: u8 = 73;
+const LIT: u8 = 76;
+/// How far a tail lamp's light reaches across the picture, and how bright it is at the lamp, of
+/// 255. By eye: seen at a glance, with the ground and what lies on it still showing through.
+const REACH: i32 = 19;
+const BRIGHT: i32 = 190;
+/// The light round a lamp, for each row and column from it; round on the screen, where a pixel
+/// is 5 wide and 6 high.
+const GLOW: [[u8; SPAN]; SPAN] = glow();
+const SPAN: usize = 2 * REACH as usize + 1;
+
+const fn glow() -> [[u8; SPAN]; SPAN] {
+    let mut light = [[0; SPAN]; SPAN];
+    let whole = 25 * REACH * REACH;
+    let mut at = 0;
+    while at < SPAN * SPAN {
+        let (x, y) = ((at % SPAN) as i32 - REACH, (at / SPAN) as i32 - REACH);
+        let left = whole - 25 * x * x - 36 * y * y;
+        if left > 0 {
+            // Squared, so that it ends without an edge.
+            light[at / SPAN][at % SPAN] = (BRIGHT * left / whole * left / whole) as u8;
+        }
+        at += 1;
+    }
+    light
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Picture {
@@ -123,7 +151,8 @@ impl Picture {
         }
     }
 
-    /// The same for a car's picture: where it is [`SHADOW`], what is under it is darkened.
+    /// The same for a car's picture: where it is [`SHADOW`], what is under it is darkened, and
+    /// its tail lamps are dark.
     pub(super) fn paint_car(&mut self, picture: (&[u8], usize), at: (i32, i32)) {
         let height = self.height();
         for (y, left, line) in rows(picture, at, self.width).take_while(|(y, ..)| *y < height) {
@@ -131,11 +160,54 @@ impl Picture {
             for (pixel, &new) in row.iter_mut().zip(line) {
                 *pixel = if new == 0 || new == SHADOW {
                     *pixel
+                } else if new == LAMP {
+                    DARK
                 } else {
                     new
                 };
             }
             self.layer.darken((y, left), line, SHADOW, SHADE);
+        }
+    }
+
+    /// The tail lamps of a car painted at `at` lit, and their light on it and on the ground round
+    /// them.
+    pub(super) fn light_lamps(&mut self, (picture, width): (&[u8], usize), at: (i32, i32)) {
+        for (y, row) in (at.1..).zip(picture.chunks(width)) {
+            let mut x = 0;
+            while let Some(gap) = row[x..].iter().position(|&pixel| pixel == LAMP) {
+                x += gap;
+                let count = row[x..].iter().take_while(|&&pixel| pixel == LAMP).count();
+                self.light_lamp((at.0 + x as i32, y), count);
+                x += count;
+            }
+        }
+    }
+
+    /// `count` pixels of a lamp from (`x`, `y`) on lit, and the light round them.
+    fn light_lamp(&mut self, (x, y): (i32, i32), count: usize) {
+        let (width, height) = (self.width, self.height());
+        let inside = |at: i32, size: usize| usize::try_from(at).unwrap_or(0).min(size);
+        if (0..height as i32).contains(&y) {
+            let row = y as usize * width;
+            let lamp = inside(x, width)..inside(x + count as i32, width);
+            self.pixels[row + lamp.start..row + lamp.end].fill(LIT);
+        }
+        let mut light = Vec::with_capacity(SPAN + count);
+        for (y, round) in (y - REACH..).zip(&GLOW) {
+            if !(0..height as i32).contains(&y) {
+                continue;
+            }
+            // As beside it to the left, all along it, and to the right.
+            let (before, after) = round.split_at(REACH as usize);
+            light.clear();
+            light.extend_from_slice(before);
+            light.resize(REACH as usize + count - 1, after[0]);
+            light.extend_from_slice(after);
+            let left = x - REACH;
+            let shown = inside(-left, light.len())..inside(width as i32 - left, light.len());
+            self.layer
+                .light((y as usize, inside(left, width)), &light[shown], LIT);
         }
     }
 }
@@ -183,6 +255,55 @@ mod tests {
             picture.paint_car((&CAR, 4), (1, 0));
             picture.paint((&[0, 9], 2), (2, 0), clear);
             assert_eq!(picture.layer.hides()[2..4], [left, 0], "clear: {clear}");
+        }
+    }
+
+    /// A car's tail lamps are dark until it brakes; then they are bright, and the ground round
+    /// them, its shadow and the car's own tail are lit less and less. The next car and a wall
+    /// hide the light. A car without lamps lights nothing.
+    #[test]
+    fn a_braking_car_lights_its_lamps_and_the_ground_round_them() {
+        const WIDTH: usize = 80;
+        const AT: usize = 40 * WIDTH + 40;
+        let braking = |car: [u8; 4]| {
+            let mut picture = Picture::new(WIDTH, WIDTH);
+            picture.pixels.fill(30);
+            picture.paint_car((&car, 4), (39, 40));
+            assert!(picture.layer.lights().iter().all(|&light| light == 0));
+            let dark = picture.pixels[AT];
+            picture.light_lamps((&car, 4), (39, 40));
+            (dark, picture)
+        };
+        let (dark, mut picture) = braking([4, LAMP, LAMP, SHADOW]);
+        assert_eq!((dark, picture.pixels[AT]), (DARK, LIT));
+        assert_eq!(picture.pixels[AT - 1..AT + 3], [4, LIT, LIT, 30]);
+        let light = picture.layer.lights();
+        assert_eq!(light[AT..AT + 2], [BRIGHT as u8; 2]);
+        for step in [1, WIDTH] {
+            let away: Vec<u8> = (1..=20).map(|by| light[AT - by * step]).collect();
+            assert!(away.is_sorted_by(|a, b| a >= b), "{away:?}");
+            assert!(away[0] > 150 && away[19] == 0, "{away:?}");
+        }
+        assert_eq!(picture.layer.hides()[AT + 2], SHADE);
+        picture.paint_car((&[4; 4], 4), (39, 41));
+        assert_eq!(picture.layer.lights()[AT + WIDTH..][..3], [0; 3]);
+        let (_, picture) = braking([4, DARK, LIT, SHADOW]);
+        assert!(picture.layer.lights().iter().all(|&light| light == 0));
+        assert_eq!(picture.pixels[AT], DARK);
+    }
+
+    /// A lamp at the picture's sides, and one just out of it, light what of it they reach.
+    #[test]
+    fn a_light_across_the_picture_s_sides_is_cut() {
+        for at in [(0, 0), (-3, 5), (49, 39), (52, 20), (20, -4), (20, 44)] {
+            let mut picture = Picture::new(50, 40);
+            picture.light_lamps((&[LAMP], 1), at);
+            let lights = picture.layer.lights();
+            let lit = |(x, y): (i32, i32)| lights[(y * 50 + x) as usize];
+            let nearest = (at.0.clamp(0, 49), at.1.clamp(0, 39));
+            let off = ((nearest.0 - at.0) + REACH, (nearest.1 - at.1) + REACH);
+            assert_eq!(lit(nearest), GLOW[off.1 as usize][off.0 as usize], "{at:?}");
+            assert_eq!(lit((49 - nearest.0, 39 - nearest.1)), 0, "{at:?}");
         }
     }
 

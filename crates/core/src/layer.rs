@@ -3,15 +3,17 @@
 //! fades, the headlights and the skid marks work on, and the layer is laid over it as it is
 //! turned into colours, so whatever the palette does shows through it.
 //!
-//! A pixel is the light it adds (red, green, blue, 8 bits) and how much it hides of what is under
-//! it (0 to 255): `under * (255 - hides) / 255 + light`. Black that hides half is a shadow; a
-//! soft edge is a colour, already less by as much, that hides less; and a light that hides
-//! nothing is a glow. The light is not faded with the palette, which black does not need.
+//! A pixel is the light it adds and how much it hides of what is under it (0 to 255):
+//! `under * (255 - hides) / 255 + light`. Black that hides half is a shadow; a soft edge is a
+//! colour, already less by as much, that hides less; and a light that hides nothing is a glow.
+//! The light is so much (0 to 255) of an entry of the palette, so it fades, turns grey and
+//! flashes with the rest of the picture.
 
 use std::ops::Range;
 
-type Pixel = [u8; 4];
-const EMPTY: Pixel = [0; 4];
+/// Its light's palette entry, how much of that it adds, and how much it hides.
+type Pixel = [u8; 3];
+const EMPTY: Pixel = [0; 3];
 
 /// The layer of a picture as large as itself. Most of it is empty most of the time, so it knows
 /// where it is not, and an empty one costs nothing.
@@ -86,14 +88,31 @@ impl Layer {
         let end = line.iter().rposition(is_shadow).unwrap_or(first) + 1;
         let row = y * self.width + left;
         for (pixel, &new) in self.pixels[row..].iter_mut().zip(line) {
-            let [r, g, b, hides] = *pixel;
+            let [colour, light, hides] = *pixel;
             *pixel = if new == shadow {
-                [r, g, b, hides.max(by)]
+                [colour, light, hides.max(by)]
             } else if new == 0 {
                 *pixel
             } else {
                 EMPTY
             };
+        }
+        self.use_columns(y, left + first..left + end);
+    }
+
+    /// A light in palette entry `colour` on row `y` from column `left` on, `line` of how bright
+    /// it is, over whatever is there. One light in another is the brighter of the two.
+    pub(crate) fn light(&mut self, (y, left): (usize, usize), line: &[u8], colour: u8) {
+        let is_lit = |&light: &u8| light != 0;
+        let Some(first) = line.iter().position(is_lit) else {
+            return;
+        };
+        let end = line.iter().rposition(is_lit).unwrap_or(first) + 1;
+        let row = y * self.width + left;
+        for (pixel, &new) in self.pixels[row..].iter_mut().zip(line) {
+            if new > pixel[1] {
+                *pixel = [colour, new, pixel[2]];
+            }
         }
         self.use_columns(y, left + first..left + end);
     }
@@ -131,25 +150,23 @@ impl Layer {
         };
     }
 
-    /// Lays it over `rgba`, a picture of its size in 8-bit red, green, blue and alpha.
-    pub(crate) fn lay_over(&self, rgba: &mut [u8]) {
+    /// Lays it over `rgba`, a picture of its size in 8-bit red, green, blue and alpha, whose
+    /// palette is `colours`.
+    pub(crate) fn lay_over(&self, rgba: &mut [u8], colours: &[[u8; 4]; 256]) {
         let rows = rgba.as_chunks_mut::<4>().0.chunks_mut(self.width.max(1));
         for (y, row) in rows.enumerate() {
             let used = self.used[y].clone();
             let from = &self.pixels[y * self.width..][used.clone()];
-            for (to, &[r, g, b, hides]) in row[used].iter_mut().zip(from) {
+            for (to, &[colour, light, hides]) in row[used].iter_mut().zip(from) {
                 // By 255, rounded to the nearest: exactly the picture where it hides nothing.
-                let shown = |under: u8| {
-                    let part = u16::from(under) * u16::from(255 - hides) + 128;
+                let part = |of: u8, by: u8| {
+                    let part = u16::from(of) * u16::from(by) + 128;
                     ((part + (part >> 8)) >> 8) as u8
                 };
-                let [under_r, under_g, under_b, _] = *to;
-                *to = [
-                    shown(under_r).saturating_add(r),
-                    shown(under_g).saturating_add(g),
-                    shown(under_b).saturating_add(b),
-                    255,
-                ];
+                let light = colours[usize::from(colour)].map(|c| part(c, light));
+                let shown =
+                    |channel: usize| part(to[channel], 255 - hides).saturating_add(light[channel]);
+                *to = [shown(0), shown(1), shown(2), 255];
             }
         }
     }
@@ -157,7 +174,13 @@ impl Layer {
     /// How much each of its pixels hides.
     #[cfg(test)]
     pub(crate) fn hides(&self) -> Vec<u8> {
-        self.pixels.iter().map(|pixel| pixel[3]).collect()
+        self.pixels.iter().map(|pixel| pixel[2]).collect()
+    }
+
+    /// How much light each of its pixels adds.
+    #[cfg(test)]
+    pub(crate) fn lights(&self) -> Vec<u8> {
+        self.pixels.iter().map(|pixel| pixel[1]).collect()
     }
 
     /// Its rows, only where they may have something.
@@ -210,32 +233,47 @@ mod tests {
     /// both, and where there is nothing the ground is as it was, to the bit.
     #[test]
     fn it_darkens_blends_and_glows() {
+        let mut colours = [[0; 4]; 256];
+        (colours[7], colours[9]) = ([100, 50, 0, 255], [9, 8, 7, 255]);
         let mut layer = Layer::new(5, 1);
-        layer.pixels[1..].copy_from_slice(&[
-            [0, 0, 0, 51],
-            [60, 30, 0, 0],
-            [100, 0, 0, 127],
-            [9, 8, 7, 255],
-        ]);
+        layer.pixels[1..].copy_from_slice(&[[0, 0, 51], [7, 153, 0], [7, 255, 127], [9, 255, 255]]);
         layer.used[0] = 0..5;
         let mut rgba = [200, 100, 252, 255].repeat(5);
-        layer.lay_over(&mut rgba);
+        layer.lay_over(&mut rgba, &colours);
         assert_eq!(
             rgba.as_chunks::<4>().0,
             [
                 [200, 100, 252, 255],
                 [160, 80, 202, 255],
                 [255, 130, 252, 255],
-                [200, 50, 126, 255],
+                [200, 100, 126, 255],
                 [9, 8, 7, 255],
             ]
         );
+        // The race fades to black, and its lights with it.
+        let mut rgba = [0, 0, 0, 255].repeat(5);
+        layer.lay_over(&mut rgba, &[[0, 0, 0, 255]; 256]);
+        assert_eq!(rgba, [0, 0, 0, 255].repeat(5));
         let every: Vec<u8> = (0..=255).flat_map(|c| [c, c, c, 255]).collect();
         let mut layer = Layer::new(256, 1);
         layer.used[0] = 0..256;
         let mut rgba = every.clone();
-        layer.lay_over(&mut rgba);
+        layer.lay_over(&mut rgba, &colours);
         assert_eq!(rgba, every);
+    }
+
+    /// Two lamps close together light the ground as one light, not as a spot twice as bright
+    /// where they cross; and a light in a shadow leaves the shadow.
+    #[test]
+    fn a_light_in_a_light_is_the_brighter() {
+        let mut layer = darkened(&[1, 1]);
+        layer.light((0, 1), &[0, 10, 20, 10, 0], 5);
+        layer.light((0, 3), &[15, 15, 0, 0], 5);
+        assert_eq!(layer.lights()[..8], [0, 0, 10, 20, 15, 0, 0, 0]);
+        assert_eq!(layer.hides()[..8], [0, 0, 100, 100, 0, 0, 0, 0]);
+        assert_eq!(layer.used[0], 2..5);
+        layer.light((1, 0), &[0; 8], 5);
+        assert!(!layer.has_row(1), "no light");
     }
 
     /// Two cars side by side share their shadow: darker where they cross, it would show as a
