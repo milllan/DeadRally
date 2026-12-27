@@ -367,7 +367,6 @@ impl Hd {
             0
         };
         self.bar_stays = false;
-        self.picture.shaded.clear();
         self.picture.layer.forget_ahead();
         for y in 0..HEIGHT {
             self.picture.layer.cover(y, left..self.width);
@@ -446,9 +445,6 @@ impl Hd {
             // Its soft edge reaches past the original's sides, and it is cut at the picture's.
             let effect = &self.effects[sheet.index()][which];
             self.picture.paint_effect(effect, (x, y));
-            if sheet.has_areas() {
-                self.picture.keep_place(effect, (x, y));
-            }
             return;
         }
         let (width, height) = sheet.size();

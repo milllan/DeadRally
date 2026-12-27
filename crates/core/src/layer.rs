@@ -97,7 +97,8 @@ impl Layer {
     }
 
     /// The same, but where `line` is `shadow` nothing is painted: at least `by` of what is under
-    /// it is hidden there. One shadow in another is no darker.
+    /// it is hidden there, and of a second shade or a soft edge as much as of the entry under it:
+    /// with one of the two as it was, smoke would have rings. One shadow in another is no darker.
     pub(crate) fn darken(&mut self, (y, left): (usize, usize), line: &[u8], shadow: u8, by: u8) {
         let is_shadow = |&pixel: &u8| pixel == shadow;
         let Some(first) = line.iter().position(is_shadow) else {
@@ -108,11 +109,15 @@ impl Layer {
         // Beside the shadow a car only covers what is there, which is quick.
         self.cover_by(y, left, &line[..first]);
         self.cover_by(y, left + end, &line[end..]);
+        let dimmed = |of: u8| ((u32::from(of) * u32::from(255 - by) + 127) / 255) as u8;
         let row = y * self.width + left;
         let pixels = &mut self.pixels[row + first..row + end];
         for (pixel, &new) in pixels.iter_mut().zip(&line[first..end]) {
             let [colour, light, hides] = *pixel;
-            *pixel = if new == shadow {
+            *pixel = if new == shadow && light != 0 && light == hides {
+                // In a shadow already it hides more than its light.
+                [colour, dimmed(light), 255 - dimmed(255 - hides)]
+            } else if new == shadow {
                 [colour, light, hides.max(by)]
             } else if new == 0 {
                 *pixel
@@ -121,31 +126,6 @@ impl Layer {
             };
         }
         self.use_columns(y, left + first..left + end);
-    }
-
-    /// The same shadow over what of a picture of two shades a pixel is in `columns`: it darkens
-    /// both. Before [`Layer::darken`], which leaves what is in a shadow already.
-    pub(crate) fn dim(
-        &mut self,
-        (y, left): (usize, usize),
-        line: &[u8],
-        (shadow, by): (u8, u8),
-        columns: Range<usize>,
-    ) {
-        let columns = columns.start.max(left)..columns.end.min(left + line.len());
-        if columns.is_empty() {
-            return;
-        }
-        let dimmed = |of: u8| ((u32::from(of) * u32::from(255 - by) + 127) / 255) as u8;
-        let row = y * self.width;
-        let pixels = &mut self.pixels[row + columns.start..row + columns.end];
-        for (pixel, &new) in pixels.iter_mut().zip(&line[columns.start - left..]) {
-            let [colour, light, hides] = *pixel;
-            // In a shadow already it hides more than its light.
-            if new == shadow && light != 0 && light == hides {
-                *pixel = [colour, dimmed(light), 255 - dimmed(255 - hides)];
-            }
-        }
     }
 
     /// A light in palette entry `colour` on row `y` from column `left` on, `line` of how bright
@@ -438,7 +418,6 @@ mod tests {
         }
         // Twice, as two cars' shadows would.
         for _ in 0..2 {
-            layer.dim((0, 1), &[1, 7, 1, 1], (1, 153), 0..8);
             layer.darken((0, 1), &[1, 0, 1, 1], 1, 153);
         }
         // 0.4 of the 100, and of the 155 under it.

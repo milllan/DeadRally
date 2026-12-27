@@ -63,17 +63,6 @@ impl Picture {
     }
 }
 
-impl Picture {
-    /// Notes where `effect`, painted at (`x`, `y`), is, for the shadows on it.
-    pub(super) fn keep_place(&mut self, effect: &Effect, (x, y): (i32, i32)) {
-        let from = |at: i32| usize::try_from(at - (MARGIN * SCALE) as i32);
-        let to = |at: i32, size: usize| from(at + size as i32).unwrap_or(0);
-        let columns = from(x).unwrap_or(0)..to(x, effect.width);
-        let rows = from(y).unwrap_or(0)..to(y, effect.rows.len());
-        self.shaded.push((columns, rows));
-    }
-}
-
 impl Sheet {
     /// Whether its pictures have soft edges: the effects, the power-ups and the people.
     pub(super) fn is_soft(self) -> bool {
