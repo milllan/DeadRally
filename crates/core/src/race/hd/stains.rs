@@ -57,8 +57,9 @@ impl Step {
             end: (parts(x + step[0]), parts(y + step[1])),
             way,
             from: way,
-            // As dark, however far it is to the next one.
-            times: (TIMES / long.max(SHORT) + 0.5) as usize,
+            // As dark, however far it is to the next one, and never without a mark: a mine throws a
+            // braking car several pixels in one step.
+            times: ((TIMES / long.max(SHORT) + 0.5) as usize).max(1),
         };
         if long < SHORT {
             let half = HALF * PARTS;
@@ -195,6 +196,13 @@ mod tests {
                 .enumerate()
                 .all(|(row, &times)| times == expected(row))
         );
+    }
+
+    /// A mine throws a braking car several pixels in one step: the original has a mark there, and
+    /// so has this.
+    #[test]
+    fn a_long_step_leaves_a_mark() {
+        assert!(marked([-5.0, 1.0], 1).contains(&1));
     }
 
     /// Along a mark every place is as dark, and none is left out: were it made of separate steps,
