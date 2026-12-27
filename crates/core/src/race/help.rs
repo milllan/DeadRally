@@ -54,6 +54,9 @@ pub(crate) struct Help {
     race: (Vec<u8>, Palette),
     keys: (Vec<u8>, Palette),
     info: (Vec<u8>, Palette),
+    /// The keys' page without what is written on it, and that, for an HD race.
+    bare_keys: Vec<u8>,
+    lines: Vec<(usize, Vec<u8>)>,
     screen: Vec<u8>,
     palette: Palette,
     /// The palette faded to and from (0x4B4020), its 63rds (0x50EF40) and the fade's tick
@@ -88,59 +91,45 @@ fn write(screen: &mut [u8], font: &[u8], row: usize, text: &[u8]) {
     }
 }
 
-/// The keys' page: its picture with the global keys, the eight controls' keys (`controls`,
-/// scancodes) and seven gamepad inputs (`pads`) written in.
-fn keys_page(
-    picture: &[u8],
-    font: &[u8],
-    texts: &HelpTexts,
-    controls: &[u32; 8],
-    pads: &[u32],
-) -> Vec<u8> {
-    let mut screen = picture.to_vec();
-    screen.resize(PIXELS, 0);
-    let named = |label: &[u8], name: Option<&Vec<u8>>| {
+/// What is written on the keys' page: each line's row and text. The global keys, the eight
+/// controls' keys (`controls`, scancodes) and seven gamepad inputs (`pads`).
+fn keys_lines(texts: &HelpTexts, controls: &[u32; 8], pads: &[u32]) -> Vec<(usize, Vec<u8>)> {
+    let named = |label: &[u8], names: &[Vec<u8>], code: u32| {
+        let name = usize::try_from(code).ok().and_then(|code| names.get(code));
         let mut line = label.to_vec();
         line.extend_from_slice(name.map_or(&[][..], Vec::as_slice));
         line
     };
+    let mut lines = Vec::new();
     for (index, line) in texts.global.iter().enumerate() {
         let row = if index == 0 {
             GLOBAL_ROWS.0
         } else {
             GLOBAL_ROWS.1 + LINE * (index - 1)
         };
-        write(&mut screen, font, row, line);
+        lines.push((row, line.clone()));
     }
-    write(&mut screen, font, KEYBOARD_ROWS.0, &texts.keyboard);
-    for (index, (label, &code)) in texts.controls.iter().zip(controls).enumerate() {
-        let name = usize::try_from(code)
-            .ok()
-            .and_then(|code| texts.key_names.get(code));
-        write(
-            &mut screen,
-            font,
-            KEYBOARD_ROWS.1 + LINE * index,
-            &named(label, name),
-        );
+    lines.push((KEYBOARD_ROWS.0, texts.keyboard.clone()));
+    let keys = texts.controls.iter().zip(controls);
+    for (index, (label, &code)) in keys.enumerate() {
+        let row = KEYBOARD_ROWS.1 + LINE * index;
+        lines.push((row, named(label, &texts.key_names, code)));
     }
-    write(&mut screen, font, GAMEPAD_ROWS.0, &texts.gamepad);
-    for (index, (label, &input)) in texts
-        .controls
-        .iter()
-        .zip(pads)
-        .take(PAD_CONTROLS)
-        .enumerate()
-    {
-        let name = usize::try_from(input)
-            .ok()
-            .and_then(|input| texts.pad_names.get(input));
-        write(
-            &mut screen,
-            font,
-            GAMEPAD_ROWS.1 + LINE * index,
-            &named(label, name),
-        );
+    lines.push((GAMEPAD_ROWS.0, texts.gamepad.clone()));
+    let inputs = texts.controls.iter().zip(pads).take(PAD_CONTROLS);
+    for (index, (label, &input)) in inputs.enumerate() {
+        let row = GAMEPAD_ROWS.1 + LINE * index;
+        lines.push((row, named(label, &texts.pad_names, input)));
+    }
+    lines
+}
+
+/// The keys' page: its picture with `lines` written in.
+fn keys_page(picture: &[u8], font: &[u8], lines: &[(usize, Vec<u8>)]) -> Vec<u8> {
+    let mut screen = picture.to_vec();
+    screen.resize(PIXELS, 0);
+    for (row, line) in lines {
+        write(&mut screen, font, *row, line);
     }
     screen
 }
@@ -167,7 +156,8 @@ impl Help {
         texts: &HelpTexts,
         (controls, pads): (&[u32; 8], &[u32]),
     ) -> Help {
-        let keys = keys_page(&pages.keys.0, font, texts, controls, pads);
+        let lines = keys_lines(texts, controls, pads);
+        let keys = keys_page(&pages.keys.0, font, &lines);
         let width = race.0.len() / HEIGHT;
         let mut info = pages.info.0.clone();
         info.resize(PIXELS, 0);
@@ -175,6 +165,8 @@ impl Help {
             race: (race.0.to_vec(), race.1.clone()),
             keys: (centred(&keys, width), pages.keys.1.clone()),
             info: (centred(&info, width), pages.info.1.clone()),
+            bare_keys: centred(&keys_page(&pages.keys.0, font, &[]), width),
+            lines,
             screen: race.0.to_vec(),
             palette: race.1.clone(),
             target: race.1.clone(),
@@ -205,7 +197,11 @@ impl Help {
     pub(super) fn show_in_hd(&self, hd: &mut Hd) {
         match self.page() {
             Page::Race => hd.show_behind(),
-            Page::Keys => hd.show_page(&self.keys.0, &self.keys.1),
+            Page::Keys => {
+                let left = COLUMN + (self.race.0.len() / HEIGHT - WIDTH) / 2;
+                hd.show_page(&self.bare_keys, &self.keys.1);
+                hd.write_page(&self.lines, left);
+            }
             Page::Info => hd.show_page(&self.info.0, &self.info.1),
         }
     }

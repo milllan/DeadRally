@@ -49,7 +49,7 @@ const EMPTY_BOARDS_END: usize = 96;
 pub(crate) struct HudImages {
     /// The four boards one after the other, as the original keeps them.
     boards: Vec<u8>,
-    damage: Vec<u8>,
+    pub(super) damage: Vec<u8>,
     big_digits: Vec<u8>,
     pub(super) small_font: Vec<u8>,
     own_place: Vec<u8>,
@@ -139,6 +139,8 @@ impl HudImages {
 /// What the HUD shows of a driver, the player first, then the others in their order.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Board {
+    /// The driver's place on the grid, whose colours the board has.
+    pub(crate) slot: usize,
     pub(crate) name: Vec<u8>,
     pub(crate) lap: i32,
     /// The picture of its place's medal, rolling from place to place ([`Medals`]).
@@ -159,6 +161,76 @@ pub(crate) struct Player {
     /// In a race without weapons, the ticks of the time shown: the last lap's for a while
     /// after each lap, else the lap's clock.
     pub(crate) time: i32,
+}
+
+/// What the instruments show, as their drawing worked it out: an HD race's show the same
+/// ([`super::hd`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Instruments {
+    /// The gauge's marks lit, from its left.
+    pub(crate) speed: usize,
+    /// The columns lit of the turbo bar's 58.
+    pub(crate) turbo: i64,
+    pub(crate) under_turbo: UnderTurbo,
+    /// In per cent.
+    pub(crate) damage: i32,
+}
+
+/// What stands under the turbo bar: the columns left of the weapons bar's 55 and the mines or,
+/// in a race without weapons, the time's minutes, seconds and hundredths.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum UnderTurbo {
+    Weapons { left: i64, mines: i32 },
+    Time([i32; 3]),
+}
+
+/// What the status bar shows, as its drawing worked it out.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Shown {
+    pub(crate) instruments: Instruments,
+    /// The picture of the player's car, one of six, the last the most damaged.
+    pub(crate) car: usize,
+    pub(crate) boards: Vec<Board>,
+    /// How many columns of each board's strip the damage covers from its right; the player's
+    /// has none.
+    pub(crate) covered: Vec<i64>,
+    pub(crate) laps: i32,
+}
+
+impl Instruments {
+    fn of(player: &Player, damage_bar: i32) -> Instruments {
+        // `_ftol` gives 0x80000000 for a speed over no engine, and 1 less it wraps as an int.
+        let needle =
+            super::raster::ftol(f64::from(player.speed) / f64::from(player.engine) * -162.0);
+        let speed = if 1i32.wrapping_sub(needle) < 1 {
+            1
+        } else {
+            1 - needle
+        };
+        let columns = |bar: i32, each: f64| match (f64::from(bar) * each) as i64 {
+            columns if columns < 0 => 0,
+            columns => i64::from(columns as u8),
+        };
+        Instruments {
+            speed: speed.max(0) as usize,
+            turbo: columns(player.turbo_bar, 0.000556640625),
+            under_turbo: if player.weapons {
+                UnderTurbo::Weapons {
+                    left: columns(player.weapons_bar, 0.000537109375),
+                    mines: player.mines,
+                }
+            } else {
+                UnderTurbo::Time(super::laps::time(player.time))
+            },
+            damage: (100.0 - (f64::from(damage_bar) * 0.0009765625).ceil()) as i32,
+        }
+    }
+}
+
+/// The columns of an opponent's strip its damage covers.
+fn covered(damage_bar: i32) -> i64 {
+    let full = 64.0 - (f64::from(damage_bar) * 0.0009765625).ceil() * 0.6369426751592356;
+    i64::from(full as u8)
 }
 
 /// The boards' medals rolling from place to place (`drawLeftRaceBar_414220` from 0x4147B0):
@@ -261,15 +333,20 @@ impl DamageCalls {
     }
 }
 
-/// `drawLeftRaceBar_414220` at `left` (`leftMenuInRaceWidth` 0x456AA0, 64 once slid in).
+/// `drawLeftRaceBar_414220` at `left` (`leftMenuInRaceWidth` 0x456AA0, 64 once slid in), and
+/// what it shows.
 pub(crate) fn draw(
     buffer: &mut Buffer,
     images: &HudImages,
     left: i64,
-    boards: &[Board],
+    boards: Vec<Board>,
     player: &Player,
     laps: i32,
-) {
+) -> Shown {
+    let instruments = Instruments::of(player, boards[0].damage_bar);
+    let covered: Vec<i64> = std::iter::once(0)
+        .chain(boards[1..].iter().map(|board| covered(board.damage_bar)))
+        .collect();
     // The original's plain offsets, `left` further right.
     let layout = buffer.layout();
     let stride = layout.stride as i64;
@@ -304,9 +381,7 @@ pub(crate) fn draw(
     for (index, board) in boards.iter().enumerate().skip(1) {
         buffer.draw(digit(board.lap), 8, 10, board_at(46116, index));
     }
-    for (index, board) in boards.iter().enumerate().skip(1) {
-        let full = 64.0 - (f64::from(board.damage_bar) * 0.0009765625).ceil() * 0.6369426751592356;
-        let width = full as u8 as i64;
+    for (index, &width) in covered.iter().enumerate().skip(1) {
         let end = at([53344i64, 69728, 86112][index - 1]);
         for row in 0..9 {
             // Past full damage (only from a damaged save) the slider starts before its
@@ -346,14 +421,7 @@ pub(crate) fn draw(
             board_at(41032, index),
         );
     }
-    // `_ftol` gives 0x80000000 for a speed over no engine, and 1 less it wraps as an int.
-    let needle = super::raster::ftol(f64::from(player.speed) / f64::from(player.engine) * -162.0);
-    let first = if 1i32.wrapping_sub(needle) < 1 {
-        1
-    } else {
-        1 - needle
-    };
-    for mark in first.max(0) as usize..162 {
+    for mark in instruments.speed..162 {
         let (x, y) = (GAUGE_X[mark], GAUGE_Y[mark]);
         buffer.slant(
             at(32) + i64::from(y) * stride + i64::from(x),
@@ -363,15 +431,13 @@ pub(crate) fn draw(
             0,
         );
     }
-    if player.weapons {
-        weapons_bar(buffer, images, player, (at(24100), at(21024)));
-    } else {
-        time(buffer, &images.small_font, player.time, at(0x583B));
-    }
-    turbo_bar(buffer, player.turbo_bar, at(17444));
-    damage_number(buffer, images, boards[0].damage_bar, at(36398));
+    let places = [at(24100), at(21024), at(0x583B)];
+    under_turbo(buffer, images, instruments.under_turbo, places);
+    turbo_bar(buffer, instruments.turbo, at(17444));
+    damage_number(buffer, images, instruments.damage, at(36398));
     let level = ((f64::from(boards[0].damage_bar) * 0.000048828125).ceil() as i64).max(0);
-    let start = (6720 - 1344 * level).max(0) as usize;
+    let car = (5 - level).max(0) as usize;
+    let start = 1344 * car;
     buffer.draw_opaque(
         images.damage.get(start..start + 1344).unwrap_or(&[]),
         64,
@@ -383,51 +449,62 @@ pub(crate) fn draw(
             buffer.draw(&images.wreck, 64, 32, board_at(36896, index));
         }
     }
+    Shown {
+        instruments,
+        car,
+        boards,
+        covered,
+        laps,
+    }
 }
 
 /// The small board at the view's top left while the status bar is away (0x413C90), over the
 /// track: its picture, the turbo bar, the weapons bar and the mines or, in a race without
-/// weapons, the time, and the damage.
+/// weapons, the time, and the damage. What it shows.
 pub(crate) fn draw_small(
     buffer: &mut Buffer,
     images: &HudImages,
     player: &Player,
     damage_bar: i32,
-) {
+) -> Instruments {
     let layout = buffer.layout();
     let at = |offset: i64| layout.original(offset);
+    let instruments = Instruments::of(player, damage_bar);
     buffer.draw(&images.small_board, 64, 32, layout.at(0, 0));
-    turbo_bar(buffer, player.turbo_bar, at(0xE64));
-    if player.weapons {
-        weapons_bar(buffer, images, player, (at(0x2664), at(0x1A60)));
-    } else {
-        time(buffer, &images.small_font, player.time, at(0x207B));
-    }
-    damage_number(buffer, images, damage_bar, at(0x2C90));
+    turbo_bar(buffer, instruments.turbo, at(0xE64));
+    let places = [at(0x2664), at(0x1A60), at(0x207B)];
+    under_turbo(buffer, images, instruments.under_turbo, places);
+    damage_number(buffer, images, instruments.damage, at(0x2C90));
+    instruments
 }
 
 /// `drawTurboBar_43B3A0` over the turbo bar from `at`: its used part, 58 pixels long full,
-/// painted dark.
-fn turbo_bar(buffer: &mut Buffer, turbo: i32, at: i64) {
-    let turbo = (f64::from(turbo) * 0.000556640625) as i64;
-    let turbo = if turbo < 0 { 0 } else { turbo as u8 as i64 };
-    buffer.paint_lit(at + turbo, 58 - turbo, 7, 0);
+/// painted dark; `left` of them not.
+fn turbo_bar(buffer: &mut Buffer, left: i64, at: i64) {
+    buffer.paint_lit(at + left, 58 - left, 7, 0);
 }
 
 /// The weapons bar from `at` (its used part, 55 pixels long full, cleared) and the mines from
-/// `mines`.
-fn weapons_bar(buffer: &mut Buffer, images: &HudImages, player: &Player, (at, mines): (i64, i64)) {
-    let used = (f64::from(player.weapons_bar) * 0.000537109375) as i64;
-    let used = if used < 0 { 0 } else { used as u8 as i64 };
-    buffer.fill(at + used, 55 - used, 3, 0);
-    for mine in 0..player.mines.max(0) as i64 {
-        buffer.draw(&images.mine, 8, 6, mines + 8 * mine);
+/// `mines_at`; or the time at `time_at`.
+fn under_turbo(
+    buffer: &mut Buffer,
+    images: &HudImages,
+    shown: UnderTurbo,
+    [at, mines_at, time_at]: [i64; 3],
+) {
+    match shown {
+        UnderTurbo::Weapons { left, mines } => {
+            buffer.fill(at + left, 55 - left, 3, 0);
+            for mine in 0..mines.max(0) as i64 {
+                buffer.draw(&images.mine, 8, 6, mines_at + 8 * mine);
+            }
+        }
+        UnderTurbo::Time(shown) => time(buffer, &images.small_font, shown, time_at),
     }
 }
 
 /// The damage in per cent with its sign, in the big digits right of `at`.
-fn damage_number(buffer: &mut Buffer, images: &HudImages, damage_bar: i32, at: i64) {
-    let damage = (100.0 - (f64::from(damage_bar) * 0.0009765625).ceil()) as i32;
+fn damage_number(buffer: &mut Buffer, images: &HudImages, damage: i32, at: i64) {
     let big = Digits {
         font: &images.big_digits,
         width: 8,
@@ -503,16 +580,15 @@ fn number(
     x
 }
 
-/// A time of `ticks` in the small font (0x414B82, 0x413E0C): the minutes right of `at`, the
-/// seconds and the hundredths as two digits each 14 and 28 pixels on.
-fn time(buffer: &mut Buffer, font: &[u8], ticks: i32, at: i64) {
+/// A time in the small font (0x414B82, 0x413E0C): the minutes right of `at`, the seconds and
+/// the hundredths as two digits each 14 and 28 pixels on.
+fn time(buffer: &mut Buffer, font: &[u8], [minutes, seconds, hundredths]: [i32; 3], at: i64) {
     let digits = Digits {
         font,
         width: 6,
         height: 6,
         zero: 16,
     };
-    let [minutes, seconds, hundredths] = super::laps::time(ticks);
     number(buffer, &digits, minutes, at, (-6, 0));
     number(buffer, &digits, seconds, at + 14, (6, 0));
     number(buffer, &digits, hundredths, at + 28, (6, 0));
@@ -544,6 +620,7 @@ mod tests {
 
     fn board(damage: i32) -> Board {
         Board {
+            slot: 0,
             name: b"A".to_vec(),
             lap: 1,
             medal: 7,
@@ -567,7 +644,14 @@ mod tests {
             time: 0,
         };
         let boards = [board(0), board(110), board(255), board(40)];
-        draw(&mut Buffer::default(), &images(), 64, &boards, &player, 4);
+        draw(
+            &mut Buffer::default(),
+            &images(),
+            64,
+            boards.to_vec(),
+            &player,
+            4,
+        );
     }
 
     /// A car with no engine left still moving (a finished or wrecked car whose engine the
@@ -585,7 +669,67 @@ mod tests {
             time: 0,
         };
         let boards = [board(0), board(0), board(0), board(0)];
-        draw(&mut Buffer::default(), &images(), 64, &boards, &player, 4);
+        draw(
+            &mut Buffer::default(),
+            &images(),
+            64,
+            boards.to_vec(),
+            &player,
+            4,
+        );
+    }
+
+    /// What the drawing hands on for an HD race's bar is what it has drawn, at the bars' ends
+    /// too: anything else would show two players of one race two different cars.
+    #[test]
+    fn what_is_handed_on_is_what_is_drawn() {
+        let mut images = images();
+        images.boards = vec![0x40; 64 * 201];
+        images.slider = vec![7; 64 * 9];
+        images.big_digits = (0..11u8).flat_map(|digit| [100 + digit; 80]).collect();
+        for (speed, bar, damage) in [
+            (0.0, 0, 0),
+            (0.3, 1_900, 9),
+            (1.0, 51_200, 63),
+            (2.5, 102_400, 100),
+        ] {
+            let player = Player {
+                speed,
+                engine: 2.0,
+                weapons: true,
+                weapons_bar: bar,
+                turbo_bar: bar,
+                mines: 0,
+                time: 0,
+            };
+            let mut buffer = Buffer::default();
+            // A wreck's cross would lie over its strip.
+            let hit = board(damage.min(99));
+            let boards = [board(damage), hit, board(0), board(1)];
+            let shown = draw(&mut buffer, &images, 64, boards.to_vec(), &player, 4);
+            let count = |row: usize, columns: std::ops::Range<usize>, of: u8| {
+                let row = columns.filter(|&x| glyph_at(&buffer, x, row) == of);
+                row.count() as i64
+            };
+            let now = shown.instruments;
+            assert_eq!(count(38, 4..62, 0x40), now.turbo);
+            let left = 55 - count(48, 4..59, 0);
+            let UnderTurbo::Weapons { left: handed, .. } = now.under_turbo else {
+                panic!("weapons");
+            };
+            assert_eq!(left, handed);
+            for (index, &covered) in shown.covered.iter().enumerate().skip(1) {
+                assert_eq!(count(72 + 32 * index, 0..64, 7), covered);
+            }
+            // The gauge's rows: dark from its mark on, all of it lit past the last.
+            let dark = (2..34).any(|row| count(row, 0..64, 0) > 0);
+            assert_eq!(dark, now.speed < 162);
+            let digits: Vec<u8> = [0, 8, 14, 22].map(|x| glyph_at(&buffer, x, 71)).to_vec();
+            let text = format!("{}", now.damage);
+            let last = text.as_bytes()[text.len() - 1] - b'0';
+            assert_eq!((now.damage, digits[3]), (damage, 110), "and the sign");
+            assert_eq!(digits[2], 100 + last);
+        }
     }
 
     /// In a race of two cars (the Arena) the boards of the two places without a car are
@@ -607,7 +751,7 @@ mod tests {
             &mut buffer,
             &images(),
             64,
-            &[board(0), board(0)],
+            vec![board(0), board(0)],
             &player,
             9,
         );
@@ -618,7 +762,7 @@ mod tests {
         assert_eq!(glyph_at(&buffer, 0, 134), 1, "not the Adversary's board");
         let mut buffer = Buffer::default();
         let boards = [board(0), board(0), board(0), board(0)];
-        draw(&mut buffer, &images(), 64, &boards, &player, 9);
+        draw(&mut buffer, &images(), 64, boards.to_vec(), &player, 9);
         assert_eq!(glyph_at(&buffer, 0, 136), 1, "four cars, no hatching");
     }
 
@@ -652,7 +796,7 @@ mod tests {
         };
         let boards = [board(0), board(0), board(0), board(0)];
         let mut buffer = Buffer::default();
-        draw(&mut buffer, &images, 64, &boards, &player, 4);
+        draw(&mut buffer, &images, 64, boards.to_vec(), &player, 4);
         let digit = |d: u8| 16 + d;
         assert_eq!(glyph_at(&buffer, 27, 44), digit(1));
         assert_eq!(glyph_at(&buffer, 35, 44), digit(0));
@@ -664,7 +808,7 @@ mod tests {
             time: 12 * 60 * 70,
             ..player
         };
-        draw(&mut buffer, &images, 64, &boards, &player, 4);
+        draw(&mut buffer, &images, 64, boards.to_vec(), &player, 4);
         assert_eq!(glyph_at(&buffer, 21, 44), digit(1));
         assert_eq!(glyph_at(&buffer, 27, 44), digit(2));
     }

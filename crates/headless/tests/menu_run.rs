@@ -6533,6 +6533,218 @@ fn an_hd_race_in_the_arena_is_the_same_race() {
     check_looks_change_nothing(&save, &ARENA_KEYS, &ARENA_HELD, 12_200, &HD);
 }
 
+/// A part of the status bar or the small board: what it is, its columns and rows in the
+/// original's picture, and whether the original too shows each of its states another way (its
+/// gauge and its rolling medals show some alike).
+type Shown = (&'static str, [usize; 4], bool);
+const STATUS_BAR: [Shown; 17] = [
+    ("the speed", [4, 9, 60, 28], false),
+    ("the turbo", [4, 35, 62, 40], true),
+    ("the weapons or the time", [0, 44, 64, 50], true),
+    ("the mines", [0, 41, 64, 46], true),
+    ("the damage", [0, 71, 30, 81], true),
+    ("the lap", [0, 90, 11, 100], true),
+    ("the place", [32, 72, 64, 104], false),
+    (
+        "the first opponent's name and damage",
+        [0, 104, 64, 110],
+        true,
+    ),
+    ("the first opponent's lap", [0, 122, 14, 132], true),
+    ("the first opponent's place", [40, 113, 64, 136], false),
+    (
+        "the second opponent's name and damage",
+        [0, 136, 64, 142],
+        true,
+    ),
+    ("the second opponent's lap", [0, 154, 14, 164], true),
+    ("the second opponent's place", [40, 145, 64, 168], false),
+    (
+        "the third opponent's name and damage",
+        [0, 168, 64, 174],
+        true,
+    ),
+    ("the third opponent's lap", [0, 186, 14, 196], true),
+    ("the third opponent's place", [40, 177, 64, 200], false),
+    ("the car", [4, 53, 60, 64], true),
+];
+const SMALL_BOARD: [Shown; 4] = [
+    ("the turbo", [4, 7, 62, 12], true),
+    ("the weapons or the time", [0, 16, 64, 21], true),
+    ("the mines", [0, 13, 64, 18], true),
+    ("the damage", [34, 22, 63, 32], true),
+];
+
+/// Plays a run as the original draws it and in HD, and checks at every tick of `ticks` that the
+/// HD picture's `parts` show what the original's do: the same picture of the original's is
+/// always the same one in HD, and another is another. So no number, place, bar or name can be
+/// off by a tick or by one, whatever either looks like. At least `states` of each must come.
+fn check_boards_show_the_same(
+    save: &[u8],
+    keys: &[(u64, Key)],
+    held: &[Held],
+    (ticks, still): (std::ops::Range<u64>, bool),
+    parts: &[(Shown, usize)],
+) {
+    let mut games = [false, true].map(|hd| {
+        let assets = Assets::load(&located().validation).unwrap_or_else(|error| panic!("{error}"));
+        let config = assets.menu.default_config.clone();
+        let mut game = Game::with_seed(assets, config, SEED);
+        let mut slots = vec![None; 8];
+        slots[0] = Some(save.to_vec());
+        game.set_saved_games(slots);
+        game.set_hd_race(hd);
+        if still {
+            game.keep_opponents_still();
+        }
+        game
+    });
+    type Seen = std::collections::BTreeMap<String, (String, u64)>;
+    let mut seen: Vec<[Seen; 2]> = parts.iter().map(|_| Default::default()).collect();
+    for done in 0..ticks.end {
+        let shows = games.each_mut().map(|game| {
+            for &(_, key) in keys.iter().filter(|(at, _)| *at == done) {
+                for pressed in [true, false] {
+                    game.input(InputEvent::Key { key, pressed });
+                }
+            }
+            for &(at, key, ticks) in held {
+                if at == done || at + ticks == done {
+                    game.input(InputEvent::Key {
+                        key,
+                        pressed: at == done,
+                    });
+                }
+            }
+            game.tick();
+            if !ticks.contains(&done) {
+                return Vec::new();
+            }
+            let frame = game.frame();
+            let mut rgba = vec![0; frame.pixels.len() * 4];
+            frame.write_rgba(&mut rgba);
+            // The original's window has each pixel twice each way from row 40; HD has it 4 times.
+            let (width, times, top) = match frame.width {
+                640 => (640, 2, 40),
+                width => (width as usize, 4, 0),
+            };
+            let part = |&((_, [left, first, right, end], _), _): &(Shown, usize)| {
+                let mut hasher = Sha256::new();
+                for y in top + first * times..top + end * times {
+                    let row = y * width;
+                    hasher.update(&rgba[4 * (row + left * times)..4 * (row + right * times)]);
+                }
+                hex(hasher)
+            };
+            parts.iter().map(part).collect()
+        });
+        let [original, hd] = shows;
+        for (index, (original, hd)) in original.into_iter().zip(hd).enumerate() {
+            let (what, _, both) = parts[index].0;
+            let [there, back] = &mut seen[index];
+            let (was, since) = back
+                .entry(hd.clone())
+                .or_insert_with(|| (original.clone(), done));
+            assert_eq!(*was, original, "{what} at tick {done}: HD as at {since}");
+            let (was, since) = there.entry(original).or_insert_with(|| (hd.clone(), done));
+            assert!(
+                !both || *was == hd,
+                "{what} at tick {done}: the original's as at {since}"
+            );
+        }
+    }
+    for (&((what, ..), states), [there, _]) in parts.iter().zip(&seen) {
+        assert!(there.len() >= states, "{what}: {} states", there.len());
+    }
+}
+
+#[test]
+#[ignore = "needs game data (DEADRALLY_DATA)"]
+fn the_hd_status_bar_shows_what_the_original_s_does() {
+    // A race against armed opponents to the player's wreck: a player who reads another damage,
+    // lap or place off the HD bar than off the original's plays another race.
+    let assets = Assets::load(&located().validation).unwrap_or_else(|error| panic!("{error}"));
+    let save = armed_save(&assets.menu.texts, 60, [4, 0, 1]);
+    let held = [
+        (3_250, Key::Up, 700),
+        (3_300, Key::Left, 20),
+        (3_400, Key::LeftShift, 150),
+        (3_420, Key::LeftCtrl, 1_300),
+        (3_560, Key::LeftAlt, 7),
+        (3_600, Key::Right, 60),
+        (3_700, Key::LeftAlt, 7),
+        (3_760, Key::Down, 90),
+        (3_960, Key::Up, 900),
+    ];
+    let states = [60, 30, 50, 2, 20, 1, 15, 9, 1, 8, 3, 1, 15, 15, 1, 15, 2];
+    let parts: Vec<(Shown, usize)> = STATUS_BAR.into_iter().zip(states).collect();
+    check_boards_show_the_same(
+        &save,
+        &RACE_START_KEYS,
+        &held,
+        (3_200..4_800, false),
+        &parts,
+    );
+}
+
+#[test]
+#[ignore = "needs game data (DEADRALLY_DATA)"]
+fn the_hd_status_bar_shows_the_original_s_laps_and_finish() {
+    // The Arena's nine laps against the Adversary, who takes them all and has the flag.
+    let assets = Assets::load(&located().validation).unwrap_or_else(|error| panic!("{error}"));
+    let save = leader_save(&assets.menu.texts);
+    let parts: Vec<(Shown, usize)> = STATUS_BAR
+        .into_iter()
+        .filter(|(what, ..)| what.contains("the first opponent"))
+        .zip([6, 9, 1])
+        .collect();
+    check_boards_show_the_same(&save, &ARENA_KEYS, &[], (3_200..10_480, false), &parts);
+}
+
+#[test]
+#[ignore = "needs game data (DEADRALLY_DATA)"]
+fn the_hd_status_bar_shows_the_original_s_wreck_time_and_lap() {
+    // The player wrecked by a mine of their own: 100 per cent, last, and the cross over it.
+    let assets = Assets::load(&located().validation).unwrap_or_else(|error| panic!("{error}"));
+    let save = armed_save(&assets.menu.texts, 99, [1, 0, 0]);
+    let own = |states: [usize; 3]| -> Vec<(Shown, usize)> {
+        let named = |(what, ..): &Shown| ["the damage", "the lap", "the place"].contains(what);
+        STATUS_BAR.into_iter().filter(named).zip(states).collect()
+    };
+    let (ticks, held) = (3_200..3_890, &RESULTS_HELD);
+    check_boards_show_the_same(&save, &RESULTS_KEYS, held, (ticks, false), &own([2, 2, 8]));
+    // Without weapons the lap's time runs, and stands for a while as the next one starts.
+    let save = unarmed_save(&assets.menu.texts);
+    let mut parts = own([1, 2, 1]);
+    parts.push((STATUS_BAR[2], 150));
+    let ticks = 5_300..5_610;
+    check_boards_show_the_same(&save, &RACE_START_KEYS, &LAP_HELD, (ticks, true), &parts);
+}
+
+#[test]
+#[ignore = "needs game data (DEADRALLY_DATA)"]
+fn the_hd_small_board_shows_what_the_original_s_does() {
+    // With the status bar away (TAB) the small board is all a player has.
+    let assets = Assets::load(&located().validation).unwrap_or_else(|error| panic!("{error}"));
+    let save = armed_save(&assets.menu.texts, 37, [4, 0, 1]);
+    let held = [
+        (3_200, Key::Tab, 7),
+        (3_250, Key::Up, 700),
+        (3_300, Key::Left, 20),
+        (3_400, Key::LeftShift, 150),
+        (3_300, Key::LeftCtrl, 600),
+        (3_560, Key::LeftAlt, 7),
+    ];
+    let parts: Vec<(Shown, usize)> = SMALL_BOARD.into_iter().zip([30, 40, 1, 5]).collect();
+    check_boards_show_the_same(
+        &save,
+        &RACE_START_KEYS,
+        &held,
+        (3_300..3_900, false),
+        &parts,
+    );
+}
+
 /// The saved game `scripts/reference/saved-games.scenario` starts from (the reference run
 /// loads the same file): seed 1's drivers as `initDrivers` sets them up, recomputed here, and
 /// a player part-way through a game.

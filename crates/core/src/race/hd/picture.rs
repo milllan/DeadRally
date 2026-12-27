@@ -4,7 +4,7 @@
 
 use deadrally_gamedata::car_pictures::{LAMP, SHADOW};
 
-use crate::layer::Layer;
+use crate::layer::{Layer, Pixel};
 
 /// How much of the ground a car's shadow hides, of 255. By eye: the lines on a light track still
 /// show through it, and it still shows on a dark one.
@@ -41,19 +41,23 @@ const fn glow() -> [[u8; SPAN]; SPAN] {
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Picture {
     pub(super) width: usize,
+    /// The first column the race is painted into: what is left of it stays, the status bar.
+    pub(super) left: usize,
     pub(super) pixels: Vec<u8>,
     pub(super) layer: Layer,
 }
 
 /// The rows of a picture (its pixels and its width) with its top left at (`x`, `y`) of another
-/// `across` wide: for each the other's row and column it starts at, and what of it is inside.
+/// painted from column `first` up to `across`: for each the other's row and column it starts at,
+/// and what of it is inside.
 fn rows(
     (picture, width): (&[u8], usize),
     (x, y): (i32, i32),
-    across: usize,
+    (first, across): (usize, usize),
 ) -> impl Iterator<Item = (usize, usize, &[u8])> {
-    let skipped = usize::try_from(-i64::from(x)).unwrap_or(0).min(width);
-    let left = usize::try_from(x).unwrap_or(0).min(across);
+    let skipped = usize::try_from(first as i64 - i64::from(x)).unwrap_or(0);
+    let skipped = skipped.min(width);
+    let left = usize::try_from(x).unwrap_or(0).clamp(first, across);
     let shown = (width - skipped).min(across - left);
     let above = usize::try_from(-i64::from(y)).unwrap_or(0);
     let top = usize::try_from(y).unwrap_or(0);
@@ -62,16 +66,16 @@ fn rows(
 }
 
 /// `picture` (its 0 bytes left out when `clear`) with its top left at `at` of `to`, rows of
-/// `stride`; what falls outside is left out.
+/// `stride` painted from column `first` on; what falls outside is left out.
 pub(super) fn paint(
     to: &mut [u8],
-    stride: usize,
+    (first, stride): (usize, usize),
     picture: (&[u8], usize),
     at: (i32, i32),
     clear: bool,
 ) {
     let height = to.len() / stride;
-    for (y, left, line) in rows(picture, at, stride).take_while(|(y, ..)| *y < height) {
+    for (y, left, line) in rows(picture, at, (first, stride)).take_while(|(y, ..)| *y < height) {
         let row = &mut to[y * stride + left..][..line.len()];
         if clear {
             for (pixel, &new) in row.iter_mut().zip(line) {
@@ -88,8 +92,17 @@ impl Picture {
     pub(super) fn new(width: usize, height: usize) -> Picture {
         Picture {
             width,
+            left: 0,
             pixels: vec![0; width * height],
             layer: Layer::new(width, height),
+        }
+    }
+
+    /// One with the status bar's columns at its left: its layer keeps them apart.
+    pub(super) fn beside(bar: usize, width: usize, height: usize) -> Picture {
+        Picture {
+            layer: Layer::split_at(width, height, bar),
+            ..Picture::new(width, height)
         }
     }
 
@@ -110,39 +123,33 @@ impl Picture {
         self.layer.cover(y, x..x + count);
     }
 
-    /// Takes these `columns` of row `from_y` of `from`, one after another, to row `y` from column
-    /// `x` on, where it is black.
-    pub(super) fn take(
-        &mut self,
-        (x, y): (usize, usize),
-        from: &Picture,
-        from_y: usize,
-        columns: impl Iterator<Item = usize> + Clone,
-    ) {
-        let line = &from.pixels[from_y * from.width..(from_y + 1) * from.width];
-        let row = &mut self.pixels[y * self.width + x..(y + 1) * self.width];
-        for (pixel, column) in row.iter_mut().zip(columns.clone()) {
-            *pixel = line[column];
-        }
-        if from.layer.has_row(from_y) {
-            for (x, column) in (x..).zip(columns) {
-                self.layer.take((x, y), &from.layer, (column, from_y));
-            }
-        }
+    pub(super) fn height(&self) -> usize {
+        self.pixels.len() / self.width
     }
 
-    fn height(&self) -> usize {
-        self.pixels.len() / self.width
+    /// A pixel: its entry, and the true colour over it.
+    pub(super) fn pixel(&self, (x, y): (u16, u16)) -> (u8, Pixel) {
+        let (x, y) = (usize::from(x), usize::from(y));
+        (self.pixels[y * self.width + x], self.layer.pixel(x, y))
+    }
+
+    pub(super) fn set(&mut self, (x, y): (u16, u16), (index, over): (u8, Pixel)) {
+        let (x, y) = (usize::from(x), usize::from(y));
+        self.pixels[y * self.width + x] = index;
+        self.layer.put(x, y, over);
     }
 
     /// [`paint`] into it.
     pub(super) fn paint(&mut self, picture: (&[u8], usize), at: (i32, i32), clear: bool) {
-        paint(&mut self.pixels, self.width, picture, at, clear);
+        let across = (self.left, self.width);
+        paint(&mut self.pixels, across, picture, at, clear);
         if self.layer.is_empty() {
             return;
         }
         let height = self.height();
-        for (y, left, line) in rows(picture, at, self.width).take_while(|(y, ..)| *y < height) {
+        for (y, left, line) in
+            rows(picture, at, (self.left, self.width)).take_while(|(y, ..)| *y < height)
+        {
             if clear {
                 self.layer.cover_by(y, left, line);
             } else {
@@ -155,7 +162,9 @@ impl Picture {
     /// its tail lamps are dark.
     pub(super) fn paint_car(&mut self, picture: (&[u8], usize), at: (i32, i32)) {
         let height = self.height();
-        for (y, left, line) in rows(picture, at, self.width).take_while(|(y, ..)| *y < height) {
+        for (y, left, line) in
+            rows(picture, at, (self.left, self.width)).take_while(|(y, ..)| *y < height)
+        {
             let row = &mut self.pixels[y * self.width + left..][..line.len()];
             for (pixel, &new) in row.iter_mut().zip(line) {
                 *pixel = if new == 0 || new == SHADOW {
@@ -188,9 +197,11 @@ impl Picture {
     fn light_lamp(&mut self, (x, y): (i32, i32), count: usize) {
         let (width, height) = (self.width, self.height());
         let inside = |at: i32, size: usize| usize::try_from(at).unwrap_or(0).min(size);
+        let first = self.left;
         if (0..height as i32).contains(&y) {
             let row = y as usize * width;
-            let lamp = inside(x, width)..inside(x + count as i32, width);
+            let end = inside(x + count as i32, width).max(first);
+            let lamp = inside(x, width).max(first)..end;
             self.pixels[row + lamp.start..row + lamp.end].fill(LIT);
         }
         let mut light = Vec::with_capacity(SPAN + count);
@@ -205,9 +216,13 @@ impl Picture {
             light.resize(REACH as usize + count - 1, after[0]);
             light.extend_from_slice(after);
             let left = x - REACH;
-            let shown = inside(-left, light.len())..inside(width as i32 - left, light.len());
-            self.layer
-                .light((y as usize, inside(left, width)), &light[shown], LIT);
+            let shown =
+                inside(first as i32 - left, light.len())..inside(width as i32 - left, light.len());
+            self.layer.light(
+                (y as usize, inside(left, width).max(first)),
+                &light[shown],
+                LIT,
+            );
         }
     }
 }

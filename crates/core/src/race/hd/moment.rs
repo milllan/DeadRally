@@ -5,7 +5,9 @@
 //! race itself is kept.
 
 use super::super::driving::{Car, RADIANS, direction_of};
+use super::super::hud::{Instruments, Shown};
 use super::super::marks::Stain;
+use super::status_bar::Moving;
 use super::{Sheet, TIMES, quarters};
 use crate::trig::{cos, sin};
 
@@ -66,9 +68,11 @@ pub(super) enum Piece {
     Shadows,
     /// The scene, its objects in this order, with the pictures stuck on them or without.
     Scene(Vec<usize>, bool),
-    /// The boards' pictures as the original draws them, not enlarged yet.
-    StatusBar(Vec<u8>),
-    SmallBoard(Vec<u8>),
+    /// What a power-up gave, its first letter's top left at this place on the track.
+    Note(Vec<u8>, (i32, i32)),
+    /// What the boards show.
+    StatusBar(Shown),
+    SmallBoard(Instruments),
 }
 
 /// What a tick has painted into the track.
@@ -228,6 +232,27 @@ impl<'a> Between<'a> {
         self.whole(slide, other.unwrap_or(slide))
     }
 
+    /// What moves on the bars of the board that shows `instruments`: between the two ticks',
+    /// where both have a board.
+    pub(super) fn moving(&self, instruments: &Instruments) -> Moving {
+        let other = self.other.pieces.iter().find_map(|piece| match piece {
+            Piece::StatusBar(Shown { instruments, .. }) | Piece::SmallBoard(instruments) => {
+                Some(instruments)
+            }
+            _ => None,
+        });
+        let (from, to) = (
+            Moving::of(instruments),
+            Moving::of(other.unwrap_or(instruments)),
+        );
+        let between = |from: f32, to: f32| from + (to - from) * self.part as f32;
+        Moving {
+            speed: between(from.speed, to.speed),
+            turbo: between(from.turbo, to.turbo),
+            weapons: between(from.weapons, to.weapons),
+        }
+    }
+
     /// Between two whole pixels of the original's, in quarters.
     fn whole(&self, from: i32, to: i32) -> i32 {
         quarters(mix(f64::from(from), f64::from(to), self.part))
@@ -335,6 +360,34 @@ mod tests {
         assert_eq!(slid(64, 62, 0.25), 63 * 4 + 2);
         assert_eq!((slid(2, 0, 0.4), slid(2, 0, 0.6)), (8, 0));
         assert_eq!((slid(0, 4, 0.4), slid(0, 4, 0.6)), (0, 16));
+    }
+
+    /// The needle and the bars move between the ticks and are the tick's own at each. In the
+    /// tick a board comes it has only its own.
+    #[test]
+    fn the_needle_and_the_bars_move_between_the_ticks() {
+        let board = |speed, turbo| {
+            let mut shown = super::super::tests::shown();
+            (shown.instruments.speed, shown.instruments.turbo) = (speed, turbo);
+            Moment {
+                pieces: vec![Piece::StatusBar(shown)],
+                ..Moment::default()
+            }
+        };
+        let (last, next) = (board(10, 57), board(30, 56));
+        let at = |last, next, fraction| {
+            let between = Between::new(last, next, fraction);
+            let Some(Piece::StatusBar(shown)) = between.shown.pieces.first() else {
+                panic!("a status bar");
+            };
+            let moving = between.moving(&shown.instruments);
+            (moving.speed, moving.turbo)
+        };
+        assert_eq!(at(&last, &next, 0.0), (10.0, 57.0));
+        assert_eq!(at(&last, &next, 0.25), (15.0, 56.75));
+        assert_eq!(at(&last, &next, 0.75), (25.0, 56.25));
+        assert_eq!(at(&last, &next, 1.0), (30.0, 56.0));
+        assert_eq!(at(&Moment::default(), &next, 0.75), (30.0, 56.0));
     }
 
     /// The start's lights slide by quarters too; a picture that has only just come stays in its
