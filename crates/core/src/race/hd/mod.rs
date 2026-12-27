@@ -16,6 +16,7 @@
 mod between;
 mod enlarge;
 mod moment;
+mod picture;
 mod raster;
 mod scene;
 mod screens;
@@ -24,6 +25,8 @@ use std::rc::Rc;
 
 use deadrally_gamedata::image::{Image, Palette};
 use deadrally_gamedata::race::{Scene, Shadows};
+
+use crate::layer::Layer;
 
 use super::buffer::{Buffer, HEIGHT as ORIGINAL_HEIGHT, Layout};
 use super::cars::FRAMES;
@@ -35,7 +38,8 @@ use super::scene::Setup;
 
 use self::enlarge::{Enlarger, Kept, Source};
 use self::moment::{Moment, Paint, Piece, Place, View};
-use self::raster::{Point, Target};
+use self::picture::Picture;
+use self::raster::Point;
 
 pub(super) use self::moment::{Arm, At};
 pub(super) use self::screens::Waves;
@@ -113,35 +117,6 @@ fn quarters(at: f64) -> i32 {
     ftol((at * f64::from(TIMES)).floor())
 }
 
-/// `picture` (its 0 bytes left out when `clear`) with its top left at (`x`, `y`) of `to`, rows
-/// of `stride`; what falls outside is left out.
-fn paint(
-    to: &mut [u8],
-    stride: usize,
-    (picture, width): (&[u8], usize),
-    (x, y): (i32, i32),
-    clear: bool,
-) {
-    let skipped = usize::try_from(-i64::from(x)).unwrap_or(0).min(width);
-    let left = usize::try_from(x).unwrap_or(0).min(stride);
-    let shown = (width - skipped).min(stride - left);
-    let above = usize::try_from(-i64::from(y)).unwrap_or(0);
-    let top = usize::try_from(y).unwrap_or(0);
-    let rows = to.chunks_mut(stride).skip(top);
-    for (row, line) in rows.zip(picture.chunks(width).skip(above)) {
-        let row = &mut row[left..left + shown];
-        let line = &line[skipped..skipped + shown];
-        if clear {
-            for (pixel, &new) in row.iter_mut().zip(line) {
-                // Written either way, so that the compiler does many at once.
-                *pixel = if new == 0 { *pixel } else { new };
-            }
-        } else {
-            row.copy_from_slice(line);
-        }
-    }
-}
-
 /// What of the race stays as it is while it runs: the scene and what the original has worked out
 /// of it, the shadows' triangles, and the tables the headlights, the shadows, the skid marks and
 /// the red tracks turn colours through.
@@ -163,8 +138,8 @@ pub(crate) struct Hd {
     width: usize,
     /// The race's picture as painted last, and the picture shown when that is not it as it is
     /// (`as_painted`).
-    picture: Vec<u8>,
-    shown: Vec<u8>,
+    picture: Picture,
+    shown: Picture,
     as_painted: bool,
     /// Whether the movement between the ticks shows, and whether the race is what shows.
     smooth: bool,
@@ -198,7 +173,7 @@ pub(crate) struct Hd {
     /// Where the small board is drawn to tell what of it is clear.
     scratch: [Buffer; 2],
     /// The screen the help came over, and the pause's box.
-    behind: Vec<u8>,
+    behind: Picture,
     pause_box: Vec<u8>,
 }
 
@@ -242,8 +217,8 @@ impl Hd {
         let width = width * SCALE;
         Hd {
             width,
-            picture: vec![0; width * HEIGHT],
-            shown: vec![0; width * HEIGHT],
+            picture: Picture::new(width, HEIGHT),
+            shown: Picture::new(width, HEIGHT),
             as_painted: true,
             smooth,
             moving: false,
@@ -264,7 +239,7 @@ impl Hd {
             status_bar: Kept::new(HUD, ORIGINAL_HEIGHT, false),
             small_board: Kept::new(HUD, SMALL_BOARD, true),
             scratch: [Buffer::default(), Buffer::default()],
-            behind: Vec::new(),
+            behind: Picture::new(width, HEIGHT),
             pause_box: Vec::new(),
         }
     }
@@ -277,12 +252,20 @@ impl Hd {
 
     /// Its columns and rows, and the picture shown.
     pub(super) fn shown(&self) -> (usize, usize, &[u8]) {
-        let picture = if self.as_painted {
+        (self.width, HEIGHT, &self.on_screen().pixels)
+    }
+
+    /// The true colours over the picture shown, if it has any.
+    pub(super) fn layer(&self) -> Option<&Layer> {
+        Some(&self.on_screen().layer).filter(|layer| !layer.is_empty())
+    }
+
+    fn on_screen(&self) -> &Picture {
+        if self.as_painted {
             &self.picture
         } else {
             &self.shown
-        };
-        (self.width, HEIGHT, picture)
+        }
     }
 
     /// Where the view's corner is on the track for the picture painted last, in its pixels, while
@@ -324,13 +307,14 @@ impl Hd {
         (x - self.camera.0 + self.left, y - self.camera.1)
     }
 
-    /// The track under the camera.
+    /// The track under the camera, and nothing over it yet.
     fn track(&mut self) {
+        self.picture.layer.clear();
         let (x, y) = (self.camera.0 as usize, self.camera.1 as usize);
         let left = self.left as usize;
         let across = (self.width - left).min(self.ground_width - x);
         let ground = self.ground.chunks(self.ground_width).skip(y);
-        for (row, line) in self.picture.chunks_mut(self.width).zip(ground) {
+        for (row, line) in self.picture.pixels.chunks_mut(self.width).zip(ground) {
             row[left..left + across].copy_from_slice(&line[x..x + across]);
         }
     }
@@ -392,13 +376,12 @@ impl Hd {
         if x <= -across || y <= -down || x >= self.width as i32 || y >= HEIGHT as i32 {
             return;
         }
-        paint(
-            &mut self.picture,
-            self.width,
-            (&self.sheets[sheet.index()][which], width * SCALE),
-            (x, y),
-            sheet.clear(),
-        );
+        let picture = (&*self.sheets[sheet.index()][which], width * SCALE);
+        if sheet == Sheet::Cars {
+            self.picture.paint_car(picture, (x, y));
+        } else {
+            self.picture.paint(picture, (x, y), sheet.clear());
+        }
     }
 
     /// Picture `which` of `pictures` painted into the track, its top left at (`x`, `y`) of the
@@ -445,20 +428,13 @@ impl Hd {
         self.next.pieces.push(Piece::StatusBar(pixels));
     }
 
-    fn target(&mut self) -> Target<'_> {
-        Target {
-            pixels: &mut self.picture,
-            width: self.width,
-        }
-    }
-
     /// One of the track's shadows, its corners whole pixels of the original's track.
     fn shadow(&mut self, corners: [(i32, i32); 3], table: &[u8; 256]) {
         let corners = corners.map(|(x, y)| {
             let (x, y) = self.in_picture((x * TIMES, y * TIMES));
             (x as f32, y as f32)
         });
-        self.target().turn(corners, table);
+        self.picture.turn(corners, table);
     }
 
     /// A triangle of a headlight's cone from the car at (`x`, `y`) of the picture: its two far
@@ -469,7 +445,7 @@ impl Hd {
         let [a, b] = far.map(|(dx, dy)| -> Point {
             (from.0 + (dx * times) as f32, from.1 + (dy * times) as f32)
         });
-        self.target().turn([from, a, b], table);
+        self.picture.turn([from, a, b], table);
     }
 
     /// The small board over the track for the race's next frame, as `draw` draws it into a
@@ -654,6 +630,7 @@ mod tests {
             let mut painted = 0;
             for (place, _) in hd
                 .picture
+                .pixels
                 .iter()
                 .enumerate()
                 .filter(|(_, pixel)| **pixel == 7)
@@ -684,9 +661,15 @@ mod tests {
             hd.enlarge(Sheet::Cars, &original, which);
         }
         hd.sprite(Sheet::Cars, 1, (300, 200));
-        let painted = |hd: &Hd, index| hd.picture.iter().filter(|&&pixel| pixel == index).count();
+        let painted = |hd: &Hd, index| {
+            hd.picture
+                .pixels
+                .iter()
+                .filter(|&&pixel| pixel == index)
+                .count()
+        };
         assert_eq!((painted(&hd, 7), painted(&hd, 9)), (0, 1));
-        assert_eq!(hd.picture[280 * 1280 + 380], 9);
+        assert_eq!(hd.picture.pixels[280 * 1280 + 380], 9);
         hd.sprite(Sheet::Cars, 0, (300, 200));
         assert!(painted(&hd, 7) > 150 * 150);
     }
@@ -728,7 +711,7 @@ mod tests {
             buffer.fill(at + 4, 8, 8, 0);
         });
         hd.show(None);
-        let at = |x: usize, y: usize| hd.picture[(y * SCALE + 2) * hd.width + x * SCALE + 2];
+        let at = |x: usize, y: usize| hd.picture.pixels[(y * SCALE + 2) * hd.width + x * SCALE + 2];
         assert_eq!((at(5, 14), at(12, 14)), (99, 50));
         let black = at(18, 14);
         assert!(black != 99 && black != 50 && black != 0);

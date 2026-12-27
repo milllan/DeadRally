@@ -3,6 +3,8 @@
 //! corner. Each row is filled where the triangle covers the pixels' middles, so two triangles
 //! that share an edge meet on it, wherever it lies.
 
+use super::picture::Picture;
+
 /// A corner, in the HD picture's pixels.
 pub(super) type Point = (f32, f32);
 
@@ -10,12 +12,6 @@ pub(super) type Point = (f32, f32);
 /// the left edge + 0.4 to the right edge + 0.6, a tenth more at each side than the pixels it
 /// covers, which closes the seams between walls whose corners do not quite meet.
 const REACH: f32 = 0.1;
-
-/// The picture the triangles go into: its pixels and its width.
-pub(super) struct Target<'a> {
-    pub(super) pixels: &'a mut [u8],
-    pub(super) width: usize,
-}
 
 /// The first of `count` pixels whose middle is at `edge` or after it, `count` if none is. Not by
 /// `ceil`, a call into a library on most builds, which four a row make slow.
@@ -25,13 +21,13 @@ fn first(edge: f32, count: usize) -> usize {
     whole as usize + usize::from(from > whole as f32)
 }
 
-impl Target<'_> {
+impl Picture {
     /// Calls `fill` with each row the triangle covers: its number, its first column, and its
-    /// pixels.
+    /// pixels. An `opaque` one covers the colours over them.
     fn rows(
         &mut self,
         mut corners: [Point; 3],
-        reach: f32,
+        (reach, opaque): (f32, bool),
         mut fill: impl FnMut(usize, usize, &mut [u8]),
     ) {
         corners.sort_by(|a, b| a.1.total_cmp(&b.1));
@@ -59,6 +55,9 @@ impl Target<'_> {
             if start < end {
                 let row = y * self.width;
                 fill(y, start, &mut self.pixels[row + start..row + end]);
+                if opaque {
+                    self.layer.cover(y, start..end);
+                }
             }
         }
     }
@@ -66,7 +65,7 @@ impl Target<'_> {
     /// Every pixel turned through `table`, once where triangles share an edge: a second time
     /// would show the edge as a line.
     pub(super) fn turn(&mut self, corners: [Point; 3], table: &[u8; 256]) {
-        self.rows(corners, 0.0, |_, _, pixels| {
+        self.rows(corners, (0.0, false), |_, _, pixels| {
             for pixel in pixels {
                 *pixel = table[usize::from(*pixel)];
             }
@@ -75,7 +74,7 @@ impl Target<'_> {
 
     /// In `colour`.
     pub(super) fn flat(&mut self, corners: [Point; 3], colour: u8) {
-        self.rows(corners, REACH, |_, _, pixels| pixels.fill(colour));
+        self.rows(corners, (REACH, true), |_, _, pixels| pixels.fill(colour));
     }
 
     /// Shaded evenly from the `colours` at the corners.
@@ -94,7 +93,7 @@ impl Target<'_> {
         let least = colours[0].min(colours[1]).min(colours[2]) << 16;
         let most = colours[0].max(colours[1]).max(colours[2]) << 16;
         let step = (across * ONE) as i32;
-        self.rows(corners, REACH, |y, x, pixels| {
+        self.rows(corners, (REACH, true), |y, x, pixels| {
             let (dx, dy) = (x as f32 + 0.5 - a.0, y as f32 + 0.5 - a.1);
             let mut colour = ((ca + dx * across + dy * down) * ONE) as i32;
             for pixel in pixels {
@@ -111,13 +110,11 @@ mod tests {
 
     const WIDTH: usize = 64;
 
-    fn drawn(draw: impl FnOnce(&mut Target)) -> Vec<u8> {
-        let mut pixels = vec![1; WIDTH * WIDTH];
-        draw(&mut Target {
-            pixels: &mut pixels,
-            width: WIDTH,
-        });
-        pixels
+    fn drawn(draw: impl FnOnce(&mut Picture)) -> Vec<u8> {
+        let mut picture = Picture::new(WIDTH, WIDTH);
+        picture.pixels.fill(1);
+        draw(&mut picture);
+        picture.pixels
     }
 
     /// Two halves of a shadow or of a headlight's cone darken or light every pixel once: twice,

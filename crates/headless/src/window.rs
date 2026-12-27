@@ -96,6 +96,7 @@ mod tests {
             pixels: &pixels,
             palette: &palette,
             aspect: (384 * 5, 200 * 6),
+            layer: None,
         };
         let shown = on_screen(&frame, (960, 600));
         assert!(shown.pixels.chunks(3).all(|rgb| rgb == [4, 8, 12]));
@@ -117,6 +118,7 @@ mod tests {
             pixels: &pixels,
             palette: &palette,
             aspect: (4, 3),
+            layer: None,
         };
         let shown = on_screen(&frame, (2560, 1920));
         let row: Vec<u8> = shown.pixels[..18].chunks(3).map(|rgb| rgb[0]).collect();
@@ -135,6 +137,7 @@ mod tests {
             pixels: &pixels,
             palette: &palette,
             aspect: (4, 3),
+            layer: None,
         };
         let window = present(&frame, false).unwrap();
         assert_eq!(window.pixels.len(), 640 * 480 * 3);

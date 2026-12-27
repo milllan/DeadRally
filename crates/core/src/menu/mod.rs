@@ -590,6 +590,7 @@ impl Menu {
             pixels: self.shown.pixels(),
             palette: &self.palette.shown().0,
             aspect: (4, 3),
+            layer: None,
         }
     }
 

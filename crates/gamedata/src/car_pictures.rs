@@ -24,6 +24,10 @@ const ACROSS: usize = 16;
 /// A sheet's columns and rows.
 pub const WIDTH: usize = SIDE * ACROSS;
 pub const HEIGHT: usize = SIDE * FRAMES / ACROSS;
+/// The palette index that is not a colour of the car but its shadow, through which the ground
+/// shows. A car cannot want it as a colour, which differs from track to track. A sheet without
+/// it shows as it is, a shadow drawn in black staying black.
+pub const SHADOW: u8 = 255;
 
 /// The sheets the player has pictures for.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
