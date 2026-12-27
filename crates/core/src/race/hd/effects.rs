@@ -141,6 +141,19 @@ mod tests {
         assert_eq!(edge([70, 40, 40], [60, 204, 204]), [60, 212, 212]);
     }
 
+    /// With the original's picture just past the side its soft edge is still in the picture: left
+    /// out there, a flame that leaves the view would go a moment too early.
+    #[test]
+    fn an_effect_just_outside_shows_its_edge() {
+        let mut hd = super::super::tests::hd(320);
+        hd.enlarge_effect(Sheet::Flames(0), &[60; 256], 0);
+        for (at, column) in [((1280, 100), 1279), ((-64, 100), 0)] {
+            hd.picture.layer.clear();
+            hd.sprite(Sheet::Flames(0), 0, at);
+            assert!(hd.picture.layer.pixel(column, 130)[2] > 0, "{at:?}");
+        }
+    }
+
     /// Left of the view the status bar stays from frame to frame: nothing of an effect may get
     /// into it, nor may one at the picture's right come out in the next row.
     #[test]

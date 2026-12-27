@@ -439,14 +439,15 @@ impl Hd {
 
     /// Picture `which` of `sheet`, enlarged already, its top left at (`x`, `y`) of the picture.
     fn sprite(&mut self, sheet: Sheet, which: usize, (x, y): (i32, i32)) {
+        if sheet.is_effect() {
+            // Its soft edge reaches past the original's sides, and it is cut at the picture's.
+            let effect = &self.effects[sheet.index()][which];
+            self.picture.paint_effect(effect, (x, y));
+            return;
+        }
         let (width, height) = sheet.size();
         let (across, down) = ((width * SCALE) as i32, (height * SCALE) as i32);
         if x <= -across || y <= -down || x >= self.width as i32 || y >= HEIGHT as i32 {
-            return;
-        }
-        if sheet.is_effect() {
-            let effect = &self.effects[sheet.index()][which];
-            self.picture.paint_effect(effect, (x, y));
             return;
         }
         let picture = (&*self.sheets[sheet.index()][which], width * SCALE);
