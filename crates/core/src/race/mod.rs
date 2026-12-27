@@ -649,8 +649,8 @@ impl Race {
                 scene: track.scene.clone(),
                 setup: scene.clone(),
                 shadows: track.shadows.clone(),
-                lit: track.lit,
-                shade,
+                lit: hd::Table::new(track.lit),
+                shade: hd::Table::new(shade),
                 skid: track.skid,
                 blood: track.blood,
             };
@@ -866,6 +866,7 @@ impl Race {
         self.keys_and_draw(sound, keys, rand);
         if let Some(hd) = &mut self.buffer.hd {
             hd.draw_boards();
+            hd.make_first();
             self.power_ups.enlarge_for_hd(hd);
             self.pedestrians.enlarge_for_hd(hd);
         }
@@ -1230,6 +1231,9 @@ impl Race {
         self.samples[self.sampled] = sample(keys, &self.controls, &self.pads);
         self.sampled = (self.sampled + 1) % 16;
         self.clock.tick();
+        if let Some(hd) = &mut self.buffer.hd {
+            hd.make_some();
+        }
         match &mut self.stage {
             Stage::Loop { first } => {
                 let first = *first;

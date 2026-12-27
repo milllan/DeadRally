@@ -1,4 +1,5 @@
-//! The pictures of an HD race: the original's enlarged 4 times each way, every pixel one of
+//! The cars and the other whole pictures of an HD race (the track has its own way, [`super::painter`]):
+//! the original's enlarged 4 times each way, every pixel one of
 //! the palette indices the original has there or next to it, never a colour between them. The
 //! fades, the headlights, the shadows and the skid marks work through tables of indices, so
 //! they go on working.
@@ -18,7 +19,7 @@ use super::SCALE;
 const NEXT: [(usize, f32); SCALE] = [(0, 3.0), (0, 1.0), (2, 1.0), (2, 3.0)];
 const WHOLE: f32 = 8.0;
 /// How much a difference in red, green and blue counts.
-const CHANNELS: [f32; 3] = [1.4, 1.9, 1.0];
+pub(super) const CHANNELS: [f32; 3] = [1.4, 1.9, 1.0];
 
 /// A palette's colours as the enlarging compares them.
 #[derive(Clone, Debug, PartialEq)]
@@ -38,9 +39,9 @@ pub(super) struct Source<'a> {
 
 impl Source<'_> {
     /// The pixel at (`x`, `y`); past the picture's sides clear, or the pixel at the side. Asked
-    /// nine times for each: called and not inlined, a track takes three times as long.
+    /// nine times for each: called and not inlined, that takes three times as long.
     #[inline(always)]
-    fn at(&self, x: isize, y: isize) -> u8 {
+    pub(super) fn at(&self, x: isize, y: isize) -> u8 {
         let (width, height) = (self.width as isize, self.height as isize);
         let outside = x < 0 || y < 0 || x >= width || y >= height;
         if outside && self.clear {

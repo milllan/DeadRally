@@ -2,9 +2,33 @@
 
 use std::ops::Range;
 
+use super::SCALE;
 use super::picture::Picture;
+use super::sharper::PLACES;
 
 impl Picture {
+    /// Shows `track` from column `x` of row `y` on, from column `left` on; what of it goes on past
+    /// the track's sides stays.
+    pub(super) fn show_track(&mut self, track: &Picture, (x, y): (usize, usize), left: usize) {
+        let across = (self.width - left).min(track.width - x);
+        let rows = track.pixels.chunks(track.width).skip(y);
+        for (row, line) in self.pixels.chunks_mut(self.width).zip(rows) {
+            row[left..left + across].copy_from_slice(&line[x..x + across]);
+        }
+        for row in 0..self.height().min(track.height() - y) {
+            let columns = x..x + across;
+            self.layer
+                .take_row((left, row), &track.layer, y + row, columns);
+        }
+    }
+
+    /// A pixel of the original's from now on, whose top left is (`x`, `y`), as `square` has it.
+    pub(super) fn put_square(&mut self, (x, y): (usize, usize), square: &[u8; PLACES]) {
+        for (y, line) in (y..).zip(square.as_chunks::<SCALE>().0) {
+            self.pixels[y * self.width + x..][..SCALE].copy_from_slice(line);
+        }
+    }
+
     /// Takes these `columns` of row `from_y` of `from`, one after another, to row `y` from column
     /// `x` on, where it is black.
     pub(super) fn take(

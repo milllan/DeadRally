@@ -1,0 +1,297 @@
+//! When the HD race's track and the pictures stuck on its buildings are made ([`super::painter`]).
+//! All at once would take most of a race's load, so the load makes only what the first view shows.
+//! The rest comes a little in each tick: the cars stand for five seconds, while the view tilts up
+//! and the lights are red. What is shown or painted on before its turn is made then: every square
+//! is made once, and is the same whenever that is.
+
+use deadrally_gamedata::image::{Image, Palette};
+use deadrally_gamedata::race::SceneTexture;
+
+use super::cutout::Cutout;
+use super::enlarge::Source;
+use super::moment::Between;
+use super::original::Original;
+use super::painter::Painter;
+use super::picture::Picture;
+use super::{Hd, SCALE, Still};
+
+/// A square's side, in the original's pixels.
+const SQUARE: usize = 32;
+/// How much a tick makes, while there is any left, in pixels of the original's that take time: less
+/// than a millisecond's work for a fast computer, and all of any track in 330 ticks.
+const A_TICK: usize = 2000;
+
+/// A picture not all of whose squares are made.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Sketch {
+    original: Original,
+    width: usize,
+    height: usize,
+    /// Which are, row for row, and the first that may not be.
+    made: Vec<bool>,
+    next: usize,
+}
+
+impl Sketch {
+    fn new(source: Source) -> Sketch {
+        let (across, down) = (
+            source.width.div_ceil(SQUARE),
+            source.height.div_ceil(SQUARE),
+        );
+        Sketch {
+            original: Original::of(source),
+            width: source.width,
+            height: source.height,
+            made: vec![false; across * down],
+            next: 0,
+        }
+    }
+
+    /// Whether it is all made.
+    fn is_made(&mut self) -> bool {
+        while self.made.get(self.next) == Some(&true) {
+            self.next += 1;
+        }
+        self.next == self.made.len()
+    }
+
+    /// Square `which` made by `paint`, if it is not: it gets where in the picture it is, and how
+    /// large, and tells how many of its pixels are not of one colour with those round them. How long
+    /// it took: as many of those, eight times as long as the others.
+    fn make(
+        &mut self,
+        which: usize,
+        paint: impl FnOnce(&Original, (usize, usize), (usize, usize)) -> usize,
+    ) -> usize {
+        if std::mem::replace(&mut self.made[which], true) {
+            return 0;
+        }
+        let across = self.width.div_ceil(SQUARE);
+        let (x, y) = (which % across * SQUARE, which / across * SQUARE);
+        let size = (SQUARE.min(self.width - x), SQUARE.min(self.height - y));
+        paint(&self.original, (x, y), size) + size.0 * size.1 / 8
+    }
+
+    /// The squares that have a pixel of the enlarged picture from (`x`, `y`) on, so many `across`
+    /// and `down`.
+    fn squares(
+        &self,
+        (x, y): (usize, usize),
+        (across, down): (usize, usize),
+    ) -> impl Iterator<Item = usize> + use<> {
+        const SIDE: usize = SQUARE * SCALE;
+        let in_a_row = self.width.div_ceil(SQUARE);
+        let columns = x / SIDE..(x + across).div_ceil(SIDE).min(in_a_row);
+        let rows = y / SIDE..(y + down).div_ceil(SIDE).min(self.height.div_ceil(SQUARE));
+        rows.flat_map(move |row| columns.clone().map(move |column| row * in_a_row + column))
+    }
+}
+
+/// A picture stuck on a building.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum StuckOn {
+    Made(Box<Cutout>),
+    Sketched(Box<(Sketch, CutoutSketch)>),
+}
+
+/// A picture with clear pixels so far.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct CutoutSketch {
+    cutout: Cutout,
+    /// How much each pixel of the row of squares hides that is being made.
+    hides: Vec<u8>,
+}
+
+impl StuckOn {
+    pub(super) fn new(source: Source) -> StuckOn {
+        let (width, height) = (source.width * SCALE, source.height * SCALE);
+        let cutout = CutoutSketch {
+            cutout: Cutout::new(Picture::new(width, height)),
+            hides: vec![0; width * SQUARE * SCALE],
+        };
+        StuckOn::Sketched(Box::new((Sketch::new(source), cutout)))
+    }
+
+    /// Squares of it made that take at least so long, or all; how long they took.
+    fn make(&mut self, painter: &mut Painter, at_least: usize) -> usize {
+        let StuckOn::Sketched(all) = self else {
+            return 0;
+        };
+        let (sketch, CutoutSketch { cutout, hides }) = all.as_mut();
+        let mut count = 0;
+        while !sketch.is_made() && count < at_least {
+            count += sketch.make(sketch.next, |original, at, size| {
+                let count =
+                    painter.paint_stuck_on(original, at, size, (&mut cutout.picture, hides));
+                if (at.0 + size.0) * SCALE == cutout.picture.width {
+                    cutout.add_rows(&hides[..cutout.picture.width * size.1 * SCALE]);
+                }
+                count
+            });
+        }
+        if sketch.is_made() {
+            let cutout = std::mem::replace(cutout, Cutout::new(Picture::new(1, 0)));
+            *self = StuckOn::Made(Box::new(cutout));
+        }
+        count
+    }
+}
+
+/// What is left to be made.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Making {
+    painter: Painter,
+    track: Sketch,
+}
+
+impl Making {
+    pub(super) fn new(palette: &Palette, track: &Image, still: &Still) -> Making {
+        Making {
+            painter: Painter::new(palette, track, still),
+            track: Sketch::new(Source {
+                pixels: &track.pixels,
+                width: track.width as usize,
+                height: track.height as usize,
+                clear: false,
+            }),
+        }
+    }
+
+    /// The part of the track from (`x`, `y`) on, so many pixels `across` and `down`.
+    pub(super) fn make_track(
+        &mut self,
+        ground: &mut Picture,
+        (x, y): (usize, usize),
+        size: (usize, usize),
+    ) {
+        for which in self.track.squares((x, y), size) {
+            self.make_square(ground, which);
+        }
+    }
+
+    fn make_square(&mut self, ground: &mut Picture, which: usize) -> usize {
+        self.track.make(which, |original, at, size| {
+            self.painter.paint_track(original, at, size, ground)
+        })
+    }
+}
+
+/// The scene's `pictures` from its `pixels`: each that is not the same as one before it, and which
+/// of those each is.
+pub(super) fn stuck_on(
+    pictures: &[SceneTexture],
+    pixels: &[u8],
+) -> (Vec<StuckOn>, Vec<Option<usize>>) {
+    let (mut different, mut known) = (Vec::new(), Vec::new());
+    let mut which = Vec::new();
+    for picture in pictures {
+        let size = |side: i32| usize::try_from(side).unwrap_or(0);
+        let (width, height) = (size(picture.width), size(picture.height));
+        let place = (size(picture.offset), width, height);
+        let pixels = pixels.get(place.0..place.0 + width * height);
+        let Some(pixels) = pixels.filter(|pixels| !pixels.is_empty()) else {
+            which.push(None);
+            continue;
+        };
+        let same = known.iter().position(|other| *other == place);
+        which.push(Some(same.unwrap_or(known.len())));
+        if same.is_none() {
+            known.push(place);
+            different.push(StuckOn::new(Source {
+                pixels,
+                width,
+                height,
+                clear: true,
+            }));
+        }
+    }
+    (different, which)
+}
+
+impl Hd {
+    /// What the race's first frame shows made, while the race loads.
+    pub(in crate::race) fn make_first(&mut self) {
+        let next = std::mem::take(&mut self.next);
+        self.paint_moment(&Between::new(&next, &next, 0.0), 0.0);
+        self.next = next;
+    }
+
+    /// A little more of the track and the pictures on it made, each tick of the race.
+    pub(in crate::race) fn make_some(&mut self) {
+        let Some(making) = &mut self.making else {
+            return;
+        };
+        let mut count = 0;
+        // The pictures first: one of them that comes into view is made whole.
+        for picture in &mut self.stuck_on {
+            count += picture.make(&mut making.painter, A_TICK.saturating_sub(count));
+        }
+        while count < A_TICK && !making.track.is_made() {
+            count += making.make_square(&mut self.ground, making.track.next);
+        }
+        if count < A_TICK {
+            self.making = None;
+        }
+    }
+
+    /// Picture `which` of those stuck on the scene made, if it is not.
+    pub(super) fn make_stuck_on(&mut self, which: usize) {
+        if let Some(making) = &mut self.making {
+            self.stuck_on[which].make(&mut making.painter, usize::MAX);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::SCALE;
+    use super::super::tests::{car, frame, hd};
+    use super::*;
+
+    /// A square of the track is the same whenever it is made: with the view on it, a mine painted
+    /// into it, or in its turn. Were it not, the track would change under the cars, or show where
+    /// the squares meet.
+    #[test]
+    fn the_track_is_the_same_however_it_is_made() {
+        let mut whole = hd(320);
+        let size = (whole.ground.width, whole.ground.height());
+        let making = whole.making.as_mut().unwrap();
+        // All in one, no squares.
+        let of_track = (size.0 / SCALE, size.1 / SCALE);
+        let ground = &mut whole.ground;
+        let track = &making.track.original;
+        making.painter.paint_track(track, (0, 0), of_track, ground);
+
+        let mut hd = hd(320);
+        frame(&mut hd, car((350.0, 40.0), 0.0), |_| {});
+        hd.make_first();
+        let left = |hd: &Hd| {
+            let made = hd.making.as_ref().map(|making| &making.track.made);
+            made.map_or(0, |made| made.iter().filter(|made| !**made).count())
+        };
+        assert!((1..13 * 10).contains(&left(&hd)), "only the view");
+        let mut ticks = 0;
+        while hd.making.is_some() {
+            hd.make_some();
+            ticks += 1;
+        }
+        assert!((25..35).contains(&ticks), "a part each tick: {ticks}");
+        for (at, (ours, whole)) in hd
+            .ground
+            .pixels
+            .iter()
+            .zip(&whole.ground.pixels)
+            .enumerate()
+        {
+            assert_eq!(ours, whole, "({}, {})", at % size.0, at / size.0);
+        }
+        for y in 0..size.1 {
+            assert!(
+                hd.ground
+                    .layer
+                    .parts(y, 0..size.0)
+                    .eq(whole.ground.layer.parts(y, 0..size.0))
+            );
+        }
+    }
+}

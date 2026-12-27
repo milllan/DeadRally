@@ -3,6 +3,7 @@
 //! with, and the order the objects are drawn in, are the original's (`race/scene.rs`).
 
 use super::super::scene::Fill;
+use super::making::StuckOn;
 use super::raster::Point;
 use super::{HEIGHT, Hd, SCALE, Still, TIMES};
 
@@ -61,15 +62,30 @@ impl Hd {
                 };
                 let picture = &scene.textures[which];
                 let at = (i64::from(picture.position.0), i64::from(picture.position.1));
-                let across = usize::try_from(picture.width).unwrap_or(0) * SCALE;
-                if let Some((x, y)) = self.seen(at, picture.depth)
-                    && across > 0
-                {
+                let size = [picture.width, picture.height].map(|side| side * TIMES);
+                if let Some((x, y)) = self.seen(at, picture.depth) {
                     let place = ((x + 0.5).floor() as i32, (y + 0.5).floor() as i32);
-                    let enlarged = (self.stuck_on[which].as_slice(), across);
-                    self.picture.paint(enlarged, place, true);
+                    self.stick(self.which_stuck_on[which], place, size);
                 }
             }
+        }
+    }
+}
+
+impl Hd {
+    /// Picture `which` of those stuck on the scene, so wide and high, with its top left at (`x`,
+    /// `y`) of the picture.
+    fn stick(&mut self, which: Option<usize>, (x, y): (i32, i32), [width, height]: [i32; 2]) {
+        let outside = x + width <= self.picture.left as i32
+            || x >= self.width as i32
+            || y + height <= 0
+            || y >= HEIGHT as i32;
+        let Some(which) = which.filter(|_| !outside) else {
+            return;
+        };
+        self.make_stuck_on(which);
+        if let StuckOn::Made(cutout) = &self.stuck_on[which] {
+            self.picture.paint_cutout(cutout, (x, y));
         }
     }
 }

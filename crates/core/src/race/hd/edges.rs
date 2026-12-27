@@ -1,0 +1,97 @@
+//! What keeps the edges of the enlarged track ([`super::sharper`]) as sharp as the original's: the
+//! darkest and the brightest of the pixels round each place, which its colour is drawn towards.
+
+use super::SCALE;
+use super::sharper::{Colour, PLACES, Places, greater, lesser};
+
+/// How much steeper an edge is made than the blend has it, and between which differences of colour
+/// that sets in: a painted line's edge is sharp, a soft shade stays soft.
+const STEEPER: f32 = 8.0;
+const SOFT: f32 = 10.0;
+const HARD: f32 = 30.0;
+
+/// What lies between nine numbers round a pixel at its places, evenly.
+#[inline(always)]
+pub(super) fn between(nine: &[f32; 9]) -> Places {
+    /// How much each of three in a row counts for each place.
+    const BY: [[f32; SCALE]; 3] = [
+        [0.375, 0.125, 0.0, 0.0],
+        [0.625, 0.875, 0.875, 0.625],
+        [0.0, 0.0, 0.125, 0.375],
+    ];
+    let mut wide = [[0.0; SCALE]; 3];
+    for (to, row) in wide.iter_mut().zip(nine.as_chunks::<3>().0) {
+        for k in 0..SCALE {
+            to[k] = row[0] * BY[0][k] + row[1] * BY[1][k] + row[2] * BY[2][k];
+        }
+    }
+    let mut places = [0.0; PLACES];
+    for (y, to) in places.as_chunks_mut::<SCALE>().0.iter_mut().enumerate() {
+        for k in 0..SCALE {
+            to[k] = wide[0][k] * BY[0][y] + wide[1][k] * BY[1][y] + wide[2][k] * BY[2][y];
+        }
+    }
+    places
+}
+
+/// `colours` nearer to the darkest or the brightest of the pixels round them, `ends` of red, green,
+/// blue and what is there, than the blend has them.
+#[inline(always)]
+pub(super) fn steeper<const N: usize>(colours: &mut [Places; N], nine: &[[[f32; 9]; 2]; N]) {
+    let mut ends = [[[0.0; PLACES]; 2]; N];
+    for (to, from) in ends.as_flattened_mut().iter_mut().zip(nine.as_flattened()) {
+        *to = between(from);
+    }
+    let (mut far, mut gone) = ([0.0; PLACES], [0.0; PLACES]);
+    for (colours, [dark, bright]) in colours.iter().zip(&ends) {
+        for place in 0..PLACES {
+            let way = bright[place] - dark[place];
+            far[place] += way * way;
+            gone[place] += way * (colours[place] - dark[place]);
+        }
+    }
+    let mut by = [0.0; PLACES];
+    for place in 0..PLACES {
+        let hard = (far[place].sqrt() - SOFT) / (HARD - SOFT);
+        let hard = lesser(greater(hard, 0.0), 1.0);
+        let part = lesser(greater(gone[place] / (far[place] + 0.01), 0.0), 1.0);
+        // Most a quarter of the way in, and as good as nothing near both ends: there it is the
+        // ground beside the line.
+        let left = part * (1.0 - part);
+        by[place] = STEEPER * hard * hard * (3.0 - 2.0 * hard) * left * left * (2.0 * part - 1.0);
+    }
+    for (colours, [dark, bright]) in colours.iter_mut().zip(&ends) {
+        for place in 0..PLACES {
+            colours[place] += (bright[place] - dark[place]) * by[place];
+        }
+    }
+}
+
+/// The darkest and the brightest of the nine pixels round each.
+pub(super) fn ends(pixels: &[u16], width: usize, colours: &[Colour]) -> Vec<[u16; 2]> {
+    // By their places in the order from dark to bright, which are compared many at once.
+    let light = |pixel: &u16| colours[usize::from(*pixel)][..3].iter().sum::<f32>();
+    let mut order: Vec<u16> = (0..colours.len() as u16).collect();
+    order.sort_by(|a, b| light(a).total_cmp(&light(b)));
+    let mut places = vec![0; order.len()];
+    for (place, &pixel) in (0i16..).zip(&order) {
+        places[usize::from(pixel)] = place;
+    }
+    let places: Vec<i16> = pixels
+        .iter()
+        .map(|&pixel| places[usize::from(pixel)])
+        .collect();
+    let mut three = vec![[0i16; 2]; places.len()];
+    for (to, near) in three[1..].iter_mut().zip(places.array_windows::<3>()) {
+        let [a, b, c] = *near;
+        *to = [a.min(b).min(c), a.max(b).max(c)];
+    }
+    let mut ends = vec![[0; 2]; places.len()];
+    let rows = three.iter().zip(&three[width..]).zip(&three[2 * width..]);
+    for (to, ((a, b), c)) in ends[width..].iter_mut().zip(rows) {
+        let dark = a[0].min(b[0]).min(c[0]);
+        let bright = a[1].max(b[1]).max(c[1]);
+        *to = [dark, bright].map(|place| order[place as usize]);
+    }
+    ends
+}

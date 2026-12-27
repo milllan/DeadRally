@@ -24,8 +24,7 @@ fn first(edge: f32, count: usize) -> usize {
 /// What becomes of the colours over the pixels a triangle covers.
 #[derive(Clone, Copy)]
 enum Over<'a> {
-    Stays,
-    Turned(&'a [u8; 256]),
+    Turned(&'a Table),
     Covered,
 }
 
@@ -64,31 +63,18 @@ impl Picture {
                 let row = y * self.width;
                 fill(y, start, &mut self.pixels[row + start..row + end]);
                 match over {
-                    Over::Stays => {}
-                    Over::Turned(table) => self.layer.turn(y, start..end, table),
+                    Over::Turned(table) => self.layer.turn(y, start..end, &table.turned),
                     Over::Covered => self.layer.cover(y, start..end),
                 }
             }
         }
     }
 
-    /// Every pixel turned through `table`, once where triangles share an edge: a second time
-    /// would show the edge as a line.
-    pub(super) fn turn(&mut self, corners: [Point; 3], table: &[u8; 256]) {
-        self.turned(corners, table, Over::Stays);
-    }
-
-    /// The same, and the colours over them: a building's shadow darkens smoke's greys, of which
-    /// a pixel may have two. A headlight leaves the effects' entries as they are.
-    pub(super) fn shade(&mut self, corners: [Point; 3], table: &[u8; 256]) {
-        self.turned(corners, table, Over::Turned(table));
-    }
-
-    fn turned(&mut self, corners: [Point; 3], table: &[u8; 256], over: Over) {
-        self.rows(corners, (0.0, over), |_, _, pixels| {
-            for pixel in pixels {
-                *pixel = table[usize::from(*pixel)];
-            }
+    /// Every pixel turned through `table`, the colours over it too, as a pixel may have two: once
+    /// where triangles share an edge, as a second time would show it as a line.
+    pub(super) fn turn(&mut self, corners: [Point; 3], table: &Table) {
+        self.rows(corners, (0.0, Over::Turned(table)), |_, _, pixels| {
+            table.turn(pixels);
         });
     }
 
@@ -117,12 +103,85 @@ impl Picture {
         let step = (across * ONE) as i32;
         self.rows(corners, (REACH, Over::Covered), |y, x, pixels| {
             let (dx, dy) = (x as f32 + 0.5 - a.0, y as f32 + 0.5 - a.1);
-            let mut colour = ((ca + dx * across + dy * down) * ONE) as i32;
-            for pixel in pixels {
-                *pixel = (colour.clamp(least, most) >> 16) as u8;
-                colour = colour.saturating_add(step);
-            }
+            let colour = ((ca + dx * across + dy * down) * ONE) as i32;
+            shade(pixels, colour, step, (least, most));
         });
+    }
+}
+
+/// `pixels` in `colour`, each a `step` further on than the one before it, between the `least` and
+/// the `most`; all in 65536ths.
+fn shade(pixels: &mut [u8], mut colour: i32, step: i32, (least, most): (i32, i32)) {
+    const AT_ONCE: usize = 8;
+    let (blocks, mut rest) = pixels.as_chunks_mut::<AT_ONCE>();
+    // In a sliver between far colours they run on past what there is.
+    let far = (blocks.len() * AT_ONCE) as i32;
+    let end = step
+        .checked_mul(far)
+        .and_then(|far| colour.checked_add(far));
+    if let Some(end) = end {
+        let mut colours = [colour; AT_ONCE];
+        for (k, colour) in (0..).zip(&mut colours) {
+            *colour = colour.wrapping_add(step.wrapping_mul(k));
+        }
+        let on = step.wrapping_mul(AT_ONCE as i32);
+        for pixels in blocks {
+            for (pixel, colour) in pixels.iter_mut().zip(&mut colours) {
+                let from = if *colour > least { *colour } else { least };
+                *pixel = (if from < most { from } else { most } >> 16) as u8;
+                *colour = colour.wrapping_add(on);
+            }
+        }
+        colour = end;
+    } else {
+        rest = pixels;
+    }
+    for pixel in rest {
+        *pixel = (colour.clamp(least, most) >> 16) as u8;
+        colour = colour.saturating_add(step);
+    }
+}
+
+/// A table colours are turned through, and which of them it changes: from this one up to so many
+/// further on. The buildings' shadows change the cars' colours only, and lie on the track, which
+/// has none of those.
+#[derive(Clone, Debug, PartialEq)]
+pub(in crate::race) struct Table {
+    pub(super) turned: [u8; 256],
+    first: u8,
+    count: u8,
+}
+
+impl Table {
+    pub(in crate::race) fn new(turned: [u8; 256]) -> Table {
+        let changes = |entry: &u8| turned[usize::from(*entry)] != *entry;
+        let first = (0..=255).find(changes).unwrap_or(0);
+        let last = (0..=255).rfind(changes).unwrap_or(0);
+        Table {
+            turned,
+            first,
+            count: last - first,
+        }
+    }
+
+    fn turn(&self, pixels: &mut [u8]) {
+        let (blocks, rest) = pixels.as_chunks_mut::<16>();
+        for pixels in blocks {
+            let mut changes = 0;
+            for pixel in &*pixels {
+                changes |= u8::from(pixel.wrapping_sub(self.first) <= self.count);
+            }
+            if changes != 0 {
+                self.turn_all(pixels);
+            }
+        }
+        self.turn_all(rest);
+    }
+
+    fn turn_all(&self, pixels: &mut [u8]) {
+        for pixel in pixels {
+            *pixel = self.turned[usize::from(*pixel)];
+        }
     }
 }
 
@@ -146,6 +205,7 @@ mod tests {
         let mut table = [0; 256];
         table[1] = 2;
         table[2] = 3;
+        let table = Table::new(table);
         let corners = [(3.3, 2.1), (50.7, 9.9), (44.2, 58.6), (5.5, 40.4)];
         let pixels = drawn(|target| {
             for [a, b, c] in [[0, 1, 2], [2, 3, 0]] {
@@ -205,5 +265,36 @@ mod tests {
             target.flat([(100.0, 10.0), (200.0, 10.0), (90.0, 30.0)], 8);
         });
         assert!(pixels.iter().all(|&pixel| pixel == 9));
+    }
+
+    /// Many at once, the pixels are what they are one by one, also in a sliver between far colours
+    /// and where a table changes only a few entries.
+    #[test]
+    fn many_at_once_are_the_same_as_one_by_one() {
+        for (colour, step) in [
+            (9 << 16, 7_000),
+            (200 << 16, -90_001),
+            (5, 400_000_000),
+            (-70_000, 3),
+        ] {
+            for count in [1, 8, 37] {
+                let mut pixels = vec![0; count];
+                shade(&mut pixels, colour, step, (8 << 16, 190 << 16));
+                for (at, pixel) in (0..).zip(pixels) {
+                    let exact = i64::from(colour) + i64::from(step) * at;
+                    assert_eq!(i64::from(pixel), exact.clamp(8 << 16, 190 << 16) >> 16);
+                }
+            }
+        }
+        let same: [u8; 256] = std::array::from_fn(|entry| entry as u8);
+        for change in [vec![], vec![0u8], vec![255], vec![5, 6, 90]] {
+            let mut turned = same;
+            for &entry in &change {
+                turned[usize::from(entry)] = 77;
+            }
+            let mut pixels = same;
+            Table::new(turned).turn(&mut pixels);
+            assert_eq!(pixels, turned, "{change:?}");
+        }
     }
 }
