@@ -74,7 +74,9 @@ A tick is 14 ms. The load happens once, while the race's preview stands on the s
 
 All 13 sheets of the player's own take 55 to 120 ms to read when the game starts, by how well they compress, and 2560 x 960 x 13 bytes (31 MB) of memory. A race has its own copy of its four cars' (up to 10 MB), so the peak grows by 37 MB. The ticks and the race's load take as long as without them.
 
-With true colours over the picture (2.13), painting an HD frame and turning it into colours takes 1.6 ms instead of 1.3 (p50) with four cars' shadows, and 1.7 instead of 1.3 while the view wavers. The p95 grows by 0.7 and 1.0 ms. Measured frame by frame, 1795 and 1515 of them, HD at 16:10, the fastest of six runs for each frame, the laptop busy. Without shadows nothing is laid over and the times are the same. The three layers take 5 MB each at 16:10 when they are used.
+With true colours over the picture (2.13), painting an HD frame and turning it into colours takes 1.6 ms instead of 1.3 (p50) with four cars' shadows, and 1.7 instead of 1.3 while the view wavers. The p95 grows by 0.7 and 1.0 ms. Measured frame by frame, 1795 and 1515 of them, HD at 16:10, the fastest of six runs for each frame, the laptop busy. Without shadows nothing is laid over and the times are the same. The three layers take 4 MB each at 16:10 when they are used.
+
+The brake lights and the mark (2.15 and 2.16), measured the same way over 1794 frames of a race whose player brakes 50 ticks of every 120, the fastest of twelve runs for each frame: p50 1.61 ms and p95 2.62 ms, against 1.65 and 2.48 before them.
 
 ### How evenly the track moves
 
