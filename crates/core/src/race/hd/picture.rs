@@ -2,6 +2,8 @@
 //! opaque goes into the indices and covers the colours that were there, so what is painted
 //! later lies over a shadow painted before it.
 
+use std::ops::Range;
+
 use deadrally_gamedata::car_pictures::{LAMP, SHADOW};
 
 use crate::layer::{Layer, Pixel};
@@ -45,6 +47,9 @@ pub(super) struct Picture {
     pub(super) left: usize,
     pub(super) pixels: Vec<u8>,
     pub(super) layer: Layer,
+    /// The columns and rows of the pictures of several colours on the track, whose pixels have two
+    /// shades, for the cars' shadows on them.
+    pub(super) shaded: Vec<(Range<usize>, Range<usize>)>,
 }
 
 /// The rows of a picture (its pixels and its width) with its top left at (`x`, `y`) of another
@@ -95,6 +100,7 @@ impl Picture {
             left: 0,
             pixels: vec![0; width * height],
             layer: Layer::new(width, height),
+            shaded: Vec::new(),
         }
     }
 
@@ -162,6 +168,12 @@ impl Picture {
     /// its tail lamps are dark.
     pub(super) fn paint_car(&mut self, picture: (&[u8], usize), at: (i32, i32)) {
         let height = self.height();
+        let across = at.0..at.0 + picture.1 as i32;
+        let beside = |columns: &Range<usize>| {
+            columns.end as i32 <= across.start || columns.start as i32 >= across.end
+        };
+        let shaded = self.shaded.iter().filter(|(columns, _)| !beside(columns));
+        let shaded: Vec<_> = shaded.cloned().collect();
         for (y, left, line) in
             rows(picture, at, (self.left, self.width)).take_while(|(y, ..)| *y < height)
         {
@@ -174,6 +186,10 @@ impl Picture {
                 } else {
                     new
                 };
+            }
+            for (columns, _) in shaded.iter().filter(|(_, rows)| rows.contains(&y)) {
+                let shadow = (SHADOW, SHADE);
+                self.layer.dim((y, left), line, shadow, columns.clone());
             }
             self.layer.darken((y, left), line, SHADOW, SHADE);
         }

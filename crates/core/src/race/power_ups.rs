@@ -359,6 +359,11 @@ impl PowerUps {
         taken
     }
 
+    /// Their pictures made for the HD race, while it loads.
+    pub(super) fn enlarge_for_hd(&self, hd: &mut Hd) {
+        hd.enlarge_all(Sheet::PowerUps, &self.pictures);
+    }
+
     /// The HD race's power-ups, drawn over its track each frame while the original has them
     /// painted into its own, so its track needs no pixels put back.
     pub(super) fn draw_in_hd(&self, hd: &mut Hd) {

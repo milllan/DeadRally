@@ -123,6 +123,31 @@ impl Layer {
         self.use_columns(y, left + first..left + end);
     }
 
+    /// The same shadow over what of a picture of two shades a pixel is in `columns`: it darkens
+    /// both. Before [`Layer::darken`], which leaves what is in a shadow already.
+    pub(crate) fn dim(
+        &mut self,
+        (y, left): (usize, usize),
+        line: &[u8],
+        (shadow, by): (u8, u8),
+        columns: Range<usize>,
+    ) {
+        let columns = columns.start.max(left)..columns.end.min(left + line.len());
+        if columns.is_empty() {
+            return;
+        }
+        let dimmed = |of: u8| ((u32::from(of) * u32::from(255 - by) + 127) / 255) as u8;
+        let row = y * self.width;
+        let pixels = &mut self.pixels[row + columns.start..row + columns.end];
+        for (pixel, &new) in pixels.iter_mut().zip(&line[columns.start - left..]) {
+            let [colour, light, hides] = *pixel;
+            // In a shadow already it hides more than its light.
+            if new == shadow && light != 0 && light == hides {
+                *pixel = [colour, dimmed(light), 255 - dimmed(255 - hides)];
+            }
+        }
+    }
+
     /// A light in palette entry `colour` on row `y` from column `left` on, `line` of how bright
     /// it is, over whatever is there. One light in another is the brighter of the two.
     pub(crate) fn light(&mut self, (y, left): (usize, usize), line: &[u8], colour: u8) {
@@ -396,6 +421,34 @@ mod tests {
         // The second car itself hides the first one's.
         layer.darken((0, 1), &[7, 7, 1, 0, 7, 1], 1, 100);
         assert_eq!(layer.hides()[..8], [0, 0, 0, 100, 100, 0, 100, 0]);
+    }
+
+    /// A pixel of two shades in a shadow is as much darker as one of one shade: were only one of
+    /// the two darker, the shades of a power-up under a car would show as rings.
+    #[test]
+    fn a_shadow_darkens_both_shades_of_a_picture() {
+        let mut layer = Layer::new(8, 1);
+        for (x, pixel) in [
+            (1, [9, 100, 100]),
+            (2, [9, 100, 100]),
+            (3, [0; 3]),
+            (4, [9, 60, 0]),
+        ] {
+            layer.put(x, 0, pixel);
+        }
+        // Twice, as two cars' shadows would.
+        for _ in 0..2 {
+            layer.dim((0, 1), &[1, 7, 1, 1], (1, 153), 0..8);
+            layer.darken((0, 1), &[1, 0, 1, 1], 1, 153);
+        }
+        // 0.4 of the 100, and of the 155 under it.
+        assert_eq!(layer.pixel(1, 0), [9, 40, 193]);
+        assert_eq!(layer.pixel(2, 0), [9, 100, 100], "beside the shadow");
+        // Of one shade, and a lamp's light, as ever.
+        assert_eq!(
+            (layer.pixel(3, 0), layer.pixel(4, 0)),
+            ([0, 0, 153], [9, 60, 153])
+        );
     }
 
     /// What is painted over a shadow hides it, and leaves it beside: a shadow left over a car or

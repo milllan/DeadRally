@@ -14,7 +14,7 @@ use crate::layer::Pixel;
 
 /// How much of the pixels round a place has to be there for the outline to be there, and how
 /// wide its edge is in the same measure. By count: as large as the original's, to a fiftieth.
-const OUTLINE: f32 = 0.46;
+pub(super) const OUTLINE: f32 = 0.46;
 const EDGE: f32 = 0.3;
 /// How wide the edge of smoke is, in the original's pixels.
 const SMOKE_EDGE: f32 = 0.55;
@@ -66,9 +66,19 @@ impl Effect {
         let width = (source.width + 2 * MARGIN) * SCALE;
         let shades = shades(source, |_| true);
         let hides = there.map(|there| (there.clamp(0.0, 1.0) * 255.0 + 0.5) as u8);
-        let hides: Vec<u8> = hides.take(shades.len()).collect();
-        let pixels = shades.iter().zip(&hides);
-        let (entries, over) = pixels.map(|(&shade, &hides)| pixel(shade, hides)).unzip();
+        let pixels = shades.iter().zip(hides).map(|(&shade, hides)| {
+            let (entry, over) = pixel(shade, hides);
+            (hides, entry, over)
+        });
+        Effect::of_pixels(width, pixels)
+    }
+
+    /// Of `width` columns, each pixel how much it hides of what is under it, its entry, and what
+    /// the layer has there.
+    pub(super) fn of_pixels(width: usize, pixels: impl Iterator<Item = (u8, u8, Pixel)>) -> Effect {
+        let (hides, (entries, over)): (Vec<u8>, _) = pixels
+            .map(|(hides, entry, over)| (hides, (entry, over)))
+            .unzip();
         Effect {
             width,
             rows: hides.chunks(width).map(runs).collect(),
@@ -79,7 +89,7 @@ impl Effect {
 }
 
 /// A pixel in `shade`, a place between two entries, that hides so much of what is under it.
-fn pixel(shade: f32, hides: u8) -> (u8, Pixel) {
+pub(super) fn pixel(shade: f32, hides: u8) -> (u8, Pixel) {
     let entry = (shade + 0.5) as u8;
     if hides < 255 {
         // The layer has no place for a second shade here.
