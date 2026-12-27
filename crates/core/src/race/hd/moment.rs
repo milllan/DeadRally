@@ -60,8 +60,9 @@ pub(super) enum Piece {
         which: usize,
         at: At,
     },
-    /// The car in this place on the grid, and whether it brakes.
-    Car(usize, bool),
+    /// The car in this place on the grid, whether it brakes, and how damaged it shows
+    /// ([`super::damage::step`]).
+    Car(usize, bool, usize),
     /// A triangle of a car's headlights: its two far corners.
     Light(usize, [Arm; 2]),
     /// The track's shadows.

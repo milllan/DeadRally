@@ -145,13 +145,15 @@ impl Hd {
                 let place = self.top_left(*sheet, *at, between);
                 self.sprite(*sheet, *which, place);
             }
-            Piece::Car(slot, braking) => {
+            Piece::Car(slot, braking, damage) => {
                 let which = slot * FRAMES + between.cars[*slot].picture();
                 let place = self.top_left(Sheet::Cars, At::Car(*slot, Arm::MIDDLE), between);
                 self.sprite(Sheet::Cars, which, place);
+                let picture = &*self.sheets[Sheet::Cars.index()][which];
+                let soot = (&self.soot, *damage, slot % 2 == 1);
+                self.picture.scorch((picture, which), place, soot);
                 if *braking {
-                    let car = (&*self.sheets[Sheet::Cars.index()][which], CAR);
-                    self.picture.light_lamps(car, place);
+                    self.picture.light_lamps((picture, CAR), place);
                 }
             }
             Piece::Light(slot, far) => {
@@ -317,7 +319,7 @@ mod tests {
             lamp[80 * CAR + 80] = LAMP;
             frame(&mut hd, car((200.0, 150.0), 0.0), |_| {});
             hd.set_cars(vec![lamp; FRAMES]);
-            hd.next.pieces[0] = Piece::Car(0, braking);
+            hd.next.pieces[0] = Piece::Car(0, braking, 0);
             for (fraction, lit) in [(0.4, !braking), (0.6, braking)] {
                 hd.draw_between(fraction);
                 let lights = hd.picture.layer.lights();

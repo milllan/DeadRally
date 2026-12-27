@@ -136,6 +136,27 @@ impl Layer {
         self.use_columns(y, left + first..left + end);
     }
 
+    /// The lights over `columns` of row `y` turned through `table` with what is under them.
+    pub(crate) fn turn(&mut self, y: usize, columns: Range<usize>, table: &[u8; 256]) {
+        for used in &self.used[y] {
+            let both = columns.start.max(used.start)..columns.end.min(used.end);
+            if both.is_empty() {
+                continue;
+            }
+            let row = y * self.width;
+            for pixel in &mut self.pixels[row + both.start..row + both.end] {
+                pixel[0] = table[usize::from(pixel[0])];
+            }
+        }
+    }
+
+    /// The pixels at `columns` of row `y`, which may all have something then.
+    pub(crate) fn columns(&mut self, y: usize, columns: Range<usize>) -> &mut [Pixel] {
+        self.use_columns(y, columns.clone());
+        let row = y * self.width;
+        &mut self.pixels[row + columns.start..row + columns.end]
+    }
+
     /// Whether row `y` may have something in `columns`.
     pub(crate) fn has(&self, y: usize, columns: Range<usize>) -> bool {
         let both = |used: &Range<usize>| used.start.max(columns.start) < used.end.min(columns.end);
@@ -296,6 +317,21 @@ mod tests {
         let mut layer = Layer::new(8, 2);
         layer.darken((0, 2), line, 1, 100);
         layer
+    }
+
+    /// A building's shadow over smoke darkens both of a pixel's shades, and leaves how much there
+    /// is of them: with one of the two as it was, the smoke would be spotted.
+    #[test]
+    fn a_table_turns_the_light_with_what_is_under_it() {
+        let mut layer = Layer::split_at(8, 1, 4);
+        layer.columns(0, 2..6).fill([9, 100, 120]);
+        let mut table = [0; 256];
+        table[9] = 7;
+        layer.turn(0, 3..5, &table);
+        let entries: Vec<u8> = (0..8).map(|x| layer.pixel(x, 0)[0]).collect();
+        assert_eq!(entries, [0, 0, 9, 7, 7, 9, 0, 0]);
+        assert_eq!(layer.pixel(3, 0), [7, 100, 120]);
+        assert!(layer.has(0, 5..6) && !layer.has(0, 6..8));
     }
 
     /// `rgba` is what the player sees: a shadow darkens the ground by its part and the ground

@@ -21,13 +21,21 @@ fn first(edge: f32, count: usize) -> usize {
     whole as usize + usize::from(from > whole as f32)
 }
 
+/// What becomes of the colours over the pixels a triangle covers.
+#[derive(Clone, Copy)]
+enum Over<'a> {
+    Stays,
+    Turned(&'a [u8; 256]),
+    Covered,
+}
+
 impl Picture {
     /// Calls `fill` with each row the triangle covers: its number, its first column, and its
-    /// pixels. An `opaque` one covers the colours over them.
+    /// pixels.
     fn rows(
         &mut self,
         mut corners: [Point; 3],
-        (reach, opaque): (f32, bool),
+        (reach, over): (f32, Over),
         mut fill: impl FnMut(usize, usize, &mut [u8]),
     ) {
         corners.sort_by(|a, b| a.1.total_cmp(&b.1));
@@ -55,8 +63,10 @@ impl Picture {
             if start < end {
                 let row = y * self.width;
                 fill(y, start, &mut self.pixels[row + start..row + end]);
-                if opaque {
-                    self.layer.cover(y, start..end);
+                match over {
+                    Over::Stays => {}
+                    Over::Turned(table) => self.layer.turn(y, start..end, table),
+                    Over::Covered => self.layer.cover(y, start..end),
                 }
             }
         }
@@ -65,7 +75,17 @@ impl Picture {
     /// Every pixel turned through `table`, once where triangles share an edge: a second time
     /// would show the edge as a line.
     pub(super) fn turn(&mut self, corners: [Point; 3], table: &[u8; 256]) {
-        self.rows(corners, (0.0, false), |_, _, pixels| {
+        self.turned(corners, table, Over::Stays);
+    }
+
+    /// The same, and the colours over them: a building's shadow darkens smoke's greys, of which
+    /// a pixel may have two. A headlight leaves the effects' entries as they are.
+    pub(super) fn shade(&mut self, corners: [Point; 3], table: &[u8; 256]) {
+        self.turned(corners, table, Over::Turned(table));
+    }
+
+    fn turned(&mut self, corners: [Point; 3], table: &[u8; 256], over: Over) {
+        self.rows(corners, (0.0, over), |_, _, pixels| {
             for pixel in pixels {
                 *pixel = table[usize::from(*pixel)];
             }
@@ -74,7 +94,9 @@ impl Picture {
 
     /// In `colour`.
     pub(super) fn flat(&mut self, corners: [Point; 3], colour: u8) {
-        self.rows(corners, (REACH, true), |_, _, pixels| pixels.fill(colour));
+        self.rows(corners, (REACH, Over::Covered), |_, _, pixels| {
+            pixels.fill(colour)
+        });
     }
 
     /// Shaded evenly from the `colours` at the corners.
@@ -93,7 +115,7 @@ impl Picture {
         let least = colours[0].min(colours[1]).min(colours[2]) << 16;
         let most = colours[0].max(colours[1]).max(colours[2]) << 16;
         let step = (across * ONE) as i32;
-        self.rows(corners, (REACH, true), |y, x, pixels| {
+        self.rows(corners, (REACH, Over::Covered), |y, x, pixels| {
             let (dx, dy) = (x as f32 + 0.5 - a.0, y as f32 + 0.5 - a.1);
             let mut colour = ((ca + dx * across + dy * down) * ONE) as i32;
             for pixel in pixels {

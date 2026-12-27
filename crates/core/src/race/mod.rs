@@ -2154,7 +2154,7 @@ impl Race {
                     cars::headlights_in_hd(hd, car);
                 }
             }
-            hd.car(self.player, player.braking, &self.sprites);
+            hd.car(player, &self.sprites);
         }
         for slot in others.clone() {
             let (x, y) = on_screen[slot];
@@ -2181,7 +2181,7 @@ impl Race {
         for slot in others {
             let (x, y) = on_screen[slot];
             if let Some(hd) = &mut self.buffer.hd {
-                hd.car(slot, self.cars[slot].braking, &self.sprites);
+                hd.car(&self.cars[slot], &self.sprites);
             }
             if layout.near((x, y), left, 20) {
                 cars::draw_sprite(

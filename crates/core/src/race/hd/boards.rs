@@ -74,18 +74,24 @@ impl Hd {
 
 #[cfg(test)]
 mod tests {
+    use deadrally_gamedata::car_pictures::LAMP;
+
     use super::super::tests::{car, frame, shown, smooth_or_not};
+    use super::super::{CAR, FRAMES, Sheet};
     use super::*;
 
     /// All in, the status bar is not painted again but where it has changed, nor its colours
     /// worked out again. What the player sees must be what painting everything gives: a car, a
-    /// note or a wall left of the view's edge would stay on the bar, an old number under a new
+    /// note, an effect or a wall left of the view's edge would stay on the bar, an old number under a new
     /// one, or the colours of a palette gone by.
     #[test]
     fn a_bar_that_stays_is_the_bar_painted_anew() {
         let mut stays = smooth_or_not(384, true);
         let mut anew = stays.clone();
         let mut palette = Palette::BLACK;
+        let half_lamp: Vec<u8> = (0..CAR * CAR)
+            .map(|at| if at % CAR < 80 { LAMP } else { 20 })
+            .collect();
         for tick in 0..12u8 {
             for (index, entry) in palette.0.iter_mut().enumerate() {
                 // It fades for the first ticks.
@@ -98,6 +104,29 @@ mod tests {
                     hd.next.view.left = left;
                     // Its first letters are under the bar.
                     hd.note(b"$500".to_vec(), (4 * 38, 4 * 150));
+                    // So is a part of another car, scorched and braking.
+                    hd.sheets[0].truncate(FRAMES);
+                    hd.sheets[0].resize(2 * FRAMES, half_lamp.clone());
+                    let mut beside = hd.next.cars[0];
+                    (beside.x, beside.y) = (44.0, 100.0);
+                    hd.next.cars.push(beside);
+                    hd.next.pieces.push(Piece::Car(1, true, 3));
+                    // And so is a part of each effect.
+                    for (row, sheet) in [
+                        Sheet::Smoke,
+                        Sheet::Fire,
+                        Sheet::Blast,
+                        Sheet::Sparks,
+                        Sheet::Flashes(1),
+                        Sheet::Flames(0),
+                    ]
+                    .into_iter()
+                    .enumerate()
+                    {
+                        let side = sheet.size().0;
+                        let at = (45 - side as i32 / 2, 60 + 14 * row as i32);
+                        hd.on_track(sheet, &vec![8; side * side], 0, at);
+                    }
                 });
                 let mut now = shown();
                 now.instruments.speed = 10 * usize::from(tick);
