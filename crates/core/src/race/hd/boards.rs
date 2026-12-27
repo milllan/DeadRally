@@ -74,12 +74,13 @@ impl Hd {
 
 #[cfg(test)]
 mod tests {
+    use super::super::Sheet;
     use super::super::tests::{car, frame, shown, smooth_or_not};
     use super::*;
 
     /// All in, the status bar is not painted again but where it has changed, nor its colours
     /// worked out again. What the player sees must be what painting everything gives: a car, a
-    /// note or a wall left of the view's edge would stay on the bar, an old number under a new
+    /// note, an effect or a wall left of the view's edge would stay on the bar, an old number under a new
     /// one, or the colours of a palette gone by.
     #[test]
     fn a_bar_that_stays_is_the_bar_painted_anew() {
@@ -98,6 +99,22 @@ mod tests {
                     hd.next.view.left = left;
                     // Its first letters are under the bar.
                     hd.note(b"$500".to_vec(), (4 * 38, 4 * 150));
+                    // And so is a part of each effect.
+                    for (row, sheet) in [
+                        Sheet::Smoke,
+                        Sheet::Fire,
+                        Sheet::Blast,
+                        Sheet::Sparks,
+                        Sheet::Flashes(1),
+                        Sheet::Flames(0),
+                    ]
+                    .into_iter()
+                    .enumerate()
+                    {
+                        let side = sheet.size().0;
+                        let at = (45 - side as i32 / 2, 60 + 14 * row as i32);
+                        hd.on_track(sheet, &vec![8; side * side], 0, at);
+                    }
                 });
                 let mut now = shown();
                 now.instruments.speed = 10 * usize::from(tick);

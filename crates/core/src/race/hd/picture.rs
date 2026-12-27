@@ -50,7 +50,7 @@ pub(super) struct Picture {
 /// The rows of a picture (its pixels and its width) with its top left at (`x`, `y`) of another
 /// painted from column `first` up to `across`: for each the other's row and column it starts at,
 /// and what of it is inside.
-fn rows(
+pub(super) fn rows(
     (picture, width): (&[u8], usize),
     (x, y): (i32, i32),
     (first, across): (usize, usize),
@@ -262,7 +262,11 @@ mod tests {
         );
         // A headlight or a building's shadow turns the ground, and leaves the car's shadow.
         assert_eq!(
-            under(|picture| picture.turn(WALL, &[7; 256])).1,
+            under(|picture| {
+                picture.turn(WALL, &[7; 256]);
+                picture.shade(WALL, &[7; 256]);
+            })
+            .1,
             [0, 0, S, S, 0, 0, 0, 0]
         );
         for (clear, left) in [(true, S), (false, 0)] {

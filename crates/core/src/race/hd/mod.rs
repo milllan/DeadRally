@@ -9,7 +9,8 @@
 //! Places on the track are in quarters of the original's pixels, this picture's own: the
 //! camera, the cars and all else are rounded to them once, before they are taken from each
 //! other, so nothing shakes against the track. The pictures are the original's enlarged
-//! ([`enlarge`]), or the player's own for the cars, and the buildings the original's geometry
+//! ([`enlarge`]; the smoke, the shots, the fires and the blasts with soft edges, [`effects`]), or
+//! the player's own for the cars, and the buildings the original's geometry
 //! drawn at this size ([`scene`]).
 //! [`screens`] has what shows it another way: the intro, the race's ends, the pause, the help.
 
@@ -17,7 +18,10 @@ mod between;
 mod blank;
 mod boards;
 mod dial;
+mod effect_pictures;
+mod effects;
 mod enlarge;
+mod field;
 mod figures;
 mod letter_shapes;
 mod letters;
@@ -49,6 +53,7 @@ use super::marks::Stain;
 use super::raster::ftol;
 use super::scene::Setup;
 
+use self::effect_pictures::Effect;
 use self::enlarge::{Enlarger, Source};
 use self::letters::Letters;
 use self::moment::{Moment, Paint, Piece, Place, View};
@@ -118,6 +123,17 @@ impl Sheet {
         }
     }
 
+    /// Picture `which` of its `pictures`.
+    fn source(self, pictures: &[u8], which: usize) -> Source<'_> {
+        let (width, height) = self.size();
+        Source {
+            pixels: pictures.get(which * width * height..).unwrap_or(&[]),
+            width,
+            height,
+            clear: self.clear(),
+        }
+    }
+
     /// Whether its 0 bytes are clear: the lights and the flag are drawn whole.
     fn clear(self) -> bool {
         !matches!(self, Sheet::Lights | Sheet::Flag)
@@ -179,6 +195,8 @@ pub(crate) struct Hd {
     lead: [f64; 2],
     /// The enlarged pictures of the sheets, or the player's own; an empty one has not shown yet.
     sheets: Vec<Vec<Vec<u8>>>,
+    /// The same of the sheets that are effects.
+    effects: Vec<Vec<Effect>>,
     /// The scene's pictures.
     stuck_on: Vec<Vec<u8>>,
     letters: Letters,
@@ -254,6 +272,7 @@ impl Hd {
             left: 0,
             lead: [0.0; 2],
             sheets: vec![Vec::new(); SHEETS],
+            effects: vec![Vec::new(); SHEETS],
             stuck_on,
             empty_box: pause_box::empty(&mut letters),
             letters,
@@ -359,19 +378,22 @@ impl Hd {
             sheet_pictures.resize(which + 1, Vec::new());
         }
         if sheet_pictures[which].is_empty() {
-            let (width, height) = sheet.size();
-            sheet_pictures[which] = self.enlarger.whole(Source {
-                pixels: pictures.get(which * width * height..).unwrap_or(&[]),
-                width,
-                height,
-                clear: sheet.clear(),
-            });
+            let source = sheet.source(pictures, which);
+            sheet_pictures[which] = if sheet == Sheet::Mine {
+                effect_pictures::mine(source)
+            } else {
+                self.enlarger.whole(source)
+            };
         }
     }
 
     /// Picture `which` of `pictures`, `sheet`'s in the original, for the race's next frame.
     pub(super) fn picture(&mut self, sheet: Sheet, pictures: &[u8], which: usize, at: At) {
-        self.enlarge(sheet, pictures, which);
+        if sheet.is_effect() {
+            self.enlarge_effect(sheet, pictures, which);
+        } else {
+            self.enlarge(sheet, pictures, which);
+        }
         self.next.pieces.push(Piece::Picture { sheet, which, at });
     }
 
@@ -413,6 +435,11 @@ impl Hd {
         let (width, height) = sheet.size();
         let (across, down) = ((width * SCALE) as i32, (height * SCALE) as i32);
         if x <= -across || y <= -down || x >= self.width as i32 || y >= HEIGHT as i32 {
+            return;
+        }
+        if sheet.is_effect() {
+            let effect = &self.effects[sheet.index()][which];
+            self.picture.paint_effect(effect, (x, y));
             return;
         }
         let picture = (&*self.sheets[sheet.index()][which], width * SCALE);
@@ -468,7 +495,7 @@ impl Hd {
             let (x, y) = self.in_picture((x * TIMES, y * TIMES));
             (x as f32, y as f32)
         });
-        self.picture.turn(corners, table);
+        self.picture.shade(corners, table);
     }
 
     /// A triangle of a headlight's cone from the car at (`x`, `y`) of the picture: its two far
@@ -655,22 +682,22 @@ mod tests {
         }
     }
 
-    /// A sprite over any side of the picture is cut there: a puff at the left edge must not come
+    /// A sprite over any side of the picture is cut there: a power-up at the left edge must not come
     /// out at the right of the row above.
     #[test]
     fn a_sprite_across_the_picture_s_sides_is_cut() {
         // The columns and rows of the picture it covers.
         for (at, columns, rows) in [
-            ((-20, 100), 0..12, 100..132),
-            ((1270, 100), 1270..1280, 100..132),
-            ((100, -30), 100..132, 0..2),
-            ((100, 795), 100..132, 795..800),
-            ((-32, 0), 0..0, 0..0),
+            ((-20, 100), 0..44, 100..164),
+            ((1270, 100), 1270..1280, 100..164),
+            ((100, -30), 100..164, 0..34),
+            ((100, 795), 100..164, 795..800),
+            ((-64, 0), 0..0, 0..0),
             ((1280, 0), 0..0, 0..0),
         ] {
             let mut hd = hd(320);
-            hd.enlarge(Sheet::Smoke, &[7; 64], 0);
-            hd.sprite(Sheet::Smoke, 0, at);
+            hd.enlarge(Sheet::PowerUps, &[7; 256], 0);
+            hd.sprite(Sheet::PowerUps, 0, at);
             let mut painted = 0;
             for (place, _) in hd
                 .picture

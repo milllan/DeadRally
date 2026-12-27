@@ -72,7 +72,7 @@ With `-wide` (or `wide = true` in `config.toml`) a race fills the screen: 384 of
 
 ### HD races
 
-With `-hd` (or `hd = true` in `config.toml`) a race is drawn at 4 times the original's size each way: sharp buildings, a sharp status bar and text, smoother cars and track, and smoother movement. It fills the screen as [widescreen races](#widescreen-races) do, unless you say `-nowide` (or `wide = false`). It is off unless you switch it on. The pictures are made from your own copy of the game each time a race loads, which takes about a third of a second longer.
+With `-hd` (or `hd = true` in `config.toml`) a race is drawn at 4 times the original's size each way: sharp buildings, a sharp status bar and text, smoother cars and track, smoke, shots, fire and blasts without blocky edges, and smoother movement. It fills the screen as [widescreen races](#widescreen-races) do, unless you say `-nowide` (or `wide = false`). It is off unless you switch it on. The pictures are made from your own copy of the game each time a race loads, which takes about a third of a second longer.
 
 - The race itself stays the same, as in widescreen.
 - The race moves as often as your screen shows a frame, not only at the original's 71 steps a second, so the track scrolls evenly. `-nosmoothmotion` (or `smooth_motion = false`) turns that off.
