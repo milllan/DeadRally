@@ -16,7 +16,8 @@ pub struct Config {
     pub smooth: Option<bool>,
     pub nogl: Option<bool>,
     pub vsync: Option<bool>,
-    /// `wide`: DeadRally's widescreen races (`-wide`).
+    /// `wide`: DeadRally's widescreen races (`-wide`; `-nowide` says no). HD races are
+    /// widescreen when it is not given.
     pub wide: Option<bool>,
     /// `hd`: DeadRally's HD races (`-hd`).
     pub hd: Option<bool>,
