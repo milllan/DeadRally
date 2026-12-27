@@ -43,7 +43,7 @@ All 13 sheets of the player's own take 55 to 120 ms to read when the game starts
 
 ## 5. Tests
 
-- **The same race:** three runs with the game's data (a wreck with its results and the shop, every race key, the whole Arena race), each in HD at 4:3 and 16:9, and with car pictures unlike the original's, against the original's picture.
+- **The same race:** three runs with the game's data (a wreck with its results and the shop, every race key, the whole Arena race), each in HD at 4:3 and 16:9, and at 16:9 also with car pictures unlike the original's, against the original's picture.
 - **No shaking:** the car stands still while the track moves one way, and a wall's foot stays on its pixel of the track wherever the view is.
 - **Only the original's indices,** thin lines kept, staircases turned into slopes.
 - **Triangles that share an edge** turn each pixel once, so shadows and headlights have no lines in them.
