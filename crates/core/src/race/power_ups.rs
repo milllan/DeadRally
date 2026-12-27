@@ -11,7 +11,7 @@ use crate::campaign::Rand;
 
 use super::buffer::{Buffer, HEIGHT};
 use super::driving::Car;
-use super::hd::{At, Hd, Sheet};
+use super::hd::{Hd, Sheet};
 use super::raster::ftol;
 
 /// The places, the ones power-ups come and go at, and a power-up's picture: 16x16, drawn
@@ -395,14 +395,14 @@ impl PowerUps {
                 7 => format!("${}", money * 10),
                 _ => String::new(),
             };
+            if let Some(hd) = &mut buffer.hd {
+                // An eighth of a pixel a tick: a step every other tick here.
+                let at = (4 * x, 4 * (y - 10) + (spot.shown >> 1));
+                hd.note(note.clone().into_bytes(), at);
+            }
             let shown = (-18..width).contains(&column) && row >= 0 && row + 6 < height;
             for (index, c) in (0..).zip(note.bytes()) {
                 let glyph = usize::from(c.saturating_sub(32));
-                if let Some(hd) = &mut buffer.hd {
-                    // An eighth of a pixel a tick: a step every other tick here.
-                    let (x, y) = (4 * (x + 6 * index), 4 * (y - 10) + (spot.shown >> 1));
-                    hd.picture(Sheet::Font, font, glyph, At::Track((x, y)));
-                }
                 if shown {
                     let glyph = font.get(36 * glyph..36 * (glyph + 1)).unwrap_or(&[]);
                     buffer.draw(glyph, 6, 6, layout.at(column, row) + 6 * i64::from(index));

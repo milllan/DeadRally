@@ -14,13 +14,26 @@
 //! [`screens`] has what shows it another way: the intro, the race's ends, the pause, the help.
 
 mod between;
+mod blank;
+mod boards;
+mod dial;
 mod enlarge;
+mod figures;
+mod letter_shapes;
+mod letters;
 mod moment;
+mod panels;
+mod parts;
+mod pause_box;
 mod picture;
 mod raster;
 mod scene;
 mod screens;
+mod shapes;
+mod small_board;
+mod status_bar;
 
+use std::ops::Range;
 use std::rc::Rc;
 
 use deadrally_gamedata::image::{Image, Palette};
@@ -28,7 +41,7 @@ use deadrally_gamedata::race::{Scene, Shadows};
 
 use crate::layer::Layer;
 
-use super::buffer::{Buffer, HEIGHT as ORIGINAL_HEIGHT, Layout};
+use super::buffer::HEIGHT as ORIGINAL_HEIGHT;
 use super::cars::FRAMES;
 use super::driving::Car;
 use super::intro::HUD;
@@ -36,10 +49,13 @@ use super::marks::Stain;
 use super::raster::ftol;
 use super::scene::Setup;
 
-use self::enlarge::{Enlarger, Kept, Source};
+use self::enlarge::{Enlarger, Source};
+use self::letters::Letters;
 use self::moment::{Moment, Paint, Piece, Place, View};
 use self::picture::Picture;
 use self::raster::Point;
+use self::small_board::SmallBoard;
+use self::status_bar::StatusBar;
 
 pub(super) use self::moment::{Arm, At};
 pub(super) use self::screens::Waves;
@@ -50,8 +66,6 @@ const TIMES: i32 = SCALE as i32;
 const HEIGHT: usize = ORIGINAL_HEIGHT * SCALE;
 /// A car's picture's side.
 const CAR: usize = 40 * SCALE;
-/// The small board's rows.
-const SMALL_BOARD: usize = 32;
 
 /// The files of small pictures the race's layers draw from, each picture enlarged when it
 /// first shows.
@@ -68,13 +82,12 @@ pub(super) enum Sheet {
     Flashes(usize),
     Sparks,
     Flames(usize),
-    Font,
     Lights,
     Flag,
 }
 
 /// How many there are, [`Sheet::index`]'s end.
-const SHEETS: usize = 21;
+const SHEETS: usize = 20;
 
 impl Sheet {
     fn index(self) -> usize {
@@ -90,9 +103,8 @@ impl Sheet {
             Sheet::Flashes(kind) => 9 + kind.min(5),
             Sheet::Sparks => 15,
             Sheet::Flames(which) => 16 + which.min(1),
-            Sheet::Font => 18,
-            Sheet::Lights => 19,
-            Sheet::Flag => 20,
+            Sheet::Lights => 18,
+            Sheet::Flag => 19,
         }
     }
 
@@ -101,7 +113,6 @@ impl Sheet {
         match self {
             Sheet::Cars => (40, 40),
             Sheet::Smoke | Sheet::Mine | Sheet::Flashes(_) | Sheet::Sparks => (8, 8),
-            Sheet::Font => (6, 6),
             Sheet::Lights | Sheet::Flag => (80, 60),
             _ => (16, 16),
         }
@@ -170,13 +181,17 @@ pub(crate) struct Hd {
     sheets: Vec<Vec<Vec<u8>>>,
     /// The scene's pictures.
     stuck_on: Vec<Vec<u8>>,
-    status_bar: Kept,
-    small_board: Kept,
-    /// Where the small board is drawn to tell what of it is clear.
-    scratch: [Buffer; 2],
+    letters: Letters,
+    status_bar: StatusBar,
+    /// Whether the picture painted last has all of it, and its rows that have changed since its
+    /// colours were worked out ahead.
+    bar_stays: bool,
+    changed: Vec<Range<usize>>,
+    small_board: SmallBoard,
     /// The screen the help came over, and the pause's box.
     behind: Picture,
-    pause_box: Vec<u8>,
+    pause_box: Picture,
+    empty_box: Picture,
 }
 
 impl Hd {
@@ -216,11 +231,13 @@ impl Hd {
                 })
             })
             .collect();
+        let mut letters = Letters::default();
         let width = width * SCALE;
+        let picture = || Picture::beside(HUD * SCALE, width, HEIGHT);
         Hd {
             width,
-            picture: Picture::new(width, HEIGHT),
-            shown: Picture::new(width, HEIGHT),
+            picture: picture(),
+            shown: picture(),
             as_painted: true,
             smooth,
             moving: false,
@@ -238,11 +255,14 @@ impl Hd {
             lead: [0.0; 2],
             sheets: vec![Vec::new(); SHEETS],
             stuck_on,
-            status_bar: Kept::new(HUD, ORIGINAL_HEIGHT, false),
-            small_board: Kept::new(HUD, SMALL_BOARD, true),
-            scratch: [Buffer::default(), Buffer::default()],
-            behind: Picture::new(width, HEIGHT),
-            pause_box: Vec::new(),
+            empty_box: pause_box::empty(&mut letters),
+            letters,
+            status_bar: StatusBar::default(),
+            bar_stays: false,
+            changed: Vec::new(),
+            small_board: SmallBoard::default(),
+            behind: picture(),
+            pause_box: Picture::new(1, 0),
         }
     }
 
@@ -311,9 +331,20 @@ impl Hd {
 
     /// The track under the camera, and nothing over it yet.
     fn track(&mut self) {
-        self.picture.layer.clear();
         let (x, y) = (self.camera.0 as usize, self.camera.1 as usize);
+        // Left of it the status bar comes over everything.
         let left = self.left as usize;
+        let bar = HUD * SCALE;
+        self.picture.left = if self.bar_stays && left == bar {
+            bar
+        } else {
+            0
+        };
+        self.bar_stays = false;
+        self.picture.layer.forget_ahead();
+        for y in 0..HEIGHT {
+            self.picture.layer.cover(y, left..self.width);
+        }
         let across = (self.width - left).min(self.ground_width - x);
         let ground = self.ground.chunks(self.ground_width).skip(y);
         for (row, line) in self.picture.pixels.chunks_mut(self.width).zip(ground) {
@@ -342,6 +373,12 @@ impl Hd {
     pub(super) fn picture(&mut self, sheet: Sheet, pictures: &[u8], which: usize, at: At) {
         self.enlarge(sheet, pictures, which);
         self.next.pieces.push(Piece::Picture { sheet, which, at });
+    }
+
+    /// What a power-up gave for the race's next frame, `text` with its first letter's top left at
+    /// this place on the track, in quarters of the original's pixels.
+    pub(super) fn note(&mut self, text: Vec<u8>, at: (i32, i32)) {
+        self.next.pieces.push(Piece::Note(text, at));
     }
 
     /// The same, its top left at a whole pixel of the original's track.
@@ -425,11 +462,6 @@ impl Hd {
         self.next.pieces.push(Piece::Light(slot, far));
     }
 
-    /// The status bar for the race's next frame, the original's as `pixels` has it.
-    pub(super) fn status_bar(&mut self, pixels: Vec<u8>) {
-        self.next.pieces.push(Piece::StatusBar(pixels));
-    }
-
     /// One of the track's shadows, its corners whole pixels of the original's track.
     fn shadow(&mut self, corners: [(i32, i32); 3], table: &[u8; 256]) {
         let corners = corners.map(|(x, y)| {
@@ -449,33 +481,12 @@ impl Hd {
         });
         self.picture.turn([from, a, b], table);
     }
-
-    /// The small board over the track for the race's next frame, as `draw` draws it into a
-    /// buffer: drawn over 0 and over 1, what stays different is clear.
-    pub(super) fn small_board(&mut self, draw: impl Fn(&mut Buffer)) {
-        let [over_0, over_1] = &mut self.scratch;
-        let (width, height) = (HUD as i64, SMALL_BOARD as i64);
-        for (buffer, under) in [(&mut *over_0, 0), (&mut *over_1, 1)] {
-            buffer.fill(Layout::ORIGINAL.at(0, 0), width, height, under);
-            draw(buffer);
-        }
-        // Colour 0 where it is drawn (a bar's used part) must not be taken for clear.
-        let black = self.enlarger.like_0();
-        let pixels = (0..SMALL_BOARD)
-            .flat_map(|y| (0..HUD).map(move |x| (x, y)))
-            .map(|(x, y)| match (over_0.pixel(x, y), over_1.pixel(x, y)) {
-                (0, 0) => black,
-                (a, b) if a == b => a,
-                _ => 0,
-            })
-            .collect();
-        self.next.pieces.push(Piece::SmallBoard(pixels));
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::super::driving::Handling;
+    use super::super::hud::{Board, Instruments, Shown, UnderTurbo};
     use super::*;
 
     /// A track of 400x300 whose colours change every pixel, and no scene.
@@ -534,6 +545,30 @@ mod tests {
         car
     }
 
+    /// What the status bar shows of a race of four cars that has just started.
+    pub(super) fn shown() -> Shown {
+        let board = |slot: usize| Board {
+            slot,
+            name: b"TESTER".to_vec(),
+            lap: 1,
+            medal: 7 * slot,
+            damage_bar: 102_400,
+            finished: false,
+        };
+        Shown {
+            instruments: Instruments {
+                speed: 1,
+                turbo: 57,
+                under_turbo: UnderTurbo::Weapons { left: 55, mines: 0 },
+                damage: 0,
+            },
+            car: 0,
+            boards: (0..4).map(board).collect(),
+            covered: vec![0; 4],
+            laps: 4,
+        }
+    }
+
     /// The race's next frame over `car`, with the status bar in: what `draw` puts down and
     /// the car's own picture, a dot of colour 9 in its middle.
     pub(super) fn frame(hd: &mut Hd, car: Car, draw: impl FnOnce(&mut Hd)) {
@@ -543,13 +578,20 @@ mod tests {
         hd.move_view((&[car], 0), [0.0; 2], 0, 64);
         draw(hd);
         hd.car(0, false, &[]);
-        hd.status_bar(vec![0; HUD * ORIGINAL_HEIGHT]);
+        hd.status_bar(shown());
     }
 
-    /// Where the only pixel of colour `index` is in the picture shown.
-    pub(super) fn find(hd: &Hd, index: u8) -> (usize, usize) {
+    /// The places of colour `index` in the picture shown, but for the status bar's columns.
+    pub(super) fn places(hd: &Hd, index: u8) -> impl Iterator<Item = usize> {
         let (width, _, picture) = hd.shown();
-        let mut found = (0..picture.len()).filter(|&at| picture[at] == index);
+        let view = move |at: &usize| at % width >= HUD * SCALE;
+        (0..picture.len()).filter(move |at| view(at) && picture[*at] == index)
+    }
+
+    /// Where the only pixel of colour `index` is.
+    pub(super) fn find(hd: &Hd, index: u8) -> (usize, usize) {
+        let width = hd.width;
+        let mut found = places(hd, index);
         let at = found.next().expect("shown");
         assert_eq!(found.next(), None, "only one");
         (at % width, at / width)
@@ -689,7 +731,6 @@ mod tests {
             Sheet::Blast,
             Sheet::PowerUps,
             Sheet::Sparks,
-            Sheet::Font,
             Sheet::Lights,
             Sheet::Flag,
         ];
@@ -700,24 +741,21 @@ mod tests {
         assert_eq!(places, Vec::from_iter(0..SHEETS));
     }
 
-    /// The small board's used bars are black, not holes with the track in them, and round the
-    /// board the track shows.
+    /// While the status bar is away the small board covers its place of the view whole, where its
+    /// bars are used up too, and none of the track beside it.
     #[test]
-    fn the_small_board_s_black_is_drawn_and_its_clear_parts_are_not() {
+    fn the_small_board_covers_its_own_place_only() {
         let mut hd = hd(320);
         hd.ground.fill(99);
         hd.move_view((&[car((200.0, 150.0), 0.0)], 0), [0.0; 2], 0, 0);
-        hd.small_board(|buffer| {
-            let at = Layout::ORIGINAL.at(10, 10);
-            buffer.fill(at, 20, 8, 50);
-            buffer.fill(at + 4, 8, 8, 0);
-        });
+        let mut empty = shown().instruments;
+        empty.turbo = 0;
+        hd.small_board(empty);
         hd.show(None);
-        let at = |x: usize, y: usize| hd.picture.pixels[(y * SCALE + 2) * hd.width + x * SCALE + 2];
-        assert_eq!((at(5, 14), at(12, 14)), (99, 50));
-        let black = at(18, 14);
-        assert!(black != 99 && black != 50 && black != 0);
-        assert_eq!(hd.enlarger.like_0(), black);
+        for (at, &pixel) in hd.picture.pixels.iter().enumerate() {
+            let board = at % hd.width < HUD * SCALE && at / hd.width < 32 * SCALE;
+            assert_eq!(pixel != 99, board, "({}, {})", at % hd.width, at / hd.width);
+        }
     }
 
     /// A skid mark lies on the track where the wheel was, to a quarter of a pixel, two of the

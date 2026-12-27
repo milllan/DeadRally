@@ -9,7 +9,8 @@ use super::super::buffer::HEIGHT as ORIGINAL_HEIGHT;
 use super::super::intro::{self, HUD};
 use super::super::pause;
 use super::enlarge::{Enlarger, Source};
-use super::{HEIGHT, Hd, SCALE, TIMES};
+use super::letters::{Ink, SMALL, at};
+use super::{HEIGHT, Hd, SCALE, TIMES, pause_box};
 
 /// The effect power-up's waves for a frame, right of column `left` of the original's: each
 /// square of 2 of the original's pixels by its corner, in the original's pixels, and how far
@@ -58,9 +59,9 @@ impl Hd {
         let across = self.width - bar;
         self.as_painted = false;
         self.shown.clear();
+        let part = (&self.picture, (bar - bar_shown, 0), (bar_shown, HEIGHT));
+        self.shown.paint_part(part, (0, 0));
         for y in 0..HEIGHT {
-            let columns = bar - bar_shown..bar;
-            self.shown.take((0, y), &self.picture, y, columns);
             let down = if from_below { HEIGHT - 1 - y } else { y };
             let from = (down * row_step.max(0) as usize) >> 8;
             if from >= HEIGHT {
@@ -105,33 +106,24 @@ impl Hd {
         }
     }
 
-    /// The pause's box, `pixels` the original's with its text.
-    pub(in crate::race) fn open_box(&mut self, pixels: &[u8]) {
-        self.pause_box = self.enlarger.whole(Source {
-            pixels,
-            width: pause::BOX_WIDTH,
-            height: pause::BOX_HEIGHT,
-            clear: false,
-        });
+    /// The pause's box with `lines` in it.
+    pub(in crate::race) fn open_box(&mut self, lines: &[Vec<u8>]) {
+        self.pause_box = self.empty_box.clone();
+        pause_box::write(&mut self.pause_box, &mut self.letters, lines);
     }
 
     /// The picture painted with the pause's `tiles` over it, each a square of the box at its
     /// column and row in the box, and its place on the screen (16.16).
     pub(in crate::race) fn show_box(&mut self, tiles: &[pause::Shown]) {
         const SIDE: usize = pause::TILE * SCALE;
-        const WIDTH: usize = pause::BOX_WIDTH * SCALE;
         self.as_painted = false;
         self.shown.copy(&self.picture);
         for tile in tiles {
-            let mut square = [0; SIDE * SIDE];
-            for (y, line) in square.chunks_mut(SIDE).enumerate() {
-                let from = (tile.row * SCALE + y) * WIDTH + tile.column * SCALE;
-                line.copy_from_slice(&self.pause_box[from..from + SIDE]);
-            }
             // To the nearest, as the original: a landed tile is a little off its place.
             let at = |at: i32| ((i64::from(at) * i64::from(TIMES) + 0x8000) >> 16) as i32;
-            let place = (at(tile.x), at(tile.y));
-            self.shown.paint((&square, SIDE), place, false);
+            let from = (tile.column * SCALE, tile.row * SCALE);
+            let part = (&self.pause_box, from, (SIDE, SIDE));
+            self.shown.paint_part(part, (at(tile.x), at(tile.y)));
         }
     }
 
@@ -167,6 +159,15 @@ impl Hd {
         });
     }
 
+    /// `lines` written on the page shown, each on its row of the original's from column `left`.
+    pub(in crate::race) fn write_page(&mut self, lines: &[(usize, Vec<u8>)], left: usize) {
+        for (row, line) in lines {
+            let place = at(left as i32, *row as i32);
+            let page = &mut self.shown;
+            self.letters.write(page, line, place, SMALL, Ink::WHITE);
+        }
+    }
+
     /// The screen cleared.
     pub(in crate::race) fn clear(&mut self) {
         self.as_painted = false;
@@ -176,6 +177,7 @@ impl Hd {
 
 #[cfg(test)]
 mod tests {
+    use super::super::picture::Picture;
     use super::super::tests::hd;
     use super::*;
 
@@ -226,7 +228,7 @@ mod tests {
     #[test]
     fn the_landed_box_has_no_cracks() {
         let mut hd = painted();
-        hd.open_box(&vec![200; pause::BOX_WIDTH * pause::BOX_HEIGHT]);
+        hd.open_box(&[b"PAUSED".to_vec()]);
         let tiles: Vec<pause::Shown> = (0..pause::BOX_WIDTH / 4)
             .flat_map(|x| (0..pause::BOX_HEIGHT / 4).map(move |y| (4 * x, 4 * y)))
             .map(|(column, row)| pause::Shown {
@@ -237,9 +239,9 @@ mod tests {
             })
             .collect();
         hd.show_box(&tiles);
-        for y in 64 * 4..(64 + 76) * 4 {
-            let row = &hd.shown.pixels[y * 1280..][89 * 4..(89 + 204) * 4];
-            assert!(row.iter().all(|&pixel| pixel == 200), "row {y}");
+        for (y, line) in hd.pause_box.pixels.chunks(204 * 4).enumerate() {
+            let row = &hd.shown.pixels[(64 * 4 + y) * 1280..][89 * 4..(89 + 204) * 4];
+            assert!(row == line, "row {y}");
         }
         assert_eq!(
             hd.shown.pixels[..64 * 4 * 1280],
@@ -287,13 +289,20 @@ mod tests {
         assert!(hd.layer().is_none(), "the page");
         hd.show_behind();
         with_it(&hd, "after the help");
-        hd.open_box(&vec![200; pause::BOX_WIDTH * pause::BOX_HEIGHT]);
+        hd.open_box(&[b"PAUSED".to_vec()]);
         let (column, row) = (0, 0);
         let (x, y) = (10 << 16, 20 << 16);
         hd.show_box(&[pause::Shown { column, row, x, y }]);
-        let hides = hd.shown.layer.hides();
-        for (at, (&hides, &pixel)) in hides.iter().zip(&hd.shown.pixels).enumerate() {
-            assert_eq!(hides, if pixel == 200 { 0 } else { pixel }, "{at}");
+        let hides =
+            |picture: &Picture, x: usize, y: usize| picture.layer.hides()[y * picture.width + x];
+        for (x, y) in (38..58).flat_map(|x| (78..98).map(move |y| (x, y))) {
+            let tile = (40..56).contains(&x) && (80..96).contains(&y);
+            let there = if tile {
+                hides(&hd.pause_box, x - 40, y - 80)
+            } else {
+                hides(&hd.picture, x, y)
+            };
+            assert_eq!(hides(&hd.shown, x, y), there, "({x}, {y})");
         }
         hd.clear();
         assert!(hd.layer().is_none(), "the screen cleared");

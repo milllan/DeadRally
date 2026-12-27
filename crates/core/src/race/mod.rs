@@ -706,6 +706,7 @@ impl Race {
         let sprites = cars::sprites(&archives.engine, &looks, reversed)?;
         if let Some(hd) = &mut buffer.hd {
             hd.set_cars(cars::own_pictures(car_pictures, (&looks, player), reversed));
+            hd.set_status_bar_car(&hud.damage, player);
         }
         let music = sound::load_music(&archives.musics, &format!("TR{number}-MUS.CMF"))
             .map_err(RaceError::Sound)?;
@@ -863,6 +864,9 @@ impl Race {
         sound.trigger_at(ENGINE_CHANNEL, ENGINE_SOUND + car, FULL, ENGINE_PITCH);
         self.frame(sound, rand);
         self.keys_and_draw(sound, keys, rand);
+        if let Some(hd) = &mut self.buffer.hd {
+            hd.draw_boards();
+        }
     }
 
     /// A pass of the race loop up to its wait (0x416390): the player's keys of the ticks
@@ -1661,7 +1665,7 @@ impl Race {
         let left = self.left();
         if let Some(hd) = &mut self.buffer.hd {
             hd.stop();
-            hd.open_box(&picture);
+            hd.open_box(lines);
             hd.show_box(&[]);
         }
         let (pause, asked) = pause::Pause::new(&frame, picture, left, rand);
@@ -1882,6 +1886,7 @@ impl Race {
             .into_iter()
             .zip(medals)
             .map(|(slot, medal)| hud::Board {
+                slot,
                 name: self.drivers[slot].name.clone(),
                 lap: self.cars[slot].lap,
                 medal,
@@ -2023,15 +2028,17 @@ impl Race {
         }
         let gauge = self.gauge();
         let boards = self.boards();
-        hud::draw(
+        let shown = hud::draw(
             &mut self.buffer,
             &self.hud,
             i64::from(left),
-            &boards,
+            boards,
             &gauge,
             self.laps,
         );
-        self.buffer.show_status_bar_in_hd(left);
+        if let Some(hd) = &mut self.buffer.hd {
+            hd.status_bar(shown);
+        }
         self.damage_calls(sound);
         if !self.weapons {
             self.laps_state.count_down(self.clock.between);
@@ -2066,9 +2073,9 @@ impl Race {
     fn draw_small_board(&mut self, sound: &mut Sound) {
         let gauge = self.gauge();
         let damage = self.cars[self.player].handling.damage;
-        hud::draw_small(&mut self.buffer, &self.hud, &gauge, damage);
+        let shown = hud::draw_small(&mut self.buffer, &self.hud, &gauge, damage);
         if let Some(hd) = &mut self.buffer.hd {
-            hd.small_board(|buffer| hud::draw_small(buffer, &self.hud, &gauge, damage));
+            hd.small_board(shown);
         }
         self.damage_calls(sound);
         if !self.weapons {
@@ -2249,6 +2256,7 @@ impl Race {
     pub(crate) fn draw_between(&mut self, fraction: f64) {
         if let Some(hd) = &mut self.buffer.hd {
             hd.draw_between(fraction);
+            hd.work_ahead(&self.shown);
         }
     }
 

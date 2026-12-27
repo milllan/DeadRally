@@ -5,7 +5,6 @@
 //! ([`Hd`]).
 
 use super::hd::Hd;
-use super::intro::HUD;
 
 /// Bytes a row in the original's buffer.
 pub(crate) const STRIDE: usize = 512;
@@ -112,19 +111,6 @@ impl Buffer {
         (0..HEIGHT)
             .flat_map(|y| (first..end).map(move |x| self.pixel(x, y)))
             .collect()
-    }
-
-    /// The status bar as the buffer has it, `left` columns of it in view, into the HD picture:
-    /// what is out of view is in the rows' margin.
-    pub(super) fn show_status_bar_in_hd(&mut self, left: i32) {
-        let Some(hd) = &mut self.hd else {
-            return;
-        };
-        let stride = self.layout.stride;
-        let first = stride + LEFT + left.clamp(0, HUD as i32) as usize - HUD;
-        let rows = self.data[first..].chunks(stride).take(HEIGHT);
-        let pixels = rows.flat_map(|row| &row[..HUD]).copied().collect();
-        hd.status_bar(pixels);
     }
 
     /// `copyBuffer2Screen` (0x43B0D0): `bytes` copied to `offset`.

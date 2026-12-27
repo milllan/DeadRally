@@ -30,17 +30,32 @@ impl Frame<'_> {
             self.pixels.len() * 4,
             "RGBA buffer has the wrong size"
         );
-        let lut: [[u8; 4]; 256] = std::array::from_fn(|i| {
-            let [r, g, b] = self.palette[i];
-            [expand_6bit(r), expand_6bit(g), expand_6bit(b), 255]
-        });
-        for (rgba, &index) in out.as_chunks_mut::<4>().0.iter_mut().zip(self.pixels) {
-            *rgba = lut[usize::from(index)];
+        let lut = colours(self.palette);
+        let out = out.as_chunks_mut::<4>().0;
+        let ahead = self.layer.and_then(|layer| layer.ahead(self.palette));
+        if let Some((left, ahead)) = ahead {
+            let width = self.width as usize;
+            let rows = out.chunks_mut(width).zip(self.pixels.chunks(width));
+            for ((rgba, pixels), ahead) in rows.zip(ahead.chunks(left)) {
+                rgba[..left].copy_from_slice(ahead);
+                for (rgba, &index) in rgba[left..].iter_mut().zip(&pixels[left..]) {
+                    *rgba = lut[usize::from(index)];
+                }
+            }
+        } else {
+            for (rgba, &index) in out.iter_mut().zip(self.pixels) {
+                *rgba = lut[usize::from(index)];
+            }
         }
         if let Some(layer) = self.layer {
-            layer.lay_over(out, &lut);
+            layer.lay_over(out, &lut, ahead.is_none());
         }
     }
+}
+
+/// A palette's colours in 8-bit red, green, blue and alpha.
+pub(crate) fn colours(palette: &[[u8; 3]; 256]) -> [[u8; 4]; 256] {
+    palette.map(|[r, g, b]| [expand_6bit(r), expand_6bit(g), expand_6bit(b), 255])
 }
 
 /// The original's window with `-nogl`: always 640x480 (`SDL_SetVideoMode(640, 480, 32, ...)`).

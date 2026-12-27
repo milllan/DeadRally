@@ -50,7 +50,7 @@ impl Picture {
             let at = y as f32 + 0.5;
             let a = long(at);
             let b = if at < middle.1 { upper(at) } else { lower(at) };
-            let start = first(a.min(b) - reach, self.width);
+            let start = first(a.min(b) - reach, self.width).max(self.left);
             let end = first(a.max(b) + reach, self.width);
             if start < end {
                 let row = y * self.width;

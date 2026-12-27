@@ -37,7 +37,9 @@ pub(super) struct Source<'a> {
 }
 
 impl Source<'_> {
-    /// The pixel at (`x`, `y`); past the picture's sides clear, or the pixel at the side.
+    /// The pixel at (`x`, `y`); past the picture's sides clear, or the pixel at the side. Asked
+    /// nine times for each: called and not inlined, a track takes three times as long.
+    #[inline(always)]
     fn at(&self, x: isize, y: isize) -> u8 {
         let (width, height) = (self.width as isize, self.height as isize);
         let outside = x < 0 || y < 0 || x >= width || y >= height;
@@ -58,35 +60,12 @@ impl Enlarger {
         }
     }
 
-    /// The index whose colour is nearest to colour 0's, for a picture whose 0 is clear.
-    pub(super) fn like_0(&self) -> u8 {
-        let nothing = self.colours[0];
-        let distance =
-            |colour: &[f32; 3]| -> f32 { (0..3).map(|c| (colour[c] - nothing[c]).abs()).sum() };
-        let others = (1..=u8::MAX).zip(&self.colours[1..]);
-        others
-            .min_by(|a, b| distance(a.1).total_cmp(&distance(b.1)))
-            .map_or(0, |(index, _)| index)
-    }
-
     /// The whole of `source` enlarged.
     pub(super) fn whole(&self, source: Source) -> Vec<u8> {
-        let mut out = vec![0; source.width * source.height * SCALE * SCALE];
-        let all = (0..source.width, 0..source.height);
-        self.part(source, all, &mut out);
-        out
-    }
-
-    /// The columns and rows of `source` enlarged into their place in `out`, the whole picture's.
-    pub(super) fn part(
-        &self,
-        source: Source,
-        (columns, rows): (std::ops::Range<usize>, std::ops::Range<usize>),
-        out: &mut [u8],
-    ) {
         let stride = source.width * SCALE;
-        for y in rows {
-            for x in columns.clone() {
+        let mut out = vec![0; stride * source.height * SCALE];
+        for y in 0..source.height {
+            for x in 0..source.width {
                 let near: [u8; 9] = std::array::from_fn(|k| {
                     source.at(
                         x as isize + (k % 3) as isize - 1,
@@ -100,6 +79,7 @@ impl Enlarger {
                 }
             }
         }
+        out
     }
 
     /// The pixel in the middle of `near` (three rows of three) enlarged.
@@ -148,58 +128,6 @@ impl Enlarger {
             }
         }
         best.1
-    }
-}
-
-/// A small picture that changes a little from frame to frame (the status bar), and itself
-/// enlarged: only what has changed is enlarged again.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct Kept {
-    width: usize,
-    clear: bool,
-    source: Vec<u8>,
-    enlarged: Vec<u8>,
-}
-
-/// The side of the squares a [`Kept`] picture is enlarged again by.
-const SQUARE: usize = 8;
-
-impl Kept {
-    pub(super) fn new(width: usize, height: usize, clear: bool) -> Kept {
-        Kept {
-            width,
-            clear,
-            source: vec![0; width * height],
-            enlarged: vec![0; width * height * SCALE * SCALE],
-        }
-    }
-
-    /// `pixels` enlarged.
-    pub(super) fn enlarged(&mut self, enlarger: &Enlarger, pixels: &[u8]) -> &[u8] {
-        let (width, height) = (self.width, self.source.len() / self.width);
-        let source = Source {
-            pixels,
-            width,
-            height,
-            clear: self.clear,
-        };
-        for top in (0..height).step_by(SQUARE) {
-            for left in (0..width).step_by(SQUARE) {
-                let bottom = (top + SQUARE).min(height);
-                let right = (left + SQUARE).min(width);
-                // A pixel's enlarging looks at those next to it.
-                let columns = left.saturating_sub(1)..(right + 1).min(width);
-                let changed = (top.saturating_sub(1)..(bottom + 1).min(height)).any(|y| {
-                    let row = y * width + columns.start..y * width + columns.end;
-                    pixels[row.clone()] != self.source[row]
-                });
-                if changed {
-                    enlarger.part(source, (left..right, top..bottom), &mut self.enlarged);
-                }
-            }
-        }
-        self.source.copy_from_slice(pixels);
-        &self.enlarged
     }
 }
 
@@ -287,20 +215,5 @@ mod tests {
         let row = &out[18 * 36..19 * 36];
         assert_eq!(row.iter().filter(|&&index| index == 200).count(), 4);
         assert!(row[16..20].iter().all(|&index| index == 200));
-    }
-
-    /// The status bar enlarged only where it changed is the status bar enlarged whole.
-    #[test]
-    fn a_kept_picture_is_the_whole_one_after_every_change() {
-        let mut pixels = vec![40; 16 * 24];
-        let mut kept = Kept::new(16, 24, false);
-        for at in [0, 7, 8, 135, 200, 383] {
-            pixels[at] = 200;
-            assert_eq!(
-                kept.enlarged(&enlarger(), &pixels),
-                whole(&pixels, 16, false),
-                "{at}"
-            );
-        }
     }
 }

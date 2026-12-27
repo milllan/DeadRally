@@ -11,18 +11,19 @@
 use std::rc::Rc;
 
 use super::super::cars::FRAMES;
-use super::super::intro::HUD;
 use super::super::marks::Stain;
+use super::letters::{Ink, SMALL};
 use super::moment::{At, Between, Moment, Paint, Piece};
 use super::picture::paint;
 use super::{Arm, CAR, HEIGHT, Hd, SCALE, Sheet, Still, TIMES, Waves, quarters};
 
 /// A tire's mark, two of the original's pixels each way, turned through `table`; `at` its top
-/// left in `to`, rows of `stride`, and what falls outside is left out.
-fn stain(to: &mut [u8], stride: usize, (x, y): (i32, i32), table: &[u8; 256]) {
+/// left in `to`, rows of `stride` painted from column `first` on, and what falls outside is left
+/// out.
+fn stain(to: &mut [u8], (first, stride): (usize, usize), (x, y): (i32, i32), table: &[u8; 256]) {
     const SIDE: i32 = 2 * TIMES;
     let from = |at: i32| usize::try_from(at).unwrap_or(0);
-    let columns = from(x).min(stride)..from(x + SIDE).min(stride);
+    let columns = from(x).clamp(first, stride)..from(x + SIDE).clamp(first, stride);
     let rows = to.chunks_mut(stride).skip(from(y));
     for row in rows.take(from(y + SIDE) - from(y)) {
         for pixel in &mut row[columns.clone()] {
@@ -46,7 +47,7 @@ impl Hd {
     fn put(
         (sheets, still): (&[Vec<Vec<u8>>], &Still),
         what: &Paint,
-        (to, stride): (&mut [u8], usize),
+        (to, across): (&mut [u8], (usize, usize)),
         corner: (i32, i32),
     ) {
         let from_corner = |(x, y): (i32, i32)| (x - corner.0, y - corner.1);
@@ -54,14 +55,14 @@ impl Hd {
             Paint::Mark {
                 at, stain: kind, ..
             } => {
-                stain(to, stride, from_corner(at), still.stain(kind));
+                stain(to, across, from_corner(at), still.stain(kind));
             }
             Paint::Picture { sheet, which, at } => {
                 let picture = (
                     sheets[sheet.index()][which].as_slice(),
                     sheet.size().0 * SCALE,
                 );
-                paint(to, stride, picture, from_corner(at), sheet.clear());
+                paint(to, across, picture, from_corner(at), sheet.clear());
             }
         }
     }
@@ -70,7 +71,7 @@ impl Hd {
     pub(super) fn keep_painted(&mut self) {
         let still = Rc::clone(&self.still);
         for what in self.painted.drain(..) {
-            let to = (self.ground.as_mut_slice(), self.ground_width);
+            let to = (self.ground.as_mut_slice(), (0, self.ground_width));
             Hd::put((&self.sheets, &still), &what, to, (0, 0));
         }
     }
@@ -129,7 +130,8 @@ impl Hd {
         let still = Rc::clone(&self.still);
         let corner = (self.camera.0 - self.left, self.camera.1);
         for what in self.painted.iter().filter(|what| what.when() <= fraction) {
-            let to = (self.picture.pixels.as_mut_slice(), self.width);
+            let across = (self.picture.left, self.width);
+            let to = (self.picture.pixels.as_mut_slice(), across);
             Hd::put((&self.sheets, &still), what, to, corner);
         }
         for piece in pieces {
@@ -166,16 +168,19 @@ impl Hd {
                 }
             }
             Piece::Scene(order, pictures) => self.scene(still, order, *pictures),
-            Piece::StatusBar(pixels) => {
-                let enlarged = self.status_bar.enlarged(&self.enlarger, pixels);
-                let at = (self.left - HUD as i32 * TIMES, 0);
-                let board = (enlarged, HUD * SCALE);
-                self.picture.paint(board, at, false);
+            Piece::Note(text, at) => {
+                let at = self.in_picture(*at);
+                let picture = &mut self.picture;
+                self.letters.write(picture, text, at, SMALL, Ink::WHITE);
             }
-            Piece::SmallBoard(pixels) => {
-                let enlarged = self.small_board.enlarged(&self.enlarger, pixels);
-                let board = (enlarged, HUD * SCALE);
-                self.picture.paint(board, (0, 0), true);
+            Piece::StatusBar(shown) => {
+                let moving = between.moving(&shown.instruments);
+                self.show_status_bar(shown, moving);
+            }
+            Piece::SmallBoard(shown) => {
+                let moving = between.moving(shown);
+                let board = self.small_board.draw(&mut self.letters, shown, moving);
+                self.picture.paint_picture(board, (0, 0));
             }
         }
     }
@@ -229,7 +234,8 @@ mod tests {
     use deadrally_gamedata::car_pictures::LAMP;
     use deadrally_gamedata::image::Palette;
 
-    use super::super::tests::{car, find, frame, smooth_or_not};
+    use super::super::super::intro::HUD;
+    use super::super::tests::{car, find, frame, places, smooth_or_not};
     use super::*;
 
     /// A race of a few ticks, everything in it moving or coming and going, on two pictures:
@@ -314,7 +320,10 @@ mod tests {
             hd.next.pieces[0] = Piece::Car(0, braking);
             for (fraction, lit) in [(0.4, !braking), (0.6, braking)] {
                 hd.draw_between(fraction);
-                assert_eq!(hd.layer().is_some(), lit && hd.moving, "{fraction}");
+                let lights = hd.picture.layer.lights();
+                let shine = |at: usize| at % hd.width >= HUD * SCALE && lights[at] > 0;
+                let shines = (0..lights.len()).any(shine);
+                assert_eq!(shines, lit && hd.moving, "{fraction}");
             }
             hd.show(None);
         }
@@ -344,7 +353,7 @@ mod tests {
             }
         }
         frame(&mut hd, car((210.0, 150.0), 0.0), |_| {});
-        let marked = |hd: &Hd| hd.shown().2.iter().filter(|&&pixel| pixel == 5).count() / 64;
+        let marked = |hd: &Hd| places(hd, 5).count() / 64;
         // Three from the tick before.
         for (fraction, marks) in [(0.0, 3), (0.3, 4), (0.6, 5), (0.99, 5), (1.0, 6)] {
             hd.draw_between(fraction);
