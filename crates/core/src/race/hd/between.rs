@@ -221,6 +221,8 @@ impl Hd {
 
 #[cfg(test)]
 mod tests {
+    use deadrally_gamedata::image::Palette;
+
     use super::super::tests::{car, find, frame, smooth_or_not};
     use super::*;
 
@@ -332,13 +334,15 @@ mod tests {
     fn nothing_moves_once_the_race_stands() {
         let mut hd = smooth_or_not(320, true);
         hd.ground.fill(1);
+        // A stone, which tells where the view is.
+        hd.ground[140 * SCALE * 1600 + 220 * SCALE] = 2;
         for x in [190.0, 200.0] {
             hd.show(None);
             frame(&mut hd, car((x, 150.0), 0.0), |_| {});
         }
         hd.stop();
         let stands = hd.shown().2.to_vec();
-        assert_eq!(find(&hd, 9), (768, 400));
+        assert_eq!((find(&hd, 9), find(&hd, 2)), ((768, 400), (848, 360)));
         for fraction in [0.0, 0.5] {
             hd.draw_between(fraction);
             assert!(hd.shown().2 == stands);
@@ -349,5 +353,9 @@ mod tests {
         hd.open_help();
         hd.draw_between(0.4);
         assert!(hd.shown().2 == stands);
+        hd.show_page(&[5; 320 * 200], &Palette::BLACK);
+        hd.draw_between(0.4);
+        let page = hd.shown().2;
+        assert!(page.iter().all(|&pixel| pixel == 5), "the page stays");
     }
 }
