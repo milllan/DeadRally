@@ -48,15 +48,16 @@ impl Picture {
                 let of_effect = first..first + columns.len();
                 let new = &effect.over[of_effect.clone()];
                 let to = y * self.width;
-                let over = self.layer.columns(y, columns.clone());
                 if run.whole {
-                    over.copy_from_slice(new);
+                    self.layer.replace((columns.start, y), new);
                     self.pixels[to + columns.start..to + columns.end]
                         .copy_from_slice(&effect.entries[of_effect]);
                 } else {
-                    for (over, new) in over.iter_mut().zip(new) {
-                        *over = edge(*over, *new);
-                    }
+                    self.layer.change(y, columns.clone(), |x, over| {
+                        for (over, new) in over.iter_mut().zip(&new[x - columns.start..]) {
+                            *over = edge(*over, *new);
+                        }
+                    });
                 }
             }
         }
