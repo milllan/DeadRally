@@ -866,6 +866,8 @@ impl Race {
         self.keys_and_draw(sound, keys, rand);
         if let Some(hd) = &mut self.buffer.hd {
             hd.draw_boards();
+            self.power_ups.enlarge_for_hd(hd);
+            self.pedestrians.enlarge_for_hd(hd);
         }
     }
 

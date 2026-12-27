@@ -8,7 +8,7 @@ use crate::campaign::Rand;
 
 use super::buffer::{Buffer, HEIGHT};
 use super::driving::Car;
-use super::hd::Sheet;
+use super::hd::{Hd, Sheet};
 use super::raster::ftol;
 
 /// A sprite's side; three steps for each of four directions for each kind of pedestrian.
@@ -154,6 +154,14 @@ impl Pedestrians {
             fallen += 1;
         }
         fallen
+    }
+
+    /// Their pictures and the splats' made for the HD race, while it loads.
+    pub(super) fn enlarge_for_hd(&self, hd: &mut Hd) {
+        hd.enlarge_all(Sheet::Pedestrians, &self.sprites);
+        for (kind, splats) in self.splats.iter().enumerate() {
+            hd.enlarge_all(Sheet::Splats(kind), splats);
+        }
     }
 
     /// A frame of them at timer tick `now`, the player's car at `car`, the view's top left at

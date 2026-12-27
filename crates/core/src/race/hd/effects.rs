@@ -12,7 +12,10 @@ use super::{Hd, SCALE, Sheet};
 use crate::layer::Pixel;
 
 /// An effect's edge, `by` of the pixel in `entry`, over what the layer has there already.
-fn edge([colour, light, hides]: Pixel, [entry, by, _]: Pixel) -> Pixel {
+fn edge([colour, light, hides]: Pixel, [entry, by, alone]: Pixel) -> Pixel {
+    if (light, hides) == (0, 0) {
+        return [entry, by, alone];
+    }
     let left = |of: u8| ((u32::from(of) * u32::from(255 - by) + 127) / 255) as u8;
     let light = left(light);
     // A pixel has one light: of two, the brighter one's colour.
@@ -27,6 +30,10 @@ impl Picture {
         let height = self.height() as i32;
         let inside = |x: i32| usize::try_from(x).unwrap_or(0).clamp(self.left, self.width);
         let from = x - OUT;
+        if inside(from) == inside(from + effect.width as i32) {
+            // As most of the people on the track are, on every frame.
+            return;
+        }
         for ((row, y), runs) in (0..).zip(y - OUT..height).zip(&effect.rows) {
             let Ok(y) = usize::try_from(y) else {
                 continue;
@@ -57,8 +64,8 @@ impl Picture {
 }
 
 impl Sheet {
-    /// Whether its pictures are effects.
-    pub(super) fn is_effect(self) -> bool {
+    /// Whether its pictures have soft edges: the effects, the power-ups and the people.
+    pub(super) fn is_soft(self) -> bool {
         matches!(
             self,
             Sheet::Smoke
@@ -67,13 +74,31 @@ impl Sheet {
                 | Sheet::Flashes(_)
                 | Sheet::Sparks
                 | Sheet::Flames(_)
+        ) || self.has_areas()
+    }
+
+    /// Whether its pictures have several colours side by side.
+    pub(super) fn has_areas(self) -> bool {
+        matches!(
+            self,
+            Sheet::PowerUps | Sheet::Pedestrians | Sheet::Splats(_)
         )
     }
 }
 
 impl Hd {
-    /// Picture `which` of an effect's `pictures`, enlarged the first time it shows.
-    pub(super) fn enlarge_effect(&mut self, sheet: Sheet, pictures: &[u8], which: usize) {
+    /// All the `pictures` of a sheet with soft edges enlarged, while the race loads: they take
+    /// long enough to be missed in a tick.
+    pub(in crate::race) fn enlarge_all(&mut self, sheet: Sheet, pictures: &[u8]) {
+        let (width, height) = sheet.size();
+        for which in 0..pictures.len() / (width * height) {
+            self.enlarge_soft(sheet, pictures, which);
+        }
+    }
+
+    /// Picture `which` of the `pictures` of a sheet with soft edges, enlarged the first time it
+    /// shows.
+    pub(super) fn enlarge_soft(&mut self, sheet: Sheet, pictures: &[u8], which: usize) {
         let effects = &mut self.effects[sheet.index()];
         if effects.len() <= which {
             effects.resize(which + 1, Effect::default());
@@ -82,6 +107,8 @@ impl Hd {
             let source = sheet.source(pictures, which);
             effects[which] = if sheet == Sheet::Smoke {
                 Effect::smoke(source, which)
+            } else if sheet.has_areas() {
+                Effect::of_areas(source)
             } else {
                 Effect::of(source)
             };
@@ -146,7 +173,7 @@ mod tests {
     #[test]
     fn an_effect_just_outside_shows_its_edge() {
         let mut hd = super::super::tests::hd(320);
-        hd.enlarge_effect(Sheet::Flames(0), &[60; 256], 0);
+        hd.enlarge_soft(Sheet::Flames(0), &[60; 256], 0);
         for (at, column) in [((1280, 100), 1279), ((-64, 100), 0)] {
             hd.picture.layer.clear();
             hd.sprite(Sheet::Flames(0), 0, at);

@@ -53,7 +53,7 @@ const SEEN: f32 = 2.0 / 255.0;
 /// A pixel of four entries, each with its share of it: the one there is most of, and over it the
 /// next with how much of the pixel that is. Of more than two the one there is least of goes to
 /// the one nearest to it, which in a ramp of shades is the most alike.
-fn mixed(entries: [u8; 4], mut shares: [f32; 4]) -> (u8, Pixel) {
+pub(super) fn mixed(entries: [u8; 4], mut shares: [f32; 4]) -> (u8, Pixel) {
     for at in 1..4 {
         if let Some(same) = (0..at).find(|&before| entries[before] == entries[at]) {
             shares[same] += shares[at];

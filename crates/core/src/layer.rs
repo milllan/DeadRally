@@ -97,7 +97,8 @@ impl Layer {
     }
 
     /// The same, but where `line` is `shadow` nothing is painted: at least `by` of what is under
-    /// it is hidden there. One shadow in another is no darker.
+    /// it is hidden there, and of a second shade or a soft edge as much as of the entry under it:
+    /// with one of the two as it was, smoke would have rings. One shadow in another is no darker.
     pub(crate) fn darken(&mut self, (y, left): (usize, usize), line: &[u8], shadow: u8, by: u8) {
         let is_shadow = |&pixel: &u8| pixel == shadow;
         let Some(first) = line.iter().position(is_shadow) else {
@@ -105,10 +106,18 @@ impl Layer {
             return;
         };
         let end = line.iter().rposition(is_shadow).unwrap_or(first) + 1;
+        // Beside the shadow a car only covers what is there, which is quick.
+        self.cover_by(y, left, &line[..first]);
+        self.cover_by(y, left + end, &line[end..]);
+        let dimmed = |of: u8| ((u32::from(of) * u32::from(255 - by) + 127) / 255) as u8;
         let row = y * self.width + left;
-        for (pixel, &new) in self.pixels[row..].iter_mut().zip(line) {
+        let pixels = &mut self.pixels[row + first..row + end];
+        for (pixel, &new) in pixels.iter_mut().zip(&line[first..end]) {
             let [colour, light, hides] = *pixel;
-            *pixel = if new == shadow {
+            *pixel = if new == shadow && light != 0 && light == hides {
+                // In a shadow already it hides more than its light.
+                [colour, dimmed(light), 255 - dimmed(255 - hides)]
+            } else if new == shadow {
                 [colour, light, hides.max(by)]
             } else if new == 0 {
                 *pixel
@@ -345,7 +354,7 @@ mod tests {
         layer.pixels[1..].copy_from_slice(&[[0, 0, 51], [7, 153, 0], [7, 255, 127], [9, 255, 255]]);
         layer.used[0][0] = 0..5;
         let mut rgba = [200, 100, 252, 255].repeat(5);
-        layer.lay_over(rgba.as_chunks_mut::<4>().0, &colours, true);
+        layer.lay_over(0, rgba.as_chunks_mut::<4>().0, &colours, true);
         assert_eq!(
             rgba.as_chunks::<4>().0,
             [
@@ -358,13 +367,13 @@ mod tests {
         );
         // The race fades to black, and its lights with it.
         let mut rgba = [0, 0, 0, 255].repeat(5);
-        layer.lay_over(rgba.as_chunks_mut::<4>().0, &[[0, 0, 0, 255]; 256], true);
+        layer.lay_over(0, rgba.as_chunks_mut::<4>().0, &[[0, 0, 0, 255]; 256], true);
         assert_eq!(rgba, [0, 0, 0, 255].repeat(5));
         let every: Vec<u8> = (0..=255).flat_map(|c| [c, c, c, 255]).collect();
         let mut layer = Layer::new(256, 1);
         layer.used[0][0] = 0..256;
         let mut rgba = every.clone();
-        layer.lay_over(rgba.as_chunks_mut::<4>().0, &colours, true);
+        layer.lay_over(0, rgba.as_chunks_mut::<4>().0, &colours, true);
         assert_eq!(rgba, every);
     }
 
@@ -392,6 +401,33 @@ mod tests {
         // The second car itself hides the first one's.
         layer.darken((0, 1), &[7, 7, 1, 0, 7, 1], 1, 100);
         assert_eq!(layer.hides()[..8], [0, 0, 0, 100, 100, 0, 100, 0]);
+    }
+
+    /// A pixel of two shades in a shadow is as much darker as one of one shade: were only one of
+    /// the two darker, the shades of a power-up under a car would show as rings.
+    #[test]
+    fn a_shadow_darkens_both_shades_of_a_picture() {
+        let mut layer = Layer::new(8, 1);
+        for (x, pixel) in [
+            (1, [9, 100, 100]),
+            (2, [9, 100, 100]),
+            (3, [0; 3]),
+            (4, [9, 60, 0]),
+        ] {
+            layer.put(x, 0, pixel);
+        }
+        // Twice, as two cars' shadows would.
+        for _ in 0..2 {
+            layer.darken((0, 1), &[1, 0, 1, 1], 1, 153);
+        }
+        // 0.4 of the 100, and of the 155 under it.
+        assert_eq!(layer.pixel(1, 0), [9, 40, 193]);
+        assert_eq!(layer.pixel(2, 0), [9, 100, 100], "beside the shadow");
+        // Of one shade, and a lamp's light, as ever.
+        assert_eq!(
+            (layer.pixel(3, 0), layer.pixel(4, 0)),
+            ([0, 0, 153], [9, 60, 153])
+        );
     }
 
     /// What is painted over a shadow hides it, and leaves it beside: a shadow left over a car or

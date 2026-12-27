@@ -74,7 +74,7 @@ impl Hd {
 
 #[cfg(test)]
 mod tests {
-    use deadrally_gamedata::car_pictures::LAMP;
+    use deadrally_gamedata::car_pictures::{LAMP, SHADOW};
 
     use super::super::tests::{car, frame, shown, smooth_or_not};
     use super::super::{CAR, FRAMES, Sheet};
@@ -89,6 +89,7 @@ mod tests {
         let mut stays = smooth_or_not(384, true);
         let mut anew = stays.clone();
         let mut palette = Palette::BLACK;
+        const STRIPES: [u8; 5] = [58, 59, 0, 8, 75];
         let half_lamp: Vec<u8> = (0..CAR * CAR)
             .map(|at| if at % CAR < 80 { LAMP } else { 20 })
             .collect();
@@ -111,7 +112,7 @@ mod tests {
                     (beside.x, beside.y) = (44.0, 100.0);
                     hd.next.cars.push(beside);
                     hd.next.pieces.push(Piece::Car(1, true, 3));
-                    // And so is a part of each effect.
+                    // And so is a part of each effect, power-up and person, of several colours.
                     for (row, sheet) in [
                         Sheet::Smoke,
                         Sheet::Fire,
@@ -119,14 +120,31 @@ mod tests {
                         Sheet::Sparks,
                         Sheet::Flashes(1),
                         Sheet::Flames(0),
+                        Sheet::PowerUps,
+                        Sheet::Pedestrians,
+                        Sheet::Splats(1),
                     ]
                     .into_iter()
                     .enumerate()
                     {
                         let side = sheet.size().0;
                         let at = (45 - side as i32 / 2, 60 + 14 * row as i32);
-                        hd.on_track(sheet, &vec![8; side * side], 0, at);
+                        let stripes: Vec<u8> = (0..side * side)
+                            .map(|at| {
+                                if sheet.has_areas() {
+                                    STRIPES[at % 5]
+                                } else {
+                                    8
+                                }
+                            })
+                            .collect();
+                        hd.on_track(sheet, &stripes, 0, at);
                     }
+                    // The last ones in a third car's shadow.
+                    hd.sheets[0].resize(3 * FRAMES, vec![SHADOW; CAR * CAR]);
+                    (beside.x, beside.y) = (44.0, 165.0);
+                    hd.next.cars.push(beside);
+                    hd.next.pieces.push(Piece::Car(2, false, 0));
                 });
                 let mut now = shown();
                 now.instruments.speed = 10 * usize::from(tick);

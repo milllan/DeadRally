@@ -1,5 +1,6 @@
 //! An original's picture as numbers that run on between its pixels, for the effects
-//! ([`super::effects`]): how much of the picture is there round a place, and the shade there.
+//! ([`super::effects`]) and what has several colours ([`super::areas`]): how much of the picture
+//! is there round a place, and the shade there.
 //!
 //! The original draws an effect in shades that lie next to each other in the palette, the same
 //! on every track: greys (5 to 14), a fire's reds to white (55 to 63), a mine's browns (80 to 85).
@@ -7,6 +8,7 @@
 
 use super::SCALE;
 use super::enlarge::Source;
+use super::lines::doubled;
 
 /// How many pixels of the original's an effect's picture reaches past the original's at each
 /// side: its outline's soft edge.
@@ -17,12 +19,13 @@ const NEAR: usize = 2 * REACH + 1;
 /// What is left free round the original's picture for all that.
 const ROUND: usize = MARGIN + REACH;
 
-/// How much the pixels round a place count, for each of the 4 places across a pixel.
-type Weights = [[f32; NEAR]; SCALE];
+/// How much the pixels round a place count, for each of the places across a pixel: 4, or 2 in a
+/// field twice as fine.
+type Weights<const PLACES: usize = SCALE> = [[f32; NEAR]; PLACES];
 
-fn weights(by_distance: fn(f32) -> f32) -> Weights {
+fn weights<const PLACES: usize>(by_distance: fn(f32) -> f32) -> Weights<PLACES> {
     std::array::from_fn(|place| {
-        let at = (place as f32 + 0.5) / SCALE as f32 - 0.5;
+        let at = (place as f32 + 0.5) / PLACES as f32 - 0.5;
         std::array::from_fn(|near| by_distance((near as f32 - REACH as f32 - at).abs()))
     })
 }
@@ -96,35 +99,89 @@ impl Field {
         self
     }
 
-    /// The same 4 times as wide and high, each place blended from those round it by `weights`,
-    /// with only `MARGIN` more at each side.
-    fn enlarged(&self, weights: &Weights) -> Vec<f32> {
-        let blend = |values: &[f32], at: usize, step: usize, place: usize| -> f32 {
-            let near = (0..NEAR).map(|near| values[at + near * step]);
-            near.zip(weights[place]).map(|(value, by)| value * by).sum()
-        };
-        let stride = (self.width - 2 * REACH) * SCALE;
-        let mut wide = Vec::with_capacity(self.values.len() * SCALE);
+    /// The same 4 times as wide and high (or `PLACES` times), each place blended from those round
+    /// it by `weights`, with only `MARGIN` more at each side.
+    fn enlarged<const PLACES: usize>(&self, weights: &Weights<PLACES>) -> Vec<f32> {
+        let stride = (self.width - 2 * REACH) * PLACES;
+        let mut wide = Vec::with_capacity(self.values.len() * PLACES);
         for line in self.values.chunks(self.width) {
-            wide.extend((0..stride).map(|x| blend(line, x / SCALE, 1, x % SCALE)));
+            for near in line.windows(NEAR) {
+                wide.extend(weights.iter().map(|weights| -> f32 {
+                    let near = near.iter().zip(weights);
+                    near.map(|(value, by)| value * by).sum()
+                }));
+            }
         }
-        let rows = (self.values.len() / self.width - 2 * REACH) * SCALE;
-        (0..rows * stride)
-            .map(|at| (at % stride, at / stride))
-            .map(|(x, y)| blend(&wide, y / SCALE * stride + x, stride, y % SCALE))
+        let mut places = Vec::with_capacity(wide.len() * PLACES);
+        for near in wide.windows(NEAR * stride).step_by(stride) {
+            for weights in weights {
+                // Row for row, which the compiler does many at once.
+                let first = places.len();
+                places.resize(first + stride, 0.0);
+                for (line, by) in near.chunks(stride).zip(weights) {
+                    for (to, value) in places[first..].iter_mut().zip(line) {
+                        *to += value * by;
+                    }
+                }
+            }
+        }
+        places
+    }
+
+    /// The same as [`Field::enlarged`], 4 times, along the picture's lines ([`doubled`]): sharper,
+    /// since what counts for a place is half as far away.
+    fn enlarged_along(&self, by_distance: fn(f32) -> f32) -> Vec<f32> {
+        // The finer field has as many `REACH`s round it but twice as many pixels, so its first
+        // places are before the picture's.
+        const BEFORE: usize = 3;
+        let fine = Field {
+            width: 2 * self.width - 1,
+            values: doubled(&self.values, self.width),
+        };
+        let places = fine.enlarged(&weights::<2>(by_distance));
+        let stride = (fine.width - 2 * REACH) * 2;
+        let rows = places.len() / stride;
+        let rows = places.chunks(stride).take(rows - BEFORE).skip(BEFORE);
+        rows.flat_map(|row| &row[BEFORE..stride - BEFORE])
+            .copied()
             .collect()
     }
+}
+
+/// Which of `source`'s pixels are `there`.
+fn field_of(source: Source, there: impl Fn(u8) -> bool) -> Field {
+    let there = |entry| entry != 0 && there(entry);
+    Field::of(source, |entry| f32::from(u8::from(there(entry))))
 }
 
 /// How much of `source` is there round each place of the picture 4 times as large, `MARGIN` more
 /// at each side, counting its pixels that are `there`.
 pub(super) fn cover(source: Source, there: impl Fn(u8) -> bool) -> Vec<f32> {
-    let there = |entry| entry != 0 && there(entry);
-    Field::of(source, |entry| f32::from(u8::from(there(entry)))).enlarged(&weights(round))
+    field_of(source, there).enlarged::<SCALE>(&weights(round))
+}
+
+/// The same along the picture's lines.
+pub(super) fn cover_along(source: Source, there: impl Fn(u8) -> bool) -> Vec<f32> {
+    field_of(source, there).enlarged_along(round)
 }
 
 /// The shade at each of the same places, from those of its pixels that are `shaded`.
 pub(super) fn shades(source: Source, shaded: impl Fn(u8) -> bool) -> Vec<f32> {
+    shades_by(source, shaded, |field| {
+        field.enlarged::<SCALE>(&weights(exact))
+    })
+}
+
+/// The same along the picture's lines.
+pub(super) fn shades_along(source: Source, shaded: impl Fn(u8) -> bool) -> Vec<f32> {
+    shades_by(source, shaded, |field| field.enlarged_along(exact))
+}
+
+fn shades_by(
+    source: Source,
+    shaded: impl Fn(u8) -> bool,
+    enlarged: impl Fn(&Field) -> Vec<f32>,
+) -> Vec<f32> {
     let shaded = |entry| entry != 0 && shaded(entry);
     let entries = source.pixels.iter().take(source.width * source.height);
     let entries = entries.copied().filter(|&entry| shaded(entry));
@@ -135,7 +192,7 @@ pub(super) fn shades(source: Source, shaded: impl Fn(u8) -> bool) -> Vec<f32> {
         source,
         |entry| if shaded(entry) { entry.into() } else { 0.0 },
     );
-    let mut shades = field.filled().enlarged(&weights(exact));
+    let mut shades = enlarged(&field.filled());
     for shade in &mut shades {
         // Next to a jump the cubic goes past the shades there are.
         *shade = shade.min(most.into()).max(least.into());
@@ -177,11 +234,12 @@ mod tests {
     /// lose the sparks round it, nor grow over what lies beside it.
     #[test]
     fn what_is_there_is_what_the_original_has() {
-        let there = cover(SOURCE, |_| true);
-        assert_eq!(there.len(), STRIDE * STRIDE);
-        for (at, &entry) in PICTURE.iter().enumerate() {
-            let there = mean(&there, (at % 8, at / 8));
-            assert_eq!(there > 0.4, entry != 0, "{at}: {there}");
+        for there in [cover(SOURCE, |_| true), cover_along(SOURCE, |_| true)] {
+            assert_eq!(there.len(), STRIDE * STRIDE);
+            for (at, &entry) in PICTURE.iter().enumerate() {
+                let there = mean(&there, (at % 8, at / 8));
+                assert_eq!(there > 0.4, entry != 0, "{at}: {there}");
+            }
         }
         // Counted for one shade alone, only that.
         let one = cover(SOURCE, |entry| entry == 59);
@@ -193,14 +251,15 @@ mod tests {
     /// does not have.
     #[test]
     fn the_shades_are_the_original_s() {
-        let shades = shades(SOURCE, |_| true);
-        for (at, &entry) in PICTURE.iter().enumerate().filter(|(_, entry)| **entry != 0) {
-            let shade = mean(&shades, (at % 8, at / 8));
-            assert!((shade - f32::from(entry)).abs() < 0.6, "{at}: {shade}");
+        for shades in [shades(SOURCE, |_| true), shades_along(SOURCE, |_| true)] {
+            for (at, &entry) in PICTURE.iter().enumerate().filter(|(_, entry)| **entry != 0) {
+                let shade = mean(&shades, (at % 8, at / 8));
+                assert!((shade - f32::from(entry)).abs() < 0.6, "{at}: {shade}");
+            }
+            assert!(shades.iter().all(|shade| (57.0..=62.0).contains(shade)));
+            // The dot is alone, so it is of one shade.
+            let left = (1 + MARGIN) * SCALE;
+            assert!((shades[left * STRIDE + left] - 62.0).abs() < 0.5);
         }
-        assert!(shades.iter().all(|shade| (57.0..=62.0).contains(shade)));
-        // The dot is alone, so it is of one shade.
-        let left = (1 + MARGIN) * SCALE;
-        assert!((shades[left * STRIDE + left] - 62.0).abs() < 0.5);
     }
 }

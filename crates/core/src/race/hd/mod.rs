@@ -14,6 +14,7 @@
 //! drawn at this size ([`scene`]).
 //! [`screens`] has what shows it another way: the intro, the race's ends, the pause, the help.
 
+mod areas;
 mod between;
 mod blank;
 mod boards;
@@ -26,6 +27,7 @@ mod field;
 mod figures;
 mod letter_shapes;
 mod letters;
+mod lines;
 mod moment;
 mod panels;
 mod parts;
@@ -394,8 +396,8 @@ impl Hd {
 
     /// Picture `which` of `pictures`, `sheet`'s in the original, for the race's next frame.
     pub(super) fn picture(&mut self, sheet: Sheet, pictures: &[u8], which: usize, at: At) {
-        if sheet.is_effect() {
-            self.enlarge_effect(sheet, pictures, which);
+        if sheet.is_soft() {
+            self.enlarge_soft(sheet, pictures, which);
         } else {
             self.enlarge(sheet, pictures, which);
         }
@@ -439,7 +441,7 @@ impl Hd {
 
     /// Picture `which` of `sheet`, enlarged already, its top left at (`x`, `y`) of the picture.
     fn sprite(&mut self, sheet: Sheet, which: usize, (x, y): (i32, i32)) {
-        if sheet.is_effect() {
+        if sheet.is_soft() {
             // Its soft edge reaches past the original's sides, and it is cut at the picture's.
             let effect = &self.effects[sheet.index()][which];
             self.picture.paint_effect(effect, (x, y));
@@ -691,40 +693,31 @@ mod tests {
         }
     }
 
-    /// A sprite over any side of the picture is cut there: a power-up at the left edge must not come
-    /// out at the right of the row above.
+    /// A picture over any side of the picture is cut there: the start's lights sliding out at the
+    /// right must not come in at the left of the row below.
     #[test]
     fn a_sprite_across_the_picture_s_sides_is_cut() {
         // The columns and rows of the picture it covers.
         for (at, columns, rows) in [
-            ((-20, 100), 0..44, 100..164),
-            ((1270, 100), 1270..1280, 100..164),
-            ((100, -30), 100..164, 0..34),
-            ((100, 795), 100..164, 795..800),
-            ((-64, 0), 0..0, 0..0),
+            ((-20, 100), 0..300, 100..340),
+            ((1270, 100), 1270..1280, 100..340),
+            ((100, -30), 100..420, 0..210),
+            ((100, 795), 100..420, 795..800),
+            ((-320, 0), 0..0, 0..0),
             ((1280, 0), 0..0, 0..0),
         ] {
             let mut hd = hd(320);
-            hd.enlarge(Sheet::PowerUps, &[7; 256], 0);
-            hd.sprite(Sheet::PowerUps, 0, at);
-            let mut painted = 0;
-            for (place, _) in hd
-                .picture
-                .pixels
-                .iter()
-                .enumerate()
-                .filter(|(_, pixel)| **pixel == 7)
-            {
+            hd.enlarge(Sheet::Lights, &[7; 80 * 60], 0);
+            hd.sprite(Sheet::Lights, 0, at);
+            let pixels = hd.picture.pixels.iter().enumerate();
+            let painted = pixels.filter(|(_, pixel)| **pixel == 7);
+            let mut count = 0;
+            for (place, _) in painted {
                 let (x, y) = (place % 1280, place / 1280);
                 assert!(columns.contains(&x) && rows.contains(&y), "({x}, {y})");
-                painted += 1;
+                count += 1;
             }
-            // Its own corners are rounded off, a pixel each.
-            let covered = columns.len() * rows.len();
-            assert!(
-                (covered.saturating_sub(4)..=covered).contains(&painted),
-                "{at:?}"
-            );
+            assert_eq!(count, columns.len() * rows.len(), "{at:?}");
         }
     }
 
