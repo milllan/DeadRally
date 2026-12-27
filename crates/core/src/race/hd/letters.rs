@@ -200,7 +200,8 @@ impl Ink {
 pub(super) const BLACK: f32 = 4.0;
 
 impl Letters {
-    /// Writes `text` into `picture`, its first cell's top left at `at` of its pixels.
+    /// Writes `text` into `picture`, its first cell's top left at `at` of its pixels; what falls
+    /// outside or on a status bar that stays is left out.
     pub(super) fn write(
         &mut self,
         picture: &mut Picture,
@@ -228,7 +229,10 @@ impl Letters {
                         let (Ok(x), Ok(y)) = (usize::try_from(x), usize::try_from(y)) else {
                             continue;
                         };
-                        if x >= picture.width || y >= picture.pixels.len() / picture.width {
+                        if x < picture.left
+                            || x >= picture.width
+                            || y >= picture.pixels.len() / picture.width
+                        {
                             continue;
                         }
                         if under {

@@ -94,9 +94,10 @@ mod tests {
             let mut rgba = [&mut stays, &mut anew].map(|hd| {
                 hd.show(None);
                 let left = if tick == 9 { 60 } else { 64 };
-                frame(hd, car((130.0 + f32::from(tick), 150.0), 270.0), |hd| {
+                frame(hd, car((200.0 + f32::from(tick), 150.0), 270.0), |hd| {
                     hd.next.view.left = left;
-                    hd.note(b"$500".to_vec(), (4 * 2, 4 * 150));
+                    // Its first letters are under the bar.
+                    hd.note(b"$500".to_vec(), (4 * 38, 4 * 150));
                 });
                 let mut now = shown();
                 now.instruments.speed = 10 * usize::from(tick);
