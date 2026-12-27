@@ -7,7 +7,8 @@
 //! Places on the track are in quarters of the original's pixels, this picture's own: the
 //! camera, the cars and all else are rounded to them once, before they are taken from each
 //! other, so nothing shakes against the track. The pictures are the original's enlarged
-//! ([`enlarge`]), and the buildings the original's geometry drawn at this size ([`scene`]).
+//! ([`enlarge`]), or the player's own for the cars, and the buildings the original's geometry
+//! drawn at this size ([`scene`]).
 //! [`screens`] has what shows it another way: the intro, the race's ends, the pause, the help.
 
 mod enlarge;
@@ -149,7 +150,7 @@ pub(crate) struct Hd {
     left: i32,
     /// The view's lead ahead of the player's car in the original's pixels, unrounded.
     lead: [f64; 2],
-    /// The enlarged pictures of the sheets; an empty one has not shown yet.
+    /// The enlarged pictures of the sheets, or the player's own; an empty one has not shown yet.
     sheets: Vec<Vec<Vec<u8>>>,
     /// The scene's pictures.
     stuck_on: Vec<Vec<u8>>,
@@ -210,6 +211,12 @@ impl Hd {
             behind: Vec::new(),
             pause_box: Vec::new(),
         }
+    }
+
+    /// Takes the player's own pictures of the cars, driver after driver, in the place of the
+    /// original's enlarged; an empty one leaves the original's.
+    pub(super) fn set_cars(&mut self, pictures: Vec<Vec<u8>>) {
+        self.sheets[Sheet::Cars.index()] = pictures;
     }
 
     /// Its columns and rows, and the picture shown.
@@ -540,6 +547,23 @@ mod tests {
                 "{at:?}"
             );
         }
+    }
+
+    /// A car the player has pictures of shows them as they are, and one without shows the
+    /// original's enlarged.
+    #[test]
+    fn the_player_s_own_pictures_show_in_the_place_of_the_enlarged_ones() {
+        let mut hd = hd(320);
+        let original = [7; 2 * 40 * 40];
+        let mut own = vec![0; 160 * 160];
+        own[80 * 160 + 80] = 9;
+        hd.set_cars(vec![Vec::new(), own]);
+        hd.sprite(Sheet::Cars, &original, 1, (300, 200));
+        let painted = |hd: &Hd, index| hd.picture.iter().filter(|&&pixel| pixel == index).count();
+        assert_eq!((painted(&hd, 7), painted(&hd, 9)), (0, 1));
+        assert_eq!(hd.picture[280 * 1280 + 380], 9);
+        hd.sprite(Sheet::Cars, &original, 0, (300, 200));
+        assert!(painted(&hd, 7) > 150 * 150);
     }
 
     /// Every file of pictures keeps its own enlarged ones: two sharing a place would show a mine

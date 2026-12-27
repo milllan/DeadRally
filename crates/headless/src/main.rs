@@ -25,6 +25,7 @@ use deadrally_core::{
 };
 use deadrally_gamedata::assets::Assets;
 use deadrally_gamedata::bpa::Archive;
+use deadrally_gamedata::car_pictures::CarPictures;
 use deadrally_gamedata::dr_cfg::DrCfg;
 use deadrally_gamedata::{DATA_ENV_VAR, Located, Outcome, config_path, locate};
 use deadrally_gamedata::{save_game, sound};
@@ -37,9 +38,9 @@ const USAGE: &str = "usage:
   deadrally-headless run --ticks N
   deadrally-headless check-data [--data PATH]
   deadrally-headless dump-assets [--data PATH] [--out DIR]
-  deadrally-headless render [--data PATH] --tick T [--key-at T[:KEY[+N]]]... [--smooth] [--cfg DR.CFG] [--deadrally] [--wide WIDTHxHEIGHT] [--hd] --out FILE.png
-  deadrally-headless trace [--data PATH] --tick T [--key-at T[:KEY[+N]]]... [--menus] [--cfg DR.CFG] [--wide WIDTHxHEIGHT] [--hd]
-  deadrally-headless bench [--data PATH] --ticks N [--key-at T[:KEY[+N]]]... [--save SLOT:FILE]... [--cfg DR.CFG] [--wide WIDTHxHEIGHT] [--hd]
+  deadrally-headless render [--data PATH] --tick T [--key-at T[:KEY[+N]]]... [--smooth] [--cfg DR.CFG] [--deadrally] [--wide WIDTHxHEIGHT] [--hd [--hd-pictures DIR]] --out FILE.png
+  deadrally-headless trace [--data PATH] --tick T [--key-at T[:KEY[+N]]]... [--menus] [--cfg DR.CFG] [--wide WIDTHxHEIGHT] [--hd [--hd-pictures DIR]]
+  deadrally-headless bench [--data PATH] --ticks N [--key-at T[:KEY[+N]]]... [--save SLOT:FILE]... [--cfg DR.CFG] [--wide WIDTHxHEIGHT] [--hd [--hd-pictures DIR]]
   deadrally-headless compare A.png B.png
   deadrally-headless find [--data PATH] [--key-at T[:KEY[+N]]]... [--sabotage-clock MS] [--no-ai] [--smooth] [--cfg DR.CFG] [--ticks N] SHOT.png...
   deadrally-headless render-audio [--data PATH] --startup [--key-at T[:KEY[+N]]]... [--save SLOT:FILE]... [--no-ai] [--cfg DR.CFG] [--seconds S] --out FILE.wav
@@ -238,10 +239,15 @@ fn main() -> ExitCode {
             .and_then(|located| {
                 started(&located, (seed, &saves, clock, still), cfg.as_deref(), true)
             })
-            .map(|mut game| {
-                look.set(&mut game);
+            .and_then(|mut game| {
+                let start = std::time::Instant::now();
+                look.set(&mut game)?;
+                if look.pictures.is_some() {
+                    let read = start.elapsed().as_secs_f64() * 1000.0;
+                    println!("car pictures: read in {read:.1} ms");
+                }
                 print!("{}", bench::run(&mut game, ticks, &keys));
-                ExitCode::SUCCESS
+                Ok(ExitCode::SUCCESS)
             }),
         Command::Find {
             data,
@@ -312,6 +318,7 @@ fn parse(args: &[OsString]) -> Result<Command, String> {
             "--out",
             "--cfg",
             "--wide",
+            "--hd-pictures",
         ],
         "compare" => &[],
         "trace" => &[
@@ -323,6 +330,7 @@ fn parse(args: &[OsString]) -> Result<Command, String> {
             "--sabotage-clock",
             "--cfg",
             "--wide",
+            "--hd-pictures",
         ],
         "bench" => &[
             "--data",
@@ -333,6 +341,7 @@ fn parse(args: &[OsString]) -> Result<Command, String> {
             "--sabotage-clock",
             "--cfg",
             "--wide",
+            "--hd-pictures",
         ],
         "find" => &[
             "--data",
@@ -404,6 +413,7 @@ fn parse(args: &[OsString]) -> Result<Command, String> {
                 "--out" => out = Some(PathBuf::from(value)),
                 "--cfg" => cfg = Some(PathBuf::from(value)),
                 "--wide" => look.wide = Some(screen_size(&value.to_string_lossy())?),
+                "--hd-pictures" => look.pictures = Some(PathBuf::from(value)),
                 "--ticks" => ticks = Some(number()?),
                 "--tick" => tick = Some(number()?),
                 "--key-at" => keys.push(press(&value.to_string_lossy())?),
@@ -444,6 +454,9 @@ fn parse(args: &[OsString]) -> Result<Command, String> {
         } else {
             return Err(format!("unexpected argument: {}", arg.to_string_lossy()));
         }
+    }
+    if look.pictures.is_some() && !look.hd {
+        return Err("--hd-pictures are for HD races: give --hd too".into());
     }
     if look != Look::default() && smooth {
         // The frontend's smoothing there is the GPU's, which this picture could not show.
@@ -684,25 +697,39 @@ const KEY_NAMES: [(&str, Key); 22] = [
     ("w", Key::W),
 ];
 
-/// How the races are shown: on a screen of the size `--wide` gives, and in HD (`--hd`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// How the races are shown: on a screen of the size `--wide` gives, and in HD (`--hd`), then
+/// maybe with the car pictures in a folder (`--hd-pictures`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct Look {
     wide: Option<(u32, u32)>,
     hd: bool,
+    pictures: Option<PathBuf>,
 }
 
 /// The screen an HD race that is not a widescreen one is shown on: 4:3.
 const HD_SCREEN: (u32, u32) = (1600, 1200);
 
 impl Look {
-    fn set(self, game: &mut Game) {
+    fn set(&self, game: &mut Game) -> Result<(), String> {
         game.set_wide_race(self.wide.map(|(width, height)| race_columns(width, height)));
         game.set_hd_race(self.hd);
+        if let Some(dir) = &self.pictures {
+            // The game does without the folder; one named here is meant to be there.
+            if !dir.is_dir() {
+                return Err(format!("--hd-pictures: no folder {}", dir.display()));
+            }
+            let (pictures, warnings) = CarPictures::load(dir);
+            for warning in warnings {
+                eprintln!("warning: {warning}");
+            }
+            game.set_car_pictures(pictures);
+        }
+        Ok(())
     }
 
     /// The screen to show the frames on as DeadRally's frontend does; none for the original's
     /// window.
-    fn screen(self) -> Option<(u32, u32)> {
+    fn screen(&self) -> Option<(u32, u32)> {
         self.wide.or(self.hd.then_some(HD_SCREEN))
     }
 }
@@ -838,7 +865,7 @@ fn render(
 ) -> Result<(), String> {
     let located = locate_data(data)?;
     let mut game = started(&located, start, cfg, !deadrally)?;
-    look.set(&mut game);
+    look.set(&mut game)?;
     play(&mut game, tick, keys, |_, _| {});
     match look.screen() {
         Some(screen) => window::on_screen(&game.frame(), screen).write_png(out),
@@ -859,7 +886,7 @@ fn trace(
 ) -> Result<(), String> {
     let located = locate_data(data)?;
     let mut game = started(&located, start, cfg, true)?;
-    look.set(&mut game);
+    look.set(&mut game)?;
     let mut last = None;
     play(&mut game, tick, keys, |done, game| {
         if menus {
@@ -1317,7 +1344,8 @@ mod tests {
             Ok(Command::Render {
                 look: Look {
                     wide: Some((1920, 1080)),
-                    hd: false
+                    hd: false,
+                    pictures: None
                 },
                 ..
             })
@@ -1339,6 +1367,14 @@ mod tests {
             panic!("{hd:?}");
         };
         assert_eq!((look.hd, look.screen()), (true, Some(HD_SCREEN)));
+        // Without --hd the pictures would silently not show.
+        let pictures = ["trace", "--tick", "5", "--hd-pictures", "cars", "--hd"];
+        let with_pictures = parse(&args(&pictures));
+        let Ok(Command::Trace { look, .. }) = with_pictures else {
+            panic!("{with_pictures:?}");
+        };
+        assert_eq!(look.pictures, Some(PathBuf::from("cars")));
+        assert!(parse(&args(&pictures[..5])).is_err());
         for bad in ["1920", "0x1080", "1920x", "99999x1080"] {
             assert!(screen_size(bad).is_err(), "{bad}");
         }
