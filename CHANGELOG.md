@@ -3,7 +3,9 @@
 ## Unreleased
 
 - Widescreen races, off by default: `-wide`, or `wide = true` in `config.toml`, shows as much of the track as the screen's shape has room for, up to 21:9. The race itself stays the same.
-- `deadrally-headless render` and `trace` take `--wide WIDTHxHEIGHT` for a widescreen race on a screen of that size.
+- HD races, off by default: `-hd`, or `hd = true` in `config.toml`, draws a race at 4 times the original's size, with or without `-wide`. The race itself stays the same.
+- `deadrally-headless render` and `trace` take `--wide WIDTHxHEIGHT` for a widescreen race on a screen of that size, and `--hd` for an HD one.
+- `deadrally-headless bench` measures how long a race's ticks take.
 - Race records: the best time of each whole race, by circuit, car and number of laps, on the Hall of Fame's records with Up and Down.
 - The Hall of Fame keeps every winner; Up and Down scroll past the tenth.
 - The last lap of a player who finishes after the winner counts for the best lap and the lap record.

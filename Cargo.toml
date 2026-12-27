@@ -21,6 +21,11 @@ overflow-checks = true
 [profile.dev.package."*"]
 opt-level = 2
 
+# The game too: unoptimised, an HD race takes 8 seconds to load and its ticks up to 0.1. Its
+# overflow checks and debug assertions stay on.
+[profile.dev.package.deadrally-core]
+opt-level = 2
+
 [profile.test]
 overflow-checks = true
 

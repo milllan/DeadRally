@@ -110,6 +110,8 @@ pub(crate) struct Intro {
     palette: Palette,
     factor: f32,
     step: f32,
+    /// The factor of the zoom's frame on the screen.
+    drawn: f64,
     phase: Phase,
     /// The sound's volume as the zoom last set it (0x404E5C), 0..=0xFFFF.
     volume: u32,
@@ -147,6 +149,7 @@ impl Intro {
             palette: Palette::BLACK,
             factor: 1.0,
             step: STEP_START,
+            drawn: 0.0,
             phase: Phase::Zoom,
             volume: 0,
         };
@@ -160,6 +163,11 @@ impl Intro {
 
     pub(crate) fn palette(&self) -> &Palette {
         &self.palette
+    }
+
+    /// The degrees from edge-on the view on the screen is tilted.
+    pub(crate) fn tilted(&self) -> f64 {
+        self.drawn
     }
 
     /// The sound's volume, rising with the zoom: the factor times 728, at most 0xFFFF.
@@ -194,6 +202,7 @@ impl Intro {
         }
         self.volume = ((factor as u32) * 728).min(0xFFFF);
         self.draw(factor);
+        self.drawn = factor;
         if self.factor == FACTOR_END {
             self.phase = Phase::Hold(19);
             return true;

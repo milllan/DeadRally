@@ -13,6 +13,8 @@ pub struct Game {
     scene: Scene,
     /// The columns of the widescreen races to come (see [`Game::set_wide_race`]).
     wide_race: Option<u32>,
+    /// Whether they are HD ones (see [`Game::set_hd_race`]).
+    hd_race: bool,
 }
 
 #[derive(Debug)]
@@ -45,6 +47,7 @@ impl Game {
         Game {
             scene: Scene::Startup(Box::new(Startup::new(assets, config, seed))),
             wide_race: None,
+            hd_race: false,
         }
     }
 
@@ -98,6 +101,17 @@ impl Game {
         }
     }
 
+    /// The races that start from now on are drawn at 4 times the original's size, as frames of
+    /// their own size and aspect, when `on`; off at the start. It goes with
+    /// [`Game::set_wide_race`] or alone, and only the picture changes. A race under way stays as
+    /// it is.
+    pub fn set_hd_race(&mut self, on: bool) {
+        self.hd_race = on;
+        if let Scene::Menu(menu) = &mut self.scene {
+            menu.hd_race = on;
+        }
+    }
+
     /// A game the player saved since the last call: its slot and the file to write, which
     /// the host keeps out of the game folder.
     pub fn take_saved_game(&mut self) -> Option<(usize, Vec<u8>)> {
@@ -113,6 +127,7 @@ impl Game {
         Game {
             scene: Scene::Test(Box::new(TestScene::new())),
             wide_race: None,
+            hd_race: false,
         }
     }
 
@@ -138,6 +153,7 @@ impl Game {
         {
             let mut menu = startup.into_menu();
             menu.wide_race = self.wide_race;
+            menu.hd_race = self.hd_race;
             self.scene = Scene::Menu(Box::new(menu));
         }
     }

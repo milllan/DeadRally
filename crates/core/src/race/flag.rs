@@ -4,6 +4,7 @@
 //! a tick, and it slides in from 80 pixels right of its place a pixel a tick.
 
 use super::buffer::Buffer;
+use super::hd::Sheet;
 
 /// The pictures' size and count. The flag stands at the view's top right (0x150 in the buffer:
 /// columns 240 to 319 of the original's 320).
@@ -39,7 +40,11 @@ impl Flag {
     pub(super) fn draw(&mut self, buffer: &mut Buffer, between: i32) {
         let slide = self.slide - between;
         self.slide = if slide <= 0 { 0 } else { slide };
-        let start = usize::try_from(self.at.wrapping_add(0x8000) >> 16).unwrap_or(0) * PICTURE;
+        let which = usize::try_from(self.at.wrapping_add(0x8000) >> 16).unwrap_or(0);
+        if let Some(hd) = &mut buffer.hd {
+            hd.corner(Sheet::Flag, &self.pictures, which, self.slide);
+        }
+        let start = which * PICTURE;
         let picture = self.pictures.get(start..start + PICTURE).unwrap_or(&[]);
         let layout = buffer.layout();
         let place = layout.at((layout.width - WIDTH) as i32, 0);

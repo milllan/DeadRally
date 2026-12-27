@@ -15,12 +15,18 @@ use super::raster;
 const HALF_HEIGHT: i32 = 100;
 const VIEW_HEIGHT: i32 = HEIGHT as i32;
 /// The kinds of triangles beyond plain colours: shaded by the corners' places (0x80), darkened
-/// to black through one of three tables the original leaves all 0 (0x81 to 0x83), and shaded
-/// by the corners' light (0x8A).
+/// to black through one of three tables the original leaves all 0 (0x81 to 0x83, the same as
+/// colour 0), and shaded by the corners' light (0x8A).
 const SHADED: u32 = 0;
 const BLACK: [u32; 3] = [1, 2, 3];
 const LIT: u32 = 10;
-const ZEROS: [u8; 256] = [0; 256];
+
+/// What a triangle is filled with: one colour, or shades between its corners' colours.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Fill {
+    Flat(u8),
+    Shaded([i32; 3]),
+}
 
 /// What the original works out once a race: each object's points' light, and the picture each
 /// triangle carries (none is -1), one slot before the first kept for the original's write
@@ -39,8 +45,34 @@ impl Setup {
         }
     }
 
-    fn picture(&self, object: usize, triangle: usize) -> i32 {
+    pub(super) fn picture(&self, object: usize, triangle: usize) -> i32 {
         self.pictures[1 + object * MAX_TRIANGLES + triangle]
+    }
+
+    /// What `triangle` of object `index` is filled with, by its kind: shades by its corners'
+    /// places (0x80) or light (0x8A), black (0x81 to 0x83), or its colour.
+    pub(super) fn fill(
+        &self,
+        object: &SceneObject,
+        (index, triangle): (usize, &SceneTriangle),
+    ) -> Fill {
+        match triangle.colour.wrapping_sub(0x80) as u32 {
+            // 0x4118DF: from the point's place, every shift arithmetic and taken mod 32.
+            SHADED => Fill::Shaded(triangle.corners.map(|corner| {
+                let [x, y, _] = object.points[corner];
+                let shift = 54i32
+                    .wrapping_mul((100i32.wrapping_sub(x)) >> 8)
+                    .wrapping_add(8)
+                    & 31;
+                ((y.wrapping_mul(75) >> shift).wrapping_abs() & 7) + 109
+            })),
+            kind if BLACK.contains(&kind) => Fill::Flat(0),
+            LIT => {
+                let light = |corner: usize| self.lights[index][corner] + 108;
+                Fill::Shaded(triangle.corners.map(light))
+            }
+            _ => Fill::Flat(triangle.colour as u8),
+        }
     }
 }
 
@@ -288,7 +320,13 @@ pub(crate) fn draw(
                 && (down(a.1) || down(b.1) || down(c.1))
             {
                 let at = [a, b, c].map(|(x, y)| (x + left, y));
-                draw_triangle(buffer, object, setup, (index, triangle), at);
+                match setup.fill(object, (index, triangle)) {
+                    Fill::Flat(colour) => raster::flat_triangle(buffer, at, colour),
+                    Fill::Shaded(colours) => raster::shaded_triangle(
+                        buffer,
+                        [0, 1, 2].map(|k| (at[k].0, at[k].1, colours[k])),
+                    ),
+                }
             }
             let picture = setup.picture(index, number);
             if pictures && picture != -1 {
@@ -305,38 +343,9 @@ pub(crate) fn draw(
             }
         }
     }
-}
-
-/// Triangle `triangle` of object `index` at `at` on the screen, by its kind: shaded by its
-/// corners' places (0x80) or light (0x8A), black (0x81 to 0x83), or in its colour.
-fn draw_triangle(
-    buffer: &mut Buffer,
-    object: &SceneObject,
-    setup: &Setup,
-    (index, triangle): (usize, &SceneTriangle),
-    at: [(i32, i32); 3],
-) {
-    let corners = triangle.corners;
-    let shaded = |colour: [i32; 3]| [0, 1, 2].map(|k| (at[k].0, at[k].1, colour[k]));
-    match triangle.colour.wrapping_sub(0x80) as u32 {
-        SHADED => {
-            // 0x4118DF: from the point's place, every shift arithmetic and taken mod 32.
-            let shade = |corner: usize| {
-                let [x, y, _] = object.points[corner];
-                let shift = 54i32
-                    .wrapping_mul((100i32.wrapping_sub(x)) >> 8)
-                    .wrapping_add(8)
-                    & 31;
-                ((y.wrapping_mul(75) >> shift).wrapping_abs() & 7) + 109
-            };
-            raster::shaded_triangle(buffer, shaded(corners.map(shade)));
-        }
-        kind if BLACK.contains(&kind) => raster::light_triangle(buffer, at, &ZEROS),
-        LIT => {
-            let light = |corner: usize| setup.lights[index][corner] + 108;
-            raster::shaded_triangle(buffer, shaded(corners.map(light)));
-        }
-        _ => raster::flat_triangle(buffer, at, triangle.colour as u8),
+    if let Some(hd) = &mut buffer.hd {
+        let order = slots.iter().rev().map(|&(_, index)| index);
+        hd.scene(scene, setup, order, width, pictures);
     }
 }
 

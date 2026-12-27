@@ -27,6 +27,7 @@ The 2009 version's command-line options work as they did, and DeadRally adds a f
 | `-smooth` | smooths the race and the animations when they are scaled up; F12 switches at any time |
 | `-nogl` | the original's software picture: 640x480, the race doubled, shown at a whole scale |
 | `-wide` | DeadRally's: races as wide as the screen, see [Widescreen races](#widescreen-races) |
+| `-hd` | DeadRally's: races drawn at 4 times the original's size, see [HD races](#hd-races) |
 | `--data <dir>` | the game's folder, for this start only |
 | `-novsync` | does not wait for the screen's refresh (for measuring) |
 
@@ -39,6 +40,7 @@ smooth = true
 nogl = false
 vsync = true
 wide = false
+hd = false
 ```
 
 ### Widescreen races
@@ -48,6 +50,15 @@ With `-wide` (or `wide = true` in `config.toml`) a race fills the screen: 384 of
 - The race itself stays the same: the same driving, opponents, damage and money, only more of it in view.
 - A race takes the shape the screen or the window has as it starts. A window resized during a race gets black bars until the next one.
 - The menus and the animations stay 4:3.
+- With `-nogl` it does nothing: that picture is the original's 640x480 window.
+
+### HD races
+
+With `-hd` (or `hd = true` in `config.toml`) a race is drawn at 4 times the original's size each way: sharp buildings, smoother cars and track, and smoother movement. It works with `-wide` or without it, and is off unless you switch it on. The pictures are made from your own copy of the game each time a race loads, which takes about a third of a second longer.
+
+- The race itself stays the same, as with `-wide`.
+- The picture is always filtered when it is scaled to the screen, so `-smooth` and F12 do not change it.
+- The menus and the animations stay as they are.
 - With `-nogl` it does nothing: that picture is the original's 640x480 window.
 
 ### Where DeadRally keeps its files

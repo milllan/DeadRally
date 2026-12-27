@@ -5,12 +5,13 @@
 //! resolution); `-smooth` starts with the 320x200 screens smoothed; `-nogl` shows the original's
 //! software picture (640x480, at a whole scale) instead of scaling the screens to the desktop;
 //! `-wide` shows the races as wide as the screen's or the window's shape allows when they start
-//! (not with `-nogl`, whose picture is always 640x480);
+//! (not with `-nogl`, whose picture is always 640x480); `-hd` draws the races at 4 times the
+//! original's size (not with `-nogl` either);
 //! `-novsync` turns vsync off, for measuring present cost; `-testscene` runs the M0 test scene,
 //! which needs no game data; `--data <dir>` names the game data directory (else
 //! `DEADRALLY_DATA`, else `data_path` in the config file, else the folder the player chooses
 //! in the system's dialog, which the config file then keeps). The config file can also keep
-//! `window`, `smooth`, `nogl`, `vsync` and `wide`. Alt+Enter toggles fullscreen, F12 toggles the
+//! `window`, `smooth`, `nogl`, `vsync`, `wide` and `hd`. Alt+Enter toggles fullscreen, F12 toggles the
 //! smoothing, closing the window quits. One stats line per second goes to stdout.
 
 // A player's Windows build opens no console window; a debug build keeps it for the stats.
@@ -53,6 +54,7 @@ struct Options {
     smooth: bool,
     nogl: bool,
     wide: bool,
+    hd: bool,
     vsync: bool,
     test_scene: bool,
     data: Option<PathBuf>,
@@ -64,6 +66,7 @@ fn parse_options(args: impl IntoIterator<Item = OsString>) -> Result<Options, St
         smooth: false,
         nogl: false,
         wide: false,
+        hd: false,
         vsync: true,
         test_scene: false,
         data: None,
@@ -75,6 +78,7 @@ fn parse_options(args: impl IntoIterator<Item = OsString>) -> Result<Options, St
             Some("-smooth") => options.smooth = true,
             Some("-nogl") => options.nogl = true,
             Some("-wide") => options.wide = true,
+            Some("-hd") => options.hd = true,
             Some("-novsync") => options.vsync = false,
             Some("-testscene") => options.test_scene = true,
             // macOS's Finder may add its process serial number on a first launch.
@@ -86,8 +90,8 @@ fn parse_options(args: impl IntoIterator<Item = OsString>) -> Result<Options, St
             }
             _ => {
                 return Err(format!(
-                    "unknown option {}; known: -window, -smooth, -nogl, -wide, -novsync, \
-                     -testscene, --data <dir>",
+                    "unknown option {}; known: -window, -smooth, -nogl, -wide, -hd, \
+                     -novsync, -testscene, --data <dir>",
                     arg.to_string_lossy()
                 ));
             }
@@ -105,6 +109,7 @@ impl Options {
             smooth: self.smooth || config.smooth.unwrap_or(false),
             nogl: self.nogl || config.nogl.unwrap_or(false),
             wide: self.wide || config.wide.unwrap_or(false),
+            hd: self.hd || config.hd.unwrap_or(false),
             vsync: self.vsync && config.vsync.unwrap_or(true),
             ..self
         }
@@ -114,6 +119,11 @@ impl Options {
     /// which has no room for them.
     fn wide_races(&self) -> bool {
         self.wide && !self.nogl
+    }
+
+    /// Whether races are HD: not in `-nogl`'s picture either.
+    fn hd_races(&self) -> bool {
+        self.hd && !self.nogl
     }
 }
 
@@ -212,7 +222,8 @@ fn tell(flag: MessageBoxFlag, title: &str, message: &str) {
 
 /// How a screen `width` pixels wide is filtered when scaled: the original filters its 640x480
 /// screens always (0x43B898) and its 320x200 ones when smoothing is on (0x43B6A2). Widescreen
-/// races, narrower than 640 too, are filtered as the 320x200 screens.
+/// races, narrower than 640 too, are filtered as the 320x200 screens, and HD ones, never
+/// narrower than 1280, as the 640x480 ones.
 fn scale_mode(width: u32, smooth: bool) -> ScaleMode {
     if smooth || width >= WINDOW_WIDTH {
         ScaleMode::Linear
@@ -325,6 +336,9 @@ fn run() -> Result<(), Box<dyn Error>> {
     if options.wide && !options.wide_races() {
         eprintln!("warning: -nogl shows the original's 640x480 picture, so -wide does nothing");
     }
+    if options.hd && !options.hd_races() {
+        eprintln!("warning: -nogl shows the original's 640x480 picture, so -hd does nothing");
+    }
     sdl3::hint::set("SDL_RENDER_VSYNC", if options.vsync { "1" } else { "0" });
 
     let sdl = sdl3::init()?;
@@ -345,6 +359,7 @@ fn run() -> Result<(), Box<dyn Error>> {
             }
         }
     };
+    game.set_hd_race(options.hd_races());
     let gamepads = sdl.gamepad()?;
     let audio = sdl.audio()?;
 
@@ -662,6 +677,29 @@ mod tests {
         assert!(parse(&["-wide"]).unwrap().wide_races());
         assert!(parse(&[]).unwrap().with_config(&config).wide_races());
         assert!(!parse(&["-nogl"]).unwrap().with_config(&config).wide_races());
+    }
+
+    #[test]
+    fn hd_races_are_off_unless_asked_for_and_not_in_the_software_picture() {
+        // As the widescreen ones, and each without the other.
+        let config = Config {
+            hd: Some(true),
+            ..Config::default()
+        };
+        assert!(!parse(&["-wide"]).unwrap().hd_races());
+        let hd = parse(&["-hd"]).unwrap();
+        assert!(hd.hd_races() && !hd.wide_races());
+        assert!(parse(&[]).unwrap().with_config(&config).hd_races());
+        assert!(!parse(&["-nogl"]).unwrap().with_config(&config).hd_races());
+    }
+
+    #[test]
+    fn hd_races_are_filtered_whatever_f12_says() {
+        // Their pixels are smaller than most screens' own scale: unfiltered, some rows would
+        // be twice as high as others and shimmer as the track moves.
+        for smooth in [false, true] {
+            assert_eq!(scale_mode(1280, smooth), ScaleMode::Linear);
+        }
     }
 
     #[test]
