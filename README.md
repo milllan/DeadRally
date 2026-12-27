@@ -12,8 +12,8 @@ This is a fork of [victortrnka/DeadRally](https://github.com/victortrnka/DeadRal
 
 ![The same race four times: the original look, widescreen, HD, and HD with new car pictures](https://github.com/user-attachments/assets/8c23eb9f-a7ba-41c8-ac62-9f4195ac5aa0)
 
-- **[Widescreen races](#widescreen-races)** (`-wide`): more of the track, no bars at the sides.
-- **[HD races](#hd-races)** (`-hd`): drawn at 4 times the size, with sharp buildings.
+- **[HD races](#hd-races)** (`-hd`): drawn at 4 times the size, with sharp buildings, over the whole screen.
+- **[Widescreen races](#widescreen-races)**: more of the track, no bars at the sides. HD races are widescreen by themselves; `-wide` gives it to races in the original look.
 - **Smooth motion** in HD races: even scrolling on any screen, with less work for the computer.
 - **[Your own car pictures](#your-own-car-pictures)**: HD cars from a folder on your computer.
 
@@ -41,13 +41,14 @@ The 2009 version's command-line options work as they did, and DeadRally adds a f
 | `-window` | starts in a window instead of fullscreen; Alt+Enter switches at any time |
 | `-smooth` | smooths the race and the animations when they are scaled up; F12 switches at any time |
 | `-nogl` | the original's software picture: 640x480, the race doubled, shown at a whole scale |
-| `-wide` | DeadRally's: races as wide as the screen, see [Widescreen races](#widescreen-races) |
-| `-hd` | DeadRally's: races drawn at 4 times the original's size, see [HD races](#hd-races) |
+| `-wide` | DeadRally's: races as wide as the screen, see [Widescreen races](#widescreen-races); HD races are so without it |
+| `-nowide` | DeadRally's: HD races in the original's 4:3 shape |
+| `-hd` | DeadRally's: races drawn at 4 times the original's size, as wide as the screen, see [HD races](#hd-races) |
 | `-nosmoothmotion` | DeadRally's: HD races show only the original's 71 steps a second, not the movement between them |
 | `--data <dir>` | the game's folder, for this start only |
 | `-novsync` | does not wait for the screen's refresh, but shows frames at its rate by the clock; try it if the game stutters |
 
-To keep options for every start, write them into DeadRally's `config.toml`. As in the original, the command line can only switch an option on (or, with `-novsync` and `-nosmoothmotion`, vsync and the smooth motion off), so one written there stays for every start until it is taken out of the file.
+To keep options for every start, write them into DeadRally's `config.toml`. As in the original, the command line can only switch an option on (or, with `-novsync` and `-nosmoothmotion`, vsync and the smooth motion off), so one written there stays for every start until it is taken out of the file. Only for widescreen are there two, `-wide` and `-nowide`, and they win over the file.
 
 ```toml
 data_path = "/home/me/games/DeathRally"
@@ -55,14 +56,14 @@ window = true
 smooth = true
 nogl = false
 vsync = true
-wide = false
-hd = false
+wide = true
+hd = true
 smooth_motion = true
 ```
 
 ### Widescreen races
 
-With `-wide` (or `wide = true` in `config.toml`) a race fills the screen: 384 of the original's pixels across on a 16:10 screen and 424 on 16:9, instead of 320, up to 21:9. The added columns show more of the track; nothing is stretched, and the status bar keeps its size and place. It is off unless you switch it on.
+With `-wide` (or `wide = true` in `config.toml`) a race fills the screen: 384 of the original's pixels across on a 16:10 screen and 424 on 16:9, instead of 320, up to 21:9. The added columns show more of the track; nothing is stretched, and the status bar keeps its size and place. Races in the original look are 4:3 unless you switch it on; [HD races](#hd-races) are widescreen unless you switch it off.
 
 - The race itself stays the same: the same driving, opponents, damage and money, only more of it in view.
 - A race takes the shape the screen or the window has as it starts. A window resized during a race gets black bars until the next one.
@@ -71,9 +72,9 @@ With `-wide` (or `wide = true` in `config.toml`) a race fills the screen: 384 of
 
 ### HD races
 
-With `-hd` (or `hd = true` in `config.toml`) a race is drawn at 4 times the original's size each way: sharp buildings, smoother cars and track, and smoother movement. It works with `-wide` or without it, and is off unless you switch it on. The pictures are made from your own copy of the game each time a race loads, which takes about a third of a second longer.
+With `-hd` (or `hd = true` in `config.toml`) a race is drawn at 4 times the original's size each way: sharp buildings, smoother cars and track, and smoother movement. It fills the screen as [widescreen races](#widescreen-races) do, unless you say `-nowide` (or `wide = false`). It is off unless you switch it on. The pictures are made from your own copy of the game each time a race loads, which takes about a third of a second longer.
 
-- The race itself stays the same, as with `-wide`.
+- The race itself stays the same, as in widescreen.
 - The race moves as often as your screen shows a frame, not only at the original's 71 steps a second, so the track scrolls evenly. `-nosmoothmotion` (or `smooth_motion = false`) turns that off.
 - The picture is always filtered when it is scaled to the screen, so `-smooth` and F12 do not change it.
 - The menus and the animations stay as they are.

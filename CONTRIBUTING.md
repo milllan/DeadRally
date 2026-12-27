@@ -51,7 +51,7 @@ cargo fmt --all
 cargo clippy --workspace --all-targets -- -D warnings
 ```
 
-In the game: `-window` starts windowed, `-smooth` and `-nogl` work as the original's, `-wide` widens the races and `-hd` draws them at 4 times the size, with the movement between ticks unless `-nosmoothmotion` is given (see the README), `-testscene` shows the M0 test scene instead (no game data needed), `--data <dir>` names the data directory; Alt+Enter toggles fullscreen, F12 toggles smoothing.
+In the game: `-window` starts windowed, `-smooth` and `-nogl` work as the original's, `-wide` widens the races and `-hd` draws them at 4 times the size and wide too unless `-nowide` is given, with the movement between ticks unless `-nosmoothmotion` is given (see the README), `-testscene` shows the M0 test scene instead (no game data needed), `--data <dir>` names the data directory; Alt+Enter toggles fullscreen, F12 toggles smoothing.
 
 ## Looking at the pictures
 

@@ -6,7 +6,7 @@
 //! software picture (640x480, at a whole scale) instead of scaling the screens to the desktop;
 //! `-wide` shows the races as wide as the screen's or the window's shape allows when they start
 //! (not with `-nogl`, whose picture is always 640x480); `-hd` draws the races at 4 times the
-//! original's size (not with `-nogl` either), with the player's own car pictures from the folder
+//! original's size (not with `-nogl` either) and widescreen unless `-nowide` is given, with the player's own car pictures from the folder
 //! `hd` beside the config file if there are any, and shows the movement between the race's
 //! ticks, which `-nosmoothmotion` turns off;
 //! `-novsync` does not wait for the screen, but presents at its rate by the clock; `-testscene` runs the M0 test scene,
@@ -59,7 +59,8 @@ struct Options {
     windowed: bool,
     smooth: bool,
     nogl: bool,
-    wide: bool,
+    /// None when the player did not say: then HD races are widescreen and others are not.
+    wide: Option<bool>,
     hd: bool,
     smooth_motion: bool,
     vsync: bool,
@@ -72,7 +73,7 @@ fn parse_options(args: impl IntoIterator<Item = OsString>) -> Result<Options, St
         windowed: false,
         smooth: false,
         nogl: false,
-        wide: false,
+        wide: None,
         hd: false,
         smooth_motion: true,
         vsync: true,
@@ -85,7 +86,8 @@ fn parse_options(args: impl IntoIterator<Item = OsString>) -> Result<Options, St
             Some("-window") => options.windowed = true,
             Some("-smooth") => options.smooth = true,
             Some("-nogl") => options.nogl = true,
-            Some("-wide") => options.wide = true,
+            Some("-wide") => options.wide = Some(true),
+            Some("-nowide") => options.wide = Some(false),
             Some("-hd") => options.hd = true,
             Some("-nosmoothmotion") => options.smooth_motion = false,
             Some("-novsync") => options.vsync = false,
@@ -99,8 +101,8 @@ fn parse_options(args: impl IntoIterator<Item = OsString>) -> Result<Options, St
             }
             _ => {
                 return Err(format!(
-                    "unknown option {}; known: -window, -smooth, -nogl, -wide, -hd, \
-                     -nosmoothmotion, -novsync, -testscene, --data <dir>",
+                    "unknown option {}; known: -window, -smooth, -nogl, -wide, -nowide, \
+                     -hd, -nosmoothmotion, -novsync, -testscene, --data <dir>",
                     arg.to_string_lossy()
                 ));
             }
@@ -112,12 +114,13 @@ fn parse_options(args: impl IntoIterator<Item = OsString>) -> Result<Options, St
 impl Options {
     /// The options with the config file's where the command line gave none: the command line's
     /// flags only turn an option on (or vsync and the smooth motion off), so either source can.
+    /// Only widescreen has a flag for both, and the command line's wins.
     fn with_config(self, config: &Config) -> Options {
         Options {
             windowed: self.windowed || config.window.unwrap_or(false),
             smooth: self.smooth || config.smooth.unwrap_or(false),
             nogl: self.nogl || config.nogl.unwrap_or(false),
-            wide: self.wide || config.wide.unwrap_or(false),
+            wide: self.wide.or(config.wide),
             hd: self.hd || config.hd.unwrap_or(false),
             smooth_motion: self.smooth_motion && config.smooth_motion.unwrap_or(true),
             vsync: self.vsync && config.vsync.unwrap_or(true),
@@ -126,9 +129,9 @@ impl Options {
     }
 
     /// Whether races are widescreen: not in `-nogl`'s picture, the original's 640x480 window,
-    /// which has no room for them.
+    /// which has no room for them. HD ones are unless the player turned that off.
     fn wide_races(&self) -> bool {
-        self.wide && !self.nogl
+        self.wide.unwrap_or(self.hd) && !self.nogl
     }
 
     /// Whether races are HD: not in `-nogl`'s picture either.
@@ -374,7 +377,7 @@ fn run() -> Result<(), Box<dyn Error>> {
         );
     }
     let options = options.with_config(&config);
-    if options.wide && !options.wide_races() {
+    if options.wide == Some(true) && !options.wide_races() {
         eprintln!("warning: -nogl shows the original's 640x480 picture, so -wide does nothing");
     }
     if options.hd && !options.hd_races() {
@@ -770,16 +773,37 @@ mod tests {
 
     #[test]
     fn hd_races_are_off_unless_asked_for_and_not_in_the_software_picture() {
-        // As the widescreen ones, and each without the other.
+        // As the widescreen ones, which do not bring HD along.
         let config = Config {
             hd: Some(true),
             ..Config::default()
         };
         assert!(!parse(&["-wide"]).unwrap().hd_races());
         let hd = parse(&["-hd"]).unwrap();
-        assert!(hd.hd_races() && !hd.wide_races());
+        assert!(hd.hd_races());
         assert!(parse(&[]).unwrap().with_config(&config).hd_races());
         assert!(!parse(&["-nogl"]).unwrap().with_config(&config).hd_races());
+    }
+
+    #[test]
+    fn hd_races_are_widescreen_unless_the_player_says_no() {
+        // One switch gives the whole modern picture; a player who wants HD at the original's 4:3
+        // says so for one start or, in the file, for all, and -wide still wins over the file.
+        let narrow = Config {
+            wide: Some(false),
+            ..Config::default()
+        };
+        assert!(parse(&["-hd"]).unwrap().wide_races());
+        assert!(!parse(&["-hd", "-nowide"]).unwrap().wide_races());
+        assert!(!parse(&["-hd", "-nogl"]).unwrap().wide_races());
+        let kept = |list: &[&str]| parse(list).unwrap().with_config(&narrow).wide_races();
+        assert!(!kept(&["-hd"]));
+        assert!(kept(&["-hd", "-wide"]));
+        let wide = Config {
+            wide: Some(true),
+            ..Config::default()
+        };
+        assert!(!parse(&["-nowide"]).unwrap().with_config(&wide).wide_races());
     }
 
     #[test]
