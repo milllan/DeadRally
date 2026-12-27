@@ -6,7 +6,8 @@
 //! software picture (640x480, at a whole scale) instead of scaling the screens to the desktop;
 //! `-wide` shows the races as wide as the screen's or the window's shape allows when they start
 //! (not with `-nogl`, whose picture is always 640x480); `-hd` draws the races at 4 times the
-//! original's size (not with `-nogl` either);
+//! original's size (not with `-nogl` either), with the player's own car pictures from the folder
+//! `hd` beside the config file if there are any;
 //! `-novsync` turns vsync off, for measuring present cost; `-testscene` runs the M0 test scene,
 //! which needs no game data; `--data <dir>` names the game data directory (else
 //! `DEADRALLY_DATA`, else `data_path` in the config file, else the folder the player chooses
@@ -30,6 +31,7 @@ use deadrally_core::{
     AUDIO_CHANNELS, AUDIO_SAMPLE_RATE, Game, InputEvent, PadAxis, WINDOW_HEIGHT, WINDOW_WIDTH,
 };
 use deadrally_gamedata::assets::Assets;
+use deadrally_gamedata::car_pictures::CarPictures;
 use deadrally_gamedata::{
     Config, DATA_ENV_VAR, DataSource, LocateError, Outcome, config_path, load_config, locate,
     save_data_path,
@@ -124,6 +126,15 @@ impl Options {
     /// Whether races are HD: not in `-nogl`'s picture either.
     fn hd_races(&self) -> bool {
         self.hd && !self.nogl
+    }
+
+    /// The folder of the player's own car pictures, `hd` beside the config file; none when no
+    /// race would show them, so that it is not read for nothing.
+    fn car_pictures_dir(&self, config: Option<&Path>) -> Option<PathBuf> {
+        let shown = self.hd_races() && !self.test_scene;
+        config
+            .filter(|_| shown)
+            .map(|config| config.with_file_name("hd"))
     }
 }
 
@@ -360,6 +371,13 @@ fn run() -> Result<(), Box<dyn Error>> {
         }
     };
     game.set_hd_race(options.hd_races());
+    if let Some(dir) = options.car_pictures_dir(config_path().as_deref()) {
+        let (pictures, warnings) = CarPictures::load(&dir);
+        if !warnings.is_empty() {
+            tell(MessageBoxFlag::WARNING, "Warning", &warnings.join("\n\n"));
+        }
+        game.set_car_pictures(pictures);
+    }
     let gamepads = sdl.gamepad()?;
     let audio = sdl.audio()?;
 
@@ -691,6 +709,21 @@ mod tests {
         assert!(hd.hd_races() && !hd.wide_races());
         assert!(parse(&[]).unwrap().with_config(&config).hd_races());
         assert!(!parse(&["-nogl"]).unwrap().with_config(&config).hd_races());
+    }
+
+    #[test]
+    fn the_folder_of_car_pictures_is_read_only_for_hd_races() {
+        // A player who plays without HD must not wait for 13 files, or be warned about one,
+        // that no race will show.
+        let config = Path::new("deadrally").join("config.toml");
+        let dir = |list: &[&str]| parse(list).unwrap().car_pictures_dir(Some(&config));
+        let beside = Some(Path::new("deadrally").join("hd"));
+        assert_eq!(dir(&["-hd"]), beside);
+        assert_eq!(dir(&["-hd", "-wide"]), beside);
+        for list in [&["-wide"][..], &["-hd", "-nogl"], &["-hd", "-testscene"]] {
+            assert_eq!(dir(list), None, "{list:?}");
+        }
+        assert_eq!(parse(&["-hd"]).unwrap().car_pictures_dir(None), None);
     }
 
     #[test]

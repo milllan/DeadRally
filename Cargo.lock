@@ -103,6 +103,7 @@ name = "deadrally-gamedata"
 version = "1.0.0"
 dependencies = [
  "directories",
+ "png",
  "sha2",
  "tempfile",
  "toml",

@@ -24,6 +24,7 @@ mod slots;
 mod sponsors;
 
 use deadrally_gamedata::assets::Assets;
+use deadrally_gamedata::car_pictures::CarPictures;
 use deadrally_gamedata::dr_cfg::DrCfg;
 
 use self::draw::{
@@ -440,6 +441,8 @@ pub(crate) struct Menu {
     pub(crate) wide_race: Option<u32>,
     /// Whether they are HD ones (see [`crate::Game::set_hd_race`]).
     pub(crate) hd_race: bool,
+    /// The player's own car pictures for those (see [`crate::Game::set_car_pictures`]).
+    pub(crate) car_pictures: CarPictures,
 }
 
 /// How a game starts: the seed of its random numbers, the saved games' files, the
@@ -525,6 +528,7 @@ impl Menu {
             race: None,
             wide_race: None,
             hd_race: false,
+            car_pictures: CarPictures::default(),
         }
     }
 

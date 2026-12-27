@@ -31,6 +31,7 @@ mod scene;
 mod semaphore;
 mod waver;
 
+use deadrally_gamedata::car_pictures::CarPictures;
 use deadrally_gamedata::image::Palette;
 use deadrally_gamedata::race::{RaceArchives, RaceError, Track};
 use deadrally_gamedata::s3m::Module;
@@ -581,9 +582,11 @@ const PAUSE_PITCH: u32 = 0x2_8000;
 
 impl Race {
     /// The race on track `TRn` (n = `track`) over `laps` laps, the drivers in their places,
-    /// the player in place `player`; `pause_lines` the pause box's.
+    /// the player in place `player`; `pause_lines` the pause box's; `car_pictures` the player's
+    /// own, which only an HD race shows.
     pub(crate) fn new(
         archives: &RaceArchives,
+        car_pictures: &CarPictures,
         setup: Setup,
         drivers: Vec<Driver>,
         rand: &mut Rand,
@@ -686,6 +689,9 @@ impl Race {
         let hud = hud::HudImages::load(&archives.ib_files, player, drivers[player].car, weapons)?;
         let looks: Vec<(usize, bool)> = drivers.iter().map(|d| (d.car, d.spikes)).collect();
         let sprites = cars::sprites(&archives.engine, &looks, reversed)?;
+        if let Some(hd) = &mut buffer.hd {
+            hd.set_cars(cars::own_pictures(car_pictures, &looks, reversed));
+        }
         let mut shade = [0; 256];
         let table = archives.engine.read("VARJO.TAB")?;
         shade[..table.len().min(256)].copy_from_slice(&table[..table.len().min(256)]);

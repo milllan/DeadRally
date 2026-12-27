@@ -9,6 +9,7 @@ use std::fmt::Write as _;
 use common::{check_manifest, hash, hex, located};
 use deadrally_core::{Game, InputEvent, Key};
 use deadrally_gamedata::assets::Assets;
+use deadrally_gamedata::car_pictures::{self, CarPictures};
 use deadrally_gamedata::dr_cfg::{self, DrCfg};
 use sha2::{Digest, Sha256};
 
@@ -6257,10 +6258,37 @@ struct Played {
     configs: Vec<Vec<u8>>,
     /// The widths its frames had in the races.
     race_widths: std::collections::BTreeSet<u32>,
+    /// The race's picture once it is under way.
+    picture: Vec<u8>,
 }
 
-/// How the races are drawn: how many columns wide, if not the original's, and whether in HD.
-type Look = (Option<u32>, bool);
+/// The race's tick whose picture [`Played`] keeps: past the intro, the cars in view.
+const KEPT_PICTURE: usize = 400;
+
+/// How the races are drawn: how many columns wide, if not the original's; whether in HD, and
+/// then whether with [`own_car_pictures`].
+type Look = (Option<u32>, Hd);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Hd {
+    Off,
+    Enlarged,
+    OwnCars,
+}
+
+/// Pictures as unlike the original's cars as can be, for every sheet: no pixel of them clear,
+/// every index in them. Read for the original's, they would have the cars meet, and be hit,
+/// far apart.
+fn own_car_pictures() -> CarPictures {
+    let sheet: Vec<u8> = (0..car_pictures::WIDTH * car_pictures::HEIGHT)
+        .map(|at| (at % 255 + 1) as u8)
+        .collect();
+    let mut pictures = CarPictures::default();
+    for name in car_pictures::SHEETS {
+        pictures.insert(name, &sheet);
+    }
+    pictures
+}
 
 /// Plays the saved game `save` with these keys, the opponents driving, the races drawn as
 /// `wide` and `hd` say.
@@ -6272,7 +6300,10 @@ fn played(save: &[u8], keys: &[(u64, Key)], held: &[Held], ticks: u64, (wide, hd
     slots[0] = Some(save.to_vec());
     game.set_saved_games(slots);
     game.set_wide_race(wide);
-    game.set_hd_race(hd);
+    game.set_hd_race(hd != Hd::Off);
+    if hd == Hd::OwnCars {
+        game.set_car_pictures(own_car_pictures());
+    }
     let mut played = Played::default();
     for done in 0..ticks {
         for &(_, key) in keys.iter().filter(|(at, _)| *at == done) {
@@ -6296,6 +6327,9 @@ fn played(save: &[u8], keys: &[(u64, Key)], held: &[Held], ticks: u64, (wide, hd
         if let Some(state) = game.race_trace() {
             played.states.push((done, state));
             played.race_widths.insert(frame.width);
+            if played.states.len() == KEPT_PICTURE {
+                played.picture = frame.pixels.to_vec();
+            }
         } else if !played.states.is_empty() {
             let mut hasher = Sha256::new();
             hasher.update(frame.pixels);
@@ -6315,14 +6349,15 @@ fn check_looks_change_nothing(
     ticks: u64,
     looks: &[Look],
 ) {
-    let original = played(save, keys, held, ticks, (None, false));
+    let original = played(save, keys, held, ticks, (None, Hd::Off));
     assert!(original.states.len() > 1_000, "the run has a race");
     // The race's first frame is still the preview's window.
     assert_eq!(Vec::from_iter(&original.race_widths), [&640]);
+    let mut pictures = Vec::new();
     for &(wide, hd) in looks {
-        let look = format!("{wide:?} columns, HD {hd}");
+        let look = format!("{wide:?} columns, HD {hd:?}");
         let run = played(save, keys, held, ticks, (wide, hd));
-        let width = wide.unwrap_or(320) * if hd { 4 } else { 1 };
+        let width = wide.unwrap_or(320) * if hd == Hd::Off { 1 } else { 4 };
         let widths = std::collections::BTreeSet::from([640, width]);
         assert_eq!(run.race_widths, widths, "{look}");
         assert_eq!(run.states.len(), original.states.len(), "{look}");
@@ -6334,13 +6369,20 @@ fn check_looks_change_nothing(
         assert_eq!(run.menus, original.menus, "{look}");
         assert!(run.saved == original.saved, "saved games at {look}");
         assert!(run.configs == original.configs, "dr.cfg at {look}");
+        // Each look must have been seen, the player's own cars too.
+        assert!(!pictures.contains(&run.picture), "the picture at {look}");
+        pictures.push(run.picture);
     }
 }
 
 /// A 16:9 screen's races and the widest.
-const WIDE: [Look; 2] = [(Some(424), false), (Some(560), false)];
-/// HD races, 4:3 and as wide as a 16:9 screen.
-const HD: [Look; 2] = [(None, true), (Some(424), true)];
+const WIDE: [Look; 2] = [(Some(424), Hd::Off), (Some(560), Hd::Off)];
+/// HD races, 4:3 and as wide as a 16:9 screen, and that with the player's own car pictures.
+const HD: [Look; 3] = [
+    (None, Hd::Enlarged),
+    (Some(424), Hd::Enlarged),
+    (Some(424), Hd::OwnCars),
+];
 
 /// The race keys' run, then the rocket, a mine, the pause left with N, the status bar back,
 /// the help, and the race abandoned.
@@ -6398,7 +6440,8 @@ fn a_wide_race_in_the_arena_is_the_same_race() {
 fn an_hd_race_against_armed_opponents_is_the_same_race() {
     // The HD picture is painted while the original's drawing moves the fires, the puffs, the
     // blasts and the sparks on, and gets the skid marks and craters while the race runs: a
-    // player who switches it on must still get the same race, results and next races.
+    // player who switches it on must still get the same race, results and next races. So must
+    // one with car pictures of their own: the cars meet, and are hit, as the original's are.
     let assets = Assets::load(&located().validation).unwrap_or_else(|error| panic!("{error}"));
     let save = armed_save(&assets.menu.texts, 99, [1, 0, 0]);
     check_looks_change_nothing(&save, &RESULTS_KEYS, &RESULTS_HELD, 7_160, &HD);

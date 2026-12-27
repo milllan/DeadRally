@@ -18,11 +18,12 @@ A race looks sharp on a modern screen and moves smoothly, and is the same race: 
 6. **When they are enlarged.** The track's and the scene's pictures when the race loads; the cars, flag, lights and other small pictures when each first shows; the status bar where it has changed since the last frame.
 7. **What is painted into the track.** Skid marks, mines and craters go into the HD track where they go into the original's, the marks from the wheels' unrounded places. The power-ups are drawn over it each frame instead, so nothing has to be put back under them.
 8. **The other screens.** The intro's tilt, both ways the race ends, the effect power-up's waves and the pause's box use the HD picture; the original's code only says how far each has got. The help's pages are the original's enlarged.
+9. **The player's own car pictures**. PNG files in a folder `hd` beside `config.toml` fill the places of the enlarged cars. `deadrally_gamedata::car_pictures` reads them once, at the start, and hands the core palette indices. The race moves the driver's colour and turns the sheet round for a reversed circuit with the same code as for the original's pictures, as it loads. Only an HD race's picture has them: the original's 40x40 pictures are still what the cars touch and are hit by. Only 8-bit indexed files are taken, since colours cannot be turned back into indices.
 
 ## 3. Not in it
 
 - **Movement between ticks.** A frame shows the last tick, as the original does.
-- **Replacement pictures** (redrawn or AI-upscaled ones in a folder of the player's).
+- **Replacement pictures** for anything but the cars.
 - **`-nogl`**, whose picture is always the original's 640x480.
 
 ## 4. Costs
@@ -38,9 +39,11 @@ On a Core i7-1260P with Iris Xe graphics, the laptop in use (load about 4), 1988
 
 A tick is 14 ms. The load happens once, while the race's preview stands on the screen.
 
+All 13 sheets of the player's own take 55 to 120 ms to read when the game starts, by how well they compress, and 2560 x 960 x 13 bytes (31 MB) of memory. A race has its own copy of its four cars' (up to 10 MB), so the peak grows by 37 MB. The ticks and the race's load take as long as without them.
+
 ## 5. Tests
 
-- **The same race:** three runs with the game's data (a wreck with its results and the shop, every race key, the whole Arena race), each in HD at 4:3 and 16:9 against the original's picture.
+- **The same race:** three runs with the game's data (a wreck with its results and the shop, every race key, the whole Arena race), each in HD at 4:3 and 16:9, and at 16:9 also with car pictures unlike the original's, against the original's picture.
 - **No shaking:** the car stands still while the track moves one way, and a wall's foot stays on its pixel of the track wherever the view is.
 - **Only the original's indices,** thin lines kept, staircases turned into slopes.
 - **Triangles that share an edge** turn each pixel once, so shadows and headlights have no lines in them.

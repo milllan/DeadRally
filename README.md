@@ -61,9 +61,20 @@ With `-hd` (or `hd = true` in `config.toml`) a race is drawn at 4 times the orig
 - The menus and the animations stay as they are.
 - With `-nogl` it does nothing: that picture is the original's 640x480 window.
 
+#### Your own car pictures
+
+With `-hd`, DeadRally looks for car pictures in a folder `hd` beside `config.toml` and shows them in place of the original's enlarged ones. It comes with none. A car without a file keeps the original's pictures.
+
+- **Names:** `KUPLA.png`, `PICKUP.png`, `SEDAN.png`, `CAMARO.png`, `PORCHE.png` and `LOTUS.png`, each also with `-S` for the car with spikes (`KUPLA-S.png`), and `SPECIAL.png` for the Adversary's car. Capitals count on Linux.
+- **Format:** PNG, 8-bit indexed, 2560x960 pixels: 96 pictures of 160x160 in rows of 16. The first has the car's nose up, and each next one is turned 3.75 degrees further to the left.
+- **Pixels:** the numbers of the game's palette. 0 is clear, and 15 (dark) to 24 (light) are the car's colour, which becomes each driver's own. The colours stored in the PNG are only for looking at it: the game does not use them.
+- A file that cannot be used gets a warning when the game starts, and that car keeps the original's pictures.
+- Only the picture changes. The cars still touch as the original's do.
+- The files are read once, when the game starts: all 13 take about a tenth of a second and 31 MB of memory.
+
 ### Where DeadRally keeps its files
 
-DeadRally keeps `config.toml` in its own folder. Next to it are `dr.cfg`, with the volumes, the keys and the Hall of Fame, and the saved games `DR.SG0` to `DR.SG7`.
+DeadRally keeps `config.toml` in its own folder. Next to it are `dr.cfg`, with the volumes, the keys and the Hall of Fame, the saved games `DR.SG0` to `DR.SG7`, and the folder `hd` if you make one for [your own car pictures](#your-own-car-pictures).
 
 | System | Folder |
 |---|---|
