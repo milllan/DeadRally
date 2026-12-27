@@ -3,7 +3,7 @@
 //! (`sub_43D530`), then the sprites (`sub_43AEC0`), the player's first and the others over it.
 
 use deadrally_gamedata::bpa::Archive;
-use deadrally_gamedata::car_pictures::{self, CarPictures};
+use deadrally_gamedata::car_pictures::{self, CarPictures, MARK};
 use deadrally_gamedata::race::RaceError;
 
 use crate::trig::{cos, sin};
@@ -60,11 +60,16 @@ fn sheet_name((car, spikes): (usize, bool)) -> String {
 // The player's own pictures are the original's at the HD picture's size.
 const _: () = assert!(car_pictures::SIDE == SIDE * SCALE && car_pictures::FRAMES == FRAMES);
 
+/// The entries the mark on the player's car shows in, for the car's colour from dark to light:
+/// the greys every track has, up to white. They turn grey, fade and darken as the car's own.
+const WHITE: [u8; 10] = [9, 10, 11, 12, 13, 14, 14, 14, 14, 14];
+
 /// The player's own `pictures` for the HD picture, every driver's one after another and made
-/// theirs as [`sprites`] makes the original's; empty where the player has none.
+/// theirs as [`sprites`] makes the original's, the one in place `player` with its mark; empty
+/// where the player has none.
 pub(super) fn own_pictures(
     pictures: &CarPictures,
-    cars: &[(usize, bool)],
+    (cars, player): (&[(usize, bool)], usize),
     reversed: bool,
 ) -> Vec<Vec<u8>> {
     let mut all = Vec::with_capacity(cars.len() * FRAMES);
@@ -74,6 +79,7 @@ pub(super) fn own_pictures(
             continue;
         };
         let mut own = sheet.to_vec();
+        mark(&mut own, slot == player);
         recolour(&mut own, slot);
         if reversed {
             turn_round(&mut own);
@@ -93,6 +99,19 @@ fn turn_round(sprites: &mut [u8]) {
         let mut frames: Vec<Vec<u8>> = half.chunks(frame).map(<[u8]>::to_vec).collect();
         frames.reverse();
         half.copy_from_slice(&frames.concat());
+    }
+}
+
+/// The mark's entries in the player's own pictures of a car made white on the player's, and the
+/// car's colour on the others'.
+fn mark(pictures: &mut [u8], players: bool) {
+    for byte in pictures.iter_mut().filter(|byte| MARK.contains(byte)) {
+        let shade = *byte - MARK.start();
+        *byte = if players {
+            WHITE[usize::from(shade)]
+        } else {
+            COLOUR.start() + shade
+        };
     }
 }
 
@@ -319,7 +338,7 @@ mod tests {
         // which has one sheet with spikes or without.
         let cars = [(2, false), (0, true), (2, true), (6, true)];
         for reversed in [false, true] {
-            let all = own_pictures(&pictures, &cars, reversed);
+            let all = own_pictures(&pictures, (&cars, 0), reversed);
             assert_eq!(all.len(), 4 * FRAMES);
             assert!(all[..2 * FRAMES].iter().all(Vec::is_empty));
             for (slot, frame) in [2, 3]
@@ -340,6 +359,26 @@ mod tests {
                     expected.reverse();
                 }
                 assert!(picture == &expected, "{slot} {frame} {reversed}");
+            }
+        }
+    }
+
+    /// Only the player's car has the white mark, whichever place they start from; an opponent in
+    /// the same car has their own paint there, or two cars in a pack would be the player's.
+    #[test]
+    fn only_the_player_s_car_has_the_mark() {
+        let mut sheet = own_sheet();
+        for (pixel, index) in sheet[10..].iter_mut().zip(MARK) {
+            *pixel = index;
+        }
+        let mut pictures = CarPictures::default();
+        pictures.insert("SEDAN", &sheet);
+        for player in [0, 2] {
+            let all = own_pictures(&pictures, (&[(2, false); 3], player), false);
+            for slot in 0..3 {
+                let shown = &all[slot * FRAMES][10..20];
+                let paint = Vec::from_iter(15 + 10 * slot as u8..25 + 10 * slot as u8);
+                assert_eq!(shown, if slot == player { &WHITE[..] } else { &paint });
             }
         }
     }

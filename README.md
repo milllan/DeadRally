@@ -94,6 +94,8 @@ The new cars in these pictures are 3D models made for this fork and rendered in 
 - **Format:** PNG, 8-bit indexed, 2560x960 pixels: 96 pictures of 160x160 in rows of 16. The first has the car's nose up, and each next one is turned 3.75 degrees further to the left.
 - **Pixels:** the numbers of the game's palette. 0 is clear, and 15 (dark) to 24 (light) are the car's colour, which becomes each driver's own. The colours stored in the PNG are only for looking at it: the game does not use them.
 - **Shadow:** 255 is the car's shadow. It is no colour: the ground under it shows, darkened. A sheet without it shows as it is, so a shadow drawn in black (1) stays black.
+- **Brake lights:** 254 is the tail lamps. They are dark red, and bright red with a soft glow round them while the car brakes. A sheet without it has no brake lights, nor have the original's enlarged pictures.
+- **Your car's mark:** 244 (dark) to 253 (light) are the car's colour, as 15 to 24, where a mark tells your car from the others: a stripe over the roof, say. It is white on your car and the driver's own colour on every other. A sheet without them has no mark, nor have the original's enlarged pictures.
 - A file that cannot be used gets a warning when the game starts, and that car keeps the original's pictures.
 - Only the picture changes. The cars still touch as the original's do.
 - The files are read once, when the game starts: all 13 take about a tenth of a second and 31 MB of memory.

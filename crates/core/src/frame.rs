@@ -38,7 +38,7 @@ impl Frame<'_> {
             *rgba = lut[usize::from(index)];
         }
         if let Some(layer) = self.layer {
-            layer.lay_over(out);
+            layer.lay_over(out, &lut);
         }
     }
 }

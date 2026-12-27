@@ -705,7 +705,7 @@ impl Race {
         let looks: Vec<(usize, bool)> = drivers.iter().map(|d| (d.car, d.spikes)).collect();
         let sprites = cars::sprites(&archives.engine, &looks, reversed)?;
         if let Some(hd) = &mut buffer.hd {
-            hd.set_cars(cars::own_pictures(car_pictures, &looks, reversed));
+            hd.set_cars(cars::own_pictures(car_pictures, (&looks, player), reversed));
         }
         let music = sound::load_music(&archives.musics, &format!("TR{number}-MUS.CMF"))
             .map_err(RaceError::Sound)?;
@@ -2147,7 +2147,7 @@ impl Race {
                     cars::headlights_in_hd(hd, car);
                 }
             }
-            hd.car(self.player, &self.sprites);
+            hd.car(self.player, player.braking, &self.sprites);
         }
         for slot in others.clone() {
             let (x, y) = on_screen[slot];
@@ -2174,7 +2174,7 @@ impl Race {
         for slot in others {
             let (x, y) = on_screen[slot];
             if let Some(hd) = &mut self.buffer.hd {
-                hd.car(slot, &self.sprites);
+                hd.car(slot, self.cars[slot].braking, &self.sprites);
             }
             if layout.near((x, y), left, 20) {
                 cars::draw_sprite(

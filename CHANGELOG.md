@@ -9,6 +9,8 @@
 - `deadrally-headless motion` measures how evenly an HD race's track moves, and `bench --hz N` what drawing between ticks costs.
 - Your own car pictures in HD races: PNG files in a folder `hd` beside `config.toml` show in place of the original's enlarged ones. `deadrally-headless render`, `trace` and `bench` take them with `--hd-pictures DIR`. DeadRally comes with none.
 - See-through shadows under your own cars in HD races: palette index 255 in a car picture is its shadow, which darkens the ground and still shows it. Pictures without it look as before.
+- Brake lights in HD races, for all four cars: palette index 254 in a car picture is the tail lamps, which light up with a soft glow while the car brakes. Pictures without it look as before.
+- Your own car stands out in a pack in HD races: palette indices 244 to 253 in a car picture are paint that is white on your car only. Pictures without them look as before.
 - `deadrally-headless render` and `trace` take `--wide WIDTHxHEIGHT` for a widescreen race on a screen of that size, and `--hd` for an HD one.
 - `deadrally-headless bench` measures how long a race's ticks take.
 - Race records: the best time of each whole race, by circuit, car and number of laps, on the Hall of Fame's records with Up and Down.

@@ -8,6 +8,7 @@
 use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::{BufReader, ErrorKind};
+use std::ops::RangeInclusive;
 use std::path::Path;
 
 use png::{BitDepth, ColorType, Decoder, DecodingError};
@@ -28,6 +29,13 @@ pub const HEIGHT: usize = SIDE * FRAMES / ACROSS;
 /// shows. A car cannot want it as a colour, which differs from track to track. A sheet without
 /// it shows as it is, a shadow drawn in black staying black.
 pub const SHADOW: u8 = 255;
+/// The index of the tail lamps, dark until the car brakes. A sheet without it has no brake
+/// lights.
+pub const LAMP: u8 = 254;
+/// The car's colour, dark to light as at 15 to 24, where the mark goes that tells the player's
+/// car from the others: white on it, and the car's own colour on every other. A sheet without
+/// them has no mark.
+pub const MARK: RangeInclusive<u8> = 244..=253;
 
 /// The sheets the player has pictures for.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

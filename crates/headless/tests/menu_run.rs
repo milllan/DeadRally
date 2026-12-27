@@ -6298,8 +6298,8 @@ impl Hd {
 }
 
 /// Pictures as unlike the original's cars as can be, for every sheet: no pixel of them clear,
-/// every index in them, the shadow's too. Read for the original's, they would have the cars meet, and be hit,
-/// far apart.
+/// every index in them, the shadow's, the lamps' and the mark's too. Read for the original's, they
+/// would have the cars meet, and be hit, far apart.
 fn own_car_pictures() -> CarPictures {
     let sheet: Vec<u8> = (0..car_pictures::WIDTH * car_pictures::HEIGHT)
         .map(|at| (at % 255 + 1) as u8)
