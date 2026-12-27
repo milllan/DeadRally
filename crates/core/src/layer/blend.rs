@@ -27,20 +27,24 @@ fn blend(to: &mut [[u8; 4]; AT_ONCE], from: &[Pixel; AT_ONCE], colours: &[[u8; 4
         let part = u16::from(of).wrapping_mul(by.into()).wrapping_add(128);
         (part.wrapping_add(part >> 8) >> 8) as u8
     };
-    let (lights, hidden) = (lights.as_flattened(), hidden.as_flattened());
-    let channels = to.as_flattened_mut().iter_mut().zip(lights).zip(hidden);
+    let lights = lights.as_flattened();
+    let channels = to.as_flattened_mut().iter_mut().zip(lights);
     if differ == 0 {
         // An edge or a shade between two colours: as much of the one as is hidden of the other.
-        for ((to, &light), &hides) in channels {
+        for ((to, &light), &hides) in channels.zip(hidden.as_flattened()) {
             *to = part(*to, !hides).wrapping_add(part(light, hides));
         }
         return;
     }
-    for (at, ((to, &light), &hides)) in channels.enumerate() {
-        if at % 4 != 3 {
-            let adds = from[at / 4][1];
-            *to = part(*to, !hides).saturating_add(part(light, adds));
-        }
+    // A shadow, or a light of its own. Nothing of the alpha is hidden, nor anything added to it.
+    let mut added = [[0; 4]; AT_ONCE];
+    for ((hidden, added), &[_, light, hides]) in hidden.iter_mut().zip(&mut added).zip(from) {
+        *hidden = [hides, hides, hides, 0];
+        *added = [light, light, light, 0];
+    }
+    let of_each = hidden.as_flattened().iter().zip(added.as_flattened());
+    for ((to, &light), (&hides, &adds)) in channels.zip(of_each) {
+        *to = part(*to, !hides).saturating_add(part(light, adds));
     }
 }
 
