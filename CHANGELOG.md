@@ -13,6 +13,7 @@
 - Your own car stands out in a pack in HD races: palette indices 244 to 253 in a car picture are paint that is white on your car only. Pictures without them look as before.
 - A sharp status bar in HD races: its boards, letters, numbers, bars and speed gauge are drawn at the HD size, in the original's places and colours, and the needle and the bars move between the original's steps. So are the small board (TAB), the pause's box, the money and repair notes and the help's page of keys. The car's picture on the bar is still the original's, enlarged.
 - Smooth smoke, muzzle flashes, sparks, turbo flames, fires, blasts and mines in HD races: the original's shapes, sizes, colours and timing, at the HD size and with soft edges instead of blocky ones.
+- Damage shows on the cars in HD races, for all four: scorched paint in three small steps, at 40, 60 and 80 % damage. The original shows nothing on the track until a car burns.
 - `deadrally-headless render` and `trace` take `--wide WIDTHxHEIGHT` for a widescreen race on a screen of that size, and `--hd` for an HD one.
 - `deadrally-headless bench` measures how long a race's ticks take.
 - Race records: the best time of each whole race, by circuit, car and number of laps, on the Hall of Fame's records with Up and Down.

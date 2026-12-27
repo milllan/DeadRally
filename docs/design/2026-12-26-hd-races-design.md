@@ -1,7 +1,7 @@
 # HD races: design
 
 - **Date:** 2026-12-26
-- **Status:** built for issue #2, the movement between ticks for issue #9, the true colours for issue #17, the brake lights and the own-car mark for issue #11, the status bar and the text for issue #18 and the effects for issue #10; the decisions below were taken while building them.
+- **Status:** built for issue #2, the movement between ticks for issue #9, the true colours for issue #17, the brake lights and the own-car mark for issue #11, the status bar and the text for issue #18, the effects for issue #10 and the visible damage for issue #11; the decisions below were taken while building them.
 - **Scope:** beyond the original, after the widescreen races: the race drawn at 4 times the original's size each way, from the player's own copy of the game. Off by default (`-hd`, `hd = true`).
 
 ## 1. Goal
@@ -59,6 +59,9 @@ A race looks sharp on a modern screen and moves smoothly, and is the same race: 
     - **Compared in real frames:** the original's pictures blended, as above; shapes drawn by code for all (discs, rings, tapered jets, a ragged ball), with places and sizes from the original's. A blast, a fire and a flash drawn so are other effects: the original's are irregular, and that is what one knows them by. Only the smoke was nearer to the original drawn.
     - **The mine** is painted into the track, which has one entry for each pixel: its body and its light are blended apart, since their shades lie far from each other in the palette, and its edge is hard. It keeps its size, its place and its light. Its shading has few steps, as it has six browns.
     - Craters, skid marks, power-ups and people are as they were.
+21. **Visible damage** (issue #11, `damage.rs`). On the track the original shows nothing of a damaged car until it is wrecked; then a fire burns over the same picture. Only the picture of the player's car on the status bar changes, at every fifth of the damage. The HD cars, all four, get scorched paint in three steps, at 40, 60 and 80 % damage, where the status bar's third to fifth pictures begin; a wreck keeps the last.
+    - The soot is the darkest grey in the layer, over what of the car's picture is neither shadow, lamp nor black, so it works for any sheet and for the enlarged original cars, and the paint shows through. It has places on the car (the wings and the sides, off the middle, where the player's stripe is) and turns with it; every other car has it the other way round.
+    - A brown soot was tried: it reads as rust or mud. More of it than this hid the driver's colour.
 
 ## 3. Not in it
 
@@ -117,5 +120,6 @@ The status bar (2.17 to 2.19), measured the same way over 1669 frames of a race 
 - **The true colours:** what is painted later covers a shadow and what is not opaque leaves it; the intro, the race's ends, the waves, the pause and the help move the layer exactly as the picture; a picture whose shadow alone changed is presented again.
 - **Brake lights and mark:** lit for the brake and not for the horn, a wreck or a finished car; the nearer tick's between ticks; the light cut at the picture's sides and hidden by what comes later; only the player's car white, wherever it starts. The runs above have every index in their car pictures, 254 and 244 to 253 too.
 - **The status bar:** in three races with the game's data (armed opponents, a wreck, a whole lap with the time) and the Arena's nine laps, at every tick each part of the HD bar and of the small board shows one thing for each thing the original's shows, and another for another; the values handed on are those drawn; every letter and number has its own shape and stays in its cell; a bar that stays is the bar painted anew, and colours worked out ahead are the picture's.
-- **The effects:** as large as the original's and none of its pixels lost, only its own shades, the mine's colours not mixed; an edge over a shadow; nothing of an effect gets into the status bar or past the picture's sides.
+- **The effects:** as large as the original's and none of its pixels lost, only its own shades, the mine's colours not mixed; an edge over a shadow; nothing of an effect or of a scorched car gets into the status bar or past the picture's sides.
+- **The damage:** the three steps and where they come; each has the last one's and more, and most of the paint stays clear; only on the body; it turns with the car.
 - **By eye:** before and after on four tracks and all the screens in 2.8. The pictures show the game's art, so they are not in the repository.

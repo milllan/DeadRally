@@ -74,8 +74,10 @@ impl Hd {
 
 #[cfg(test)]
 mod tests {
-    use super::super::Sheet;
+    use deadrally_gamedata::car_pictures::LAMP;
+
     use super::super::tests::{car, frame, shown, smooth_or_not};
+    use super::super::{CAR, FRAMES, Sheet};
     use super::*;
 
     /// All in, the status bar is not painted again but where it has changed, nor its colours
@@ -87,6 +89,9 @@ mod tests {
         let mut stays = smooth_or_not(384, true);
         let mut anew = stays.clone();
         let mut palette = Palette::BLACK;
+        let half_lamp: Vec<u8> = (0..CAR * CAR)
+            .map(|at| if at % CAR < 80 { LAMP } else { 20 })
+            .collect();
         for tick in 0..12u8 {
             for (index, entry) in palette.0.iter_mut().enumerate() {
                 // It fades for the first ticks.
@@ -99,6 +104,13 @@ mod tests {
                     hd.next.view.left = left;
                     // Its first letters are under the bar.
                     hd.note(b"$500".to_vec(), (4 * 38, 4 * 150));
+                    // So is a part of another car, scorched and braking.
+                    hd.sheets[0].truncate(FRAMES);
+                    hd.sheets[0].resize(2 * FRAMES, half_lamp.clone());
+                    let mut beside = hd.next.cars[0];
+                    (beside.x, beside.y) = (44.0, 100.0);
+                    hd.next.cars.push(beside);
+                    hd.next.pieces.push(Piece::Car(1, true, 3));
                     // And so is a part of each effect.
                     for (row, sheet) in [
                         Sheet::Smoke,

@@ -10,13 +10,14 @@
 //! camera, the cars and all else are rounded to them once, before they are taken from each
 //! other, so nothing shakes against the track. The pictures are the original's enlarged
 //! ([`enlarge`]; the smoke, the shots, the fires and the blasts with soft edges, [`effects`]), or
-//! the player's own for the cars, and the buildings the original's geometry
+//! the player's own for the cars, scorched when damaged ([`damage`]), and the buildings the original's geometry
 //! drawn at this size ([`scene`]).
 //! [`screens`] has what shows it another way: the intro, the race's ends, the pause, the help.
 
 mod between;
 mod blank;
 mod boards;
+mod damage;
 mod dial;
 mod effect_pictures;
 mod effects;
@@ -53,6 +54,7 @@ use super::marks::Stain;
 use super::raster::ftol;
 use super::scene::Setup;
 
+use self::damage::Soot;
 use self::effect_pictures::Effect;
 use self::enlarge::{Enlarger, Source};
 use self::letters::Letters;
@@ -197,6 +199,8 @@ pub(crate) struct Hd {
     sheets: Vec<Vec<Vec<u8>>>,
     /// The same of the sheets that are effects.
     effects: Vec<Vec<Effect>>,
+    /// What a damaged car has over its picture.
+    soot: Soot,
     /// The scene's pictures.
     stuck_on: Vec<Vec<u8>>,
     letters: Letters,
@@ -273,6 +277,7 @@ impl Hd {
             lead: [0.0; 2],
             sheets: vec![Vec::new(); SHEETS],
             effects: vec![Vec::new(); SHEETS],
+            soot: Soot::new(),
             stuck_on,
             empty_box: pause_box::empty(&mut letters),
             letters,
@@ -414,10 +419,11 @@ impl Hd {
         self.picture(sheet, pictures, which, At::Track((x * TIMES, y * TIMES)));
     }
 
-    /// The car in place `slot` for the race's next frame, its brake lights lit when it is
-    /// `braking`; `sprites` all the cars' in the original.
-    pub(super) fn car(&mut self, slot: usize, braking: bool, sprites: &[u8]) {
+    /// `car` for the race's next frame, its brake lights lit when it brakes, and scorched when it
+    /// is damaged; `sprites` all the cars' in the original.
+    pub(super) fn car(&mut self, car: &Car, sprites: &[u8]) {
         const ROUND: i32 = FRAMES as i32;
+        let slot = car.slot();
         let next = self.next.cars[slot].picture() as i32;
         let last = self.last.cars.get(slot);
         let last = last.map_or(next, |car| car.picture() as i32);
@@ -427,7 +433,8 @@ impl Hd {
             let direction = (last + step * by.signum()).rem_euclid(ROUND) as usize;
             self.enlarge(Sheet::Cars, sprites, slot * FRAMES + direction);
         }
-        self.next.pieces.push(Piece::Car(slot, braking));
+        let damage = damage::step(car.handling.damage);
+        self.next.pieces.push(Piece::Car(slot, car.braking, damage));
     }
 
     /// Picture `which` of `sheet`, enlarged already, its top left at (`x`, `y`) of the picture.
@@ -602,9 +609,10 @@ mod tests {
         let mut dot = vec![0; 160 * 160];
         dot[80 * 160 + 80] = 9;
         hd.set_cars(vec![dot; FRAMES]);
-        hd.move_view((&[car], 0), [0.0; 2], 0, 64);
+        let cars = [car];
+        hd.move_view((&cars, 0), [0.0; 2], 0, 64);
         draw(hd);
-        hd.car(0, false, &[]);
+        hd.car(&cars[0], &[]);
         hd.status_bar(shown());
     }
 
