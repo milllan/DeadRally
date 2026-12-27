@@ -2,7 +2,7 @@
 //! letterbox and report in exactly the same way. Nothing here reads a clock: the frontend
 //! measures time and passes it in.
 
-use crate::{AUDIO_CHANNELS, AUDIO_FRAMES_PER_TICK, AUDIO_SAMPLE_RATE, Frame, TICK_NANOS};
+use crate::{AUDIO_CHANNELS, AUDIO_FRAMES_PER_TICK, AUDIO_SAMPLE_RATE, Frame, Layer, TICK_NANOS};
 
 /// The most ticks a frontend runs before presenting a frame. After a stall (a dragged window,
 /// a breakpoint, a laptop waking up) the game skips ahead instead of fast-forwarding.
@@ -176,13 +176,18 @@ pub struct ShownFrame {
     shape: [u32; 4],
     pixels: Vec<u8>,
     palette: Vec<[u8; 3]>,
+    layer: Option<Layer>,
 }
 
 impl ShownFrame {
     /// Takes `frame` for the one shown from now on; whether it is another picture.
     pub fn change(&mut self, frame: &Frame) -> bool {
         let shape = [frame.width, frame.height, frame.aspect.0, frame.aspect.1];
-        if self.shape == shape && self.palette == frame.palette && self.pixels == frame.pixels {
+        if self.shape == shape
+            && self.palette == frame.palette
+            && self.pixels == frame.pixels
+            && self.layer.as_ref() == frame.layer
+        {
             return false;
         }
         self.shape = shape;
@@ -190,6 +195,10 @@ impl ShownFrame {
         self.pixels.extend_from_slice(frame.pixels);
         self.palette.clear();
         self.palette.extend_from_slice(frame.palette);
+        match (&mut self.layer, frame.layer) {
+            (Some(shown), Some(layer)) => shown.clone_from(layer),
+            (shown, layer) => *shown = layer.cloned(),
+        }
         true
     }
 }
@@ -625,6 +634,7 @@ mod tests {
             pixels,
             palette,
             aspect: (4, 3),
+            layer: None,
         };
         let mut shown = ShownFrame::default();
         let black = palette;
@@ -634,6 +644,18 @@ mod tests {
         assert!(shown.change(&frame(&palette, &pixels)));
         assert!(shown.change(&frame(&palette, &[1, 2, 3, 5])));
         assert!(!shown.change(&frame(&palette, &[1, 2, 3, 5])));
+        // So may a shadow alone, over the same ground.
+        for row in [0, 1] {
+            let mut layer = Layer::new(2, 2);
+            layer.darken((row, 0), &[9], 9, 50);
+            let shaded = Frame {
+                layer: Some(&layer),
+                ..frame(&palette, &[1, 2, 3, 5])
+            };
+            assert!(shown.change(&shaded));
+            assert!(!shown.change(&shaded));
+        }
+        assert!(shown.change(&frame(&palette, &[1, 2, 3, 5])));
     }
 
     /// One tick of recognisable, non-silent samples.

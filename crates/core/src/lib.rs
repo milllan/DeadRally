@@ -18,6 +18,7 @@ mod game;
 pub mod host;
 mod input;
 mod keys;
+mod layer;
 mod menu;
 mod race;
 mod startup;
@@ -28,6 +29,7 @@ pub use audio::{render_effect, render_music};
 pub use frame::{Frame, WINDOW_HEIGHT, WINDOW_WIDTH, expand_6bit};
 pub use game::Game;
 pub use input::{InputEvent, Key, PadAxis, PadButton};
+pub use layer::Layer;
 
 /// Length of one simulation tick: 14 ms, as in the Windows version, which counts time as
 /// `SDL_GetTicks() / 14` (about 71.43 ticks per second; DOS ran at 70 Hz).

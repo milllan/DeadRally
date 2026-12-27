@@ -14,7 +14,8 @@ use super::super::cars::FRAMES;
 use super::super::intro::HUD;
 use super::super::marks::Stain;
 use super::moment::{At, Between, Moment, Paint, Piece};
-use super::{Arm, HEIGHT, Hd, SCALE, Sheet, Still, TIMES, Waves, paint, quarters};
+use super::picture::paint;
+use super::{Arm, HEIGHT, Hd, SCALE, Sheet, Still, TIMES, Waves, quarters};
 
 /// A tire's mark, two of the original's pixels each way, turned through `table`; `at` its top
 /// left in `to`, rows of `stride`, and what falls outside is left out.
@@ -128,7 +129,7 @@ impl Hd {
         let still = Rc::clone(&self.still);
         let corner = (self.camera.0 - self.left, self.camera.1);
         for what in self.painted.iter().filter(|what| what.when() <= fraction) {
-            let to = (self.picture.as_mut_slice(), self.width);
+            let to = (self.picture.pixels.as_mut_slice(), self.width);
             Hd::put((&self.sheets, &still), what, to, corner);
         }
         for piece in pieces {
@@ -165,12 +166,12 @@ impl Hd {
                 let enlarged = self.status_bar.enlarged(&self.enlarger, pixels);
                 let at = (self.left - HUD as i32 * TIMES, 0);
                 let board = (enlarged, HUD * SCALE);
-                paint(&mut self.picture, self.width, board, at, false);
+                self.picture.paint(board, at, false);
             }
             Piece::SmallBoard(pixels) => {
                 let enlarged = self.small_board.enlarged(&self.enlarger, pixels);
                 let board = (enlarged, HUD * SCALE);
-                paint(&mut self.picture, self.width, board, (0, 0), true);
+                self.picture.paint(board, (0, 0), true);
             }
         }
     }

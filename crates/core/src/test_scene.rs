@@ -129,6 +129,7 @@ impl TestScene {
             pixels: &self.pixels,
             palette: &self.palette,
             aspect: self.mode.aspect(),
+            layer: None,
         }
     }
 

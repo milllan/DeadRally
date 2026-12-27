@@ -2240,6 +2240,7 @@ impl Race {
                 columns as u32 * PIXEL_ASPECT.0,
                 VIEW_HEIGHT as u32 * PIXEL_ASPECT.1,
             ),
+            layer: self.buffer.hd.as_ref().and_then(|hd| hd.layer()),
         })
     }
 

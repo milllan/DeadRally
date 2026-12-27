@@ -116,6 +116,7 @@ impl Player {
             pixels: &self.pixels,
             palette: &self.palette.0,
             aspect: (4, 3),
+            layer: None,
         }
     }
 }

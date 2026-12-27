@@ -4,7 +4,7 @@
 
 use super::super::scene::Fill;
 use super::raster::Point;
-use super::{HEIGHT, Hd, SCALE, Still, TIMES, paint};
+use super::{HEIGHT, Hd, SCALE, Still, TIMES};
 
 /// The places' fractions: a point is given in 256ths of the original's pixels.
 const FRACTION: f32 = 256.0;
@@ -48,7 +48,7 @@ impl Hd {
                 if let [Some(a), Some(b), Some(c)] = triangle.corners.map(|corner| seen[corner]) {
                     let facing = (c.1 - a.1) * (b.0 - a.0) - (b.1 - a.1) * (c.0 - a.0);
                     if facing < 0.0 {
-                        let mut target = self.target();
+                        let target = &mut self.picture;
                         match setup.fill(object, (index, triangle)) {
                             Fill::Flat(colour) => target.flat([a, b, c], colour),
                             Fill::Shaded(colours) => target.shaded([a, b, c], colours),
@@ -67,7 +67,7 @@ impl Hd {
                 {
                     let place = ((x + 0.5).floor() as i32, (y + 0.5).floor() as i32);
                     let enlarged = (self.stuck_on[which].as_slice(), across);
-                    paint(&mut self.picture, self.width, enlarged, place, true);
+                    self.picture.paint(enlarged, place, true);
                 }
             }
         }

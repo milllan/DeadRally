@@ -1,3 +1,5 @@
+use crate::layer::Layer;
+
 /// The picture the core hands to a frontend: 8-bit indexed pixels, the 6-bit VGA palette they
 /// index into, and the aspect ratio the picture must be shown at.
 #[derive(Clone, Copy, Debug)]
@@ -11,6 +13,8 @@ pub struct Frame<'a> {
     /// Display aspect ratio as (width, height). 320x200 is shown at 4:3, so its pixels are not
     /// square; frontends must scale to this ratio, not to the pixel dimensions.
     pub aspect: (u32, u32),
+    /// True colours over the pixels, as many, where the picture has any: an HD race's only.
+    pub layer: Option<&'a Layer>,
 }
 
 impl Frame<'_> {
@@ -32,6 +36,9 @@ impl Frame<'_> {
         });
         for (rgba, &index) in out.as_chunks_mut::<4>().0.iter_mut().zip(self.pixels) {
             *rgba = lut[usize::from(index)];
+        }
+        if let Some(layer) = self.layer {
+            layer.lay_over(out);
         }
     }
 }
@@ -146,6 +153,7 @@ mod tests {
             pixels,
             palette,
             aspect: (4, 3),
+            layer: None,
         }
     }
 

@@ -6275,7 +6275,7 @@ const FRACTIONS: [f64; 9] = [0.0, 0.07, 0.43, 0.857, 0.499, 0.5, 0.999, 0.25, 1.
 const KEPT_PICTURE: usize = 400;
 
 /// How the races are drawn: how many columns wide, if not the original's; whether in HD, and
-/// then whether with [`own_car_pictures`] or with the movement between ticks.
+/// then whether with [`own_car_pictures`], with the movement between ticks, or with both.
 type Look = (Option<u32>, Hd);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -6284,10 +6284,21 @@ enum Hd {
     Enlarged,
     OwnCars,
     Smooth,
+    OwnCarsSmooth,
+}
+
+impl Hd {
+    fn own_cars(self) -> bool {
+        matches!(self, Hd::OwnCars | Hd::OwnCarsSmooth)
+    }
+
+    fn smooth(self) -> bool {
+        matches!(self, Hd::Smooth | Hd::OwnCarsSmooth)
+    }
 }
 
 /// Pictures as unlike the original's cars as can be, for every sheet: no pixel of them clear,
-/// every index in them. Read for the original's, they would have the cars meet, and be hit,
+/// every index in them, the shadow's too. Read for the original's, they would have the cars meet, and be hit,
 /// far apart.
 fn own_car_pictures() -> CarPictures {
     let sheet: Vec<u8> = (0..car_pictures::WIDTH * car_pictures::HEIGHT)
@@ -6311,13 +6322,17 @@ fn played(save: &[u8], keys: &[(u64, Key)], held: &[Held], ticks: u64, (wide, hd
     game.set_saved_games(slots);
     game.set_wide_race(wide);
     game.set_hd_race(hd != Hd::Off);
-    if hd == Hd::OwnCars {
+    if hd.own_cars() {
         game.set_car_pictures(own_car_pictures());
     }
-    game.set_smooth_race(hd == Hd::Smooth);
+    game.set_smooth_race(hd.smooth());
     let mut played = Played::default();
     // The picture a tick's movement ended on.
-    let mut reached: Option<Vec<u8>> = None;
+    let mut reached = None;
+    let as_shown = |game: &Game| {
+        let frame = game.frame();
+        (frame.pixels.to_vec(), frame.layer.cloned())
+    };
     for done in 0..ticks {
         for &(_, key) in keys.iter().filter(|(at, _)| *at == done) {
             for pressed in [true, false] {
@@ -6333,12 +6348,11 @@ fn played(save: &[u8], keys: &[(u64, Key)], held: &[Held], ticks: u64, (wide, hd
             }
         }
         game.tick();
-        if hd == Hd::Smooth {
+        if hd.smooth() {
             if let Some(reached) = reached.take() {
                 game.draw_between(0.0);
-                let shown = game.frame().pixels;
                 assert!(
-                    game.hd_race_view().is_none() || shown == reached,
+                    game.hd_race_view().is_none() || as_shown(&game) == reached,
                     "the way to tick {done} ends on another picture"
                 );
             }
@@ -6346,7 +6360,7 @@ fn played(save: &[u8], keys: &[(u64, Key)], held: &[Held], ticks: u64, (wide, hd
                 for fraction in FRACTIONS {
                     game.draw_between(fraction);
                 }
-                reached = game.hd_race_view().map(|_| game.frame().pixels.to_vec());
+                reached = game.hd_race_view().map(|_| as_shown(&game));
             }
             // The one kept is the tick's own, which must not depend on those before it.
             game.draw_between(0.0);
@@ -6424,12 +6438,14 @@ fn check_looks_change_nothing(
 /// A 16:9 screen's races and the widest.
 const WIDE: [Look; 2] = [(Some(424), Hd::Off), (Some(560), Hd::Off)];
 /// HD races, 4:3 and as wide as a 16:9 screen, and that with the movement between ticks and
-/// with the player's own car pictures.
-const HD: [Look; 4] = [
+/// with the player's own car pictures; and both of these at once on a 16:10 screen, as a player
+/// has them who has everything on.
+const HD: [Look; 5] = [
     (None, Hd::Enlarged),
     (Some(424), Hd::Enlarged),
     (Some(424), Hd::Smooth),
     (Some(424), Hd::OwnCars),
+    (Some(384), Hd::OwnCarsSmooth),
 ];
 
 /// The race keys' run, then the rocket, a mine, the pause left with N, the status bar back,

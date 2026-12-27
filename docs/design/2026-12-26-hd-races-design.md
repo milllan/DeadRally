@@ -1,7 +1,7 @@
 # HD races: design
 
 - **Date:** 2026-12-26
-- **Status:** built for issue #2, the movement between ticks for issue #9; the decisions below were taken while building them.
+- **Status:** built for issue #2, the movement between ticks for issue #9, the true colours for issue #17; the decisions below were taken while building them.
 - **Scope:** beyond the original, after the widescreen races: the race drawn at 4 times the original's size each way, from the player's own copy of the game. Off by default (`-hd`, `hd = true`).
 
 ## 1. Goal
@@ -28,6 +28,14 @@ A race looks sharp on a modern screen and moves smoothly, and is the same race: 
     - The effect power-up's waves stand between ticks, while the race under them moves. The intro, the pause, the help and the race's ends step with the ticks as before.
 11. **No guessing ahead.** The original draws a frame one tick and shows it the next, so the next tick's list is there while the last one's is on the screen. The picture goes from one to the other in that time. It is always 14 ms behind the race; without the movement it is 14 to 28 ms behind.
 12. **When frames are presented** (issue #5, `host::FrameClock`). Without vsync the frontend presents at the screen's own rate: it starts on a frame a little earlier than the slowest of the last 32 took, waits, and presents on the beat. A frame shows the race at its beat, not at the moment the game was woken. A picture that has not changed is not presented again, in the menus and the original's races too. With vsync the present waits for the screen as before, and the clock takes out the unevenness of when it comes back.
+13. **True colours over the indices** (issue #17, `crates/core/src/layer.rs`). 256 colours have no see-through shadow, soft edge or glow. The HD picture stays palette indices, because the fades, the intro's grey, the headlights, the skid marks, the pause and the effect power-up all work on them, and a layer as large lies over it: for each pixel the light it adds and how much it hides of what is under it, `under * (255 - hides) / 255 + light`. That one form is a shadow (no light, hides half), a soft-edged picture and a glow (light, hides nothing).
+    - `Frame::layer` hands it to the frontend beside the indices, and `Frame::write_rgba` lays it over them as it turns them into colours. So a fade needs nothing of its own: what shows through a shadow is the faded ground.
+    - What is painted opaque into the picture clears the layer there (`hd/picture.rs`), so the order the race paints in is the order that shows: a shadow is over the track and its marks, under the next car, the buildings and the status bar. A table's turn (headlights, the buildings' shadows) leaves it.
+    - The screens in 2.8 move both together, the layer only where it has something: moved whole, it doubled the intro's ticks.
+    - The layer knows for each row which columns may have something. Empty, it is `None` in the frame and costs nothing.
+    - The whole picture in 32 bits was the alternative: every table and every fade above would have had to be made again for colours. Darkening through a table, as the skid marks do, would do for this shadow alone, but not for soft edges and light.
+    - The light in the layer is not faded with the palette. A shadow has none; the first picture with colours of its own has to bring that.
+14. **The cars' shadows.** Index 255 in the player's own car pictures is the shadow, darkening the ground by 60 %. None of the original's sheets uses 255, and its colour differs from track to track, so no car can want it as its own. A sheet says itself what its shadow is; guessed from the dark pixels, windows and tyres would turn to glass. One shadow in another is no darker, as under one sun. The enlarged original cars keep their black: their shadow is drawn in entries 1 to 4, which are also their windows and outlines, and differently from car to car.
 
 ## 3. Not in it
 
@@ -60,6 +68,8 @@ A tick is 14 ms. The load happens once, while the race's preview stands on the s
 
 All 13 sheets of the player's own take 55 to 120 ms to read when the game starts, by how well they compress, and 2560 x 960 x 13 bytes (31 MB) of memory. A race has its own copy of its four cars' (up to 10 MB), so the peak grows by 37 MB. The ticks and the race's load take as long as without them.
 
+With true colours over the picture (2.13), painting an HD frame and turning it into colours takes 1.6 ms instead of 1.3 (p50) with four cars' shadows, and 1.7 instead of 1.3 while the view wavers. The p95 grows by 0.7 and 1.0 ms. Measured frame by frame, 1795 and 1515 of them, HD at 16:10, the fastest of six runs for each frame, the laptop busy. Without shadows nothing is laid over and the times are the same. The three layers take 5 MB each at 16:10 when they are used.
+
 ### How evenly the track moves
 
 `deadrally-headless motion`, the easy race of the test game with the accelerator held, ticks 3465 to 3535, 59 steps on a 60 Hz screen, in HD pixels moved from frame to frame:
@@ -71,9 +81,10 @@ All 13 sheets of the player's own take 55 to 120 ms to read when the game starts
 
 ## 5. Tests
 
-- **The same race:** three runs with the game's data (a wreck with its results and the shop, every race key, the whole Arena race), each in HD at 4:3 and 16:9, and at 16:9 also with car pictures unlike the original's, against the original's picture.
+- **The same race:** three runs with the game's data (a wreck with its results and the shop, every race key, the whole Arena race), each in HD at 4:3 and 16:9, at 16:9 also with car pictures unlike the original's, and at 16:10 with those and the movement between ticks at once, against the original's picture.
 - **The movement between ticks:** the same three runs with it, drawn at nine moments of every seventh tick. The race, its sound and its files are the same. At each tick the picture is the one without the movement, and each way to the next tick ends on that tick's picture.
 - **No shaking:** the car stands still while the track moves one way, at the ticks and between them, and a wall's foot stays on its pixel of the track wherever the view is.
 - **Only the original's indices,** thin lines kept, staircases turned into slopes.
 - **Triangles that share an edge** turn each pixel once, so shadows and headlights have no lines in them.
+- **The true colours:** what is painted later covers a shadow and what is not opaque leaves it; the intro, the race's ends, the waves, the pause and the help move the layer exactly as the picture; a picture whose shadow alone changed is presented again.
 - **By eye:** before and after on four tracks and all the screens in 2.8. The pictures show the game's art, so they are not in the repository.
