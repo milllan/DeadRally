@@ -407,6 +407,13 @@ fn run() -> Result<(), Box<dyn Error>> {
     };
     game.set_hd_race(options.hd_races());
     game.set_smooth_race(options.smooth_motion);
+    if let Some(dir) = options.car_pictures_dir(config_path().as_deref()) {
+        let (pictures, warnings) = CarPictures::load(&dir);
+        if !warnings.is_empty() {
+            tell(MessageBoxFlag::WARNING, "Warning", &warnings.join("\n\n"));
+        }
+        game.set_car_pictures(pictures);
+    }
     if options.hd_races()
         && let Some(pictures) = game.sharpen_menus()
     {
@@ -415,13 +422,6 @@ fn run() -> Result<(), Box<dyn Error>> {
             let pictures = Arc::clone(&pictures);
             std::thread::spawn(move || pictures.make_all());
         }
-    }
-    if let Some(dir) = options.car_pictures_dir(config_path().as_deref()) {
-        let (pictures, warnings) = CarPictures::load(&dir);
-        if !warnings.is_empty() {
-            tell(MessageBoxFlag::WARNING, "Warning", &warnings.join("\n\n"));
-        }
-        game.set_car_pictures(pictures);
     }
     let gamepads = sdl.gamepad()?;
     let audio = sdl.audio()?;

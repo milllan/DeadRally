@@ -4,7 +4,10 @@
 use std::fs;
 use std::path::Path;
 
-use deadrally_gamedata::car_pictures::{CarPictures, FRAMES, HEIGHT, SHEETS, SIDE, WIDTH};
+use deadrally_gamedata::car_pictures::{
+    CarPictures, FRAMES, HEIGHT, MENU_HEIGHT, MENU_PICTURE, MENU_SHEETS, MENU_WIDTH, SHEETS, SIDE,
+    WIDTH,
+};
 use png::{BitDepth, ColorType, Encoder};
 
 /// A sheet whose every picture differs, with all 256 indices in it.
@@ -86,6 +89,33 @@ fn a_good_file_gives_its_indices_picture_after_picture() {
             assert_eq!(frames[in_frames], sheet[in_sheet], "{name} {frame}");
         }
     }
+}
+
+/// The menus show picture after picture as the car turns, then the one that stands: 65 of the 72
+/// there is room for. They are the menus' alone, and a wrong one is told of like any other.
+#[test]
+fn a_menu_file_gives_the_turn_and_the_standing_car() {
+    let dir = tempfile::tempdir().unwrap();
+    let (width, height) = MENU_PICTURE;
+    let number = |at: usize| (at / MENU_WIDTH / height * 8 + at % MENU_WIDTH / width) as u8;
+    let sheet: Vec<u8> = (0..MENU_WIDTH * MENU_HEIGHT).map(number).collect();
+    let good = indexed((MENU_WIDTH, MENU_HEIGHT), &sheet);
+    fs::write(dir.path().join(format!("{}.png", MENU_SHEETS[4])), good).unwrap();
+    let race = indexed((WIDTH, HEIGHT), &vec![1; WIDTH * HEIGHT]);
+    fs::write(dir.path().join(format!("{}.png", MENU_SHEETS[1])), race).unwrap();
+    let (mut pictures, warnings) = CarPictures::load(dir.path());
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(warnings[0].contains("PICKUP-MENU.png is 2560x960"));
+    assert!(warnings[0].contains("must be 1536x1152"));
+    let cars = pictures.take_menu_cars();
+    assert_eq!(cars.keys().collect::<Vec<_>>(), [&4]);
+    let mut frames = cars[&4].chunks(width * height);
+    assert!((0..=64).all(|step| frames.next().unwrap().iter().all(|&pixel| pixel == step)));
+    assert_eq!(frames.next(), None);
+    assert!(
+        pictures.take_menu_cars().is_empty(),
+        "nothing is kept twice"
+    );
 }
 
 /// Most players have no such folder, and one with a single car in it is as good: neither is worth

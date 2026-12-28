@@ -758,7 +758,6 @@ impl Look {
     fn set(&self, game: &mut Game) -> Result<Option<Arc<MenuPictures>>, String> {
         game.set_wide_race(self.wide.map(|(width, height)| race_columns(width, height)));
         game.set_hd_race(self.hd);
-        let menus = self.hd.then(|| game.sharpen_menus()).flatten();
         if let Some(dir) = &self.pictures {
             // The game does without the folder; one named here is meant to be there.
             if !dir.is_dir() {
@@ -770,7 +769,7 @@ impl Look {
             }
             game.set_car_pictures(pictures);
         }
-        Ok(menus)
+        Ok(self.hd.then(|| game.sharpen_menus()).flatten())
     }
 
     /// The screen to show the frames on as DeadRally's frontend does; none for the original's

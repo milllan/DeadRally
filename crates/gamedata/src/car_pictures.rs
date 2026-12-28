@@ -1,9 +1,10 @@
-//! The player's own pictures of the cars for HD races: PNG files in a folder, each in the place
-//! of one of the original's sheets. DeadRally ships none.
+//! The player's own pictures of the cars for HD races and the menus before and after them: PNG
+//! files in a folder, each in the place of one of the original's sheets. DeadRally ships none.
 //!
 //! A file holds palette indices, not colours: the race moves the car's colour entries to each
-//! driver's own and fades and lights the picture through tables of indices. So only 8-bit
-//! indexed files are taken, and their raw pixels, never what their own palette makes of them.
+//! driver's own and fades and lights the picture through tables of indices, and the menus colour
+//! their cars by the palette too. So only 8-bit indexed files are taken, and their raw pixels,
+//! never what their own palette makes of them.
 
 use std::collections::BTreeMap;
 use std::fs::File;
@@ -37,11 +38,34 @@ pub const LAMP: u8 = 254;
 /// them has no mark.
 pub const MARK: RangeInclusive<u8> = 244..=253;
 
+/// The files for the menus, by the game's numbers of the cars. The Adversary's is in no menu.
+pub const MENU_SHEETS: [&str; 6] = [
+    "KUPLA-MENU",
+    "PICKUP-MENU",
+    "SEDAN-MENU",
+    "CAMARO-MENU",
+    "PORCHE-MENU",
+    "LOTUS-MENU",
+];
+/// A menu picture's width and height, twice those of the original's.
+pub const MENU_PICTURE: (usize, usize) = (192, 128);
+/// The pictures in rows of 8 from the top left: the car in the steps of a turn, as the
+/// original's, then the car standing. What is after that is not looked at.
+pub const MENU_STEPS: usize = 64;
+/// A menu sheet's columns and rows.
+pub const MENU_WIDTH: usize = MENU_PICTURE.0 * 8;
+pub const MENU_HEIGHT: usize = MENU_PICTURE.1 * 9;
+
+/// The menus' pictures of the cars the player has some for, by the car's number:
+/// [`MENU_STEPS`] and one, one after another.
+pub type MenuCars = BTreeMap<usize, Vec<u8>>;
+
 /// The sheets the player has pictures for.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CarPictures {
     /// Each sheet's pictures one after another, as the original's are.
     sheets: BTreeMap<&'static str, Vec<u8>>,
+    menu_cars: MenuCars,
 }
 
 impl CarPictures {
@@ -51,15 +75,24 @@ impl CarPictures {
     pub fn load(dir: &Path) -> (CarPictures, Vec<String>) {
         let mut pictures = CarPictures::default();
         let mut warnings = Vec::new();
-        for name in SHEETS {
+        let mut sheet = |name: &str, size| {
             let path = dir.join(format!("{name}.png"));
-            match read(&path) {
-                Ok(Some(sheet)) => pictures.insert(name, &sheet),
-                Ok(None) => {}
-                Err(fault) => warnings.push(format!(
+            read(&path, size).unwrap_or_else(|fault| {
+                warnings.push(format!(
                     "{} {fault}. The original's pictures are used for it.",
                     path.display()
-                )),
+                ));
+                None
+            })
+        };
+        for name in SHEETS {
+            if let Some(sheet) = sheet(name, (WIDTH, HEIGHT)) {
+                pictures.insert(name, &sheet);
+            }
+        }
+        for (car, name) in MENU_SHEETS.into_iter().enumerate() {
+            if let Some(sheet) = sheet(name, (MENU_WIDTH, MENU_HEIGHT)) {
+                pictures.insert_menu(car, &sheet);
             }
         }
         (pictures, warnings)
@@ -72,15 +105,25 @@ impl CarPictures {
     /// If `sheet` has another size.
     pub fn insert(&mut self, name: &'static str, sheet: &[u8]) {
         assert_eq!(sheet.len(), WIDTH * HEIGHT, "{name}");
-        let mut frames = Vec::with_capacity(sheet.len());
-        for row in sheet.chunks(WIDTH * SIDE) {
-            for left in (0..WIDTH).step_by(SIDE) {
-                for line in row.chunks(WIDTH) {
-                    frames.extend_from_slice(&line[left..left + SIDE]);
-                }
-            }
-        }
-        self.sheets.insert(name, frames);
+        self.sheets
+            .insert(name, one_after_another(sheet, WIDTH, (SIDE, SIDE)));
+    }
+
+    /// Takes `sheet`, [`MENU_WIDTH`] x [`MENU_HEIGHT`] palette indices, for `car` in the menus.
+    ///
+    /// # Panics
+    ///
+    /// If `sheet` has another size.
+    pub fn insert_menu(&mut self, car: usize, sheet: &[u8]) {
+        assert_eq!(sheet.len(), MENU_WIDTH * MENU_HEIGHT, "car {car}");
+        let mut frames = one_after_another(sheet, MENU_WIDTH, MENU_PICTURE);
+        frames.truncate((MENU_STEPS + 1) * MENU_PICTURE.0 * MENU_PICTURE.1);
+        self.menu_cars.insert(car, frames);
+    }
+
+    /// The menus' pictures, which need no keeping here once the menus have made them theirs.
+    pub fn take_menu_cars(&mut self) -> MenuCars {
+        std::mem::take(&mut self.menu_cars)
     }
 
     /// The [`FRAMES`] pictures of sheet `name` one after another, if the player has them.
@@ -90,9 +133,22 @@ impl CarPictures {
     }
 }
 
-/// The palette indices in the PNG file at `path`; `None` when there is no such file. The error
-/// says what is wrong with the file, to follow its name.
-fn read(path: &Path) -> Result<Option<Vec<u8>>, String> {
+/// The pictures of `size` in the rows of a `sheet` that is `across` wide, one after another.
+fn one_after_another(sheet: &[u8], across: usize, size: (usize, usize)) -> Vec<u8> {
+    let mut frames = Vec::with_capacity(sheet.len());
+    for row in sheet.chunks(across * size.1) {
+        for left in (0..across).step_by(size.0) {
+            for line in row.chunks(across) {
+                frames.extend_from_slice(&line[left..left + size.0]);
+            }
+        }
+    }
+    frames
+}
+
+/// The palette indices in the PNG file at `path`, which must be `width` x `height`; `None` when
+/// there is no such file. The error says what is wrong with the file, to follow its name.
+fn read(path: &Path, (width, height): (usize, usize)) -> Result<Option<Vec<u8>>, String> {
     let file = match File::open(path) {
         Ok(file) => file,
         Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
@@ -115,13 +171,13 @@ fn read(path: &Path) -> Result<Option<Vec<u8>>, String> {
             depth as u8
         ));
     }
-    if (header.width as usize, header.height as usize) != (WIDTH, HEIGHT) {
+    if (header.width as usize, header.height as usize) != (width, height) {
         return Err(format!(
-            "is {}x{} pixels, and must be {WIDTH}x{HEIGHT}",
+            "is {}x{} pixels, and must be {width}x{height}",
             header.width, header.height
         ));
     }
-    let mut pixels = vec![0; WIDTH * HEIGHT];
+    let mut pixels = vec![0; width * height];
     let mut reader = decoder.read_info().map_err(broken)?;
     reader.next_frame(&mut pixels).map_err(broken)?;
     Ok(Some(pixels))
