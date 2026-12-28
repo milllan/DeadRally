@@ -1,6 +1,8 @@
 //! The menus of an HD game beside the original's on the same keys: the same game at every tick,
 //! and the same picture, only sharper.
 
+use deadrally_gamedata::car_pictures::{MENU_HEIGHT, MENU_SHEETS, MENU_WIDTH};
+
 use super::*;
 
 /// One in so many ticks has its pictures compared: a prime, so that they fall anywhere in what
@@ -49,25 +51,32 @@ fn check_reads_the_same(plain: &Frame<'_>, sharp: &Frame<'_>, tick: u64) {
     }
 }
 
-/// Plays a run with the original's menus and with the sharp ones at once.
-fn check(save: Option<Vec<u8>>, keys: &[(u64, Key)], held: &[Held], ticks: u64) {
-    let game = |hd: bool| {
-        let assets = Assets::load(&located().validation).unwrap_or_else(|error| panic!("{error}"));
-        let config = assets.menu.default_config.clone();
-        let mut game = Game::with_seed(assets, config, SEED);
-        let mut slots = vec![None; 8];
-        slots[0].clone_from(&save);
-        game.set_saved_games(slots);
-        game.set_hd_race(hd);
-        if hd {
-            assert!(game.sharpen_menus().is_some());
-        }
-        game
-    };
-    let mut games = [game(false), game(true)];
-    let mut compared = 0;
+/// A game with the original's menus, or with the sharp ones and the player's `own` cars in them.
+fn game(save: Option<&Vec<u8>>, hd: Option<CarPictures>) -> Game {
+    let assets = Assets::load(&located().validation).unwrap_or_else(|error| panic!("{error}"));
+    let config = assets.menu.default_config.clone();
+    let mut game = Game::with_seed(assets, config, SEED);
+    let mut slots = vec![None; 8];
+    slots[0] = save.cloned();
+    game.set_saved_games(slots);
+    game.set_hd_race(hd.is_some());
+    if let Some(own) = hd {
+        game.set_car_pictures(own);
+        assert!(game.sharpen_menus().is_some());
+    }
+    game
+}
+
+/// Plays both `games` on the same keys, checks that they are the same game at every tick, and
+/// gives `compare` the frames of one tick in so many.
+fn play(
+    mut games: [Game; 2],
+    (keys, held): (&[(u64, Key)], &[Held]),
+    ticks: u64,
+    mut compare: impl FnMut(Frame<'_>, Frame<'_>, u64),
+) {
     for done in 0..ticks {
-        let [plain, sharp] = games.each_mut().map(|game| {
+        let [one, other] = games.each_mut().map(|game| {
             for &(at, key, ticks) in held {
                 if at == done || at + ticks == done {
                     let pressed = at == done;
@@ -85,18 +94,26 @@ fn check(save: Option<Vec<u8>>, keys: &[(u64, Key)], held: &[Held], ticks: u64) 
             let files = (game.take_saved_game(), game.take_config());
             (sound, files, game.race_trace(), game.menu_waits())
         });
-        assert!(plain == sharp, "another game at tick {done}");
-        let [plain, sharp] = games.each_ref().map(Game::frame);
-        if done % COMPARED_EVERY != 0 || games[0].race_trace().is_some() {
-            continue;
-        }
-        if plain.width == 640 {
-            check_reads_the_same(&plain, &sharp, done);
-            compared += 1;
-        } else {
-            assert!(plain.pixels == sharp.pixels, "an animation at tick {done}");
+        assert!(one == other, "another game at tick {done}");
+        if done % COMPARED_EVERY == 0 && games[0].race_trace().is_none() {
+            let [one, other] = games.each_ref().map(Game::frame);
+            compare(one, other, done);
         }
     }
+}
+
+/// Plays a run with the original's menus and with the sharp ones at once.
+fn check(save: Option<Vec<u8>>, keys: &[(u64, Key)], held: &[Held], ticks: u64) {
+    let games = [None, Some(CarPictures::default())].map(|hd| game(save.as_ref(), hd));
+    let mut compared = 0;
+    play(games, (keys, held), ticks, |plain, sharp, tick| {
+        if plain.width == 640 {
+            check_reads_the_same(&plain, &sharp, tick);
+            compared += 1;
+        } else {
+            assert!(plain.pixels == sharp.pixels, "an animation at tick {tick}");
+        }
+    });
     assert!(compared > 30, "the run has menus");
 }
 
@@ -140,4 +157,69 @@ fn the_sharp_preview_and_results_are_the_original_s() {
     let assets = Assets::load(&located().validation).unwrap_or_else(|error| panic!("{error}"));
     let save = armed_save(&assets.menu.texts, 99, [1, 0, 0]);
     check(Some(save), &RESULTS_KEYS, &RESULTS_HELD, 7_160);
+}
+
+/// Where the menus show cars, in the original's pixels: left, top, width, height, and there the
+/// entry of the driver's colour that is 70 in a car's file. The licence's box and the shop's, the
+/// driver's box, and the results' four.
+const CAR_PLACES: [(usize, usize, usize, usize, u8); 7] = [
+    (479, 192, 96, 64, 70),
+    (16, 141, 96, 64, 70),
+    (544, 141, 96, 64, 70),
+    (490, 114, 100, 52, 67),
+    (490, 199, 100, 52, 83),
+    (490, 284, 100, 52, 227),
+    (490, 369, 100, 52, 243),
+];
+
+/// The player's own cars are only pictures: the game is the same at every tick, and they show in
+/// all the places of the original's cars, in the driver's colour, and nowhere else.
+#[test]
+#[ignore = "needs game data (DEADRALLY_DATA)"]
+fn own_cars_show_where_the_original_s_do_and_nowhere_else() {
+    let assets = Assets::load(&located().validation).unwrap_or_else(|error| panic!("{error}"));
+    let save = armed_save(&assets.menu.texts, 99, [1, 0, 0]);
+    let mut own = CarPictures::default();
+    // A square of the driver's colour in the middle, and nothing round it.
+    let square = |at: usize| {
+        let (x, y) = (at % MENU_WIDTH % 192, at / MENU_WIDTH % 128);
+        if (76..116).contains(&x) && (44..84).contains(&y) {
+            70
+        } else {
+            0
+        }
+    };
+    let sheet: Vec<u8> = (0..MENU_WIDTH * MENU_HEIGHT).map(square).collect();
+    for car in 0..MENU_SHEETS.len() {
+        own.insert_menu(car, &sheet);
+    }
+    let mut seen = [0; CAR_PLACES.len()];
+    let mut run = |save: Option<&Vec<u8>>, keys: &[(u64, Key)], held: &[Held], ticks| {
+        let games = [CarPictures::default(), own.clone()].map(|own| game(save, Some(own)));
+        play(games, (keys, held), ticks, |plain, sharp, tick| {
+            assert_eq!(plain.width, sharp.width);
+            let mut shown = [false; CAR_PLACES.len()];
+            for (at, (plain, sharp)) in plain.pixels.iter().zip(sharp.pixels).enumerate() {
+                if plain == sharp {
+                    continue;
+                }
+                let (x, y) = (at % 1280 / 2, at / 1280 / 2);
+                let mut inside = false;
+                for (place, shown) in CAR_PLACES.iter().zip(&mut shown) {
+                    let &(left, top, width, height, colour) = place;
+                    if (left..left + width).contains(&x) && (top..top + height).contains(&y) {
+                        inside = true;
+                        *shown |= *sharp == colour;
+                    }
+                }
+                assert!(inside, "tick {tick}: ({x}, {y})");
+            }
+            for (ticks, shown) in seen.iter_mut().zip(shown) {
+                *ticks += u32::from(shown);
+            }
+        });
+    };
+    run(None, &NEW_GAME_KEYS, &[], 3_300);
+    run(Some(&save), &RESULTS_KEYS, &RESULTS_HELD, 7_160);
+    assert!(seen.iter().all(|&ticks| ticks > 3), "{seen:?}");
 }
