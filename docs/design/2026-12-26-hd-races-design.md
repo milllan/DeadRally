@@ -1,7 +1,7 @@
 # HD races: design
 
 - **Date:** 2026-12-26
-- **Status:** built for issue #2, the movement between ticks for issue #9, the true colours for issue #17, the brake lights and the own-car mark for issue #11, the status bar and the text for issue #18, the effects for issue #10, the visible damage for issue #11, the pick-ups for issue #19 and the track for issue #31; the decisions below were taken while building them.
+- **Status:** built for issue #2, the movement between ticks for issue #9, the true colours for issue #17, the brake lights and the own-car mark for issue #11, the status bar and the text for issue #18, the effects for issue #10, the visible damage for issue #11, the pick-ups for issue #19, the track for issue #31 and the look ahead for issue #20; the decisions below were taken while building them.
 - **Scope:** beyond the original, after the widescreen races: the race drawn at 4 times the original's size each way, from the player's own copy of the game. Off by default (`-hd`, `hd = true`).
 
 ## 1. Goal
@@ -75,6 +75,13 @@ A race looks sharp on a modern screen and moves smoothly, and is the same race: 
     - **Skid marks** (`stains.rs`). The original turns 2x2 pixels at each step of a wheel, so each pixel of a mark is turned about twice. Here a step is the piece of a band from one place of the wheel to the next. Each pixel of the band is one step's, and is turned as many times at once; along the band's sides half as often. So a mark is as wide, as dark and as patchy as the original's, has no steps or stripes, and needs no second entry, which would cost time in every frame from then on.
     - What stays as the original has it: the wide flat rings round the lamps of track 3 are painted there. The wire mesh between two kerbs on track 2 is a little softer than before, and a thin line on track 8 has small kinks.
 24. **When the track is made** (`making.rs`). It takes 0.25 to 0.4 s, and a race's load should not get longer. The work would split well over threads, but the core starts none (`core-purity`). So the load makes only what the first view shows. The rest is made in squares of 32 of the original's pixels, 1 to 2.5 ms of them a tick, while the cars stand and wait for the lights: that is 367 ticks, and every track is done after 185 to 318. What comes into view or is painted on earlier is made then. A square is the same whenever it is made. The price is that these ticks take longer, see the costs. A thread of the frontend's was the alternative without that price; the core would have had to hand out half-made races.
+25. **Looking further ahead** (issue #20, `ahead.rs`; `-lookahead`, off by default, to be tried). The original leads the view by 16 of its pixels across and 10.7 down for each the car drives in a tick, the way the car points, and is there in five ticks. The view is 200 high, so a car driving up at 3.2 a tick sees 133 pixels ahead, 0.6 s; to the right at 16:10 it is 208, 0.9 s.
+    - **How far.** Up to 55 pixels up and down and 60 across, by one curve over the speed: level at rest, and whole from 2.1 a tick, the slowest car's full speed, on. So a nudge does not move the view and a fast car that brakes a little does not make it pump. Across, 60 is what the original has at 3.75 a tick; there is room enough there. The strengths 1 to 3 are 45, 55 and 65 up and down, nothing else.
+    - **Which way.** Where the car has got to since the last tick, not where it points. A spin at 2.1 a tick swings the original's view through 43 pixels, at 3.7 through 76, and this one not at all.
+    - **How it gets there.** As a critically damped spring of 6 ticks, never changing by more than 2.5 pixels a tick, nor that by more than 0.2. After a crash it glides back in about 0.6 s, and not past the car.
+    - **Compared,** on 62 recorded drives, the player's and the opponents', by how long before the car gets there its road comes into view: softer springs (10 to 25 ticks) or at most 0.5 to 1.5 pixels a tick are calmer, but arrive in a corner too late and show a fast car no more than the original does. A lead that runs ahead of the turn shows most and overshoots to 110 pixels. A lead that goes a fixed part of the way each tick is as quick but starts with a jerk of 8 pixels. The way the car points instead of where it goes is as good in corners and swings in a spin.
+    - **What goes with it.** The buildings are put in order for this view, since a near one stands before a far one as seen from its middle, and a wreck burns wherever it is. The original's own view, which the fires and flames depend on, is where it was.
+    - **What it costs.** The car's middle comes as near as 45 pixels to the view's top or bottom, where the view has not stopped at the track's edge (35 with strength 3; the original's 66 at 3.2 a tick) and 68 to the status bar at 4:3 (77). With the turbo's 4.6 a tick the original leads further across, 73. The buildings lean away from the view's middle and so a little more over the car: at least half of it is hidden in 2.1 % of the ticks instead of 1.7 %, in five races at 16:10. Seen from the car's side instead of the view's middle they would not, but they would sway against the track.
 
 ## 3. Not in it
 
@@ -132,6 +139,8 @@ The track (2.23 and 2.24), HD at 16:10, 60 Hz, 1081 frames of a race on each of 
 
 With mines, a crater and skids: p95 2.11 ms against 1.90 on track 8, and 2.91 against 2.69 on track 2. The longest frame of all, in which boards of the status bar are put together again, takes 5.6 ms against 5.7. What the load leaves for later takes 0.23 to 0.38 s in all.
 
+Looking further ahead (2.25), HD at 16:10, 60 Hz, 2500 ticks of a race on each of two tracks on a server, against the build before it: a tick takes 0.29 and 0.32 ms (p50) with both, painting a frame 0.45 and 0.50 ms (p50) and 0.85 and 0.86 ms (p99) with both, whether it looks ahead or not.
+
 ### How evenly the track moves
 
 `deadrally-headless motion`, the easy race of the test game with the accelerator held, ticks 3465 to 3535, 59 steps on a 60 Hz screen, in HD pixels moved from frame to frame:
@@ -140,6 +149,19 @@ With mines, a crater and skids: p95 2.11 ms against 1.90 on track 8, and 2.91 ag
 |---|---|---|---|---|
 | Each frame the last tick | 9.94 | 3.40 | 8.0 | 19.0 |
 | Between ticks | 9.98 | 0.47 | 9.0 | 11.0 |
+
+With `-lookahead` (2.25), 16:10, between ticks. On straights it is as even: 0.65 HD pixels of deviation both without and with it to the right (ticks 3455 to 3500, before the view gets to the track's edge), at 4:3 over the ticks above 0.46 both. Where a fast car has just come onto a straight and the lead still grows, the steps grow with it: 1.06 instead of 0.44 over 17 of them. Over whole races at 3.2 a tick on four tracks, 7,800 to 8,100 frames, the step from one frame to the next changes by 1.5 HD pixels (root mean square) instead of 2.2, and in the roughest hundredth by 5 instead of 9: the original's lead catches up in five ticks after each knock.
+
+How far ahead of the car the track shows at 3.2 pixels a tick, in the original's pixels and in seconds, as measured in those races:
+
+| | Up | Down | Right | Left |
+|---|---|---|---|---|
+| 16:10 without | 133, 0.59 s | 133, 0.59 s | 208, 0.92 s | 209, 0.93 s |
+| with | 153, 0.68 s | 153, 0.67 s | 214, 0.95 s | 217, 0.95 s |
+| 4:3 without | 134, 0.60 s | 133, 0.60 s | 176, 0.78 s | 177, 0.78 s |
+| with | 154, 0.69 s | 153, 0.68 s | 181, 0.80 s | 185, 0.81 s |
+
+The slowest car, at 2.1 a tick, sees 152 instead of 120 up (1.28 instead of 0.98 s) and 219 instead of 193 to the right at 16:10 (1.42 instead of 1.28 s).
 
 ## 5. Tests
 
@@ -153,6 +175,7 @@ With mines, a crater and skids: p95 2.11 ms against 1.90 on track 8, and 2.91 ag
 - **The status bar:** in three races with the game's data (armed opponents, a wreck, a whole lap with the time) and the Arena's nine laps, at every tick each part of the HD bar and of the small board shows one thing for each thing the original's shows, and another for another; the values handed on are those drawn; every letter and number has its own shape and stays in its cell; a bar that stays is the bar painted anew, and colours worked out ahead are the picture's.
 - **The effects:** as large as the original's and none of its pixels lost, only its own shades, the mine's colours not mixed; an edge over a shadow; nothing of an effect or of a scorched car gets into the status bar or past the picture's sides.
 - **Pick-ups and people:** only their own colours, never one that lies between two in the palette; each colour as large as the original's, a hole of one pixel kept; a slanting line stays whole; a car's shadow darkens both of a pixel's shades; nothing of them gets into the status bar, in a car's shadow either.
+- **Looking ahead:** further than the original's at full speed and the same at any; never faster, harder or further than it may; a crash, a spin, a car put elsewhere, quick turns left and right. The three runs above have it too, at 4:3 and as far as it goes.
 - **The damage:** the three steps and where they come; each has the last one's and more, and most of the paint stays clear; only on the body; it turns with the car.
 - **The track:** a shallow slope is straight and its edge no blur; a slanting line one pixel wide stays whole; grain keeps its strength and its brightness; an entry the tables turn otherwise, and a driver's colour, are not taken; a square is the same whenever and however it is made. A skid mark is as dark all along, without nicks where it turns, the same in a frame as on the track. The status bar's test has a skid mark, a mine and a picture on a wall reaching under the bar.
 - **Nothing else moved** (not in the repository, as it needs both builds): with the track, the marks, the mines and the pictures on the buildings drawn the old way by the new code, 24,555 frames of 13 runs were the old build's to the last bit. Scrolled by one HD pixel at a time while it is being made, 400 frames on each of the ten tracks, every pixel of the ground is the one before it moved: nothing crawls.

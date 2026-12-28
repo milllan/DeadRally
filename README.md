@@ -46,10 +46,11 @@ The 2009 version's command-line options work as they did, and DeadRally adds a f
 | `-nowide` | DeadRally's: HD races in the original's 4:3 shape |
 | `-hd` | DeadRally's: races drawn at 4 times the original's size, as wide as the screen, and sharp menus, see [HD races](#hd-races) |
 | `-nosmoothmotion` | DeadRally's: HD races show only the original's 71 steps a second, not the movement between them |
+| `-lookahead` | DeadRally's, to try: the view of HD races looks further ahead of your car at speed; `-lookahead=1` a little, `=2` as without a number, `=3` much, `=0` off |
 | `--data <dir>` | the game's folder, for this start only |
 | `-novsync` | does not wait for the screen's refresh, but shows frames at its rate by the clock; try it if the game stutters |
 
-To keep options for every start, write them into DeadRally's `config.toml`. As in the original, the command line can only switch an option on (or, with `-novsync` and `-nosmoothmotion`, vsync and the smooth motion off), so one written there stays for every start until it is taken out of the file. Only for widescreen are there two, `-wide` and `-nowide`, and they win over the file.
+To keep options for every start, write them into DeadRally's `config.toml`. As in the original, the command line can only switch an option on (or, with `-novsync` and `-nosmoothmotion`, vsync and the smooth motion off), so one written there stays for every start until it is taken out of the file. Only for widescreen are there two, `-wide` and `-nowide`, and they win over the file, as `-lookahead` with a number does.
 
 ```toml
 data_path = "/home/me/games/DeathRally"
@@ -60,6 +61,7 @@ vsync = true
 wide = true
 hd = true
 smooth_motion = true
+look_ahead = false   # or true, or 1 to 3
 ```
 
 ### Widescreen races
