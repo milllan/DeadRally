@@ -151,3 +151,22 @@ fn widescreen_and_hd_races_can_be_switched_on_in_the_file() {
     assert_eq!(config.smooth_motion, Some(false));
     assert!(config.warnings.is_empty(), "{:?}", config.warnings);
 }
+
+#[test]
+fn how_far_races_look_ahead_is_kept_in_the_file() {
+    // `true` for whoever only wants it on, a number for whoever has tried them; a wrong one is
+    // named and does not stop the game.
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("config.toml");
+    for (kept, ahead) in [("true", 2), ("false", 0), ("1", 1), ("3", 3)] {
+        fs::write(&path, format!("look_ahead = {kept}\n")).unwrap();
+        let config = load_config(&path).unwrap().unwrap();
+        assert_eq!(config.look_ahead, Some(ahead), "{kept}");
+        assert!(config.warnings.is_empty(), "{:?}", config.warnings);
+    }
+    for wrong in ["4", "-1", "\"far\""] {
+        fs::write(&path, format!("look_ahead = {wrong}\n")).unwrap();
+        let config = load_config(&path).unwrap().unwrap();
+        assert_eq!((config.look_ahead, config.warnings.len()), (None, 1));
+    }
+}

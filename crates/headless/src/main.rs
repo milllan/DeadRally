@@ -29,7 +29,7 @@ use deadrally_gamedata::assets::Assets;
 use deadrally_gamedata::bpa::Archive;
 use deadrally_gamedata::car_pictures::CarPictures;
 use deadrally_gamedata::dr_cfg::DrCfg;
-use deadrally_gamedata::{DATA_ENV_VAR, Located, Outcome, config_path, locate};
+use deadrally_gamedata::{DATA_ENV_VAR, LOOK_AHEAD_MOST, Located, Outcome, config_path, locate};
 use deadrally_gamedata::{save_game, sound};
 use sha2::{Digest, Sha256};
 
@@ -40,10 +40,10 @@ const USAGE: &str = "usage:
   deadrally-headless run --ticks N
   deadrally-headless check-data [--data PATH]
   deadrally-headless dump-assets [--data PATH] [--out DIR]
-  deadrally-headless render [--data PATH] --tick T [--key-at T[:KEY[+N]]]... [--smooth] [--cfg DR.CFG] [--deadrally] [--wide WIDTHxHEIGHT] [--hd [--hd-pictures DIR]] --out FILE.png
-  deadrally-headless trace [--data PATH] --tick T [--key-at T[:KEY[+N]]]... [--menus] [--cfg DR.CFG] [--wide WIDTHxHEIGHT] [--hd [--hd-pictures DIR]]
-  deadrally-headless bench [--data PATH] --ticks N [--key-at T[:KEY[+N]]]... [--save SLOT:FILE]... [--cfg DR.CFG] [--wide WIDTHxHEIGHT] [--hd [--hd-pictures DIR] [--hz N]] [--menus]
-  deadrally-headless motion [--data PATH] [--tick FROM] --ticks N [--hz N] [--key-at T[:KEY[+N]]]... [--save SLOT:FILE]... [--cfg DR.CFG] [--wide WIDTHxHEIGHT]
+  deadrally-headless render [--data PATH] --tick T [--key-at T[:KEY[+N]]]... [--smooth] [--cfg DR.CFG] [--deadrally] [--wide WIDTHxHEIGHT] [--hd [--hd-pictures DIR] [--look-ahead N]] --out FILE.png
+  deadrally-headless trace [--data PATH] --tick T [--key-at T[:KEY[+N]]]... [--menus] [--cfg DR.CFG] [--wide WIDTHxHEIGHT] [--hd [--hd-pictures DIR] [--look-ahead N]]
+  deadrally-headless bench [--data PATH] --ticks N [--key-at T[:KEY[+N]]]... [--save SLOT:FILE]... [--cfg DR.CFG] [--wide WIDTHxHEIGHT] [--hd [--hd-pictures DIR] [--look-ahead N] [--hz N]] [--menus]
+  deadrally-headless motion [--data PATH] [--tick FROM] --ticks N [--hz N] [--key-at T[:KEY[+N]]]... [--save SLOT:FILE]... [--cfg DR.CFG] [--wide WIDTHxHEIGHT] [--look-ahead N]
   deadrally-headless compare A.png B.png
   deadrally-headless find [--data PATH] [--key-at T[:KEY[+N]]]... [--sabotage-clock MS] [--no-ai] [--smooth] [--cfg DR.CFG] [--ticks N] SHOT.png...
   deadrally-headless render-audio [--data PATH] --startup [--key-at T[:KEY[+N]]]... [--save SLOT:FILE]... [--no-ai] [--cfg DR.CFG] [--seconds S] --out FILE.wav
@@ -341,6 +341,7 @@ fn parse(args: &[OsString]) -> Result<Command, String> {
             "--cfg",
             "--wide",
             "--hd-pictures",
+            "--look-ahead",
         ],
         "compare" => &[],
         "trace" => &[
@@ -353,6 +354,7 @@ fn parse(args: &[OsString]) -> Result<Command, String> {
             "--cfg",
             "--wide",
             "--hd-pictures",
+            "--look-ahead",
         ],
         "bench" | "motion" => &[
             "--data",
@@ -365,6 +367,7 @@ fn parse(args: &[OsString]) -> Result<Command, String> {
             "--cfg",
             "--wide",
             "--hd-pictures",
+            "--look-ahead",
         ],
         "find" => &[
             "--data",
@@ -438,6 +441,12 @@ fn parse(args: &[OsString]) -> Result<Command, String> {
                 "--cfg" => cfg = Some(PathBuf::from(value)),
                 "--wide" => look.wide = Some(screen_size(&value.to_string_lossy())?),
                 "--hd-pictures" => look.pictures = Some(PathBuf::from(value)),
+                "--look-ahead" => {
+                    look.ahead = u8::try_from(number()?)
+                        .ok()
+                        .filter(|&strength| strength <= LOOK_AHEAD_MOST)
+                        .ok_or(format!("--look-ahead: 0 to {LOOK_AHEAD_MOST}"))?;
+                }
                 "--ticks" => ticks = Some(number()?),
                 "--tick" => tick = Some(number()?),
                 "--hz" => {
@@ -497,6 +506,9 @@ fn parse(args: &[OsString]) -> Result<Command, String> {
     }
     if look.pictures.is_some() && !look.hd {
         return Err("--hd-pictures are for HD races: give --hd too".into());
+    }
+    if look.ahead > 0 && !look.hd {
+        return Err("--look-ahead is for HD races: give --hd too".into());
     }
     if look != Look::default() && smooth {
         // The frontend's smoothing there is the GPU's, which this picture could not show.
@@ -741,12 +753,14 @@ const KEY_NAMES: [(&str, Key); 22] = [
 ];
 
 /// How the races are shown: on a screen of the size `--wide` gives, and in HD (`--hd`), then
-/// maybe with the car pictures in a folder (`--hd-pictures`).
+/// maybe with the car pictures in a folder (`--hd-pictures`) and looking further ahead
+/// (`--look-ahead`, 1 to 3).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct Look {
     wide: Option<(u32, u32)>,
     hd: bool,
     pictures: Option<PathBuf>,
+    ahead: u8,
 }
 
 /// The screen an HD race that is not a widescreen one is shown on: 4:3.
@@ -758,6 +772,7 @@ impl Look {
     fn set(&self, game: &mut Game) -> Result<Option<Arc<MenuPictures>>, String> {
         game.set_wide_race(self.wide.map(|(width, height)| race_columns(width, height)));
         game.set_hd_race(self.hd);
+        game.set_look_ahead(self.ahead);
         if let Some(dir) = &self.pictures {
             // The game does without the folder; one named here is meant to be there.
             if !dir.is_dir() {
@@ -1409,7 +1424,8 @@ mod tests {
                 look: Look {
                     wide: Some((1920, 1080)),
                     hd: false,
-                    pictures: None
+                    pictures: None,
+                    ahead: 0,
                 },
                 ..
             })

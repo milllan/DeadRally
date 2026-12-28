@@ -24,9 +24,17 @@ pub struct Config {
     /// `smooth_motion`: whether HD races show the movement between ticks (`-nosmoothmotion`
     /// says no).
     pub smooth_motion: Option<bool>,
+    /// `look_ahead`: how far ahead of the car HD races look (`-lookahead`), 1 to
+    /// [`LOOK_AHEAD_MOST`], or 0 for the original's view. `true` in the file is
+    /// [`LOOK_AHEAD_USUAL`].
+    pub look_ahead: Option<u8>,
     /// Human-readable notes about keys that were ignored.
     pub warnings: Vec<String>,
 }
+
+/// How far ahead HD races look when the player does not say, and at most.
+pub const LOOK_AHEAD_USUAL: u8 = 2;
+pub const LOOK_AHEAD_MOST: u8 = 3;
 
 #[derive(Debug)]
 pub enum ConfigError {
@@ -153,6 +161,21 @@ pub fn load_config(path: &Path) -> Result<Option<Config>, ConfigError> {
                     _ => &mut config.vsync,
                 };
                 *slot = Some(on);
+            }
+            "look_ahead" => {
+                config.look_ahead = match value {
+                    toml::Value::Boolean(on) => Some(if *on { LOOK_AHEAD_USUAL } else { 0 }),
+                    toml::Value::Integer(strength) => u8::try_from(*strength)
+                        .ok()
+                        .filter(|&strength| strength <= LOOK_AHEAD_MOST),
+                    _ => None,
+                };
+                if config.look_ahead.is_none() {
+                    config.warnings.push(format!(
+                        "`look_ahead` in {} must be true, false or 0 to {LOOK_AHEAD_MOST} (ignored)",
+                        path.display()
+                    ));
+                }
             }
             unknown => config.warnings.push(format!(
                 "unknown key `{unknown}` in {} (ignored)",
