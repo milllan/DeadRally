@@ -43,7 +43,7 @@ pub(super) fn time(ticks: i32) -> Time {
     ]
 }
 
-fn hundredths([minutes, seconds, hundredths]: Time) -> i32 {
+pub(super) fn hundredths([minutes, seconds, hundredths]: Time) -> i32 {
     // A hand-made dr.cfg's record can hold any numbers; the original's sums wrap.
     minutes
         .wrapping_mul(60)
@@ -112,6 +112,7 @@ pub(super) const TOUGH_WINS: u8 = 31;
 pub(super) const RACE_RECORD: u8 = deadrally_gamedata::sound::RACE_RECORD_CALL;
 /// The ticks the last lap's call waits, and a lap's time stays shown.
 const CALL_WAIT: i32 = 210;
+pub(super) const LAP_SHOWN: i32 = CALL_WAIT;
 
 /// What the zones' check asks the race to play.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -237,7 +238,7 @@ fn lap_times(laps: &mut Laps, race: &Race, calls: &mut Vec<Call>) {
         laps.record = lap;
     }
     laps.last_lap = laps.lap_clock;
-    laps.shown = CALL_WAIT;
+    laps.shown = LAP_SHOWN;
     laps.lap_clock = 0;
 }
 

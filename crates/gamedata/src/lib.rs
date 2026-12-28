@@ -20,6 +20,7 @@ mod known_versions;
 mod locate;
 mod lzw;
 pub mod machine;
+pub mod practice;
 pub mod race;
 pub mod s3m;
 pub mod save_game;

@@ -187,15 +187,22 @@ impl StatusBar {
             flag(&mut drawn.picture, (4.0, 78.0));
         }
         if whole || now.lap != then.lap {
+            // Without "of" after it, in the middle under "LAP:".
+            let (column, end) = if shown.laps.is_some() {
+                (2, 14)
+            } else {
+                (13, 28)
+            };
             if !whole {
-                self.restore(drawn, part([0, 89, 14, 101]));
+                self.restore(drawn, part([0, 89, end, 101]));
             }
-            lap(&mut drawn.picture, letters, now.lap, 2, 90);
+            lap(&mut drawn.picture, letters, now.lap, column, 90);
         }
-        if whole {
-            lap(&mut drawn.picture, letters, shown.laps, 21, 90);
+        if whole && let Some(laps) = shown.laps {
+            lap(&mut drawn.picture, letters, laps, 21, 90);
         }
-        if whole || now.medal != then.medal {
+        // Only a race has places.
+        if shown.laps.is_some() && (whole || now.medal != then.medal) {
             if !whole {
                 self.restore(drawn, part([31, 72, HUD, BOARDS]));
             }
@@ -247,8 +254,8 @@ impl StatusBar {
             }
             lap(&mut drawn.picture, letters, now.lap, 4, row + 18);
         }
-        if whole {
-            lap(&mut drawn.picture, letters, shown.laps, 26, row + 18);
+        if whole && let Some(laps) = shown.laps {
+            lap(&mut drawn.picture, letters, laps, 26, row + 18);
         }
         if whole || now.medal != then.medal {
             if !whole {
@@ -276,7 +283,7 @@ fn crossed(board: &Board) -> bool {
 #[cfg(test)]
 mod tests {
     use super::super::HEIGHT;
-    use super::super::tests::shown;
+    use super::super::tests::{alone, shown};
     use super::*;
 
     /// The bar as `shown` has it, drawn at once.
@@ -396,6 +403,52 @@ mod tests {
                 })
                 .to_vec(),
         );
+    }
+
+    /// A practice race has nobody else in it, no places and no last lap: its bar must not show a
+    /// place, "of", or another driver's board, and the lap and the time as they change.
+    #[test]
+    fn a_practice_s_bar_shows_its_lap_and_time_and_nobody_else() {
+        let mut bar = StatusBar::default();
+        let mut letters = Letters::default();
+        let mut now = alone();
+        for (lap, time) in [(1, 0), (1, 71), (2, 3), (9, 5), (10, 5), (99, 41), (1, 0)] {
+            now.boards[0].lap = lap;
+            now.instruments.under_turbo = UnderTurbo::Time([0, time, 7]);
+            let moving = Moving::of(&now.instruments);
+            let picture = bar.draw(&mut letters, &now, moving).0;
+            assert!(*picture == at_once(&now), "lap {lap}, {time}");
+        }
+        let of_race = |change: fn(&mut Shown)| {
+            let mut race = alone();
+            race.laps = Some(4);
+            change(&mut race);
+            at_once(&race)
+        };
+        let area = |picture: &Picture, area: [usize; 4]| -> Vec<_> {
+            let (columns, rows) = part(area);
+            let places = rows.flat_map(|y| columns.clone().map(move |x| (x as u16, y as u16)));
+            places.map(|at| picture.pixel(at)).collect()
+        };
+        let practice = at_once(&alone());
+        // Whatever the race's place is, the practice has it not.
+        for change in [
+            |race: &mut Shown| race.boards[0].medal = 0,
+            |race: &mut Shown| {
+                race.boards[0].medal = 7;
+            },
+        ] {
+            let race = of_race(change);
+            for place in [[34, 74, 60, 100], [11, 94, 22, 101], [2, 106, 62, 198]] {
+                assert_ne!(area(&practice, place), area(&race, place), "{place:?}");
+            }
+        }
+        // Under the player's board is one panel: each of its rows is of one colour all along.
+        for y in 110 * SCALE..190 * SCALE {
+            let row = (8 * SCALE..56 * SCALE).map(|x| practice.pixel((x as u16, y as u16)).0);
+            let entries: std::collections::BTreeSet<u8> = row.collect();
+            assert!(entries.len() <= 2, "row {y}: {entries:?}");
+        }
     }
 
     /// The Arena's race has two cars: the boards of the other places are dark and no more.

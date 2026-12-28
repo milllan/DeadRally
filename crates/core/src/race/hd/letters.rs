@@ -11,7 +11,8 @@ use super::{SCALE, TIMES};
 
 /// How a size of letters is drawn: the cell's columns in the HD picture, where the middles of
 /// the strokes start in it, how far apart the shapes' units are, half a stroke's width on the
-/// screen, how far a corner is rounded, and how much a row leans to the right of the next.
+/// screen, how far a corner is rounded, how much a row leans to the right of the next, and how
+/// far its dark edge reaches past it on the screen.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Size {
     pub(super) cell: i32,
@@ -20,6 +21,7 @@ pub(super) struct Size {
     pub(super) half: f32,
     pub(super) round: f32,
     pub(super) lean: f32,
+    pub(super) edge: f32,
 }
 
 const fn size(cell: i32, from: Spot, unit: Spot, (half, round, lean): (f32, f32, f32)) -> Size {
@@ -30,6 +32,7 @@ const fn size(cell: i32, from: Spot, unit: Spot, (half, round, lean): (f32, f32,
         half,
         round,
         lean,
+        edge: EDGE,
     }
 }
 
@@ -44,11 +47,21 @@ pub(super) const PLACE: &Size = &size(52, (7.0, 5.0), (3.6, 5.3), (33.0, 70.0, 0
 pub(super) const OTHER_PLACE: &Size = &size(42, (6.0, 4.4), (2.8, 4.2), (26.0, 56.0, 0.12));
 pub(super) const AFTER: &Size = &size(21, (2.6, 2.4), (1.85, 2.6), (9.5, 22.0, 0.1));
 pub(super) const OTHER_AFTER: &Size = &size(18, (2.2, 2.0), (1.6, 2.15), (8.0, 19.0, 0.1));
+/// A practice race's lap as it ends, and its gap to the best: with a wide dark edge, as they
+/// stand on any track and are read at speed.
+pub(super) const LAP: &Size = &Size {
+    edge: 26.0,
+    ..size(28, (2.8, 2.1), (2.45, 1.9), (11.5, 25.0, 0.0))
+};
+pub(super) const GAP: &Size = &Size {
+    edge: 28.0,
+    ..size(40, (5.6, 3.6), (2.8, 3.8), (22.0, 46.0, 0.1))
+};
 /// "DEATH RALLY" on the pause's box.
 pub(super) const LOGO: &Size = &size(100, (12.0, 9.0), (7.4, 7.2), (62.0, 70.0, 0.24));
 
-/// How far a letter's dark edge reaches past it on the screen, and the pixels left for it round
-/// the cell.
+/// How far most letters' dark edge reaches past them on the screen, and the pixels left for it
+/// round the cell.
 const EDGE: f32 = 13.0;
 const MARGIN: i32 = 6;
 /// The shapes are drawn on 8 units across and 10 down.
@@ -160,7 +173,7 @@ fn drawn(letter: u8, size: &Size) -> Drawn {
             .max(sides[0] - upright)
             .max(upright - sides[1]);
         let distance = distance.max(past - size.half);
-        let edge = (1.0 - distance / EDGE).clamp(0.0, 1.0);
+        let edge = (1.0 - distance / size.edge).clamp(0.0, 1.0);
         (inside(distance), edge * edge * (3.0 - 2.0 * edge))
     });
     Drawn {

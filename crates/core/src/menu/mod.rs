@@ -15,6 +15,7 @@ mod licence;
 mod market;
 pub(crate) mod palette;
 mod personal_best;
+mod practice;
 mod preview;
 mod records;
 mod results;
@@ -57,8 +58,6 @@ const CONFIGURE_ROW: usize = 2;
 const HALL_OF_FAME_ROW: usize = 3;
 const CREDITS_ROW: usize = 4;
 const EXIT_ROW: usize = 5;
-/// The start submenu's last row returns to the main menu.
-const START_MENU_BACK: usize = 5;
 /// The exit question's yes/no at (x, y) = (180, 238).
 const EXIT_QUESTION: (usize, usize) = (180, 238);
 /// The end screen shows for at most 560 ticks; its fade-out lowers the music from 65500 in
@@ -182,6 +181,8 @@ enum State {
     Race {
         ticks: u32,
     },
+    /// DeadRally's practice, from the Start Racing menu.
+    Practice(practice::Step),
     /// The race's results (M5): the first page fading in, the waits for a key after each
     /// race's page (`page` 1 to 3) and after the shop has loaded (4), the wait while it loads,
     /// and the way out, faded or not.
@@ -437,13 +438,14 @@ pub(crate) struct Menu {
     ticks: u32,
     /// The palette `drawToBlackScreen` fades from.
     saved_palette: deadrally_gamedata::image::Palette,
-    /// The race under way.
+    /// The race under way, or the practice's.
     race: Option<crate::race::Race>,
+    practice: practice::Practice,
     /// The columns of the widescreen races that start from now on, `None` for the original's
     /// (see [`crate::Game::set_wide_race`]).
     pub(crate) wide_race: Option<u32>,
     /// Whether they are HD ones (see [`crate::Game::set_hd_race`]).
-    pub(crate) hd_race: bool,
+    hd_race: bool,
     /// Whether HD ones show the movement between ticks (see [`crate::Game::set_smooth_race`]).
     pub(crate) smooth_race: bool,
     /// How far ahead HD ones look (see [`crate::Game::set_look_ahead`]).
@@ -535,6 +537,7 @@ impl Menu {
             ticks: 0,
             saved_palette: deadrally_gamedata::image::Palette::BLACK,
             race: None,
+            practice: practice::Practice::default(),
             wide_race: None,
             hd_race: false,
             smooth_race: false,
@@ -542,6 +545,19 @@ impl Menu {
             original: false,
             car_pictures: CarPictures::default(),
         }
+    }
+
+    /// Whether the races are HD ones, and with that whether there is a practice.
+    pub(crate) fn set_hd_race(&mut self, on: bool) {
+        self.hd_race = on;
+        self.fit_start_menu();
+    }
+
+    /// Everything of the game under way, for checking what must leave it alone.
+    pub(crate) fn campaign_trace(&self) -> String {
+        let books = (&self.outcome, &self.books, &self.panel, &self.shop);
+        let config = self.config.to_bytes();
+        format!("{:?}\n{books:?}\n{config:?}", self.campaign)
     }
 
     /// Shows the menus larger and sharp from now on, with `pictures`.
@@ -576,7 +592,7 @@ impl Menu {
     pub(crate) fn show_original(&mut self, original: bool) {
         self.original = original;
         // Until the race's first tick the preview stands in the window.
-        if let (State::Race { ticks: 1.. }, Some(race)) = (&self.state, &self.race) {
+        if let Some(race) = self.race.as_ref().filter(|_| self.racing()) {
             race.present(self.shown.pixels_mut(), original);
         }
     }
@@ -602,6 +618,14 @@ impl Menu {
         self.race.as_ref().and_then(crate::race::Race::hd_view)
     }
 
+    /// Whether a race, or a practice's, is what shows.
+    fn racing(&self) -> bool {
+        matches!(
+            self.state,
+            State::Race { ticks: 1.. } | State::Practice(practice::Step::Race { ticks: 1.. })
+        )
+    }
+
     pub(crate) fn quit_requested(&self) -> bool {
         self.state == State::Ended
     }
@@ -618,7 +642,7 @@ impl Menu {
             return film.frame();
         }
         // The race's screen is its own from its first tick: until then the preview stands.
-        if let (State::Race { ticks: 1.. }, Some(race)) = (&self.state, &self.race)
+        if let Some(race) = self.race.as_ref().filter(|_| self.racing())
             && let Some(frame) = race.own_frame(self.palette.shown(), self.original)
         {
             return frame;
@@ -755,6 +779,7 @@ impl Menu {
             State::PreviewHold { waits } => self.preview_hold(waits),
             State::ToBlack { k } => self.fading_out(k),
             State::Race { ticks } => self.race_tick(ticks),
+            State::Practice(step) => self.practice_tick(step),
             State::ResultsFadeIn { step } => self.results_fade_in(step),
             State::ResultsWait { page } => self.results_wait(page),
             State::ResultsLoading => self.results_loaded(),
@@ -1182,6 +1207,7 @@ impl Menu {
         self.graphics.set_row(START_MENU.text, 0, shop);
         self.graphics.set_row(MAIN_MENU.text, 0, racing);
         self.campaign.started = true;
+        self.fit_start_menu();
         self.compose_palette();
         self.open_sign_up()
     }
@@ -1242,6 +1268,7 @@ impl Menu {
         campaign.welcome = false;
         campaign.race_welcome = false;
         campaign.started = false;
+        self.fit_start_menu();
         self.init_drivers();
     }
 

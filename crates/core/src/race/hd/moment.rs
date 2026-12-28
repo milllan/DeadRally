@@ -7,6 +7,7 @@
 use super::super::driving::{Car, RADIANS, direction_of};
 use super::super::hud::{Instruments, Shown};
 use super::super::marks::Stain;
+use super::super::practice::LapEnd;
 use super::stains::Step;
 use super::status_bar::Moving;
 use super::{Sheet, TIMES, quarters};
@@ -72,6 +73,8 @@ pub(super) enum Piece {
     Scene(Vec<usize>, bool),
     /// What a power-up gave, its first letter's top left at this place on the track.
     Note(Vec<u8>, (i32, i32)),
+    /// A practice race's lap as it ended.
+    LapEnd(LapEnd),
     /// What the boards show.
     StatusBar(Shown),
     SmallBoard(Instruments),

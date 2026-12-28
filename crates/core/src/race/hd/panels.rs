@@ -1,6 +1,7 @@
 //! The status bar's boards without what changes on them: their panels, frames and labels, and
 //! the bars and the gauge once lit and once dark.
 
+use super::SCALE;
 use super::letters::{BLACK, Ink, LABEL, Letters, SMALL, at};
 use super::picture::Picture;
 use super::shapes::{ACROSS, DOWN, Spot, blend, frame, inside, rounded_box};
@@ -126,6 +127,13 @@ fn strip(top: f32) -> [f32; 4] {
     [0.0, top, 63.7, top + 8.8]
 }
 
+/// The panel from row `row` down where a practice race has no opponents' boards.
+pub(super) fn nobody(picture: &mut Picture, row: f32) {
+    let foot = picture.height() as f32 / SCALE as f32;
+    let area = [0.0, row, 63.7, foot];
+    raised(picture, area, (6.0, 5.6), (18.0, 9.0));
+}
+
 /// The strip of an opponent's board covered by the damage.
 pub(super) fn covered(picture: &mut Picture, row: i32) {
     let strip = strip(row as f32);
@@ -140,14 +148,16 @@ pub(super) fn medal(picture: &mut Picture, area: [f32; 4]) {
 }
 
 /// The player's board under the bars: the panel with its labels, the dark frame for the car's
-/// picture, and the place's.
-pub(super) fn player(picture: &mut Picture, letters: &mut Letters) {
+/// picture, and the place's; "OF" only in a race, whose laps have an end.
+pub(super) fn player(picture: &mut Picture, letters: &mut Letters, race: bool) {
     raised(picture, [0.0, 50.0, 63.7, 104.0], (6.0, 6.0), (18.0, 10.5));
     glint(picture, (1.2, 51.2), (44.0, 44.0), 13.0);
     let hole = [3.0, 52.4, 60.8, 69.6];
     picture.draw(hole, |at| (BLACK, inside(frame(at, hole, 18.0))));
     label(picture, letters, b"LAP:", (8, 85), 9.5);
-    label(picture, letters, b"OF", (11, 94), 9.0);
+    if race {
+        label(picture, letters, b"OF", (11, 94), 9.0);
+    }
     medal(picture, [30.6, 71.6, 63.7, 104.0]);
 }
 

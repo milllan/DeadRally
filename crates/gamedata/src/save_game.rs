@@ -190,11 +190,8 @@ impl PersonalBest {
         self.keep(index(circuit, Some(laps), car), time)
     }
 
-    fn keep(&mut self, at: usize, [minutes, seconds, hundredths]: [u32; 3]) -> bool {
-        let time = minutes
-            .saturating_mul(6000)
-            .saturating_add(seconds.saturating_mul(100))
-            .saturating_add(hundredths);
+    fn keep(&mut self, at: usize, time: [u32; 3]) -> bool {
+        let time = in_hundredths(time);
         let best = &mut self.times[at];
         let kept = time > 0 && (*best == 0 || time < *best);
         if kept {
@@ -228,8 +225,16 @@ fn index(circuit: usize, laps: Option<i32>, car: usize) -> usize {
     (circuit * 6 + car) * CIRCUIT_TIMES + kind
 }
 
+/// Minutes, seconds and hundredths in hundredths.
+pub(crate) fn in_hundredths([minutes, seconds, hundredths]: [u32; 3]) -> u32 {
+    minutes
+        .saturating_mul(6000)
+        .saturating_add(seconds.saturating_mul(100))
+        .saturating_add(hundredths)
+}
+
 /// A time in hundredths as minutes, seconds and hundredths; none for 0.
-fn clock(time: u32) -> Option<[u32; 3]> {
+pub(crate) fn clock(time: u32) -> Option<[u32; 3]> {
     (time > 0).then_some([time / 6000, time / 100 % 60, time % 100])
 }
 

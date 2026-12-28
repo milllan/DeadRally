@@ -11,6 +11,7 @@ use crate::keys;
 
 use super::draw::Focus;
 use super::palette::PLACE_RAMPS;
+use super::personal_best::Pages;
 use super::{Menu, State, Submenu, shop};
 
 /// The ranking's frame and the results' panel (0x42B728, 0x42B74C).
@@ -58,8 +59,8 @@ const BLINK_A: u32 = 60;
 /// The music's volume a step of the fade in raises it by, when it does.
 const FADE_IN_VOLUME_STEP: u32 = 0x51E;
 /// The fade in's 50 steps of 2 % and the way out's 51 waits (100 % down to 0).
-const FADE_IN_STEPS: u32 = 50;
-const OUT_STEPS: u32 = 51;
+pub(super) const FADE_IN_STEPS: u32 = 50;
+pub(super) const OUT_STEPS: u32 = 51;
 /// The sound when the shop has loaded (0x42B9A2).
 const LOADED_SOUND: u8 = 0x1C;
 /// `drawStadistics`: its title, each row's label at 360 and value at 526, 23 lines apart
@@ -381,9 +382,9 @@ impl Menu {
             let next = (!self.campaign.windows_version && key != keys::ESCAPE).then_some(0);
             return State::StatsOut { step: 0, next };
         };
-        match self.personal_best_key(page) {
-            Some(page) => State::StatsWait { page: Some(page) },
-            None => {
+        match self.page_key(page, Pages::PersonalBest) {
+            Ok(page) => State::StatsWait { page: Some(page) },
+            Err(_) => {
                 self.compose_palette();
                 State::StatsOut {
                     step: 0,
@@ -406,7 +407,7 @@ impl Menu {
         if let Some(page) = next {
             self.keys.take();
             let mut screen = std::mem::take(&mut self.screen);
-            self.draw_personal_best_screen(&mut screen, page);
+            self.draw_page_screen(&mut screen, page, Pages::PersonalBest);
             self.screen = screen;
             self.shown = self.screen.clone();
             self.compose_palette();
@@ -427,6 +428,11 @@ impl Menu {
         if waits + 1 < OUT_STEPS {
             return State::StatsHold { waits: waits + 1 };
         }
+        self.start_menu_in()
+    }
+
+    /// The menus as [`Menu::stats_hold`] draws them after its waits, about to come in.
+    pub(super) fn start_menu_in(&mut self) -> State {
         self.keys.take();
         let mut screen = std::mem::take(&mut self.screen);
         screen.copy_all(&self.graphics.background);
@@ -465,7 +471,7 @@ impl Menu {
     }
 
     /// The Start Racing menu's cursor turned a frame (`sub_41AB50(1)`).
-    fn update_cursor_start(&mut self) {
+    pub(super) fn update_cursor_start(&mut self) {
         self.graphics.update_cursor(
             &mut self.screen,
             &mut self.shown,
@@ -493,7 +499,7 @@ impl Menu {
         if film == Film::End {
             return self.after_the_end();
         }
-        self.menu_sound_back();
+        self.menu_sound_back(0);
         // 0x42BC87, 0x42B657: `sub_43BE60` clears the screen shown as it sets the menus' mode
         // back. The shop draws over it at once; the Underground Market's fade on the way out
         // that keeps the screen shows it black.

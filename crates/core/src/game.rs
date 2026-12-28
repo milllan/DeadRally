@@ -3,6 +3,7 @@ use std::sync::Arc;
 use deadrally_gamedata::assets::Assets;
 use deadrally_gamedata::car_pictures::CarPictures;
 use deadrally_gamedata::dr_cfg::DrCfg;
+use deadrally_gamedata::practice::PracticeBest;
 
 use crate::large::MenuPictures;
 use crate::menu::Menu;
@@ -28,6 +29,8 @@ pub struct Game {
     /// The player's own car pictures, until the menu takes them (see
     /// [`Game::set_car_pictures`]).
     car_pictures: CarPictures,
+    /// The best practice laps, until the menu takes them (see [`Game::set_practice_best`]).
+    practice_best: PracticeBest,
 }
 
 #[derive(Debug)]
@@ -65,6 +68,7 @@ impl Game {
             look_ahead: 0,
             original: false,
             car_pictures: CarPictures::default(),
+            practice_best: PracticeBest::default(),
         }
     }
 
@@ -125,7 +129,7 @@ impl Game {
     pub fn set_hd_race(&mut self, on: bool) {
         self.hd_race = on;
         if let Scene::Menu(menu) = &mut self.scene {
-            menu.hd_race = on;
+            menu.set_hd_race(on);
         }
     }
 
@@ -208,6 +212,25 @@ impl Game {
         }
     }
 
+    /// The best practice laps as the host found them; none at the start. The practice is part of a
+    /// game whose races are HD ([`Game::set_hd_race`]).
+    pub fn set_practice_best(&mut self, best: PracticeBest) {
+        if let Scene::Menu(menu) = &mut self.scene {
+            menu.set_practice_best(best);
+        } else {
+            self.practice_best = best;
+        }
+    }
+
+    /// The best practice laps' file ([`PracticeBest::parse`]) to write, when a lap has been kept
+    /// since the last call.
+    pub fn take_practice_best(&mut self) -> Option<Vec<u8>> {
+        match &mut self.scene {
+            Scene::Menu(menu) => menu.take_practice_best(),
+            _ => None,
+        }
+    }
+
     /// The M0 test scene, which needs no game data: `-testscene`, headless runs and CI.
     #[must_use]
     pub fn test_scene() -> Game {
@@ -219,6 +242,7 @@ impl Game {
             look_ahead: 0,
             original: false,
             car_pictures: CarPictures::default(),
+            practice_best: PracticeBest::default(),
         }
     }
 
@@ -244,7 +268,8 @@ impl Game {
         {
             let mut menu = startup.into_menu();
             menu.wide_race = self.wide_race;
-            menu.hd_race = self.hd_race;
+            menu.set_hd_race(self.hd_race);
+            menu.set_practice_best(std::mem::take(&mut self.practice_best));
             menu.smooth_race = self.smooth_race;
             menu.look_ahead = self.look_ahead;
             menu.original = self.original;
@@ -280,6 +305,16 @@ impl Game {
     pub fn menu_waits(&self) -> Option<(u32, usize, i64)> {
         match &self.scene {
             Scene::Menu(scene) => Some(scene.menu_waits()),
+            _ => None,
+        }
+    }
+
+    /// In the menus and the races, everything of the game under way, `rand()` and `dr.cfg`
+    /// included, for checking that something leaves it alone.
+    #[must_use]
+    pub fn campaign_trace(&self) -> Option<String> {
+        match &self.scene {
+            Scene::Menu(scene) => Some(scene.campaign_trace()),
             _ => None,
         }
     }

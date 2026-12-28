@@ -10,6 +10,7 @@ use super::hall_of_fame::Wipe;
 use super::{Menu, State};
 use crate::campaign::ARENA;
 use crate::canvas::{Canvas, at};
+use crate::race::Setup;
 
 /// The banner, the grid's frame and the circuit's picture.
 const BANNER: (usize, usize) = (0, 426);
@@ -165,22 +166,37 @@ impl Menu {
         if waits + 1 < HOLD_WAITS {
             return State::PreviewHold { waits: waits + 1 };
         }
-        self.saved_palette = self.palette.shown().clone();
-        self.palette.darken(&self.saved_palette.clone(), FADE_STEPS);
-        State::ToBlack { k: FADE_STEPS }
+        State::ToBlack {
+            k: self.fade_from_here(),
+        }
     }
 
     /// After a wait of `drawToBlackScreen`: the music at `k` fortieths, then the palette at
     /// one fortieth less before the next wait; after the last, the race.
     pub(super) fn fading_out(&mut self, k: i32) -> State {
+        match self.fade_step(k) {
+            Some(k) => State::ToBlack { k },
+            None => self.start_race(),
+        }
+    }
+
+    /// The palette kept for `drawToBlackScreen` and set as before its first wait; its first `k`.
+    pub(super) fn fade_from_here(&mut self) -> i32 {
+        self.saved_palette = self.palette.shown().clone();
+        self.palette.darken(&self.saved_palette.clone(), FADE_STEPS);
+        FADE_STEPS
+    }
+
+    /// After its wait at `k`: the next one, or `None` after the last.
+    pub(super) fn fade_step(&mut self, k: i32) -> Option<i32> {
         self.sound
             .set_mask(((f64::from(k) * VOLUME_STEP) as u32) >> 8);
         if k == 0 {
-            return self.start_race();
+            return None;
         }
         let from = self.saved_palette.clone();
         self.palette.darken(&from, k - 1);
-        State::ToBlack { k: k - 1 }
+        Some(k - 1)
     }
 
     /// What a money power-up is worth in race `race` (0x433361): $50 in the first race; in the
@@ -213,22 +229,55 @@ impl Menu {
         money
     }
 
+    /// A race over `laps` laps of `circuit` (or the Arena) as this game's settings have it, from
+    /// the first place on the grid, without weapons, money or records.
+    pub(super) fn race_setup(&self, circuit: usize, laps: i32) -> Setup {
+        // The track (0x45EA50) and its turning round (0x4A7AA8): the second half's circuits
+        // run their tracks the other way round (0x432532).
+        let (track, reversed) = if circuit == deadrally_gamedata::dr_cfg::ARENA {
+            (ARENA_TRACK, false)
+        } else {
+            (circuit % 9 + 1, circuit > 8)
+        };
+        let texts = &self.assets.menu.texts;
+        Setup {
+            track,
+            reversed,
+            spare_ramps: None,
+            race: 0,
+            laps,
+            player: 0,
+            weapons: false,
+            pause_lines: texts.campaign.abort_race.clone(),
+            race_over_lines: texts.campaign.race_over.clone(),
+            paused_lines: texts.campaign.game_paused.clone(),
+            welcome_lines: None,
+            help: texts.help.clone(),
+            controls: std::array::from_fn(|control| self.config.key(control)),
+            pads: std::array::from_fn(|control| self.config.pad(control)),
+            still: self.campaign.still_opponents,
+            pickup_money: 0,
+            lap_record: [0; 3],
+            last_lap_timed: !self.campaign.windows_version,
+            race_record: None,
+            wide: self.wide_race,
+            hd: self.hd_race,
+            smooth: self.smooth_race,
+            look_ahead: self.look_ahead,
+            session: self.campaign.race_session,
+            practice: None,
+        }
+    }
+
     /// The race on the sign-up's circuit (or in the Arena), the player in their place on the
     /// grid; without its data (as in the tests) the stand-in race.
     fn start_race(&mut self) -> State {
         let race = self.campaign.entered_race.expect("the player is in a race");
-        // The track (0x45EA50) and its turning round (0x4A7AA8): the second half's circuits
-        // run their tracks the other way round (0x432532).
-        let (track, reversed, laps) = if race == ARENA {
-            (ARENA_TRACK, false, ARENA_LAPS)
+        let (circuit, laps) = if race == ARENA {
+            (deadrally_gamedata::dr_cfg::ARENA, ARENA_LAPS)
         } else {
-            let circuit = self
-                .campaign
-                .sign_up
-                .as_ref()
-                .expect("a sign-up is on")
-                .circuits[race];
-            (circuit % 9 + 1, circuit > 8, LAPS[race])
+            let sign_up = self.campaign.sign_up.as_ref().expect("a sign-up is on");
+            (sign_up.circuits[race], LAPS[race])
         };
         let records = self.records_circuit(race);
         let player = self.campaign.player_racer();
@@ -281,46 +330,28 @@ impl Menu {
                 }
             })
             .collect();
-        let weapons = self.campaign.use_weapons;
-        let lines = menu.texts.campaign.abort_race.clone();
-        let controls = std::array::from_fn(|control| self.config.key(control));
         let record = self.campaign.player();
-        let setup = crate::race::Setup {
-            track,
-            reversed,
+        let setup = Setup {
             spare_ramps: adversary.then_some(spare),
             race,
-            laps,
             player,
-            weapons,
-            pause_lines: lines,
-            race_over_lines: menu.texts.campaign.race_over.clone(),
-            paused_lines: menu.texts.campaign.game_paused.clone(),
+            weapons: self.campaign.use_weapons,
             welcome_lines: self
                 .campaign
                 .race_welcome
                 .then(|| menu.texts.campaign.race_welcome.clone()),
-            help: menu.texts.help.clone(),
-            pads: std::array::from_fn(|control| self.config.pad(control)),
-            still: self.campaign.still_opponents,
-            controls,
             pickup_money: self.pickup_money(race),
             lap_record: self
                 .lap_record(records, record.car.clamp(0, 5) as usize)
                 .1
                 .map(|part| part as i32),
-            last_lap_timed: !self.campaign.windows_version,
             race_record: (!self.campaign.windows_version).then(|| {
                 let car = record.car.clamp(0, 5) as usize;
                 self.race_record(records, laps, car)
                     .1
                     .map(|part| part as i32)
             }),
-            wide: self.wide_race,
-            hd: self.hd_race,
-            smooth: self.smooth_race,
-            look_ahead: self.look_ahead,
-            session: self.campaign.race_session,
+            ..self.race_setup(circuit, laps)
         };
         let race = crate::race::Race::new(
             &self.assets.race,
@@ -413,19 +444,19 @@ impl Menu {
     /// fades took away, and the menus' background with nothing of the preview or the race
     /// left on it.
     fn after_race(&mut self) {
-        self.menu_sound_back();
+        self.menu_sound_back(0);
         self.screen.copy_all(&self.graphics.background);
         self.shown = self.screen.clone();
     }
 
-    /// The menus' music and effects back (0x434617, 0x42BC45), at the full volume a race or an
-    /// animation took away.
-    pub(super) fn menu_sound_back(&mut self) {
+    /// The menus' music from order `order` and effects back (0x434617, 0x42BC45), at the full
+    /// volume a race or an animation took away.
+    pub(super) fn menu_sound_back(&mut self, order: usize) {
         self.sound.stop();
         self.sound.set_mask(FULL_MASK);
         self.sound.load_effects(&self.assets.menu.effects);
         self.sound
-            .play_music(&self.assets.menu_music, 0, self.config.music_volume());
+            .play_music(&self.assets.menu_music, order, self.config.music_volume());
     }
 }
 

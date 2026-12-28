@@ -1,0 +1,407 @@
+//! The practice of an HD game, driven round Rock Zone by a driver of a few lines.
+
+use deadrally_gamedata::practice::PracticeBest;
+
+use super::*;
+
+/// Rock Zone, and its page.
+const CIRCUIT: usize = 3;
+const PAGE: usize = 3;
+/// Its way round, from the start.
+const WAY: [(f32, f32); 39] = [
+    (443.0, 489.0),
+    (479.0, 446.0),
+    (498.0, 394.0),
+    (490.0, 339.0),
+    (468.0, 286.0),
+    (438.0, 239.0),
+    (401.0, 196.0),
+    (359.0, 158.0),
+    (310.0, 130.0),
+    (257.0, 112.0),
+    (202.0, 113.0),
+    (157.0, 146.0),
+    (127.0, 193.0),
+    (95.0, 239.0),
+    (65.0, 286.0),
+    (67.0, 342.0),
+    (106.0, 384.0),
+    (149.0, 418.0),
+    (148.0, 474.0),
+    (124.0, 525.0),
+    (101.0, 576.0),
+    (76.0, 625.0),
+    (50.0, 675.0),
+    (36.0, 729.0),
+    (52.0, 783.0),
+    (91.0, 823.0),
+    (143.0, 844.0),
+    (194.0, 821.0),
+    (221.0, 773.0),
+    (262.0, 734.0),
+    (314.0, 750.0),
+    (348.0, 794.0),
+    (390.0, 831.0),
+    (444.0, 817.0),
+    (473.0, 770.0),
+    (478.0, 715.0),
+    (479.0, 659.0),
+    (457.0, 608.0),
+    (434.0, 557.0),
+];
+/// The cars' full bars.
+const FULL: i32 = 102_400;
+/// A lap takes less.
+const LAP: u64 = 1_600;
+
+/// What the race's trace tells of its only car.
+#[derive(Clone, Debug, PartialEq)]
+struct Seen {
+    frame: i32,
+    x: f32,
+    y: f32,
+    angle: f32,
+    speed: f32,
+    lap: i32,
+    damage: i32,
+    turbo: i32,
+    finished: bool,
+}
+
+fn seen(game: &Game) -> Option<Seen> {
+    let trace = game.race_trace()?;
+    let mut cars = trace.split(" | ");
+    let (race, car) = (cars.next()?, cars.next()?);
+    assert_eq!(cars.next(), None, "the player alone");
+    let find = |tag: &str| {
+        let mut words = car.split(' ').filter_map(|word| word.strip_prefix(tag));
+        let value =
+            words.find(|rest| rest.starts_with(|c: char| c == '-' || c.is_ascii_hexdigit()));
+        value.unwrap_or_else(|| panic!("no {tag} in {car}"))
+    };
+    let number = |tag: &str| find(tag).parse().unwrap();
+    let float = |tag: &str| f32::from_bits(u32::from_str_radix(find(tag), 16).unwrap());
+    assert_eq!((number("mn"), number("ag")), (0, 0), "no mines, no guns");
+    Some(Seen {
+        frame: race.split(' ').next()?.parse().unwrap(),
+        x: float("x"),
+        y: float("y"),
+        angle: float(" a".trim()),
+        speed: float("v"),
+        lap: number("l"),
+        damage: number("dm"),
+        turbo: number("tb"),
+        finished: number("f") != 0,
+    })
+}
+
+fn hold(game: &mut Game, key: Key, pressed: bool) {
+    game.input(InputEvent::Key { key, pressed });
+}
+
+fn press(game: &mut Game, key: Key) {
+    hold(game, key, true);
+    hold(game, key, false);
+}
+
+fn run(game: &mut Game, ticks: u64) {
+    for _ in 0..ticks {
+        game.tick();
+    }
+}
+
+/// The test game loaded, with damage, mines, spikes and a rocket, and left for the Start Racing
+/// menu; `config` changes its `dr.cfg` before.
+fn game_on(config: impl FnOnce(&mut DrCfg)) -> Game {
+    let assets = Assets::load(&located().validation).unwrap_or_else(|error| panic!("{error}"));
+    let save = armed_save(&assets.menu.texts, 60, [3, 1, 1]);
+    let mut own = assets.menu.default_config.clone();
+    config(&mut own);
+    let mut game = Game::with_seed(assets, own, SEED);
+    let mut slots = vec![None; 8];
+    slots[0] = Some(save);
+    game.set_saved_games(slots);
+    game.set_wide_race(Some(384));
+    game.set_hd_race(true);
+    game.set_smooth_race(true);
+    for done in 0..2_400 {
+        for (_, key) in RACE_START_KEYS[..6].iter().filter(|(at, _)| *at == done) {
+            press(&mut game, *key);
+        }
+        if done == 2_200 {
+            press(&mut game, Key::Escape);
+        }
+        game.tick();
+    }
+    while game.take_config().is_some() {}
+    game
+}
+
+/// From the row of a game loaded down to the practice's, and on to page `page`.
+fn to_the_page(game: &mut Game, page: usize) {
+    for key in [Key::Down, Key::Down, Key::Enter] {
+        press(game, key);
+        run(game, 10);
+    }
+    run(game, 120);
+    for _ in 0..page {
+        press(game, Key::Right);
+        run(game, 2);
+    }
+}
+
+/// Enter on the page, up to the race's first tick after the intro.
+fn start(game: &mut Game) {
+    press(game, Key::Enter);
+    for _ in 0..600 {
+        game.tick();
+        if seen(game).is_some_and(|car| car.frame > 1) {
+            return;
+        }
+    }
+    panic!("no race");
+}
+
+/// Drives round [`WAY`], the throttle held.
+#[derive(Default)]
+struct Driver {
+    next: usize,
+    steering: Option<Key>,
+}
+
+impl Driver {
+    fn tick(&mut self, game: &mut Game) -> Seen {
+        let car = seen(game).expect("a race");
+        let to = |(x, y): (f32, f32)| (x - car.x, (y - car.y) * 1.2);
+        while {
+            let (x, y) = to(WAY[self.next]);
+            x.hypot(y) < 60.0
+        } {
+            self.next = (self.next + 1) % WAY.len();
+        }
+        let (x, y) = to(WAY[self.next]);
+        let off = (x.atan2(y).to_degrees() - 180.0 - car.angle + 900.0).rem_euclid(360.0) - 180.0;
+        let steering = match off {
+            6.0.. => Some(Key::Left),
+            ..=-6.0 => Some(Key::Right),
+            _ => None,
+        };
+        if steering != self.steering {
+            for (key, pressed) in [(self.steering, false), (steering, true)] {
+                if let Some(key) = key {
+                    hold(game, key, pressed);
+                }
+            }
+            self.steering = steering;
+        }
+        hold(game, Key::Up, true);
+        game.tick();
+        seen(game).expect("a race")
+    }
+
+    /// Up to the end of the lap, and what `each` tick shows.
+    fn lap(&mut self, game: &mut Game, mut each: impl FnMut(&Seen)) -> Seen {
+        let lap = seen(game).expect("a race").lap;
+        for _ in 0..LAP {
+            let car = self.tick(game);
+            each(&car);
+            if car.lap != lap {
+                return car;
+            }
+        }
+        panic!("no lap in {LAP} ticks: {:?}", seen(game));
+    }
+
+    fn let_go(&mut self, game: &mut Game) {
+        for key in [Key::Up, Key::Left, Key::Right] {
+            hold(game, key, false);
+        }
+        *self = Driver::default();
+    }
+}
+
+/// The practice's promise: whatever happens in it, the game it was started from goes on as if
+/// there had been none. Everything of the campaign is compared as it is, `rand()`, the race's
+/// switches, the panel's news and `dr.cfg` with it, and nothing is saved but the lap.
+#[test]
+#[ignore = "needs game data (DEADRALLY_DATA)"]
+fn a_practice_leaves_the_campaign_as_it_was() {
+    let mut game = game_on(|_| {});
+    let before = game.campaign_trace().expect("a game is on");
+    to_the_page(&mut game, PAGE);
+    start(&mut game);
+    let mut driver = Driver::default();
+    let mut turbo = FULL;
+    let first = driver.lap(&mut game, |car| {
+        assert_eq!((car.damage, car.finished), (FULL, false));
+        turbo = turbo.min(car.turbo);
+    });
+    assert_eq!(turbo, FULL, "not used yet");
+    let kept = game
+        .take_practice_best()
+        .expect("the first lap is the best");
+    let best = PracticeBest::parse(&kept).expect("a whole file");
+    let lap = best.lap(CIRCUIT, 1).expect("the Dervish's lap");
+    assert!(lap[0] == 0 && lap[1] > 5, "{lap:?}");
+    // The switches, the turbo, the guns and a mine in the second lap.
+    let pressed = [Key::Tab, Key::F2, Key::F3, Key::F4, Key::F5];
+    for key in [Key::LeftShift, Key::LeftCtrl, Key::LeftAlt] {
+        hold(&mut game, key, true);
+    }
+    for key in pressed {
+        hold(&mut game, key, true);
+        let car = driver.tick(&mut game);
+        turbo = turbo.min(car.turbo);
+        hold(&mut game, key, false);
+    }
+    for key in [Key::LeftShift, Key::LeftCtrl, Key::LeftAlt] {
+        hold(&mut game, key, false);
+    }
+    let second = driver.lap(&mut game, |car| {
+        assert_eq!((car.damage, car.finished), (FULL, false));
+        turbo = turbo.min(car.turbo);
+    });
+    assert!(turbo < FULL, "the turbo was used");
+    assert_eq!((first.turbo, second.turbo), (FULL, FULL), "full again");
+    assert_eq!((first.lap, second.lap), (2, 3));
+    hold(&mut game, Key::Backspace, true);
+    run(&mut game, 100);
+    hold(&mut game, Key::Backspace, false);
+    driver.let_go(&mut game);
+    press(&mut game, Key::Escape);
+    hold(&mut game, Key::Escape, true);
+    game.tick();
+    assert!(seen(&game).is_none(), "Escape leaves at once");
+    hold(&mut game, Key::Escape, false);
+    run(&mut game, 40);
+    // The page again, then the menu and its rows.
+    press(&mut game, Key::Escape);
+    run(&mut game, 300);
+    assert!(game.campaign_trace() == Some(before), "another game");
+    assert!(game.take_saved_game().is_none() && game.take_config().is_none());
+}
+
+/// Backspace gives the start again, not something like it: the car stands where it stood, with
+/// the clock at the second light, and drives off as it did. How soon is what the key is for.
+#[test]
+#[ignore = "needs game data (DEADRALLY_DATA)"]
+fn backspace_puts_the_car_back_on_the_grid_at_once() {
+    let mut game = game_on(|_| {});
+    to_the_page(&mut game, PAGE);
+    start(&mut game);
+    // How the car drives off straight on, from the countdown's second light.
+    let off_the_line = |game: &mut Game| -> Vec<Seen> {
+        hold(game, Key::Up, true);
+        let mut way = Vec::new();
+        while way.len() < 180 {
+            let car = seen(game).expect("a race");
+            if car.frame >= 132 {
+                way.push(car);
+            }
+            game.tick();
+        }
+        way
+    };
+    let first = off_the_line(&mut game);
+    let mut driver = Driver::default();
+    driver.lap(&mut game, |_| {});
+    for _ in 0..200 {
+        driver.tick(&mut game);
+    }
+    assert_eq!(seen(&game).unwrap().lap, 2);
+    driver.let_go(&mut game);
+    // Held down, it counts once.
+    hold(&mut game, Key::Backspace, true);
+    game.tick();
+    let again = off_the_line(&mut game);
+    assert_eq!(
+        first[..59],
+        again[..59],
+        "on the grid, and the lap's clock at 0"
+    );
+    let moves = |way: &[Seen]| way.iter().position(|car| car.speed != 0.0);
+    // The first of them came with the key's own tick.
+    assert_eq!(
+        moves(&again).map(|at| at + 1),
+        Some(60),
+        "ticks to drive in"
+    );
+    // The wheels' spin turns the car by chance; its speed is the same.
+    let speeds = |way: &[Seen]| way.iter().map(|car| car.speed).collect::<Vec<_>>();
+    assert_eq!(speeds(&first), speeds(&again));
+    hold(&mut game, Key::Backspace, false);
+}
+
+/// A player who has put one of their controls on Backspace drives with it.
+#[test]
+#[ignore = "needs game data (DEADRALLY_DATA)"]
+fn backspace_stays_the_player_s_own_control() {
+    const BACKSPACE: u32 = 0x0E;
+    let mut game = game_on(|config| config.set_key(0, BACKSPACE));
+    to_the_page(&mut game, PAGE);
+    start(&mut game);
+    run(&mut game, 200);
+    hold(&mut game, Key::Backspace, true);
+    run(&mut game, 60);
+    let car = seen(&game).unwrap();
+    assert!(car.speed > 0.5 && car.frame > 250, "{car:?}");
+}
+
+/// The pause and the help are the race's own: Escape and Backspace do in them what they do in a
+/// race, and the practice goes on after them.
+#[test]
+#[ignore = "needs game data (DEADRALLY_DATA)"]
+fn the_pause_and_the_help_still_stop_a_practice() {
+    let mut game = game_on(|_| {});
+    to_the_page(&mut game, PAGE);
+    start(&mut game);
+    let tap = |game: &mut Game, key: Key| {
+        hold(game, key, true);
+        run(game, 3);
+        hold(game, key, false);
+        run(game, 200);
+        seen(game).expect("still the race").frame
+    };
+    run(&mut game, 300);
+    let stood = tap(&mut game, Key::P);
+    // The box waits for its own keys.
+    assert_eq!(tap(&mut game, Key::Escape), stood);
+    assert_eq!(tap(&mut game, Key::Backspace), stood);
+    let on = tap(&mut game, Key::Enter);
+    assert!(on > stood, "{on} after {stood}");
+    // Any key turns the help's two pages, and does no more than that.
+    for key in [Key::Escape, Key::Backspace] {
+        let stood = tap(&mut game, Key::F1);
+        assert_eq!(tap(&mut game, key), stood, "{key:?}");
+        let on = tap(&mut game, key);
+        assert!(on > stood, "{key:?}: {on} after {stood}");
+    }
+}
+
+/// Every circuit both ways round and the Arena can be practised, and Escape leads back to the
+/// page, even in the intro.
+#[test]
+#[ignore = "needs game data (DEADRALLY_DATA)"]
+fn every_circuit_and_the_arena_can_be_practised() {
+    let mut game = game_on(|_| {});
+    to_the_page(&mut game, 0);
+    let mut grids = std::collections::BTreeSet::new();
+    for _ in 0..19 {
+        press(&mut game, Key::Enter);
+        let mut grid = None;
+        for _ in 0..60 {
+            game.tick();
+            grid = grid.or_else(|| seen(&game));
+        }
+        let grid = grid.expect("a race");
+        grids.insert((grid.x.to_bits(), grid.y.to_bits(), grid.angle.to_bits()));
+        hold(&mut game, Key::Escape, true);
+        game.tick();
+        assert!(seen(&game).is_none(), "left");
+        hold(&mut game, Key::Escape, false);
+        run(&mut game, 40);
+        press(&mut game, Key::Right);
+        run(&mut game, 2);
+    }
+    assert_eq!(grids.len(), 19, "each its own");
+}

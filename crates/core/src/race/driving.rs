@@ -30,7 +30,7 @@ pub(super) const FRAMES: usize = 96;
 /// Degrees to radians as the original has it (0x4412B0, a little off pi/180).
 pub(super) const RADIANS: f64 = 0.017_453_292_519_944_444;
 /// The damage bar of a car without damage, and the turbo's full bar.
-const FULL_BAR: i32 = 102_400;
+pub(super) const FULL_BAR: i32 = 102_400;
 /// The ground's kinds under a corner (a mask byte's low nibble): below 4 a wall, 15 off the
 /// track.
 const WALL: u32 = 4;

@@ -28,6 +28,7 @@ mod enlarge;
 mod entries;
 mod field;
 mod figures;
+mod lap_end;
 mod letter_shapes;
 mod letters;
 mod lines;
@@ -77,6 +78,7 @@ use self::small_board::SmallBoard;
 use self::stains::Step;
 use self::status_bar::StatusBar;
 
+pub(super) use self::lap_end::{GAP_ROW, TIME_ROW};
 pub(super) use self::moment::{Arm, At};
 pub(super) use self::screens::Waves;
 
@@ -355,6 +357,17 @@ impl Hd {
         self.next.pieces.clear();
     }
 
+    /// The cars of the race's next frame are back on the grid: its view starts over the player's,
+    /// who has not driven there, and no wheel's mark goes on from where it was.
+    pub(super) fn put_back(&mut self) {
+        self.next.cars.clear();
+        (self.lead, self.original_lead) = ([0.0; 2], [0.0; 2]);
+        self.steps.clear();
+        if let Some(ahead) = &mut self.ahead {
+            ahead.stand();
+        }
+    }
+
     /// Where a place on the track, in quarters of the original's pixels, is in the picture.
     fn in_picture(&self, (x, y): (i32, i32)) -> (i32, i32) {
         (x - self.camera.0 + self.left, y - self.camera.1)
@@ -522,7 +535,7 @@ impl Hd {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::super::driving::Handling;
     use super::super::hud::{Board, Instruments, Shown, UnderTurbo};
     use super::*;
@@ -565,7 +578,7 @@ mod tests {
     }
 
     /// A car at (`x`, `y`) turned `angle` degrees.
-    pub(super) fn car((x, y): (f32, f32), angle: f32) -> Car {
+    pub(in crate::race) fn car((x, y): (f32, f32), angle: f32) -> Car {
         let handling = Handling {
             car: 1,
             engine: 2.5,
@@ -610,7 +623,7 @@ mod tests {
             car: 0,
             boards: (0..4).map(board).collect(),
             covered: vec![0; 4],
-            laps: 4,
+            laps: Some(4),
         }
     }
 
@@ -625,6 +638,16 @@ mod tests {
         draw(hd);
         hd.car(&cars[0], &[]);
         hd.status_bar(shown());
+    }
+
+    /// A practice's bar: the player's board alone, without an end or a place.
+    pub(super) fn alone() -> Shown {
+        let mut shown = shown();
+        shown.instruments.under_turbo = UnderTurbo::Time([0, 0, 0]);
+        shown.boards.truncate(1);
+        shown.covered.truncate(1);
+        shown.laps = None;
+        shown
     }
 
     /// The places of colour `index` in the picture shown, but for the status bar's columns.

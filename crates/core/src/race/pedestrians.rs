@@ -36,7 +36,7 @@ struct Pedestrian {
     stepped: u32,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Pedestrians {
     people: Vec<Pedestrian>,
     /// On a reversed circuit, whose sprites are turned half round.

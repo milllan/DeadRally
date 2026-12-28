@@ -39,9 +39,13 @@ pub(super) fn full(letters: &mut Letters, shown: &Shown) -> Picture {
         panels::between_bars(&mut picture, 42.0);
         panels::weapons(&mut picture, WEAPONS as f32, true);
     }
-    panels::player(&mut picture, letters);
+    panels::player(&mut picture, letters, shown.laps.is_some());
     panels::damage_label(&mut picture, letters, (3, 66));
     panels::name(&mut picture, letters, &shown.boards[0].name, (3, 2));
+    if shown.laps.is_none() {
+        panels::nobody(&mut picture, BOARDS as f32);
+        return picture;
+    }
     for place in 1..=3 {
         let top = (BOARDS + BOARD * (place - 1)) as i32;
         // A place without a car has the next driver's board, darkened.

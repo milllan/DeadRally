@@ -97,6 +97,7 @@ impl Menu {
         campaign.underground_popup = false;
         campaign.welcome = false;
         campaign.started = true;
+        self.fit_start_menu();
         let file = self.slot_files[slot].clone().unwrap_or_default();
         self.take_game(&game, &file);
         let loaded = self.assets.menu.texts.campaign.game_loaded.clone();

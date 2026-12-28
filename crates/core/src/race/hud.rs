@@ -43,6 +43,7 @@ const BOARD_WIDTH: usize = 64;
 const BOARD_ROWS: usize = 32;
 const EMPTY_BOARDS: i64 = 0xD020;
 const EMPTY_BOARDS_END: usize = 96;
+const BOARDS_ROW: i64 = 104;
 
 /// The HUD's pictures (`loadRaceImagesHUD`, `IBFILES.BPA`).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -50,7 +51,7 @@ pub(crate) struct HudImages {
     /// The four boards one after the other, as the original keeps them.
     boards: Vec<u8>,
     pub(super) damage: Vec<u8>,
-    big_digits: Vec<u8>,
+    pub(super) big_digits: Vec<u8>,
     pub(super) small_font: Vec<u8>,
     own_place: Vec<u8>,
     other_place: Vec<u8>,
@@ -136,6 +137,27 @@ impl HudImages {
     }
 }
 
+#[cfg(test)]
+impl HudImages {
+    /// The fonts' letters all of entry `small`, and the big digits of `big`.
+    pub(super) fn plain(small: u8, big: u8) -> HudImages {
+        let some = |entry: u8| vec![entry; 4000];
+        HudImages {
+            boards: some(1),
+            damage: some(1),
+            big_digits: some(big),
+            small_font: some(small),
+            own_place: some(1),
+            other_place: some(1),
+            flag: some(1),
+            mine: some(1),
+            slider: some(1),
+            wreck: some(1),
+            small_board: some(1),
+        }
+    }
+}
+
 /// What the HUD shows of a driver, the player first, then the others in their order.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Board {
@@ -194,7 +216,8 @@ pub(crate) struct Shown {
     /// How many columns of each board's strip the damage covers from its right; the player's
     /// has none.
     pub(crate) covered: Vec<i64>,
-    pub(crate) laps: i32,
+    /// The race's laps; none in a practice race, which has neither an end nor places.
+    pub(crate) laps: Option<i32>,
 }
 
 impl Instruments {
@@ -341,7 +364,7 @@ pub(crate) fn draw(
     left: i64,
     boards: Vec<Board>,
     player: &Player,
-    laps: i32,
+    laps: Option<i32>,
 ) -> Shown {
     let instruments = Instruments::of(player, boards[0].damage_bar);
     let covered: Vec<i64> = std::iter::once(0)
@@ -367,17 +390,29 @@ pub(crate) fn draw(
     // 0x4143AE: the boards of the places without a car (the Arena's two) hatched black, every
     // other pixel, a pixel on in every other row.
     let empty = (boards.len().max(1) - 1) * BOARD_ROWS..EMPTY_BOARDS_END;
-    for row in empty {
+    for row in empty.filter(|_| laps.is_some()) {
         let line = at(EMPTY_BOARDS) + row as i64 * stride;
         for column in (row % 2..BOARD_WIDTH).step_by(2) {
             buffer.put(line + column as i64, 0);
         }
     }
-    buffer.draw(digit(laps), 8, 10, at(46133));
-    for index in 1..boards.len() {
-        buffer.draw(digit(laps), 8, 10, board_at(46138, index));
+    if let Some(laps) = laps {
+        buffer.draw(digit(laps), 8, 10, at(46133));
+        for index in 1..boards.len() {
+            buffer.draw(digit(laps), 8, 10, board_at(46138, index));
+        }
+        buffer.draw(digit(boards[0].lap), 8, 10, at(46114));
+    } else {
+        practice_board(buffer, at(32));
+        // In the middle under "LAP:", up to two digits.
+        let lap = boards[0].lap;
+        if lap > 9 {
+            buffer.draw(digit(lap / 10), 8, 10, at(46121));
+            buffer.draw(digit(lap % 10), 8, 10, at(46129));
+        } else {
+            buffer.draw(digit(lap), 8, 10, at(46125));
+        }
     }
-    buffer.draw(digit(boards[0].lap), 8, 10, at(46114));
     for (index, board) in boards.iter().enumerate().skip(1) {
         buffer.draw(digit(board.lap), 8, 10, board_at(46116, index));
     }
@@ -405,13 +440,15 @@ pub(crate) fn draw(
     for (index, board) in boards.iter().enumerate().skip(1) {
         text(buffer, board_at(37923, index), &board.name);
     }
-    let own = boards[0].medal * 1024;
-    buffer.draw_opaque(
-        images.own_place.get(own..own + 1024).unwrap_or(&[]),
-        32,
-        32,
-        at(36928),
-    );
+    if laps.is_some() {
+        let own = boards[0].medal * 1024;
+        buffer.draw_opaque(
+            images.own_place.get(own..own + 1024).unwrap_or(&[]),
+            32,
+            32,
+            at(36928),
+        );
+    }
     for (index, board) in boards.iter().enumerate().skip(1) {
         let start = board.medal * 576;
         buffer.draw_opaque(
@@ -455,6 +492,31 @@ pub(crate) fn draw(
         boards,
         covered,
         laps,
+    }
+}
+
+/// The player's board without "OF", and under it a panel as its lower left part where the others'
+/// boards are: a practice race's, `at` the bar's first pixel.
+fn practice_board(buffer: &mut Buffer, at: i64) {
+    const PANEL: u8 = 6;
+    /// "OF": its first column and row, and its size.
+    const OF: (i64, i64, i64, i64) = (9, 92, 14, 9);
+    let stride = buffer.layout().stride as i64;
+    let (x, y, width, height) = OF;
+    buffer.fill(at + y * stride + x, width, height, PANEL);
+    let width = BOARD_WIDTH as i64;
+    let (top, foot) = (BOARDS_ROW, BOARDS_ROW + EMPTY_BOARDS_END as i64);
+    for row in top..foot {
+        let line = at + row * stride;
+        let middle = match row - top {
+            0 => 8,
+            _ if row == foot - 1 => 5,
+            _ => PANEL,
+        };
+        buffer.fill(line, width, 1, middle);
+        for (column, shade) in [(0, 7), (1, 8), (width - 2, 5), (width - 1, 4)] {
+            buffer.put(line + column, shade);
+        }
     }
 }
 
@@ -650,7 +712,7 @@ mod tests {
             64,
             boards.to_vec(),
             &player,
-            4,
+            Some(4),
         );
     }
 
@@ -675,7 +737,7 @@ mod tests {
             64,
             boards.to_vec(),
             &player,
-            4,
+            Some(4),
         );
     }
 
@@ -706,7 +768,7 @@ mod tests {
             // A wreck's cross would lie over its strip.
             let hit = board(damage.min(99));
             let boards = [board(damage), hit, board(0), board(1)];
-            let shown = draw(&mut buffer, &images, 64, boards.to_vec(), &player, 4);
+            let shown = draw(&mut buffer, &images, 64, boards.to_vec(), &player, Some(4));
             let count = |row: usize, columns: std::ops::Range<usize>, of: u8| {
                 let row = columns.filter(|&x| glyph_at(&buffer, x, row) == of);
                 row.count() as i64
@@ -753,7 +815,7 @@ mod tests {
             64,
             vec![board(0), board(0)],
             &player,
-            9,
+            Some(9),
         );
         assert_eq!(glyph_at(&buffer, 0, 136), 0, "the third place's board");
         assert_eq!(glyph_at(&buffer, 1, 136), 1, "every other pixel");
@@ -762,8 +824,47 @@ mod tests {
         assert_eq!(glyph_at(&buffer, 0, 134), 1, "not the Adversary's board");
         let mut buffer = Buffer::default();
         let boards = [board(0), board(0), board(0), board(0)];
-        draw(&mut buffer, &images(), 64, boards.to_vec(), &player, 9);
+        draw(
+            &mut buffer,
+            &images(),
+            64,
+            boards.to_vec(),
+            &player,
+            Some(9),
+        );
         assert_eq!(glyph_at(&buffer, 0, 136), 1, "four cars, no hatching");
+    }
+
+    /// A practice race's bar: the lap alone in the middle under "LAP:", whatever its digits, no
+    /// place, no count of laps, and one plain panel where the others' boards are.
+    #[test]
+    fn a_practice_s_bar_has_no_places_and_nobody_else() {
+        let player = Player {
+            speed: 0.0,
+            engine: 2.5,
+            weapons: false,
+            weapons_bar: 0,
+            turbo_bar: FULL_BAR,
+            mines: 0,
+            time: 0,
+        };
+        for (lap, digits) in [(1, 13..21), (42, 9..25)] {
+            let mut buffer = Buffer::default();
+            let boards = vec![Board { lap, ..board(0) }];
+            let images = HudImages::plain(9, 14);
+            let shown = draw(&mut buffer, &images, 64, boards, &player, None);
+            assert_eq!(shown.laps, None);
+            // `plain`'s boards are of 1, its place's picture too: only the panel's 6 and the digits'
+            // 14 are on the lower left, and the place's box is the board's.
+            for x in 0..30 {
+                let lap = (90..100).any(|y| buffer.pixel(x, y) == 14);
+                assert!(!lap || digits.contains(&x), "lap at {x}");
+            }
+            assert!((90..100).any(|y| buffer.pixel(digits.start + 3, y) == 14));
+            for y in 106..198 {
+                assert!((2..62).all(|x| buffer.pixel(x, y) == 6), "row {y}");
+            }
+        }
     }
 
     /// A font whose glyph `g` is 36 pixels of colour `g`, so the buffer tells which glyph
@@ -796,7 +897,7 @@ mod tests {
         };
         let boards = [board(0), board(0), board(0), board(0)];
         let mut buffer = Buffer::default();
-        draw(&mut buffer, &images, 64, boards.to_vec(), &player, 4);
+        draw(&mut buffer, &images, 64, boards.to_vec(), &player, Some(4));
         let digit = |d: u8| 16 + d;
         assert_eq!(glyph_at(&buffer, 27, 44), digit(1));
         assert_eq!(glyph_at(&buffer, 35, 44), digit(0));
@@ -808,7 +909,7 @@ mod tests {
             time: 12 * 60 * 70,
             ..player
         };
-        draw(&mut buffer, &images, 64, boards.to_vec(), &player, 4);
+        draw(&mut buffer, &images, 64, boards.to_vec(), &player, Some(4));
         assert_eq!(glyph_at(&buffer, 21, 44), digit(1));
         assert_eq!(glyph_at(&buffer, 27, 44), digit(2));
     }
