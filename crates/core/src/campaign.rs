@@ -772,8 +772,9 @@ impl SignUp {
         };
         // The original draws for good once the other races have every driver whose car fits:
         // the game stands still. DeadRally then takes a free one with any car, as the original
-        // does after a hundred that do not fit.
-        let any_car = (0..DRIVERS).all(|driver| self.taken[driver] || !fits(driver));
+        // does after a hundred that do not fit, which it still draws when nobody's car does.
+        let mut fitting = (0..DRIVERS).filter(|&driver| fits(driver)).peekable();
+        let any_car = fitting.peek().is_some() && fitting.all(|driver| self.taken[driver]);
         let driver = loop {
             let mut driver = 0;
             for _ in 0..100 {
@@ -1033,6 +1034,37 @@ mod tests {
         assert_eq!(medium[..3], [14, 15, 16], "those whose car fits come first");
         assert!(![1, 2, 3].contains(&drivers[last].car));
         assert!(!(6..=16).contains(&last) && last != PLAYER, "a free one");
+    }
+
+    #[test]
+    fn a_race_nobody_s_car_fits_draws_a_hundred_as_the_original_does() {
+        // Late in a game nobody may drive a car for the easy race any more. The original then
+        // looks at every hundredth draw alone, and any other count moves every later draw.
+        let mut drivers = [Driver::default(); DRIVERS];
+        init_drivers(&mut drivers, &mut Rand::new(2), &cars(), &names());
+        for driver in &mut drivers {
+            driver.car = 5;
+        }
+        let mut rand = Rand::new(9);
+        let mut sign_up = SignUp::new(&mut rand, &order(), &mut LastCircuits::default(), PLAYER);
+        for driver in 0..8 {
+            sign_up.enter(1 + driver / 4, driver);
+        }
+        let mut expected = rand.clone();
+        expected.next();
+        while expected.next() % 3 != 0 {}
+        let driver = loop {
+            for _ in 0..99 {
+                expected.next();
+            }
+            let driver = (expected.next() % 20) as usize;
+            if (8..PLAYER).contains(&driver) {
+                break driver;
+            }
+        };
+        let entry = sign_up.add_driver(1, &mut rand, &drivers);
+        assert_eq!((entry, sign_up.entrants[0][0]), (Some((0, 0)), driver));
+        assert_eq!(rand, expected);
     }
 
     #[test]
