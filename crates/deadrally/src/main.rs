@@ -42,7 +42,7 @@ use deadrally_gamedata::{
     Config, DATA_ENV_VAR, DataSource, LOOK_AHEAD_MOST, LOOK_AHEAD_USUAL, LocateError, Outcome,
     config_path, load_config, locate, save_data_path,
 };
-use deadrally_gamedata::{dr_cfg, save_game};
+use deadrally_gamedata::{dr_cfg, practice, save_game};
 use sdl3::Sdl;
 use sdl3::audio::{AudioFormat, AudioSpec};
 use sdl3::dialog::show_open_folder_dialog;
@@ -429,6 +429,18 @@ fn run() -> Result<(), Box<dyn Error>> {
         }
         game.set_car_pictures(pictures);
     }
+    // The practice is part of HD races.
+    let practice_path = dr_cfg_path
+        .as_deref()
+        .filter(|_| options.hd_races())
+        .map(practice::path_beside);
+    if let Some(path) = &practice_path {
+        let (best, warning) = practice::load(path);
+        if let Some(warning) = warning {
+            tell(MessageBoxFlag::WARNING, "Warning", &warning);
+        }
+        game.set_practice_best(best);
+    }
     if options.hd_races()
         && let Some(pictures) = game.sharpen_menus()
     {
@@ -626,6 +638,11 @@ fn run() -> Result<(), Box<dyn Error>> {
         stats.add_ticks(ticks);
         if let (Some(bytes), Some(path)) = (game.take_config(), &dr_cfg_path)
             && let Err(error) = dr_cfg::save(path, &bytes)
+        {
+            eprintln!("warning: cannot write {}: {error}", path.display());
+        }
+        if let (Some(bytes), Some(path)) = (game.take_practice_best(), &practice_path)
+            && let Err(error) = practice::save(path, &bytes)
         {
             eprintln!("warning: cannot write {}: {error}", path.display());
         }
