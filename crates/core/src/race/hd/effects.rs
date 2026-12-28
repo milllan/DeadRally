@@ -6,11 +6,11 @@
 //! the fades, the intro's grey and the pause change them as they do everything else.
 
 use super::effect_pictures::Effect;
-use super::enlarge::Source;
 use super::field::MARGIN;
 use super::picture::Picture;
 use super::{Hd, SCALE, Sheet};
 use crate::layer::Pixel;
+use crate::sharp::Source;
 
 /// An effect's edge, `by` of the pixel in `entry`, over what the layer has there already.
 pub(super) fn edge([colour, light, hides]: Pixel, [entry, by, alone]: Pixel) -> Pixel {

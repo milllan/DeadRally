@@ -8,12 +8,11 @@ use deadrally_gamedata::image::{Image, Palette};
 use deadrally_gamedata::race::SceneTexture;
 
 use super::cutout::Cutout;
-use super::enlarge::Source;
 use super::moment::Between;
-use super::original::Original;
 use super::painter::Painter;
 use super::picture::Picture;
 use super::{Hd, SCALE, Still};
+use crate::sharp::{Original, Source};
 
 /// A square's side, in the original's pixels.
 const SQUARE: usize = 32;

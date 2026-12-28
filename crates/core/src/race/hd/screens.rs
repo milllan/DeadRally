@@ -8,9 +8,10 @@ use deadrally_gamedata::image::Palette;
 use super::super::buffer::HEIGHT as ORIGINAL_HEIGHT;
 use super::super::intro::{self, HUD};
 use super::super::pause;
-use super::enlarge::{Enlarger, Source};
+use super::enlarge::Enlarger;
 use super::letters::{Ink, SMALL, at};
 use super::{HEIGHT, Hd, SCALE, TIMES, pause_box};
+use crate::sharp::Source;
 
 /// The effect power-up's waves for a frame, right of column `left` of the original's: each
 /// square of 2 of the original's pixels by its corner, in the original's pixels, and how far

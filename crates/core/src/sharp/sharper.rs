@@ -1,21 +1,19 @@
-//! A picture of the original's as colours at 4 times its size each way, as near to it as can be:
+//! A picture of the original's as colours at `S` times its size each way, as near to it as can be:
 //! where a line or an edge runs through, blended along it and no wider than it was
 //! ([`super::angles`]); anywhere else, as in gravel and grass, by a cubic that keeps each pixel's
 //! own colour, so the grain is as strong and as fine as it was. Which palette entries show it is
-//! the choice of [`super::entries`].
+//! not decided here.
 
-use super::SCALE;
 use super::angles::{Kernels, Line, lines};
 use super::edges::{between, ends, steeper};
+use super::{FINEST, means};
 
 /// A colour as the enlarging compares them: red, green and blue by how much a difference in each
 /// counts, and how much of the picture is there, for clear ones.
-pub(super) type Colour = [f32; 4];
+pub(crate) type Colour = [f32; 4];
 
-/// The places in a pixel of the original's.
-pub(super) const PLACES: usize = SCALE * SCALE;
-/// A number for each of them.
-pub(super) type Places = [f32; PLACES];
+/// A number for each of the places in a pixel of the original's: `S` times `S`.
+pub(crate) type Places<const P: usize> = [f32; P];
 /// The pixels round one that count for its colours, `SIDE` rows of as many; and how far off the
 /// furthest is that counts for it at all.
 pub(super) const SIDE: usize = 7;
@@ -23,7 +21,7 @@ pub(super) const AROUND: usize = SIDE * SIDE;
 pub(super) const BORDER: usize = SIDE / 2 + 1;
 /// How far from a pixel's middle its places are taken to be where there is no line, a little
 /// nearer than they are: the grain would be weaker, as a place blends more than one pixel.
-const OFF: [f32; SCALE] = [-0.32, -0.08, 0.08, 0.32];
+const OFF: [f32; FINEST] = [-0.32, -0.08, 0.08, 0.32];
 /// As good as no line.
 const FAINT: f32 = 0.1;
 
@@ -36,12 +34,12 @@ pub(super) fn difference(a: &Colour, b: &Colour) -> Colour {
 /// The lesser of two numbers; as `f32::min`, but for what is no number, which the compiler does many
 /// at once.
 #[inline(always)]
-pub(super) fn lesser(a: f32, b: f32) -> f32 {
+pub(crate) fn lesser(a: f32, b: f32) -> f32 {
     if a < b { a } else { b }
 }
 
 #[inline(always)]
-pub(super) fn greater(a: f32, b: f32) -> f32 {
+pub(crate) fn greater(a: f32, b: f32) -> f32 {
     if a > b { a } else { b }
 }
 
@@ -55,8 +53,8 @@ fn blend<const COUNT: usize>(to: &mut [f32; COUNT], four: [&[f32; COUNT]; 4], by
 
 /// The first of the four pixels in a row (of those from 2 before) that a cubic blends for each
 /// place across one, and by how much: Catmull and Rom's.
-fn cubic() -> [(usize, [f32; 4]); SCALE] {
-    OFF.map(|at| {
+fn cubic<const S: usize>() -> [(usize, [f32; 4]); S] {
+    let fine = OFF.map(|at| {
         let (first, one) = if at < 0.0 { (0, at + 1.0) } else { (1, at) };
         let (two, three) = (one * one, one * one * one);
         let by = [
@@ -66,13 +64,17 @@ fn cubic() -> [(usize, [f32; 4]); SCALE] {
             three - two,
         ];
         (first, by.map(|by| by / 2.0))
-    })
+    });
+    // Those of a half of the pixel blend the same four.
+    let first = |place: usize| fine[place * FINEST / S].0;
+    let by: [[f32; S]; 4] = std::array::from_fn(|k| means(&fine.map(|(_, by)| by[k])));
+    std::array::from_fn(|place| (first(place), by.map(|by| by[place])))
 }
 
 /// A picture as it is blended, rows of `width` with [`BORDER`] more at each side.
-pub(super) struct Sharper<'a> {
-    kernels: &'a Kernels,
-    cubic: [(usize, [f32; 4]); SCALE],
+pub(super) struct Sharper<'a, const S: usize, const P: usize> {
+    kernels: &'a Kernels<P>,
+    cubic: [(usize, [f32; 4]); S],
     width: usize,
     /// Its pixels, and the colour of each.
     pixels: &'a [u16],
@@ -80,18 +82,18 @@ pub(super) struct Sharper<'a> {
     /// The darkest and the brightest of the pixels round each.
     ends: Vec<[u16; 2]>,
     lines: Vec<Line>,
-    /// Five rows of it enlarged across, the last ones, four places of each channel after the other;
+    /// Five rows of it enlarged across, the last ones, the places of each channel after the other;
     /// and the row the next is.
-    wide: Vec<Vec<[[f32; SCALE]; 4]>>,
+    wide: Vec<Vec<[[f32; S]; 4]>>,
     next: usize,
 }
 
-impl<'a> Sharper<'a> {
+impl<'a, const S: usize, const P: usize> Sharper<'a, S, P> {
     pub(super) fn new(
-        kernels: &'a Kernels,
+        kernels: &'a Kernels<P>,
         (pixels, width): (&'a [u16], usize),
         colours: &'a [Colour],
-    ) -> Sharper<'a> {
+    ) -> Sharper<'a, S, P> {
         let ends = ends(pixels, width, colours);
         let of = |pixel: u16| &colours[usize::from(pixel)];
         let size = (width, pixels.len() / width);
@@ -104,7 +106,7 @@ impl<'a> Sharper<'a> {
             colours,
             ends,
             lines,
-            wide: vec![vec![[[0.0; SCALE]; 4]; width]; 5],
+            wide: vec![vec![[[0.0; S]; 4]; width]; 5],
             next: 0,
         }
     }
@@ -120,11 +122,15 @@ impl<'a> Sharper<'a> {
                 let [a, b, c, d, e] = near
                     .each_ref()
                     .map(|&pixel| &self.colours[usize::from(pixel)]);
-                let mut places = [[0.0; 4]; SCALE];
-                blend(&mut places[0], [a, b, c, d], &self.cubic[0].1);
-                blend(&mut places[1], [a, b, c, d], &self.cubic[1].1);
-                blend(&mut places[2], [b, c, d, e], &self.cubic[2].1);
-                blend(&mut places[3], [b, c, d, e], &self.cubic[3].1);
+                let mut places = [[0.0; 4]; S];
+                for (place, to) in places.iter_mut().enumerate() {
+                    let four = if place < S / 2 {
+                        [a, b, c, d]
+                    } else {
+                        [b, c, d, e]
+                    };
+                    blend(to, four, &self.cubic[place].1);
+                }
                 for (place, colour) in places.iter().enumerate() {
                     for k in 0..4 {
                         to[k][place] = colour[k];
@@ -136,9 +142,10 @@ impl<'a> Sharper<'a> {
     }
 
     /// The colours at the places of the pixel at column `x` of row `y`: `N` numbers of each, all of
-    /// red first, then all of green, and so on, so that the compiler works out many at once.
+    /// red first, then all of green, and so on, so that the compiler works out many at once. With
+    /// them the line they are blended along.
     #[inline(always)]
-    pub(super) fn pixel<const N: usize>(&self, (x, y): (usize, usize)) -> [Places; N] {
+    pub(super) fn pixel<const N: usize>(&self, (x, y): (usize, usize)) -> ([Places<P>; N], Line) {
         let at = y * self.width + x;
         let mut near = [0.0; 9];
         let mut line = self.lines[at];
@@ -157,9 +164,9 @@ impl<'a> Sharper<'a> {
             }
         }
         if near.iter().all(|&there| there <= FAINT) {
-            return self.blended((x, y));
+            return (self.blended((x, y)), [0.0; 4]);
         }
-        let there = between(&near);
+        let there = between::<S, P>(&near);
         let first = at - SIDE / 2 * self.width - SIDE / 2;
         let mut along = self.kernels.along(line, |(column, row)| {
             &self.colours[usize::from(self.pixels[first + row * self.width + column])]
@@ -179,20 +186,20 @@ impl<'a> Sharper<'a> {
                 }
             }
         }
-        steeper(&mut along, &ends);
+        steeper::<S, P, N>(&mut along, &ends);
         if near.iter().any(|&there| there < 1.0) {
-            let blended: [Places; N] = self.blended((x, y));
+            let blended: [Places<P>; N] = self.blended((x, y));
             for (to, blended) in along.iter_mut().zip(blended) {
                 for ((to, blended), there) in to.iter_mut().zip(blended).zip(there) {
                     *to = blended + (*to - blended) * there;
                 }
             }
         }
-        along
+        (along, line)
     }
 
     /// The colours at the places of the pixel at column `x` of row `y` where there is no line.
-    fn blended<const N: usize>(&self, (x, y): (usize, usize)) -> [Places; N] {
+    fn blended<const N: usize>(&self, (x, y): (usize, usize)) -> [Places<P>; N] {
         // Past the four pixels a place lies between it would draw a dark rim round every painted
         // line.
         let mut nine = [[0.0; 9]; N];
@@ -205,11 +212,12 @@ impl<'a> Sharper<'a> {
                 }
             }
         }
-        let rows: [&[[f32; SCALE]; 4]; 5] = std::array::from_fn(|k| &self.wide[(y - 2 + k) % 5][x]);
-        let mut colours = [[0.0; PLACES]; N];
+        let rows: [&[[f32; S]; 4]; 5] = std::array::from_fn(|k| &self.wide[(y - 2 + k) % 5][x]);
+        let mut colours = [[0.0; P]; N];
         for (k, colours) in colours.iter_mut().enumerate() {
-            let (low, high) = (corners(&nine[k], lesser), corners(&nine[k], greater));
-            for (y, to) in colours.as_chunks_mut::<SCALE>().0.iter_mut().enumerate() {
+            let low: [[f32; S]; 2] = corners(&nine[k], lesser);
+            let high: [[f32; S]; 2] = corners(&nine[k], greater);
+            for (y, to) in colours.as_chunks_mut::<S>().0.iter_mut().enumerate() {
                 let (first, by) = &self.cubic[y];
                 let four = [
                     &rows[*first][k],
@@ -218,8 +226,9 @@ impl<'a> Sharper<'a> {
                     &rows[first + 3][k],
                 ];
                 blend(to, four, by);
-                let (low, high) = (&low[y / 2], &high[y / 2]);
-                for x in 0..SCALE {
+                let half = y * 2 / S;
+                let (low, high) = (&low[half], &high[half]);
+                for x in 0..S {
                     to[x] = lesser(greater(to[x], low[x]), high[x]);
                 }
             }
@@ -231,7 +240,7 @@ impl<'a> Sharper<'a> {
 /// The one that `better` takes of the four of `nine` numbers round each corner of the middle one,
 /// for each place across it, over the middle and under it.
 #[inline(always)]
-fn corners(nine: &[f32; 9], better: impl Fn(f32, f32) -> f32) -> [[f32; SCALE]; 2] {
+fn corners<const S: usize>(nine: &[f32; 9], better: impl Fn(f32, f32) -> f32) -> [[f32; S]; 2] {
     let two = |row: usize| {
         [
             better(nine[row], nine[row + 1]),
@@ -241,7 +250,7 @@ fn corners(nine: &[f32; 9], better: impl Fn(f32, f32) -> f32) -> [[f32; SCALE]; 
     let (above, middle, below) = (two(0), two(3), two(6));
     let four = |a: [f32; 2], b: [f32; 2]| {
         let (left, right) = (better(a[0], b[0]), better(a[1], b[1]));
-        [left, left, right, right]
+        std::array::from_fn(|place| if place < S / 2 { left } else { right })
     };
     [four(above, middle), four(middle, below)]
 }

@@ -3,8 +3,8 @@
 //! six comes out as straight as one that rises by one in one, and a line one pixel wide stays
 //! whole. Gravel, asphalt and grass have no line that runs on, and [`lines`] says so.
 
-use super::SCALE;
-use super::sharper::{AROUND, Colour, PLACES, Places, SIDE, difference};
+use super::sharper::{AROUND, Colour, Places, SIDE, difference};
+use super::{FINEST, coarser};
 use crate::trig::{cos, sin};
 
 /// How many ways a line may run, half round.
@@ -25,7 +25,22 @@ const AT: f32 = 2.0;
 
 /// How much of a line there is at a pixel (0 to 1), and which way the colours change there, as
 /// [`Kernels::along`] takes it.
-pub(super) type Line = [f32; 4];
+pub(crate) type Line = [f32; 4];
+
+/// The nearest of the nine pixels round one along `line`, one way: the other way it is as far
+/// before the middle one as this is after it. None where there is no line.
+pub(crate) fn next_along(line: Line) -> Option<usize> {
+    // The first number is how much more the colours change across than down, the second how much
+    // they change both ways at once: as much as at twice the angle.
+    let (across, both) = (line[1], line[2]);
+    let next = match (both.abs() > across.abs(), both > 0.0, across > 0.0) {
+        (true, true, _) => 2,
+        (true, false, _) => 4,
+        (false, _, true) => 3,
+        (false, _, false) => 1,
+    };
+    (line[0] > 0.0).then_some(next)
+}
 
 /// From 0 to 1 between `from` and `to`, without a corner at either.
 fn eased(value: f32, from: f32, to: f32) -> f32 {
@@ -138,22 +153,23 @@ fn way(x: f32, y: f32) -> usize {
 /// For each way a line may run the pixels round one that count for its places, and how much for
 /// each.
 #[derive(Clone, Debug, PartialEq)]
-pub(super) struct Kernels {
+pub(super) struct Kernels<const P: usize> {
     /// Their columns and rows, and that.
-    counts: Vec<((usize, usize), Places)>,
+    counts: Vec<((usize, usize), Places<P>)>,
     /// Where each way's start in that, and end.
     starts: Vec<usize>,
 }
 
-impl Kernels {
-    pub(super) fn new() -> Kernels {
+impl<const P: usize> Kernels<P> {
+    pub(super) fn new() -> Kernels<P> {
         /// Less than this is not seen.
         const LEAST: f64 = 0.02;
+        const PLACES: usize = FINEST * FINEST;
         let mut kernels = Kernels {
             counts: Vec::new(),
             starts: vec![0],
         };
-        let off = |place: usize| (place as f64 + 0.5) / SCALE as f64 - 0.5 + (SIDE / 2) as f64;
+        let off = |place: usize| (place as f64 + 0.5) / FINEST as f64 - 0.5 + (SIDE / 2) as f64;
         let bell = |away: f64| {
             let left = (1.0 - away * away).max(0.0);
             left * left
@@ -162,8 +178,8 @@ impl Kernels {
             let turn = std::f64::consts::PI * way as f64 / WAYS as f64;
             let (cos, sin) = (cos(turn), sin(turn));
             let count = |at: usize, place: usize| {
-                let x = (at % SIDE) as f64 - off(place % SCALE);
-                let y = (at / SIDE) as f64 - off(place / SCALE);
+                let x = (at % SIDE) as f64 - off(place % FINEST);
+                let y = (at / SIDE) as f64 - off(place / FINEST);
                 let (across, along) = (x * cos + y * sin, y * cos - x * sin);
                 let count = bell(across / ACROSS) * bell(along / ALONG);
                 if count > LEAST { count } else { 0.0 }
@@ -171,10 +187,12 @@ impl Kernels {
             let all: [f64; PLACES] =
                 std::array::from_fn(|place| (0..AROUND).map(|at| count(at, place)).sum());
             let counts = (0..AROUND).map(|at| {
-                let parts = std::array::from_fn(|place| (count(at, place) / all[place]) as f32);
-                ((at % SIDE, at / SIDE), parts)
+                let parts: [f32; PLACES] =
+                    std::array::from_fn(|place| (count(at, place) / all[place]) as f32);
+                ((at % SIDE, at / SIDE), coarser(&parts))
             });
-            let some = |(_, parts): &((usize, usize), Places)| parts.iter().any(|&part| part > 0.0);
+            let some =
+                |(_, parts): &((usize, usize), Places<P>)| parts.iter().any(|&part| part > 0.0);
             kernels.counts.extend(counts.filter(some));
             kernels.starts.push(kernels.counts.len());
         }
@@ -188,9 +206,9 @@ impl Kernels {
         &self,
         line: Line,
         around: impl Fn((usize, usize)) -> &'a Colour,
-    ) -> [Places; N] {
+    ) -> [Places<P>; N] {
         let way = way(line[1], line[2]);
-        let mut colours = [[0.0; PLACES]; N];
+        let mut colours = [[0.0; P]; N];
         for (at, parts) in &self.counts[self.starts[way]..self.starts[way + 1]] {
             for (to, from) in colours.iter_mut().zip(around(*at)) {
                 for (to, part) in to.iter_mut().zip(parts) {

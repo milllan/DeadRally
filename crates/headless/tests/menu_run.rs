@@ -3,11 +3,13 @@
 //! unset.
 
 mod common;
+#[path = "menu_run/sharp.rs"]
+mod sharp;
 
 use std::fmt::Write as _;
 
 use common::{check_manifest, hash, hex, located};
-use deadrally_core::{Game, InputEvent, Key};
+use deadrally_core::{Frame, Game, InputEvent, Key};
 use deadrally_gamedata::assets::Assets;
 use deadrally_gamedata::car_pictures::{self, CarPictures};
 use deadrally_gamedata::dr_cfg::{self, DrCfg};

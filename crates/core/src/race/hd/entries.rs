@@ -1,4 +1,4 @@
-//! Which palette entries show a colour of the enlarged track ([`super::sharper`]). One of all
+//! Which palette entries show a colour of the enlarged track ([`crate::sharp`]). One of all
 //! the entries the track is painted in, if the headlights, the skid marks and the blood turn it
 //! into much the same as the pixel's own: so there are shades between two of them, and whatever
 //! turns or fades entries does to them what it does to the pixels round them.
@@ -7,8 +7,8 @@ use std::ops::RangeInclusive;
 
 use deadrally_gamedata::image::Palette;
 
-use super::enlarge::CHANNELS;
-use super::sharper::{Colour, PLACES, Places, greater, lesser};
+use super::PLACES;
+use crate::sharp::{CHANNELS, Colour, Places, greater, lesser, weighted};
 
 /// The drivers' colours, different from race to race: none is like any other entry, so they show
 /// only where the original has them.
@@ -88,7 +88,7 @@ impl Entries {
     /// Of `palette`, for pictures painted in the entries `used`, which the race turns through
     /// `tables`.
     pub(super) fn new(palette: &Palette, used: &[bool; 256], tables: &[&[u8; 256]]) -> Entries {
-        let colours: Vec<Colour> = palette.0.iter().map(weighted).collect();
+        let colours: Vec<Colour> = palette.0.iter().map(of_palette).collect();
         let any = (0..=255).filter(|&entry| used[usize::from(entry)]);
         let far =
             |a: u8, b: u8| distance(&colours[usize::from(a)], &colours[usize::from(b)]).sqrt();
@@ -123,7 +123,7 @@ impl Entries {
 
     /// Where in `found` the colours at a pixel's places are.
     #[inline(always)]
-    fn steps(colours: &[Places]) -> [u32; PLACES] {
+    fn steps(colours: &[Places<PLACES>]) -> [u32; PLACES] {
         /// Added to a number up to 63 it leaves that, rounded, in the lowest bits.
         const WHOLE: f32 = 8_388_608.0;
         const LAST: f32 = (STEPS - 1) as f32;
@@ -146,7 +146,7 @@ impl Entries {
         match self.found[step] {
             0 => {
                 let steps = [step / STEPS / STEPS, step / STEPS % STEPS, step % STEPS];
-                let colour = weighted(&steps.map(|step| step as u8));
+                let colour = weighted(steps.map(|step| step as f32));
                 let entry = self
                     .search(&colour, |_| true)
                     .map_or(other, |(entry, _)| entry);
@@ -182,7 +182,7 @@ impl Entries {
     #[inline(always)]
     pub(super) fn show<const N: usize>(
         &mut self,
-        colours: &[Places; N],
+        colours: &[Places<PLACES>; N],
         near: &[u8; 9],
     ) -> [u8; PLACES] {
         let steps = Entries::steps(colours);
@@ -203,7 +203,7 @@ impl Entries {
     /// of those `near`, or if that is far off, of all that are like it.
     fn look_closer<const N: usize>(
         &self,
-        colours: &[Places; N],
+        colours: &[Places<PLACES>; N],
         near: &[u8; 9],
         shown: &mut [u8; PLACES],
     ) {
@@ -226,7 +226,6 @@ impl Entries {
 }
 
 /// An entry of a palette as the enlarging compares colours.
-fn weighted(rgb: &[u8; 3]) -> Colour {
-    let [red, green, blue] = std::array::from_fn(|k| f32::from(rgb[k]) * CHANNELS[k]);
-    [red, green, blue, 0.0]
+fn of_palette(rgb: &[u8; 3]) -> Colour {
+    weighted(rgb.map(f32::from))
 }

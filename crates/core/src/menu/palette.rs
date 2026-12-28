@@ -10,6 +10,8 @@ use crate::fade::{fade, fade_component};
 
 /// `BGCOP.PAL`'s rows, three components each.
 pub(crate) const BACKGROUND_ROWS: usize = 512;
+/// The palette entries each place's car is drawn with on the results (0x425D91 on).
+pub(crate) const PLACE_RAMPS: [usize; 4] = [0x40, 0x50, 0xE0, 0xF0];
 /// The copper rows step on every 70th call of 0x42A570.
 const COPPER_PERIOD: u32 = 70;
 /// The pulse runs between these levels, 3 % a tick.

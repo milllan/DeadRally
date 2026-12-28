@@ -6,10 +6,11 @@
 
 use crate::books::WRECKED;
 use crate::campaign::quicksort;
-use crate::canvas::{Canvas, at};
+use crate::canvas::{Canvas, HEIGHT, WIDTH, at};
 use crate::keys;
 
 use super::draw::Focus;
+use super::palette::PLACE_RAMPS;
 use super::{Menu, State, Submenu, shop};
 
 /// The ranking's frame and the results' panel (0x42B728, 0x42B74C).
@@ -46,8 +47,6 @@ const PLACE_RANK: (usize, usize) = (420, 52);
 const PLACE_NAME: (usize, usize) = (495, 57);
 const FACE: (usize, usize) = (422, 3);
 const CAR_X: usize = 490;
-/// The palette entries each place's car is drawn with (0x425D91 on).
-const PLACE_RAMPS: [usize; PLACES] = [0x40, 0x50, 0xE0, 0xF0];
 /// The line asking for a key and its blink (0x4260D0): small A at (366, 452), small B
 /// from the 30th call, small A again at the 60th; the panel's rows under it put back first
 /// (`sub_426080`), and the line's strip shown.
@@ -498,7 +497,7 @@ impl Menu {
         // 0x42BC87, 0x42B657: `sub_43BE60` clears the screen shown as it sets the menus' mode
         // back. The shop draws over it at once; the Underground Market's fade on the way out
         // that keeps the screen shows it black.
-        self.shown.pixels_mut().fill(0);
+        self.shown.fill(0, WIDTH, HEIGHT, 0);
         self.newly_leading = false;
         if !fade {
             // 0x42B66C: the way out that keeps the screen forgets what the sponsors would have
@@ -846,13 +845,9 @@ impl Menu {
 
     /// `sub_426080`: the panel's rows under the line put back.
     fn clear_press(&self, canvas: &mut Canvas) {
+        let to = at(PANEL.0, PANEL.1 + PRESS_PANEL_ROWS.start);
         let panel = &self.assets.menu.results.panel;
-        let width = panel.width as usize;
-        for row in PRESS_PANEL_ROWS {
-            let from = &panel.pixels[row * width..(row + 1) * width];
-            let to = at(PANEL.0, PANEL.1 + row);
-            canvas.pixels_mut()[to..to + width].copy_from_slice(from);
-        }
+        canvas.draw_rows(panel, PRESS_PANEL_ROWS, to, true);
     }
 
     /// The line asking for a key in small A (`font` 0) or small B (1) on the screen.

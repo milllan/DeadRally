@@ -6,8 +6,8 @@
 //! image as a PNG. `render`, `compare` and `find` check the startup sequence and the menus
 //! against screenshots of the original (scripts/reference-run.sh). `render-audio` writes what
 //! the game plays as a WAV, and `compare-audio` checks it against a recording of the original
-//! (spec M1b sections 4.4 and 5). `bench` measures how long a race's ticks take, and `motion` how
-//! evenly an HD race's track moves on a screen.
+//! (spec M1b sections 4.4 and 5). `bench` measures how long a race's ticks take, or the
+//! menus' (`--menus`), and `motion` how evenly an HD race's track moves on a screen.
 
 mod audio_compare;
 mod bench;
@@ -19,10 +19,11 @@ mod window;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::Arc;
 
 use deadrally_core::host::race_columns;
 use deadrally_core::{
-    AUDIO_SAMPLE_RATE, Game, InputEvent, Key, TICK_NANOS, render_effect, render_music,
+    AUDIO_SAMPLE_RATE, Game, InputEvent, Key, MenuPictures, TICK_NANOS, render_effect, render_music,
 };
 use deadrally_gamedata::assets::Assets;
 use deadrally_gamedata::bpa::Archive;
@@ -41,7 +42,7 @@ const USAGE: &str = "usage:
   deadrally-headless dump-assets [--data PATH] [--out DIR]
   deadrally-headless render [--data PATH] --tick T [--key-at T[:KEY[+N]]]... [--smooth] [--cfg DR.CFG] [--deadrally] [--wide WIDTHxHEIGHT] [--hd [--hd-pictures DIR]] --out FILE.png
   deadrally-headless trace [--data PATH] --tick T [--key-at T[:KEY[+N]]]... [--menus] [--cfg DR.CFG] [--wide WIDTHxHEIGHT] [--hd [--hd-pictures DIR]]
-  deadrally-headless bench [--data PATH] --ticks N [--key-at T[:KEY[+N]]]... [--save SLOT:FILE]... [--cfg DR.CFG] [--wide WIDTHxHEIGHT] [--hd [--hd-pictures DIR] [--hz N]]
+  deadrally-headless bench [--data PATH] --ticks N [--key-at T[:KEY[+N]]]... [--save SLOT:FILE]... [--cfg DR.CFG] [--wide WIDTHxHEIGHT] [--hd [--hd-pictures DIR] [--hz N]] [--menus]
   deadrally-headless motion [--data PATH] [--tick FROM] --ticks N [--hz N] [--key-at T[:KEY[+N]]]... [--save SLOT:FILE]... [--cfg DR.CFG] [--wide WIDTHxHEIGHT]
   deadrally-headless compare A.png B.png
   deadrally-headless find [--data PATH] [--key-at T[:KEY[+N]]]... [--sabotage-clock MS] [--no-ai] [--smooth] [--cfg DR.CFG] [--ticks N] SHOT.png...
@@ -133,6 +134,8 @@ enum Command {
         hz: Option<u64>,
         /// `motion` from this tick instead of the times.
         motion: Option<u64>,
+        /// The menus' times instead of the race's.
+        menus: bool,
     },
     Find {
         data: Option<PathBuf>,
@@ -245,21 +248,24 @@ fn main() -> ExitCode {
             look,
             hz,
             motion,
+            menus,
         } => locate_data(data.as_deref())
             .and_then(|located| {
                 started(&located, (seed, &saves, clock, still), cfg.as_deref(), true)
             })
             .and_then(|mut game| {
                 let start = std::time::Instant::now();
-                look.set(&mut game)?;
-                if look.pictures.is_some() {
-                    let read = start.elapsed().as_secs_f64() * 1000.0;
-                    println!("car pictures: read in {read:.1} ms");
+                let pictures = look.set(&mut game)?;
+                if look.hd {
+                    // What HD adds to the game's start: the cars read, the menus' pictures listed.
+                    let took = start.elapsed().as_secs_f64() * 1000.0;
+                    println!("HD pictures: set up in {took:.1} ms");
                 }
                 let report = match motion {
                     Some(from) => {
                         bench::motion(&mut game, (from, ticks), &keys, hz.unwrap_or(USUAL_HZ))
                     }
+                    None if menus => bench::menus(&mut game, ticks, &keys, pictures),
                     None => bench::run(&mut game, ticks, &keys, hz),
                 };
                 print!("{report}");
@@ -412,7 +418,7 @@ fn parse(args: &[OsString]) -> Result<Command, String> {
             still = true;
         } else if matches!(command, "render" | "find") && name == "--smooth" {
             smooth = true;
-        } else if command == "trace" && name == "--menus" {
+        } else if matches!(command, "trace" | "bench") && name == "--menus" {
             menus = true;
         } else if command == "render" && name == "--deadrally" {
             deadrally = true;
@@ -483,6 +489,9 @@ fn parse(args: &[OsString]) -> Result<Command, String> {
         // Only an HD race has any.
         look.hd = true;
     }
+    if hz.is_some() && menus {
+        return Err("--hz is for races, and --menus is not".into());
+    }
     if hz.is_some() && !look.hd {
         return Err("--hz is for HD races: give --hd too".into());
     }
@@ -540,6 +549,7 @@ fn parse(args: &[OsString]) -> Result<Command, String> {
             look,
             hz,
             motion: (command == "motion").then(|| tick.unwrap_or(0)),
+            menus,
         }),
         "compare" => match <[PathBuf; 2]>::try_from(files) {
             Ok([a, b]) => Ok(Command::Compare { a, b }),
@@ -743,9 +753,12 @@ struct Look {
 const HD_SCREEN: (u32, u32) = (1600, 1200);
 
 impl Look {
-    fn set(&self, game: &mut Game) -> Result<(), String> {
+    /// Shows `game` so. Gives the menus' sharp pictures, if there are any, to have them made ahead;
+    /// else each is made when it first shows.
+    fn set(&self, game: &mut Game) -> Result<Option<Arc<MenuPictures>>, String> {
         game.set_wide_race(self.wide.map(|(width, height)| race_columns(width, height)));
         game.set_hd_race(self.hd);
+        let menus = self.hd.then(|| game.sharpen_menus()).flatten();
         if let Some(dir) = &self.pictures {
             // The game does without the folder; one named here is meant to be there.
             if !dir.is_dir() {
@@ -757,7 +770,7 @@ impl Look {
             }
             game.set_car_pictures(pictures);
         }
-        Ok(())
+        Ok(menus)
     }
 
     /// The screen to show the frames on as DeadRally's frontend does; none for the original's
@@ -1323,6 +1336,7 @@ mod tests {
         // would report numbers that are no race's.
         let args = |list: &[&str]| parse(&list.iter().map(OsString::from).collect::<Vec<_>>());
         assert!(args(&["bench", "--ticks", "5", "--hz", "60"]).is_err());
+        assert!(args(&["bench", "--ticks", "5", "--hz", "60", "--hd", "--menus"]).is_err());
         assert!(args(&["bench", "--ticks", "5", "--hz", "0", "--hd"]).is_err());
         let motion = args(&["motion", "--ticks", "5", "--tick", "3"]).unwrap();
         assert!(matches!(

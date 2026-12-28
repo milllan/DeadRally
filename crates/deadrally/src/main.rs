@@ -8,7 +8,7 @@
 //! (not with `-nogl`, whose picture is always 640x480); `-hd` draws the races at 4 times the
 //! original's size (not with `-nogl` either) and widescreen unless `-nowide` is given, with the player's own car pictures from the folder
 //! `hd` beside the config file if there are any, and shows the movement between the race's
-//! ticks, which `-nosmoothmotion` turns off;
+//! ticks, which `-nosmoothmotion` turns off, and the menus sharp at twice their size;
 //! `-novsync` does not wait for the screen, but presents at its rate by the clock; `-testscene` runs the M0 test scene,
 //! which needs no game data; `--data <dir>` names the game data directory (else
 //! `DEADRALLY_DATA`, else `data_path` in the config file, else the folder the player chooses
@@ -53,6 +53,8 @@ use sdl3::render::{FRect, ScaleMode};
 use sdl3::video::{FullscreenType, Window};
 
 const BYTES_PER_SAMPLE: usize = 2;
+/// How many threads make the menus' sharp pictures while the intro runs.
+const PICTURE_THREADS: usize = 4;
 
 #[derive(Debug, PartialEq, Eq)]
 struct Options {
@@ -244,8 +246,8 @@ fn tell(flag: MessageBoxFlag, title: &str, message: &str) {
 
 /// How a screen `width` pixels wide is filtered when scaled: the original filters its 640x480
 /// screens always (0x43B898) and its 320x200 ones when smoothing is on (0x43B6A2). Widescreen
-/// races, narrower than 640 too, are filtered as the 320x200 screens, and HD ones, never
-/// narrower than 1280, as the 640x480 ones.
+/// races, narrower than 640 too, are filtered as the 320x200 screens, and HD ones and sharp
+/// menus, never narrower than 1280, as the 640x480 ones.
 fn scale_mode(width: u32, smooth: bool) -> ScaleMode {
     if smooth || width >= WINDOW_WIDTH {
         ScaleMode::Linear
@@ -405,6 +407,15 @@ fn run() -> Result<(), Box<dyn Error>> {
     };
     game.set_hd_race(options.hd_races());
     game.set_smooth_race(options.smooth_motion);
+    if options.hd_races()
+        && let Some(pictures) = game.sharpen_menus()
+    {
+        // Ready long before the first menu; one that is not is made as it shows.
+        for _ in 0..PICTURE_THREADS {
+            let pictures = Arc::clone(&pictures);
+            std::thread::spawn(move || pictures.make_all());
+        }
+    }
     if let Some(dir) = options.car_pictures_dir(config_path().as_deref()) {
         let (pictures, warnings) = CarPictures::load(&dir);
         if !warnings.is_empty() {

@@ -1,37 +1,25 @@
 //! Makes the HD race's track and the pictures stuck on its buildings from the original's: their
-//! colours at this size ([`super::sharper`]) and the palette entries that show them
+//! colours at this size ([`crate::sharp`]) and the palette entries that show them
 //! ([`super::entries`]). A square of a picture at a time, each as it is in the whole
 //! ([`super::making`] says when).
 
 use deadrally_gamedata::image::{Image, Palette};
 
-use super::angles::Kernels;
 use super::entries::Entries;
-use super::original::Original;
 use super::picture::Picture;
-use super::sharper::{BORDER, Colour, PLACES, Places, Sharper};
-use super::{SCALE, Still};
+use super::{PLACES, SCALE, Still};
 use crate::layer::EMPTY;
+use crate::sharp::{Blend, Brush, Found, Original, part};
 
-/// How much a pixel that is there counts beside its colour, in a picture with clear ones.
-const THERE: f32 = 40.0;
 /// How much narrower than the blend has it the edge of what is clear is.
 const STEEPER: f32 = 1.6;
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Painter {
-    brush: Brush,
+    brush: Brush<SCALE, PLACES>,
     /// For the track, and for what is stuck on the buildings, which nothing turns through a table.
     of_track: Entries,
     of_scene: Entries,
-}
-
-/// What a picture is enlarged with, whichever entries show it.
-#[derive(Clone, Debug, PartialEq)]
-struct Brush {
-    kernels: Kernels,
-    /// The entries' colours, there and clear.
-    colours: Vec<Colour>,
 }
 
 impl Painter {
@@ -42,70 +30,11 @@ impl Painter {
         }
         let tables = [&still.lit.turned, &still.skid, &still.blood];
         let of_track = Entries::new(palette, &used, &tables);
-        let colours = |there: f32| {
-            let of_track = &of_track;
-            (0..=255).map(move |entry| {
-                let [red, green, blue, _] = of_track.colour(entry);
-                [red, green, blue, there]
-            })
-        };
         Painter {
-            brush: Brush {
-                kernels: Kernels::new(),
-                colours: colours(THERE).chain(colours(0.0)).collect(),
-            },
+            brush: Brush::new((0..=255).map(|entry| of_track.colour(entry))),
             of_scene: Entries::new(palette, &used, &[]),
             of_track,
         }
-    }
-}
-
-impl Brush {
-    /// The square of `picture` whose first pixel is at `left` and `top`, so many `columns` and
-    /// `rows` of it: `put` gets each pixel, by its column and row: the entries at its places, and
-    /// its colours there: `N` numbers, the fourth how much of the picture is there. How many of the
-    /// pixels are not of one colour with those round them, which take the time.
-    fn paint<const N: usize>(
-        &self,
-        entries: &mut Entries,
-        picture: &Original,
-        (left, top): (usize, usize),
-        (columns, rows): (usize, usize),
-        mut put: impl FnMut((usize, usize), [u8; PLACES], &[Places; N]),
-    ) -> usize {
-        let width = columns + 2 * BORDER;
-        let lines = picture.pixels.chunks(picture.width).skip(top);
-        let lines = lines.take(rows + 2 * BORDER);
-        let pixels: Vec<u16> = lines
-            .flat_map(|line| &line[left..left + width])
-            .copied()
-            .collect();
-        let mut sharper = Sharper::new(&self.kernels, (&pixels, width), &self.colours);
-        let mut count = 0;
-        for y in 0..rows {
-            sharper.row(y + BORDER);
-            for x in 0..columns {
-                let at = (y + BORDER) * width + x + BORDER;
-                let mut near = [0; 9];
-                let three = near.as_chunks_mut::<3>().0;
-                for (near, at) in three.iter_mut().zip([at - width, at, at + width]) {
-                    near.copy_from_slice(&pixels[at - 1..at + 2]);
-                }
-                let middle = near[4];
-                let place = (left + x, top + y);
-                if near.iter().all(|&pixel| pixel == middle) {
-                    let colour = self.colours[usize::from(middle)];
-                    let colours = std::array::from_fn(|k| [colour[k]; PLACES]);
-                    put(place, [middle as u8; PLACES], &colours);
-                    continue;
-                }
-                count += 1;
-                let near = near.map(|pixel| pixel as u8);
-                let colours = sharper.pixel::<N>((x + BORDER, y + BORDER));
-                put(place, entries.show(&colours, &near), &colours);
-            }
-        }
-        count
     }
 }
 
@@ -119,10 +48,13 @@ impl Painter {
         ground: &mut Picture,
     ) -> usize {
         let entries = &mut self.of_track;
-        self.brush
-            .paint::<3>(entries, picture, at, size, |(x, y), shown, _| {
-                ground.put_square((x * SCALE, y * SCALE), &shown);
-            })
+        self.brush.paint::<3>(picture, at, size, |(x, y), found| {
+            let shown = match found {
+                Found::Flat(entry, _) => [entry; PLACES],
+                Found::Blended(blend) => entries.show(blend.colours, blend.near),
+            };
+            ground.put_square((x * SCALE, y * SCALE), &shown);
+        })
     }
 
     /// A square of a picture stuck on a building; `hides` is how much each pixel hides of what is
@@ -136,32 +68,39 @@ impl Painter {
     ) -> usize {
         let top = at.1 * SCALE;
         let entries = &mut self.of_scene;
-        self.brush
-            .paint::<4>(entries, picture, at, size, |(x, y), shown, colours| {
-                let (x, y) = (x * SCALE, y * SCALE);
-                let mut over = [EMPTY; PLACES];
-                for (place, there) in colours[3].iter().enumerate() {
-                    let part = ((there / THERE - 0.5) * STEEPER + 0.5).clamp(0.0, 1.0);
-                    let part = (part * 255.0 + 0.5) as u8;
-                    hides[(y - top + place / SCALE) * ground.width + x + place % SCALE] = part;
-                    if part < 255 {
-                        let of_part = [shown[place], part, part];
-                        over[place] = if part == 0 { EMPTY } else { of_part };
-                    }
+        self.brush.paint::<4>(picture, at, size, |(x, y), found| {
+            let (shown, there) = match found {
+                Found::Flat(entry, there) => {
+                    ([entry; PLACES], [f32::from(u8::from(there)); PLACES])
                 }
-                ground.put_square((x, y), &shown);
-                for (y, over) in (y..).zip(over.as_chunks::<SCALE>().0) {
-                    ground.layer.replace((x, y), over);
+                Found::Blended(Blend { near, colours, .. }) => {
+                    (entries.show(colours, near), colours[3].map(part))
                 }
-            })
+            };
+            let (x, y) = (x * SCALE, y * SCALE);
+            let mut over = [EMPTY; PLACES];
+            for (place, there) in there.into_iter().enumerate() {
+                let part = ((there - 0.5) * STEEPER + 0.5).clamp(0.0, 1.0);
+                let part = (part * 255.0 + 0.5) as u8;
+                hides[(y - top + place / SCALE) * ground.width + x + place % SCALE] = part;
+                if part < 255 {
+                    let of_part = [shown[place], part, part];
+                    over[place] = if part == 0 { EMPTY } else { of_part };
+                }
+            }
+            ground.put_square((x, y), &shown);
+            for (y, over) in (y..).zip(over.as_chunks::<SCALE>().0) {
+                ground.layer.replace((x, y), over);
+            }
+        })
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::super::enlarge::Source;
     use super::*;
     use crate::race::hd::{Setup, Table};
+    use crate::sharp::Source;
     use deadrally_gamedata::race::{Scene, Shadows};
 
     /// Greys rising with the entry, and the tables that turn every entry into itself but `turn`.

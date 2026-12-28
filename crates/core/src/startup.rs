@@ -6,6 +6,8 @@
 //! can be found in our timeline: `openAnimation` (0x4185B0), `apogeeScreen` (0x427380) and
 //! `showStartScreen` (0x427880).
 
+use std::sync::Arc;
+
 use deadrally_gamedata::assets::{Assets, Picture};
 use deadrally_gamedata::dr_cfg::DrCfg;
 use deadrally_gamedata::image::Palette;
@@ -15,6 +17,7 @@ use crate::animation::{Player, Tick};
 use crate::audio::{FULL_VOLUME, Sound};
 use crate::fade::{FADE_FULL, FADE_STEP, fade};
 use crate::keys::Keys;
+use crate::large::{Made, MenuPictures, TIMES};
 use crate::menu::Menu;
 use crate::{AUDIO_FRAMES_PER_TICK, Frame, InputEvent};
 
@@ -71,6 +74,9 @@ pub(crate) struct Startup {
     sound: Sound,
     /// The intro's animation.
     intro: Player,
+    /// The menus' pictures made sharp, for an HD game, and the screen shown now of them.
+    sharp: Option<Arc<MenuPictures>>,
+    shown_sharp: Option<Made>,
     /// Samples rendered since the last `take_audio`.
     audio: Vec<i16>,
     /// The player's `dr.cfg`, and whether the original would write it now.
@@ -106,6 +112,8 @@ impl Startup {
             keys,
             sound: Sound::default(),
             intro,
+            sharp: None,
+            shown_sharp: None,
             audio: Vec::new(),
             config,
             save: true,
@@ -129,6 +137,13 @@ impl Startup {
         startup
     }
 
+    /// Shows its screens, and the menus after them, larger and sharp: the pictures for that.
+    pub(crate) fn sharpen(&mut self) -> Arc<MenuPictures> {
+        let pictures = Arc::new(MenuPictures::new(&self.assets));
+        self.sharp = Some(Arc::clone(&pictures));
+        pictures
+    }
+
     pub(crate) fn input(&mut self, event: InputEvent) {
         self.keys.event(event);
     }
@@ -140,7 +155,7 @@ impl Startup {
 
     /// The main menu, taking over the data, the sound, the remembered key and `dr.cfg`.
     pub(crate) fn into_menu(self) -> Menu {
-        Menu::new(
+        let mut menu = Menu::new(
             self.assets,
             self.sound,
             self.keys,
@@ -153,7 +168,11 @@ impl Startup {
                 self.sabotage_clock,
                 (self.still_opponents, self.windows_version),
             ),
-        )
+        );
+        if let Some(pictures) = &self.sharp {
+            menu.sharpen(pictures);
+        }
+        menu
     }
 
     /// `dr.cfg`'s bytes when the original writes the file, once.
@@ -252,6 +271,8 @@ impl Startup {
         self.pixels.clear();
         self.pixels.extend_from_slice(&image.pixels);
         (self.width, self.height) = (image.width, image.height);
+        let sharp = self.sharp.as_ref();
+        self.shown_sharp = sharp.map(|pictures| pictures.get(image, false));
         self.palette = Palette::BLACK;
         Stage::FadeIn { screen, ticks: 0 }
     }
@@ -260,10 +281,14 @@ impl Startup {
         if self.stage == Stage::Intro {
             return self.intro.frame();
         }
+        let (times, pixels) = match &self.shown_sharp {
+            Some(sharp) => (TIMES as u32, &sharp.pixels[..]),
+            None => (1, &self.pixels[..]),
+        };
         Frame {
-            width: self.width,
-            height: self.height,
-            pixels: &self.pixels,
+            width: self.width * times,
+            height: self.height * times,
+            pixels,
             palette: &self.palette.0,
             aspect: (4, 3),
             layer: None,

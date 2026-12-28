@@ -9,7 +9,7 @@
 use super::hall_of_fame::Wipe;
 use super::{Menu, State};
 use crate::campaign::ARENA;
-use crate::canvas::at;
+use crate::canvas::{Canvas, at};
 
 /// The banner, the grid's frame and the circuit's picture.
 const BANNER: (usize, usize) = (0, 426);
@@ -104,7 +104,7 @@ impl Menu {
         back.draw(&menu.preview_grid, at(GRID.0, GRID.1), true);
         for (place, &(x, y)) in HATCHES.iter().enumerate().rev() {
             if entrants.len() <= place + 2 {
-                hatch(back.pixels_mut(), (x, y));
+                hatch(&mut back, (x, y));
             }
         }
         back.draw(&menu.track_shapes[shape], at(SHAPE.0, SHAPE.1), true);
@@ -430,12 +430,12 @@ impl Menu {
 
 /// A place without a car hatched (0x43235E): every other pixel of each row in colour 0xC4,
 /// starting a pixel further right on odd rows.
-fn hatch(pixels: &mut [u8], (x, y): (usize, usize)) {
+fn hatch(canvas: &mut Canvas, (x, y): (usize, usize)) {
     let (width, height) = HATCH_SIZE;
     for row in 0..height {
         let start = at(x, y + row) + row % 2;
         for column in (0..width - row % 2).step_by(2) {
-            pixels[start + column] = HATCH;
+            canvas.fill(start + column, 1, 1, HATCH);
         }
     }
 }

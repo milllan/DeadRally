@@ -23,6 +23,8 @@ mod sign_up;
 mod slots;
 mod sponsors;
 
+use std::sync::Arc;
+
 use deadrally_gamedata::assets::Assets;
 use deadrally_gamedata::car_pictures::CarPictures;
 use deadrally_gamedata::dr_cfg::DrCfg;
@@ -36,6 +38,7 @@ use crate::audio::Sound;
 use crate::campaign::{Campaign, NAME_BYTES};
 use crate::canvas::{Canvas, HEIGHT, WIDTH, at};
 use crate::keys::{self, Keys};
+use crate::large::MenuPictures;
 use crate::{AUDIO_FRAMES_PER_TICK, Frame};
 
 /// The menus' sounds (`loadMenuSoundEffect`, 0x43C380): channel 1, at the configured effects
@@ -535,6 +538,18 @@ impl Menu {
         }
     }
 
+    /// Shows the menus larger and sharp from now on, with `pictures`.
+    pub(crate) fn sharpen(&mut self, pictures: &Arc<MenuPictures>) {
+        for canvas in [
+            &mut self.screen,
+            &mut self.shown,
+            &mut self.saved,
+            &mut self.back,
+        ] {
+            canvas.sharpen(pictures);
+        }
+    }
+
     pub(crate) fn input(&mut self, event: crate::InputEvent) {
         self.keys.event(event);
     }
@@ -584,10 +599,14 @@ impl Menu {
         {
             return frame;
         }
+        let (times, pixels) = match self.shown.large() {
+            Some(pixels) => (crate::large::TIMES, pixels),
+            None => (1, self.shown.pixels()),
+        };
         Frame {
-            width: WIDTH as u32,
-            height: HEIGHT as u32,
-            pixels: self.shown.pixels(),
+            width: (WIDTH * times) as u32,
+            height: (HEIGHT * times) as u32,
+            pixels,
             palette: &self.palette.shown().0,
             aspect: (4, 3),
             layer: None,
