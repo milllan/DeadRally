@@ -4,7 +4,8 @@
 //! goes by where the car gets to, is further, most of all up and down, where the picture shows
 //! least, and is as far from the slowest car's full speed on, so that it stays put while a fast
 //! one brakes a little. It follows as a damped spring does, never faster nor starting harder than
-//! so much: in a corner it keeps up with the car, and after a crash it glides back.
+//! so much: in a corner it keeps up with the car, and after a crash it glides back. Turned on,
+//! changed or turned off while the race runs, it goes on from the lead there is.
 
 use super::Hd;
 
@@ -21,11 +22,15 @@ const PIXEL: f64 = 5.0 / 6.0;
 const EASE: f64 = 6.0;
 const FASTEST: f64 = 2.5;
 const HARDEST: f64 = 0.2;
+/// Turned off, it is the original's again from this near on: half a pixel of the HD picture.
+const THERE: f64 = 0.125;
 
-/// The lead, in the original's pixels, and how much of it came in the last tick.
+/// The lead, in the original's pixels, and how much of it came in the last tick; turned off, how
+/// far it still is from the original's lead.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Ahead {
-    down: f64,
+    /// The most it leads up and down; `None` turned off.
+    down: Option<f64>,
     lead: [f64; 2],
     change: [f64; 2],
 }
@@ -35,7 +40,7 @@ impl Ahead {
     pub(super) fn new(strength: u8) -> Option<Ahead> {
         let strength = usize::from(strength).min(DOWN.len());
         Some(Ahead {
-            down: DOWN[strength.checked_sub(1)?],
+            down: Some(DOWN[strength.checked_sub(1)?]),
             lead: [0.0; 2],
             change: [0.0; 2],
         })
@@ -63,13 +68,13 @@ impl Ahead {
     fn target(&self, step: [f64; 2]) -> [f64; 2] {
         let step = [step[0], step[1] / PIXEL];
         let speed = length(step);
-        if speed == 0.0 {
+        let Some(down) = self.down.filter(|_| speed != 0.0) else {
             return [0.0; 2];
-        }
+        };
         // Level at both ends: neither a nudge nor a little less than full speed moves it much.
         let part = (speed / WHOLE).min(1.0);
         let part = part * part * (3.0 - 2.0 * part);
-        [step[0] * ACROSS, step[1] * self.down].map(|way| way / speed * part)
+        [step[0] * ACROSS, step[1] * down].map(|way| way / speed * part)
     }
 }
 
@@ -89,9 +94,44 @@ fn at_most(way: [f64; 2], most: f64) -> [f64; 2] {
 
 impl Hd {
     /// Lets the view look further ahead of the player's car than the original's, with `strength`
-    /// 1 to 3; 0 leaves it the original's.
+    /// 1 to 3, from the race's next frame on; with 0 it goes back to the original's.
     pub(in crate::race) fn look_ahead(&mut self, strength: u8) {
-        self.ahead = Ahead::new(strength);
+        let on = self
+            .ahead
+            .as_ref()
+            .is_some_and(|ahead| ahead.down.is_some());
+        match (&mut self.ahead, Ahead::new(strength)) {
+            (Some(ahead), Some(new)) if on => ahead.down = new.down,
+            (ahead, Some(new)) => {
+                let lead = self.lead;
+                *ahead = Some(Ahead { lead, ..new });
+            }
+            (Some(ahead), None) if on => {
+                *ahead = Ahead {
+                    down: None,
+                    lead: [0, 1].map(|axis| self.lead[axis] - self.original_lead[axis]),
+                    change: [0.0; 2],
+                };
+            }
+            (_, None) => {}
+        }
+    }
+
+    /// The view's lead for the race's next frame, the car having moved by `step` and the
+    /// original's lead being worked out.
+    pub(super) fn lead_view(&mut self, step: [f64; 2]) {
+        self.lead = self.original_lead;
+        let Some(ahead) = &mut self.ahead else {
+            return;
+        };
+        let lead = ahead.follow(step);
+        if ahead.down.is_some() {
+            self.lead = lead;
+        } else if length(lead) < THERE {
+            self.ahead = None;
+        } else {
+            self.lead = [0, 1].map(|axis| self.lead[axis] + lead[axis]);
+        }
     }
 
     /// Where on the track the corner of the view of the race's next frame is, in the original's
@@ -211,6 +251,46 @@ mod tests {
         assert!(hd.lead[0].abs() < 0.01);
         frame(&mut hd, car((40.0, 100.0), 0.0), |_| {});
         assert!(hd.lead[0].abs() < 0.01 && hd.lead[1].abs() < 0.01);
+    }
+
+    /// Turned on, up and off while the car drives, at full speed and round a corner, the view
+    /// must not jump: it goes on from where it was, no faster against the original's than the
+    /// lead ever goes. Turned off, it ends on the original's exactly, moving or not.
+    #[test]
+    fn switched_while_driving_the_view_goes_on_from_where_it_is() {
+        // The same drive, never switched.
+        let mut plain = hd(320);
+        let mut hd = hd(320);
+        let mut angle = 0.0;
+        let mut at = [200.0, 150.0];
+        let mut before = [[0.0; 2]; 2];
+        for tick in 0..1200u32 {
+            if tick % 200 == 100 {
+                hd.look_ahead([1, 2, 3, 0, 1, 0][tick as usize / 200]);
+            }
+            angle += if tick % 50 < 20 { 4.0 } else { 0.0 };
+            let step = step(3.2, angle);
+            at = [0, 1].map(|axis| at[axis] + step[axis]);
+            // Where the original's lead goes, in its five steps.
+            let target = [step[0] * 16.0, step[1] * 12.8];
+            let car = car((at[0] as f32, at[1] as f32), angle as f32 % 360.0);
+            for hd in [&mut plain, &mut hd] {
+                let steps = if tick % 50 < 20 { 5 } else { 4 };
+                hd.move_view((std::slice::from_ref(&car), 0), target, steps, 64);
+            }
+            let leads = [plain.lead, hd.lead];
+            let [original, lead] = [0, 1]
+                .map(|which: usize| [0, 1].map(|axis| leads[which][axis] - before[which][axis]));
+            let most = length(original) + FASTEST + THERE;
+            assert!(length(lead) <= most, "tick {tick}: {lead:?}");
+            before = leads;
+            if matches!(tick, 0..100 | 800..900 | 1190..) {
+                assert_eq!(hd.lead, plain.lead, "tick {tick}");
+                assert_eq!(hd.corner_ahead(), None, "tick {tick}");
+            } else if tick % 200 == 99 {
+                assert!(length(hd.lead) > length(plain.lead) + 5.0, "tick {tick}");
+            }
+        }
     }
 
     /// The buildings are put in their order for the view that shows: for the original's, a far

@@ -2277,20 +2277,26 @@ impl Race {
         }
     }
 
-    /// Whether the race is shown as a picture of its own: a widescreen or an HD one.
-    fn own_picture(&self) -> bool {
-        self.wide || self.buffer.hd.is_some()
+    /// The HD picture, if the race shows it and not, `original`, the original's beside it.
+    fn hd_shown(&self, original: bool) -> Option<&Hd> {
+        self.buffer.hd.as_deref().filter(|_| !original)
     }
 
     /// A widescreen or an HD race's screen as a picture of its own, in the original's pixel
-    /// shape; `None` for the original's race, which [`Race::present`] puts into its window.
-    pub(crate) fn own_frame<'a>(&'a self, palette: &'a Palette) -> Option<Frame<'a>> {
+    /// shape, an HD one's the original's if `original`; `None` for the original's race, which
+    /// [`Race::present`] puts into its window.
+    pub(crate) fn own_frame<'a>(
+        &'a self,
+        palette: &'a Palette,
+        original: bool,
+    ) -> Option<Frame<'a>> {
         let columns = self.buffer.layout().width;
-        let (width, height, pixels) = match &self.buffer.hd {
+        let hd = self.hd_shown(original);
+        let (width, height, pixels) = match hd {
             Some(hd) => hd.shown(),
             None => (columns, VIEW_HEIGHT, self.screen.as_slice()),
         };
-        self.own_picture().then_some(Frame {
+        (self.wide || hd.is_some()).then_some(Frame {
             width: width as u32,
             height: height as u32,
             pixels,
@@ -2299,7 +2305,7 @@ impl Race {
                 columns as u32 * PIXEL_ASPECT.0,
                 VIEW_HEIGHT as u32 * PIXEL_ASPECT.1,
             ),
-            layer: self.buffer.hd.as_ref().and_then(|hd| hd.layer()),
+            layer: hd.and_then(Hd::layer),
         })
     }
 
@@ -2312,6 +2318,13 @@ impl Race {
         }
     }
 
+    /// An HD race's view looks this much further ahead from the next frame on: 0, or 1 to 3.
+    pub(crate) fn look_ahead(&mut self, strength: u8) {
+        if let Some(hd) = &mut self.buffer.hd {
+            hd.look_ahead(strength);
+        }
+    }
+
     /// Where an HD race's picture has the view's corner on the track, in its own pixels, while
     /// the race moves.
     pub(crate) fn hd_view(&self) -> Option<(i32, i32)> {
@@ -2319,10 +2332,11 @@ impl Race {
     }
 
     /// The original's screen doubled into the 640x480 window from row 40; black for a
-    /// widescreen or an HD race, which the window does not show.
-    pub(crate) fn present(&self, window: &mut [u8]) {
+    /// widescreen or an HD race, which the window does not show, but an HD one that shows the
+    /// original's picture (`original`).
+    pub(crate) fn present(&self, window: &mut [u8], original: bool) {
         window.fill(0);
-        if self.own_picture() {
+        if self.wide || self.hd_shown(original).is_some() {
             return;
         }
         for row in 0..VIEW_HEIGHT {

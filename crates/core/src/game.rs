@@ -24,6 +24,8 @@ pub struct Game {
     smooth_race: bool,
     /// How far ahead they look (see [`Game::set_look_ahead`]).
     look_ahead: u8,
+    /// Whether it shows the original's pictures (see [`Game::show_original`]).
+    original: bool,
     /// The player's own car pictures, until the menu takes them (see
     /// [`Game::set_car_pictures`]).
     car_pictures: CarPictures,
@@ -64,6 +66,7 @@ impl Game {
             hd_race: false,
             smooth_race: false,
             look_ahead: 0,
+            original: false,
             car_pictures: CarPictures::default(),
             practice_best: PracticeBest::default(),
         }
@@ -154,13 +157,26 @@ impl Game {
         }
     }
 
-    /// The view of the HD races that start from now on looks further ahead of the player's car
-    /// than the original's, `strength` 1 (a little) to 3 (much), or as far, 0, as at the start.
-    /// Only the picture changes.
+    /// The view of HD races looks further ahead of the player's car than the original's,
+    /// `strength` 1 (a little) to 3 (much), or as far, 0, as at the start. In a race under way it
+    /// goes there from where it is. Only the picture changes.
     pub fn set_look_ahead(&mut self, strength: u8) {
         self.look_ahead = strength;
         if let Scene::Menu(menu) = &mut self.scene {
-            menu.look_ahead = strength;
+            menu.set_look_ahead(strength);
+        }
+    }
+
+    /// A game whose races and menus are HD shows the original's pictures in their place from now
+    /// on, at once and as a game without HD would have them, or the HD ones again; off at the
+    /// start. Only what [`Game::frame`] gives out changes, and a race's movement between ticks
+    /// stands meanwhile.
+    pub fn show_original(&mut self, on: bool) {
+        self.original = on;
+        match &mut self.scene {
+            Scene::Startup(startup) => startup.original = on,
+            Scene::Menu(menu) => menu.show_original(on),
+            _ => {}
         }
     }
 
@@ -224,6 +240,7 @@ impl Game {
             hd_race: false,
             smooth_race: false,
             look_ahead: 0,
+            original: false,
             car_pictures: CarPictures::default(),
             practice_best: PracticeBest::default(),
         }
@@ -255,6 +272,7 @@ impl Game {
             menu.set_practice_best(std::mem::take(&mut self.practice_best));
             menu.smooth_race = self.smooth_race;
             menu.look_ahead = self.look_ahead;
+            menu.original = self.original;
             menu.car_pictures = std::mem::take(&mut self.car_pictures);
             self.scene = Scene::Menu(Box::new(menu));
         }

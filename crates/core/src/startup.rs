@@ -78,6 +78,8 @@ pub(crate) struct Startup {
     /// The menus' pictures made sharp, for an HD game, and the screen shown now of them.
     sharp: Option<Arc<MenuPictures>>,
     shown_sharp: Option<Made>,
+    /// Whether the original's shows all the same (see [`crate::Game::show_original`]).
+    pub(crate) original: bool,
     /// Samples rendered since the last `take_audio`.
     audio: Vec<i16>,
     /// The player's `dr.cfg`, and whether the original would write it now.
@@ -115,6 +117,7 @@ impl Startup {
             intro,
             sharp: None,
             shown_sharp: None,
+            original: false,
             audio: Vec::new(),
             config,
             save: true,
@@ -283,7 +286,7 @@ impl Startup {
         if self.stage == Stage::Intro {
             return self.intro.frame();
         }
-        let (times, pixels) = match &self.shown_sharp {
+        let (times, pixels) = match self.shown_sharp.as_ref().filter(|_| !self.original) {
             Some(sharp) => (TIMES as u32, &sharp.pixels[..]),
             None => (1, &self.pixels[..]),
         };

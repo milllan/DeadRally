@@ -213,7 +213,9 @@ pub(crate) struct Hd {
     left: i32,
     /// The view's lead ahead of the player's car in the original's pixels, unrounded.
     lead: [f64; 2],
-    /// What leads it when it looks further ahead than the original's.
+    /// The original's lead, unrounded: the view's unless it looks further ahead.
+    original_lead: [f64; 2],
+    /// What leads it when it looks further ahead than the original's, or goes back from there.
     ahead: Option<Ahead>,
     /// The enlarged pictures of the sheets, or the player's own; an empty one has not shown yet.
     sheets: Vec<Vec<Vec<u8>>>,
@@ -275,6 +277,7 @@ impl Hd {
             camera: (0, 0),
             left: 0,
             lead: [0.0; 2],
+            original_lead: [0.0; 2],
             ahead: None,
             sheets: vec![Vec::new(); SHEETS],
             effects: vec![Vec::new(); SHEETS],
@@ -333,15 +336,14 @@ impl Hd {
         steps: i32,
         left: i32,
     ) {
-        if let Some(ahead) = &mut self.ahead {
-            let before = self.next.cars.get(player);
-            let step = before.and_then(|before| before.step(&Place::of(&cars[player])));
-            self.lead = ahead.follow(step.unwrap_or_default());
-        } else if steps > 0 {
-            for (at, target) in self.lead.iter_mut().zip(target) {
+        if steps > 0 {
+            for (at, target) in self.original_lead.iter_mut().zip(target) {
                 *at += (target - *at) / f64::from(steps);
             }
         }
+        let before = self.next.cars.get(player);
+        let step = before.and_then(|before| before.step(&Place::of(&cars[player])));
+        self.lead_view(step.unwrap_or_default());
         // A frame the race has drawn but not shown leaves its marks too.
         self.keep_painted();
         self.painted.append(&mut self.to_paint);
@@ -358,7 +360,7 @@ impl Hd {
     /// The cars of the race's next frame are back on the grid: its view starts over the player's,
     /// and no wheel's mark goes on from where it was.
     pub(super) fn put_back(&mut self) {
-        self.lead = [0.0; 2];
+        (self.lead, self.original_lead) = ([0.0; 2], [0.0; 2]);
         self.steps.clear();
         if let Some(ahead) = &mut self.ahead {
             ahead.stand();
