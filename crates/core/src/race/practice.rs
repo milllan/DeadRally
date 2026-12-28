@@ -205,7 +205,8 @@ impl Practice {
         car.handling.turbo = FULL_BAR;
         let time = time(laps.last_lap);
         let known = self.best != [0; 3];
-        let gap = hundredths(time) - hundredths(self.best);
+        // A damaged file's best can be any number.
+        let gap = hundredths(time).saturating_sub(hundredths(self.best));
         self.ended = Some(LapEnd {
             time,
             gap: known.then_some(gap),
@@ -346,6 +347,17 @@ pub(super) mod tests {
         let far = gap("+42.00", Tone::Slower);
         assert_eq!(told(5, 70 * 65), ("LAP 1:05.00".into(), far));
         assert_eq!(practice.laps.len(), 5, "all handed on to be kept");
+    }
+
+    /// The files' bests can be damaged or edited: any number must leave the practice running.
+    #[test]
+    fn a_lap_against_a_damaged_best_is_told_too() {
+        for best in [2_147_483_648u32, u32::MAX, 0x7FFF_FFFF, 1] {
+            let best = [best / 6000, best / 100 % 60, best % 100].map(|part| part as i32);
+            let mut practice = practice(best);
+            let mut car = hd::tests::car((5.0, 5.0), 0.0);
+            assert!(drive(&mut practice, &mut car, 1, 1400).gap().is_some());
+        }
     }
 
     /// Every lap starts with the turbo full, whatever the last one used; and a tick in which no

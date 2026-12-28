@@ -293,6 +293,27 @@ mod tests {
         }
     }
 
+    /// Put back on the grid from near by, as a practice's retry does, the car has not driven
+    /// there: the view must stand over it, not start off after it.
+    #[test]
+    fn put_back_from_near_by_the_view_stands() {
+        let mut hd = hd(320);
+        hd.look_ahead(2);
+        for tick in 0..60u8 {
+            frame(
+                &mut hd,
+                car((150.0 + f32::from(tick), 150.0), 270.0),
+                |_| {},
+            );
+        }
+        assert!(hd.lead[0] > 5.0);
+        hd.put_back();
+        for _ in 0..30 {
+            frame(&mut hd, car((185.0, 150.0), 270.0), |_| {});
+            assert_eq!(hd.lead, [0.0; 2]);
+        }
+    }
+
     /// The buildings are put in their order for the view that shows: for the original's, a far
     /// one could stand before a near one.
     #[test]

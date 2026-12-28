@@ -25,7 +25,7 @@ Not now: a ghost of the best lap, gaps within a lap.
 2. **Its own random numbers.** The race runs on a copy of `rand()` taken as it starts, thrown away with it. The race's switches (Tab, F2 to F5) start as the last race left them, are kept from one practice to the next, and never go back to the campaign.
 3. **The retry puts back what the race had on the grid:** the car, the people on the track and the clocks, which are copied as the race loads. The track keeps its picture, with the skid marks, in both sizes. The countdown goes on at its second light, so the race's own lights and sounds give the start 60 ticks, 0.84 seconds, later. Held down, Backspace counts once. It works in the intro too, which it ends.
 4. **People on the track** are there as in a race, and a car that runs one over is slowed as in a race, but not damaged. A retry brings them back, so that every start is the same.
-5. **The gap is taken from the times as they show,** to the hundredth, so that the lap's time, the best on the page and the gap add up. No gap shows as "0.00" in white.
+5. **The gap is taken from the times as they show,** to the hundredth, so that the lap's time and the best before it differ by just the gap. No gap shows as "0.00" in white.
 6. **Both pictures.** The gap is drawn into the original's picture and into the HD one, by the same rule of where it goes. In the original's it is lettered in its small font and its big digits, whose missing signs are drawn in their style; in the HD one in DeadRally's letters for them ([HD races](2026-12-26-hd-races-design.md)). Both have a dark line round each letter, wider in the HD one, so that they read on a white roof as on dark rock. Green and red are the turbo bar's, which every track has. It is no part of the status bar: it is centred between the bar, wherever it is, and the view's right side.
 7. **The status bar** shows the lap without "of", nothing in the place's box, and an empty panel where the other drivers' boards are. Past 99 the count of laps stays.
 8. **The page** has the player's car and its best practice lap in two boxes beside the snapshot, and opens on the circuit practised last.
@@ -42,7 +42,7 @@ Not now: a ghost of the best lap, gaps within a lap.
 
 - **The campaign:** before and after a practice with laps, a retry and the race's switches turned, everything of the game under way and `dr.cfg` are the same, `rand()` included, and nothing is saved.
 - **The race:** alone, no damage, full turbo with each lap, no end, no call but the start's; the pause and the help still work.
-- **The retry:** the car and the clocks are as at the start and the drive after it is the same drive, tick for tick; how long it takes; not with Backspace as a control.
+- **The retry:** the car and the clocks are as at the start until the cars may drive, and with the same keys the car is then as fast at each tick (the wheels' spin turns it by chance); how long it takes; not with Backspace as a control.
 - **The gap:** its sign, its colour, how long it shows, both pictures, never over the status bar, with the bar away.
 - **The menu:** the row only with HD and a game on; the other rows still do what they did.
 - **The file:** read back as written; broken or missing it is empty.

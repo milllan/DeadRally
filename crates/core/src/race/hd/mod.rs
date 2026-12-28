@@ -358,8 +358,9 @@ impl Hd {
     }
 
     /// The cars of the race's next frame are back on the grid: its view starts over the player's,
-    /// and no wheel's mark goes on from where it was.
+    /// who has not driven there, and no wheel's mark goes on from where it was.
     pub(super) fn put_back(&mut self) {
+        self.next.cars.clear();
         (self.lead, self.original_lead) = ([0.0; 2], [0.0; 2]);
         self.steps.clear();
         if let Some(ahead) = &mut self.ahead {

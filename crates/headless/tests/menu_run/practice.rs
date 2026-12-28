@@ -81,7 +81,7 @@ fn seen(game: &Game) -> Option<Seen> {
     };
     let number = |tag: &str| find(tag).parse().unwrap();
     let float = |tag: &str| f32::from_bits(u32::from_str_radix(find(tag), 16).unwrap());
-    assert_eq!((number("mn"), number("mw")), (0, 0), "no mines, no guns");
+    assert_eq!((number("mn"), number("ag")), (0, 0), "no mines, no guns");
     Some(Seen {
         frame: race.split(' ').next()?.parse().unwrap(),
         x: float("x"),
