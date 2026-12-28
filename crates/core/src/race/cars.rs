@@ -206,10 +206,20 @@ pub(super) fn draw_fire_beside(buffer: &mut Buffer, car: &Car, fire: &[u8], now:
     fire_picture(buffer, car, fire, (now / FIRE_TICKS) as usize % FIRES);
 }
 
+/// The same in an HD race's picture alone, for a wreck that only its view shows as it looks
+/// further ahead.
+pub(super) fn draw_fire_ahead(hd: &mut Hd, car: &Car, fire: &[u8], now: u32) {
+    fire_in_hd(hd, car, fire, (now / FIRE_TICKS) as usize % FIRES);
+}
+
+fn fire_in_hd(hd: &mut Hd, car: &Car, fire: &[u8], which: usize) {
+    let at = At::Car(car.slot(), Arm::MIDDLE);
+    hd.picture(Sheet::Fire, fire, which, at);
+}
+
 fn fire_picture(buffer: &mut Buffer, car: &Car, fire: &[u8], which: usize) {
     if let Some(hd) = &mut buffer.hd {
-        let at = At::Car(car.slot(), Arm::MIDDLE);
-        hd.picture(Sheet::Fire, fire, which, at);
+        fire_in_hd(hd, car, fire, which);
     }
     let layout = buffer.layout();
     let end = HEIGHT as i64 * layout.stride as i64;

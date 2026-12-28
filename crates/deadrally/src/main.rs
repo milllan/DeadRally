@@ -9,11 +9,13 @@
 //! original's size (not with `-nogl` either) and widescreen unless `-nowide` is given, with the player's own car pictures from the folder
 //! `hd` beside the config file if there are any, and shows the movement between the race's
 //! ticks, which `-nosmoothmotion` turns off, and the menus sharp at twice their size;
+//! `-lookahead` lets those races' view look further ahead of the car, `-lookahead=1` to `=3` a
+//! little to much, `=0` as the original's;
 //! `-novsync` does not wait for the screen, but presents at its rate by the clock; `-testscene` runs the M0 test scene,
 //! which needs no game data; `--data <dir>` names the game data directory (else
 //! `DEADRALLY_DATA`, else `data_path` in the config file, else the folder the player chooses
 //! in the system's dialog, which the config file then keeps). The config file can also keep
-//! `window`, `smooth`, `nogl`, `vsync`, `wide`, `hd` and `smooth_motion`. Alt+Enter toggles
+//! `window`, `smooth`, `nogl`, `vsync`, `wide`, `hd`, `smooth_motion` and `look_ahead`. Alt+Enter toggles
 //! fullscreen, F12 toggles the smoothing, closing the window quits. One stats line per second
 //! goes to stdout.
 
@@ -37,8 +39,8 @@ use deadrally_core::{
 use deadrally_gamedata::assets::Assets;
 use deadrally_gamedata::car_pictures::CarPictures;
 use deadrally_gamedata::{
-    Config, DATA_ENV_VAR, DataSource, LocateError, Outcome, config_path, load_config, locate,
-    save_data_path,
+    Config, DATA_ENV_VAR, DataSource, LOOK_AHEAD_MOST, LOOK_AHEAD_USUAL, LocateError, Outcome,
+    config_path, load_config, locate, save_data_path,
 };
 use deadrally_gamedata::{dr_cfg, save_game};
 use sdl3::Sdl;
@@ -65,6 +67,8 @@ struct Options {
     wide: Option<bool>,
     hd: bool,
     smooth_motion: bool,
+    /// None when the player did not say.
+    look_ahead: Option<u8>,
     vsync: bool,
     test_scene: bool,
     data: Option<PathBuf>,
@@ -78,6 +82,7 @@ fn parse_options(args: impl IntoIterator<Item = OsString>) -> Result<Options, St
         wide: None,
         hd: false,
         smooth_motion: true,
+        look_ahead: None,
         vsync: true,
         test_scene: false,
         data: None,
@@ -92,6 +97,14 @@ fn parse_options(args: impl IntoIterator<Item = OsString>) -> Result<Options, St
             Some("-nowide") => options.wide = Some(false),
             Some("-hd") => options.hd = true,
             Some("-nosmoothmotion") => options.smooth_motion = false,
+            Some("-lookahead") => options.look_ahead = Some(LOOK_AHEAD_USUAL),
+            Some(arg) if arg.starts_with("-lookahead=") => {
+                let strength = arg["-lookahead=".len()..].parse().ok();
+                options.look_ahead = strength.filter(|&strength| strength <= LOOK_AHEAD_MOST);
+                if options.look_ahead.is_none() {
+                    return Err(format!("{arg}: -lookahead= takes 0 to {LOOK_AHEAD_MOST}"));
+                }
+            }
             Some("-novsync") => options.vsync = false,
             Some("-testscene") => options.test_scene = true,
             // macOS's Finder may add its process serial number on a first launch.
@@ -104,7 +117,7 @@ fn parse_options(args: impl IntoIterator<Item = OsString>) -> Result<Options, St
             _ => {
                 return Err(format!(
                     "unknown option {}; known: -window, -smooth, -nogl, -wide, -nowide, \
-                     -hd, -nosmoothmotion, -novsync, -testscene, --data <dir>",
+                     -hd, -nosmoothmotion, -lookahead, -novsync, -testscene, --data <dir>",
                     arg.to_string_lossy()
                 ));
             }
@@ -116,7 +129,7 @@ fn parse_options(args: impl IntoIterator<Item = OsString>) -> Result<Options, St
 impl Options {
     /// The options with the config file's where the command line gave none: the command line's
     /// flags only turn an option on (or vsync and the smooth motion off), so either source can.
-    /// Only widescreen has a flag for both, and the command line's wins.
+    /// Only widescreen and the look ahead can be given either way, and the command line's wins.
     fn with_config(self, config: &Config) -> Options {
         Options {
             windowed: self.windowed || config.window.unwrap_or(false),
@@ -125,6 +138,7 @@ impl Options {
             wide: self.wide.or(config.wide),
             hd: self.hd || config.hd.unwrap_or(false),
             smooth_motion: self.smooth_motion && config.smooth_motion.unwrap_or(true),
+            look_ahead: self.look_ahead.or(config.look_ahead),
             vsync: self.vsync && config.vsync.unwrap_or(true),
             ..self
         }
@@ -407,6 +421,7 @@ fn run() -> Result<(), Box<dyn Error>> {
     };
     game.set_hd_race(options.hd_races());
     game.set_smooth_race(options.smooth_motion);
+    game.set_look_ahead(options.look_ahead.unwrap_or(0));
     if let Some(dir) = options.car_pictures_dir(config_path().as_deref()) {
         let (pictures, warnings) = CarPictures::load(&dir);
         if !warnings.is_empty() {
@@ -828,6 +843,32 @@ mod tests {
         assert!(parse(&["-hd"]).unwrap().smooth_motion);
         assert!(!parse(&["-hd", "-nosmoothmotion"]).unwrap().smooth_motion);
         assert!(!parse(&["-hd"]).unwrap().with_config(&off).smooth_motion);
+    }
+
+    #[test]
+    fn looking_ahead_is_off_until_it_is_asked_for() {
+        // The original's view for whoever does not know of it; a player who tries it has the
+        // middle one, or names another, and one start can go against the file.
+        let ahead = |list: &[&str], kept| {
+            let config = Config {
+                look_ahead: kept,
+                ..Config::default()
+            };
+            parse(list).unwrap().with_config(&config).look_ahead
+        };
+        assert_eq!(ahead(&["-hd"], None), None);
+        assert_eq!(ahead(&["-hd", "-lookahead"], None), Some(2));
+        assert_eq!(ahead(&["-hd", "-lookahead=3"], Some(1)), Some(3));
+        assert_eq!(ahead(&["-hd"], Some(1)), Some(1));
+        assert_eq!(ahead(&["-hd", "-lookahead=0"], Some(1)), Some(0));
+        for wrong in [
+            "-lookahead=4",
+            "-lookahead=",
+            "-lookahead=far",
+            "-lookaheads",
+        ] {
+            assert!(parse(&[wrong]).is_err(), "{wrong}");
+        }
     }
 
     #[test]

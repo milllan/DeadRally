@@ -252,6 +252,32 @@ fn draw_picture(buffer: &mut Buffer, pixels: &[u8], (x, y): (i32, i32), picture:
     }
 }
 
+/// Where the objects are from the middle of a view that shows `half` to each side and has its top
+/// left at `camera` on the track.
+fn places(objects: &[SceneObject], half: i32, camera: (i32, i32)) -> Vec<(i32, i32)> {
+    let from = (half + camera.0, HALF_HEIGHT + camera.1);
+    let place = |(x, y): (i32, i32)| (x - from.0, y - from.1);
+    objects
+        .iter()
+        .map(|object| place(object.position))
+        .collect()
+}
+
+/// How far (squared) the objects in these `places` are from the view's middle, and which each is,
+/// the nearest first.
+fn nearest_first(places: &[(i32, i32)]) -> Vec<(i32, usize)> {
+    let mut slots: Vec<(i32, usize)> = places
+        .iter()
+        .enumerate()
+        .map(|(index, &(x, y))| (y.wrapping_mul(y).wrapping_add(x.wrapping_mul(x)), index))
+        .collect();
+    if !slots.is_empty() {
+        let last = slots.len() - 1;
+        sort(&mut slots, 0, last);
+    }
+    slots
+}
+
 /// The scene over the frame, the view's top left at `camera` on the track, the view `left`
 /// pixels from the screen's left and `width` wide; `cull` leaves out objects far off the view
 /// (every track but the first), and the triangles' pictures are drawn only with `pictures`
@@ -267,15 +293,7 @@ pub(crate) fn draw(
 ) {
     let half = width >> 1;
     let objects = &scene.objects;
-    let places: Vec<(i32, i32)> = objects
-        .iter()
-        .map(|object| {
-            (
-                object.position.0 - half - camera_x,
-                object.position.1 - HALF_HEIGHT - camera_y,
-            )
-        })
-        .collect();
+    let places = places(objects, half, (camera_x, camera_y));
     let far = |object: &SceneObject, (x, y): (i32, i32)| {
         let [least_x, most_x, least_y, most_y] = object.bounds;
         (x << 8) > most_x.wrapping_add(half << 8)
@@ -283,15 +301,7 @@ pub(crate) fn draw(
             || (y << 8) > most_y.wrapping_add(HALF_HEIGHT << 8)
             || (y << 8) < least_y.wrapping_sub(HALF_HEIGHT << 8)
     };
-    let mut slots: Vec<(i32, usize)> = places
-        .iter()
-        .enumerate()
-        .map(|(index, &(x, y))| (y.wrapping_mul(y).wrapping_add(x.wrapping_mul(x)), index))
-        .collect();
-    if !slots.is_empty() {
-        let last = slots.len() - 1;
-        sort(&mut slots, 0, last);
-    }
+    let slots = nearest_first(&places);
     for &(_, index) in slots.iter().rev() {
         let object = &objects[index];
         let (x, y) = places[index];
@@ -344,6 +354,11 @@ pub(crate) fn draw(
         }
     }
     if let Some(hd) = &mut buffer.hd {
+        // What stands before what goes by the view it is seen from.
+        let slots = match hd.corner_ahead() {
+            Some(corner) => nearest_first(&self::places(objects, half, corner)),
+            None => slots,
+        };
         let order = slots.iter().rev().map(|&(_, index)| index);
         hd.buildings(order.collect(), pictures);
     }

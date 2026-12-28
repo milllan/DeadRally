@@ -201,17 +201,22 @@ impl Hd {
     /// ahead of it, for a view from the picture's column `left`: as the original's
     /// (`recalculateCircuitImageOffset` 0x40D560), but nothing is rounded before the end.
     fn look(&mut self, car: (i32, i32), lead: [f64; 2], left: i32) {
+        self.left = left;
+        self.camera = self.corner(car, lead, left);
+    }
+
+    /// Where that view's corner is on the track.
+    pub(super) fn corner(&self, car: (i32, i32), lead: [f64; 2], left: i32) -> (i32, i32) {
         let across = self.width as i32 - left;
         let down = HEIGHT as i32;
         let size = (self.ground.width as i32, self.ground.height() as i32);
         let corner = |car: i32, lead: f64, shown: i32, size: i32| {
             (car - (shown >> 1) + quarters(lead)).clamp(0, (size - shown).max(0))
         };
-        self.left = left;
-        self.camera = (
+        (
             corner(car.0, lead[0], across, size.0),
             corner(car.1, lead[1], down, size.1),
-        );
+        )
     }
 }
 

@@ -138,11 +138,17 @@ impl Place {
         (quarters(self.x), quarters(self.y))
     }
 
-    /// `part` of the way from here to `next`, turning the short way round; `None` when the car
-    /// has not driven there but been put there.
+    /// How far it is from here to `next`; `None` when the car has not driven there but been put
+    /// there.
+    pub(super) fn step(&self, next: &Place) -> Option<[f64; 2]> {
+        let step = [next.x - self.x, next.y - self.y];
+        (step[0].abs().max(step[1].abs()) <= PUT).then_some(step)
+    }
+
+    /// `part` of the way from here to `next`, turning the short way round; `None` as for
+    /// [`Place::step`].
     fn towards(&self, next: &Place, part: f64) -> Option<Place> {
-        let driven = (next.x - self.x).abs().max((next.y - self.y).abs()) <= PUT;
-        driven.then(|| Place {
+        self.step(next).map(|_| Place {
             x: mix(self.x, next.x, part),
             y: mix(self.y, next.y, part),
             angle: turned(self.angle, next.angle, part),

@@ -319,6 +319,7 @@ impl Menu {
             wide: self.wide_race,
             hd: self.hd_race,
             smooth: self.smooth_race,
+            look_ahead: self.look_ahead,
             session: self.campaign.race_session,
         };
         let race = crate::race::Race::new(
