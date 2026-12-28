@@ -16,6 +16,7 @@
 - Sharp pick-ups, people and splats in HD races: the original's shapes, sizes, colours and timing, at the HD size, with smooth outlines between their colours.
 - A sharper track in HD races, with its skid marks, craters and mines and the pictures on its buildings: kerbs, painted lines, arrows and fences without steps, thin slanting lines whole, and the light and the ground's grain as in the original. A race loads in about half the time it took before.
 - Sharp menus with `-hd`, from the logos and the title to the results, the Hall of Fame and the credits: the original's letters, frames, faces, cars and backgrounds at twice the size, in the same places, colours and timing. The animations stay as they are.
+- Your own cars in the sharp menus too: a file for each car in the folder `hd`, `KUPLA-MENU.png` and so on, shows in the shop, on the licence, in the driver's box and on the results, turning as the original's does and in the driver's colour. A car without one keeps the original's pictures.
 - Damage shows on the cars in HD races, for all four: scorched paint in three small steps, at 40, 60 and 80 % damage. The original shows nothing on the track until a car burns.
 - `deadrally-headless render` and `trace` take `--wide WIDTHxHEIGHT` for a widescreen race on a screen of that size, and `--hd` for an HD one.
 - `deadrally-headless bench` measures how long a race's ticks take, and `bench --menus` the menus'.

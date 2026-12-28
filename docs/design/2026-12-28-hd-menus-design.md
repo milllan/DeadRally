@@ -23,11 +23,14 @@ The same menus, only sharper: beside the original at the same moment each is the
 
 ## 3. The player's own cars (issue #34)
 
-`MenuPictures` finds the sharp picture for one of the original's by the original's own pixels. A larger picture takes its place if it is put into the list as that one's made picture before the threads start (`Listed::made`): palette indices, exactly twice as wide and high as the original's: 192x128 for the turning cars and the driver's box, 200x104 for the results' cars, which are 100x52. Then it shows wherever the menus draw the original's, turns, wipes and is covered by popups with it, and no menu has to know.
+With pictures of their own the cars one buys are the cars one drives. They come from the player's folder beside the race's sheets, one file a car (the README has the layout); DeadRally ships none.
 
-- The turning cars are `car_turning` (seven of 64 pictures), the one in the driver's box `side_cars`, those on the results `results.cars` (four of each, one a place).
-- The original's have the box's grid behind the car and are drawn whole. `CARBAS2`, the empty box, has the same grid at the same place: a car with clear pixels has to be laid over that part of it, made sharp, first.
-- The driver's colour is entries 64 to 95 in the shop and in the driver's box; on the results each place has its own 16, from 64, 80, 224 and 240 on. The rest should be steady entries (2.5): the greys 1 to 15 are.
+1. **They take the place of made pictures** (`crates/core/src/large/cars.rs`). `MenuPictures` finds the sharp picture for one of the original's by the original's own pixels. So a car's picture is put into the list as the made one of the original's (`Listed::made`) before the threads start, and shows wherever the menus draw that one: it turns, wipes, fades and is covered by popups with it, and no menu knows. `Game::set_car_pictures` goes before `Game::sharpen_menus` for that.
+2. **Twice as wide and high as the original's**, exactly: 192x128 for the turning cars (`car_turning`, six of 64 pictures) and the one in the driver's box (`side_cars`), and 200x104 for the results' (`results.cars`, 100x52, four of each car, one a place). The Adversary's car is in no menu.
+3. **The grid behind a car is the original's.** Its pictures have the box in them and are drawn whole, so a car is laid over the empty box, made sharp, and shows it where it is clear. For the shop and the driver's box that is `CARBAS2` from its 16th row on, to the pixel. The results' box is nowhere without a car: its grid is the same every 8 columns, and the first 8 are free in all of the first car's picture, so they are repeated.
+4. **The results show the standing car of the driver's box.** So do the original's: they are the same pictures, 2 or 3 pixels further right and 4 to 7 further up, by the car, with every two of the 32 entries of the driver's colour made one of the place's 16 (from 64, 80, 224 and 240 on). A file therefore has that car once, and the results' four are made from it.
+5. **Entries.** The driver's colour is 64 to 95. The rest should be steady ones (2.5): the greys 1 to 15, the blues 34 to 47, the reds 48 to 63. A file that has others is not refused: they only change with the menus.
+6. **The original's camera**, for who makes pictures. Measured from the wheels' middles in all 64 steps of four cars, 287 of them, to a third of a pixel: 10.2 degrees above the car, 6.5 metres from its middle where the Dervish's wheelbase is 2.6, a lens of 102 pixels at a metre's distance for the 96 of a picture's width, the car's middle in the picture's. Step 0 is the front, and the nose goes to the right. The light is above, a little from the right; there is no shadow. The standing cars each have a camera of their own, turned about 30 to 35 degrees.
 
 ## 4. Costs
 
@@ -44,10 +47,21 @@ In one of the market's runs other work held the laptop up, with a tick of 14.3 m
 - **Start:** the program is ready after 0.81 s against 0.78 (medians of six starts in turns at 2560x1600). The list itself takes 12 to 15 ms. The four threads then need 1.4 to 1.5 s, while the intro runs; the menu is 2.2 s away at the soonest.
 - **The whole game** at 2560x1600: a changed frame takes 2.1 ms with its upload and presenting, against 0.8.
 
+**With the player's own cars** (section 3), on the same laptop at 0.7 to 1.3 GHz, in turns with the build before them; both have the race's pictures, and the runs are the same three, each twice:
+
+| | Before | With own cars |
+|---|---|---|
+| A menu tick with its colours, p95 | 2.18 to 2.39 ms | 1.99 to 2.43 ms |
+| The longest | 6.0 to 12.1 ms | 6.7 to 8.9 ms |
+| Peak memory of the menus' bench | 199 to 200 MB | 208 to 210 MB |
+| The program three seconds after it is ready | 233 to 234 MB | 244 to 245 MB |
+| Start of the program, median of seven | 0.78 s | 0.80 s |
+
 ## 5. Tests
 
 - **The same game and the same picture:** the main menu, the credits and the end screen, Configure, the Hall of Fame, the licence, the shop, the market, the offers, and the way into a race and out of it, each played with the original's menus and the sharp ones at once: the same sound, files and state at each tick, and on one tick in 37 no square of 8 pixels whose colour is off by more than 12 of 255. That found a player's row with red dots, and a title that faded with the market.
 - **The pictures:** a tick on a line and a dot stay, a slope is straight and soft; an entry that moves on its own is only where the original has one; the same whenever they are made.
 - **The canvas:** letters drawn again stay as they are; what runs past the right edge goes on in the next row; a copy keeps its picture; the wipe's mask.
+- **The player's own cars:** the same new game and the same way into a race and out of it, with a square of the driver's colour for every car: the game is the same at each tick, the square shows in all seven places in that place's colour, and not a pixel differs outside them. With made-up pictures: the results' box is emptied of the original's car, and the car stays inside its frame.
 - **The race** is not changed by the shared code: five HD frames, from the intro to the second lap, are the old build's to the last bit.
 - **By eye:** all the screens, before and after. The pictures show the game's art, so they are not in the repository.

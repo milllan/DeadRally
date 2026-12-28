@@ -78,7 +78,7 @@ With `-hd` (or `hd = true` in `config.toml`) a race is drawn at 4 times the orig
 - The race itself stays the same, as in widescreen.
 - The race moves as often as your screen shows a frame, not only at the original's 71 steps a second, so the track scrolls evenly. `-nosmoothmotion` (or `smooth_motion = false`) turns that off.
 - The picture is always filtered when it is scaled to the screen, so `-smooth` and F12 do not change it.
-- The menus, the logos, the title and the credits are sharp too, at twice the original's size: the same letters, frames, faces, cars and backgrounds in the same places and colours, made from the original's own pictures while the intro runs. The animations stay as they are.
+- The menus, the logos, the title and the credits are sharp too, at twice the original's size: the same letters, frames, faces, cars and backgrounds in the same places and colours, made from the original's own pictures while the intro runs. The animations stay as they are. With [your own car pictures](#your-own-car-pictures) the cars in them are yours.
 - With `-nogl` it does nothing: that picture is the original's 640x480 window.
 
 #### Your own car pictures
@@ -97,9 +97,10 @@ The new cars in these pictures are 3D models made for this fork and rendered in 
 - **Shadow:** 255 is the car's shadow. It is no colour: the ground under it shows, darkened. A sheet without it shows as it is, so a shadow drawn in black (1) stays black.
 - **Brake lights:** 254 is the tail lamps. They are dark red, and bright red with a soft glow round them while the car brakes. A sheet without it has no brake lights, nor have the original's enlarged pictures.
 - **Your car's mark:** 244 (dark) to 253 (light) are the car's colour, as 15 to 24, where a mark tells your car from the others: a stripe over the roof, say. It is white on your car and the driver's own colour on every other. A sheet without them has no mark, nor have the original's enlarged pictures.
+- **In the menus** the shop, the licence, the driver's box and the results show `KUPLA-MENU.png`, `PICKUP-MENU.png`, `SEDAN-MENU.png`, `CAMARO-MENU.png`, `PORCHE-MENU.png` and `LOTUS-MENU.png`: PNG, 8-bit indexed, 1536x1152 pixels, pictures of 192x128 in rows of 8. The first 64 are a full turn, 5.625 degrees each, from the front and with the nose to the right first; the 65th is the car standing. 0 is clear, 64 (dark) over 79 (full) to 95 (light) are the driver's colour, and 1 to 15 are greys. Leave out 16 to 31, 96 to 127, 176 to 182 and 192 to 255: they change while a menu shows.
 - A file that cannot be used gets a warning when the game starts, and that car keeps the original's pictures.
 - Only the picture changes. The cars still touch as the original's do.
-- The files are read once, when the game starts: all 13 take about a tenth of a second and 31 MB of memory.
+- The files are read once, when the game starts: the 13 for races take about a tenth of a second and 31 MB of memory, the 6 for the menus a few hundredths of a second and 10 MB more.
 
 ### Where DeadRally keeps its files
 
