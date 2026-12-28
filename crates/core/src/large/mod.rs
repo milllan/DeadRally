@@ -10,6 +10,7 @@
 //! calls [`MenuPictures::make_all`] on them. What a menu draws before its turn is made then.
 
 pub(crate) mod canvas;
+mod cars;
 mod list;
 mod making;
 mod mixing;
@@ -20,6 +21,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use deadrally_gamedata::assets::Assets;
+use deadrally_gamedata::car_pictures::MenuCars;
 use deadrally_gamedata::image::{Image, Palette};
 
 use self::making::Maker;
@@ -91,10 +93,11 @@ pub struct MenuPictures {
 }
 
 impl MenuPictures {
-    /// The pictures in `assets`, none of them made.
-    pub(crate) fn new(assets: &Assets) -> MenuPictures {
+    /// The pictures in `assets`, none of them made but the cars the player has `own` ones for.
+    pub(crate) fn new(assets: &Assets, own: &MenuCars) -> MenuPictures {
         let mut pictures = MenuPictures::none(&assets.menu.palette);
         pictures.list(assets);
+        pictures.show_own_cars(&assets.menu, own);
         pictures
     }
 

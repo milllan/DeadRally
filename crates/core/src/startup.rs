@@ -9,6 +9,7 @@
 use std::sync::Arc;
 
 use deadrally_gamedata::assets::{Assets, Picture};
+use deadrally_gamedata::car_pictures::MenuCars;
 use deadrally_gamedata::dr_cfg::DrCfg;
 use deadrally_gamedata::image::Palette;
 
@@ -137,9 +138,10 @@ impl Startup {
         startup
     }
 
-    /// Shows its screens, and the menus after them, larger and sharp: the pictures for that.
-    pub(crate) fn sharpen(&mut self) -> Arc<MenuPictures> {
-        let pictures = Arc::new(MenuPictures::new(&self.assets));
+    /// Shows its screens, and the menus after them, larger and sharp, with the player's `own` cars:
+    /// the pictures for that.
+    pub(crate) fn sharpen(&mut self, own: &MenuCars) -> Arc<MenuPictures> {
+        let pictures = Arc::new(MenuPictures::new(&self.assets, own));
         self.sharp = Some(Arc::clone(&pictures));
         pictures
     }

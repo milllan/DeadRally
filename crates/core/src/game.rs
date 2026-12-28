@@ -124,13 +124,14 @@ impl Game {
     }
 
     /// Shows the startup's screens and the menus at twice the original's size and sharp, made from
-    /// the original's pictures; for a game whose races are HD ([`Game::set_hd_race`]) and whose
-    /// intro has not ended yet. The animations stay
-    /// as they are, and only the picture changes. A menu's pictures are made when it first shows;
-    /// a frontend that calls [`MenuPictures::make_all`] on threads of its own has them ready then.
+    /// the original's pictures, but the cars the player has own ones for
+    /// ([`Game::set_car_pictures`], which goes first); for a game whose races are HD
+    /// ([`Game::set_hd_race`]) and whose intro has not ended yet. The animations stay as they are,
+    /// and only the picture changes. A menu's pictures are made when it first shows; a frontend
+    /// that calls [`MenuPictures::make_all`] on threads of its own has them ready then.
     pub fn sharpen_menus(&mut self) -> Option<Arc<MenuPictures>> {
         match &mut self.scene {
-            Scene::Startup(startup) => Some(startup.sharpen()),
+            Scene::Startup(startup) => Some(startup.sharpen(&self.car_pictures.take_menu_cars())),
             _ => None,
         }
     }
@@ -157,8 +158,9 @@ impl Game {
     }
 
     /// The HD races that start from now on show `pictures` in the place of the original's cars
-    /// enlarged, for the sheets it has; none at the start. Only the picture changes: the cars
-    /// still meet as the original's pictures do.
+    /// enlarged, for the sheets it has; none at the start. So do the menus that are made sharp from
+    /// now on ([`Game::sharpen_menus`]). Only the picture changes: the cars still meet as the
+    /// original's pictures do.
     pub fn set_car_pictures(&mut self, pictures: CarPictures) {
         if let Scene::Menu(menu) = &mut self.scene {
             menu.car_pictures = pictures;

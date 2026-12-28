@@ -64,8 +64,7 @@ impl MenuPictures {
         for screen in menu.credits.iter().chain([&menu.end]) {
             self.screen(screen);
         }
-        // Seven cars in 64 directions, as much as all the others: each is quickly made when it
-        // shows.
+        // Six cars in 64 directions, as much as all the others: each is quickly made when it shows.
         self.whole(menu.car_turning.iter().flatten());
     }
 
