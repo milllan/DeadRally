@@ -6277,7 +6277,8 @@ const FRACTIONS: [f64; 9] = [0.0, 0.07, 0.43, 0.857, 0.499, 0.5, 0.999, 0.25, 1.
 const KEPT_PICTURE: usize = 400;
 
 /// How the races are drawn: how many columns wide, if not the original's; whether in HD, and
-/// then whether with [`own_car_pictures`], with the movement between ticks, or with both.
+/// then whether with [`own_car_pictures`], with the movement between ticks, or with both; and
+/// with both, whether looking as far ahead as it can.
 type Look = (Option<u32>, Hd);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -6287,15 +6288,22 @@ enum Hd {
     OwnCars,
     Smooth,
     OwnCarsSmooth,
+    OwnCarsSmoothAhead,
 }
 
 impl Hd {
     fn own_cars(self) -> bool {
-        matches!(self, Hd::OwnCars | Hd::OwnCarsSmooth)
+        matches!(
+            self,
+            Hd::OwnCars | Hd::OwnCarsSmooth | Hd::OwnCarsSmoothAhead
+        )
     }
 
     fn smooth(self) -> bool {
-        matches!(self, Hd::Smooth | Hd::OwnCarsSmooth)
+        matches!(
+            self,
+            Hd::Smooth | Hd::OwnCarsSmooth | Hd::OwnCarsSmoothAhead
+        )
     }
 }
 
@@ -6328,6 +6336,9 @@ fn played(save: &[u8], keys: &[(u64, Key)], held: &[Held], ticks: u64, (wide, hd
         game.set_car_pictures(own_car_pictures());
     }
     game.set_smooth_race(hd.smooth());
+    if hd == Hd::OwnCarsSmoothAhead {
+        game.set_look_ahead(3);
+    }
     let mut played = Played::default();
     // The picture a tick's movement ended on.
     let mut reached = None;
@@ -6441,13 +6452,14 @@ fn check_looks_change_nothing(
 const WIDE: [Look; 2] = [(Some(424), Hd::Off), (Some(560), Hd::Off)];
 /// HD races, 4:3 and as wide as a 16:9 screen, and that with the movement between ticks and
 /// with the player's own car pictures; and both of these at once on a 16:10 screen, as a player
-/// has them who has everything on.
-const HD: [Look; 5] = [
+/// has them who has everything on, and looking further ahead at 4:3.
+const HD: [Look; 6] = [
     (None, Hd::Enlarged),
     (Some(424), Hd::Enlarged),
     (Some(424), Hd::Smooth),
     (Some(424), Hd::OwnCars),
     (Some(384), Hd::OwnCarsSmooth),
+    (None, Hd::OwnCarsSmoothAhead),
 ];
 
 /// The race keys' run, then the rocket, a mine, the pause left with N, the status bar back,
