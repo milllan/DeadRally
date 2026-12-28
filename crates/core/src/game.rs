@@ -125,7 +125,8 @@ impl Game {
 
     /// Shows the startup's screens and the menus at twice the original's size and sharp, made from
     /// the original's pictures, but the cars the player has own ones for
-    /// ([`Game::set_car_pictures`], which goes first); for a game whose races are HD
+    /// ([`Game::set_car_pictures`], which goes first, and whose menu cars this takes, so it is
+    /// called once); for a game whose races are HD
     /// ([`Game::set_hd_race`]) and whose intro has not ended yet. The animations stay as they are,
     /// and only the picture changes. A menu's pictures are made when it first shows; a frontend
     /// that calls [`MenuPictures::make_all`] on threads of its own has them ready then.
