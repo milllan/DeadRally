@@ -54,6 +54,11 @@ impl Ahead {
         self.lead
     }
 
+    /// The lead of a car that stands.
+    pub(super) fn stand(&mut self) {
+        (self.lead, self.change) = ([0.0; 2], [0.0; 2]);
+    }
+
     /// Where the lead goes while the car moves by `step` a tick.
     fn target(&self, step: [f64; 2]) -> [f64; 2] {
         let step = [step[0], step[1] / PIXEL];

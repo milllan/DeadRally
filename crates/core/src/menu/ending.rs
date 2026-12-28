@@ -148,7 +148,7 @@ impl Menu {
         if step + 1 < OUT_STEPS {
             return State::EndFameOut { step: step + 1 };
         }
-        self.menu_sound_back();
+        self.menu_sound_back(0);
         self.end_game();
         // 0x4355A5: the Arena's place is forgotten, so the next game's statistics show no
         // race until it has raced one.

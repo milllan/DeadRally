@@ -1211,6 +1211,100 @@ fn escape_on_the_statistics_and_the_windows_version_go_back_to_the_menu() {
     assert_eq!(row_fonts(&game, START)[2], BIG_A);
 }
 
+/// The Start Racing menu with the practice's row, a row higher.
+const START_WITH_PRACTICE: (usize, usize) = (109, 143);
+
+/// The font of each row of the Start Racing menu that has the practice's.
+fn seven_rows(game: &Game) -> Vec<u8> {
+    let (x, y) = START_WITH_PRACTICE;
+    (0..7)
+        .map(|row| pixel(game, (x + 33, y + 15 + 28 * row)))
+        .collect()
+}
+
+#[test]
+fn the_practice_has_a_row_only_with_hd_and_a_game_on() {
+    // Without HD the Start Racing menu is the original's; and there is no car to practise with
+    // before a game is on. The last row still goes back, from its new place.
+    let mut game = Game::new(assets(), common::config());
+    game.set_hd_race(true);
+    run(&mut game, MENU_SHOWN);
+    through_a_new_game(&mut game);
+    assert_eq!(
+        seven_rows(&game),
+        [BIG_A, BIG_B, BIG_B, BIG_B, BIG_B, BIG_B, BIG_B]
+    );
+    step(&mut game, Key::Up);
+    assert_eq!(seven_rows(&game)[6], BIG_A);
+    step(&mut game, Key::Enter);
+    assert_eq!(selected(&game), 0, "the main menu");
+    step(&mut game, Key::Enter);
+    // The rows above do what they did: the second still ends the game, and the practice goes.
+    step(&mut game, Key::Down);
+    step(&mut game, Key::Enter);
+    step(&mut game, Key::Enter);
+    run(&mut game, 4);
+    assert_eq!(
+        row_fonts(&game, START),
+        [BIG_A, BIG_D, BIG_D, BIG_B, BIG_D, BIG_B],
+        "the original's menu without a game"
+    );
+    let mut game = Game::new(assets(), common::config());
+    game.set_hd_race(true);
+    game.as_the_windows_version();
+    run(&mut game, MENU_SHOWN);
+    through_a_new_game(&mut game);
+    assert_eq!(
+        row_fonts(&game, START),
+        [BIG_A, BIG_B, BIG_B, BIG_B, BIG_B, BIG_B],
+        "the Windows version has none"
+    );
+}
+
+#[test]
+fn a_loaded_game_can_practise_and_the_page_leads_there_and_back() {
+    // The page shows the circuit's snapshot, keeps the circuit practised last, and Escape goes
+    // back to the menu on the practice's row. Without a race's data, as here, Enter comes back
+    // to the page; the music goes on where it was, as loud.
+    let mut with_music = assets();
+    with_music.menu_music = music(true);
+    with_music.menu_music.orders = vec![0; 94];
+    let mut game = Game::new(with_music, common::config());
+    game.set_hd_race(true);
+    game.set_saved_games(vec![Some(saved_game())]);
+    run(&mut game, MENU_SHOWN);
+    to_the_slots(&mut game);
+    step(&mut game, Key::Enter);
+    step(&mut game, Key::Space);
+    run(&mut game, 60);
+    step(&mut game, Key::Escape);
+    run(&mut game, 60);
+    let before = level(&mut game);
+    let traced = game.campaign_trace();
+    step(&mut game, Key::Down);
+    step(&mut game, Key::Down);
+    step(&mut game, Key::Enter);
+    run(&mut game, 120);
+    let snapshot = |game: &Game| pixel(game, (320, 230));
+    assert_eq!(snapshot(&game), SNAPSHOT);
+    step(&mut game, Key::Right);
+    assert_eq!(snapshot(&game), SNAPSHOT + 7);
+    step(&mut game, Key::Enter);
+    run(&mut game, 20);
+    assert!(level(&mut game) < before, "the music falls");
+    run(&mut game, 21 + 40);
+    assert_eq!(snapshot(&game), SNAPSHOT + 7, "the page again");
+    assert!(i32::from(level(&mut game)) * 10 >= i32::from(before) * 9);
+    step(&mut game, Key::Escape);
+    run(&mut game, 120);
+    assert_eq!(seven_rows(&game)[5], BIG_A, "back on the practice's row");
+    assert_eq!(game.campaign_trace(), traced);
+    step(&mut game, Key::Enter);
+    run(&mut game, 120);
+    assert_eq!(snapshot(&game), SNAPSHOT + 7, "the page left last");
+    assert!(game.take_practice_best().is_none(), "no lap driven");
+}
+
 #[test]
 fn an_empty_slot_loads_nothing() {
     // Choosing an empty slot only sounds; the slots stay.

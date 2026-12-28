@@ -6,7 +6,8 @@ use deadrally_gamedata::dr_cfg::{DrCfg, KEY_COUNT, PAD_COUNT};
 use deadrally_gamedata::text::ConfigureTexts;
 
 use super::draw::{Focus, POPUP_FILL};
-use super::{BACK_SOUND, CHOOSE_SOUND, MOVE_SOUND, Menu, START_MENU_BACK, State, Submenu};
+use super::practice::PRACTICE_ROW;
+use super::{BACK_SOUND, CHOOSE_SOUND, MOVE_SOUND, Menu, State, Submenu};
 use crate::canvas::at;
 use crate::keys;
 
@@ -120,7 +121,7 @@ impl Menu {
     fn choose_in(&mut self, menu: Submenu, row: usize) -> State {
         let table = &mut self.submenus[menu.table()];
         match (menu, row) {
-            (Submenu::Start, START_MENU_BACK) => {
+            (Submenu::Start, row) if row + 1 == table.rows => {
                 table.selected = 0;
                 self.main_pass()
             }
@@ -129,6 +130,7 @@ impl Menu {
             (Submenu::Start, 2) => self.open_statistics(),
             (Submenu::Start, 3) => self.open_slots(Submenu::Load),
             (Submenu::Start, 4) => self.open_slots(Submenu::Save),
+            (Submenu::Start, PRACTICE_ROW) => self.open_practice(),
             (Submenu::Start, _) => self.submenu_pass(Submenu::Start),
             (Submenu::Load, slot) => self.load_slot(slot),
             (Submenu::Save, slot) => self.ask_save_name(slot),

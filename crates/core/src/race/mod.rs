@@ -26,6 +26,7 @@ mod outro;
 mod pause;
 mod pedestrians;
 mod power_ups;
+mod practice;
 mod raster;
 mod scene;
 mod semaphore;
@@ -48,6 +49,7 @@ use crate::trig::{cos, sin};
 use self::buffer::{Buffer, Layout};
 use self::driving::Car;
 use self::hd::Hd;
+use self::practice::Practice;
 use self::raster::ftol;
 
 /// The race buffer's shown size in the original, and the window rows it is doubled into from.
@@ -287,6 +289,8 @@ pub(crate) struct Race {
     waves: waver::Waves,
     /// What the original keeps from race to race.
     session: Session,
+    /// What a practice race has beyond a race; none in a race.
+    practice: Option<Practice>,
 }
 
 /// What the original keeps in its globals from race to race, never set back: the switches
@@ -393,6 +397,9 @@ pub(crate) struct Setup {
     pub(crate) look_ahead: u8,
     /// What the last race left in the original's globals.
     pub(crate) session: Session,
+    /// The best lap so far (`[0; 3]` without one) when this is DeadRally's practice race: the
+    /// player alone, without damage or pick-ups, and without an end.
+    pub(crate) practice: Option<[i32; 3]>,
 }
 
 /// `recalculateCircuitImageOffset`'s lead (0x40D560): the view runs ahead of a moving car,
@@ -526,7 +533,8 @@ enum Stage {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Outcome {
     Racing,
-    /// The player answered Y to the pause's question, and the view has tilted away.
+    /// The player answered Y to the pause's question, and the view has tilted away; or left a
+    /// practice race, at once.
     Aborted,
     /// The race over, its box answered, and the view tilted away.
     Over,
@@ -620,6 +628,7 @@ impl Race {
             smooth,
             look_ahead,
             session,
+            practice,
         } = setup;
         let mut track = Track::load(&archives.tracks[number], number)?;
         // The scene's lights and pictures are worked out before the track is turned round
@@ -670,9 +679,13 @@ impl Race {
                 "OBSTACLE.BPK"
             },
         )?;
-        let spots = track.info.power_ups;
-        let power_ups = power_ups::PowerUps::new(&mut track.image, &spots, obstacles, rand);
-        let cars = drivers
+        // Without places no pick-up ever lies on the track.
+        let spots = match practice {
+            None => track.info.power_ups.as_slice(),
+            Some(_) => &[],
+        };
+        let power_ups = power_ups::PowerUps::new(&mut track.image, spots, obstacles, rand);
+        let cars: Vec<Car> = drivers
             .iter()
             .enumerate()
             .map(|(slot, driver)| {
@@ -737,6 +750,17 @@ impl Race {
         };
         let tough = drivers.iter().position(is_tough);
         let player_tough = is_tough(&drivers[player]);
+        // The timer has run for minutes by any race; what counts is that it is past the
+        // pedestrians' first step, which comes on the first frame as in the original.
+        // Loading the race leaves the timer a tick behind the clock, which the first
+        // frame's pedestrians catch up before its HUD counts the ticks since the set-up
+        // (0x4022A0): the first frame's `between` is 1, as the power-ups' wait shows.
+        let clock = Clock {
+            timer: 1000,
+            ticks: 1,
+            ..Clock::default()
+        };
+        let practice = practice.map(|best| Practice::new(best, &cars, &pedestrians, clock));
         let mut race = Race {
             track,
             drivers,
@@ -757,16 +781,7 @@ impl Race {
             stage: Stage::Loop { first: true },
             semaphore: semaphore::Semaphore::new(hud::decoded(&archives.engine, "GEN-LAM.BPK")?),
             pedestrians,
-            // The timer has run for minutes by any race; what counts is that it is past the
-            // pedestrians' first step, which comes on the first frame as in the original.
-            // Loading the race leaves the timer a tick behind the clock, which the first
-            // frame's pedestrians catch up before its HUD counts the ticks since the set-up
-            // (0x4022A0): the first frame's `between` is 1, as the power-ups' wait shows.
-            clock: Clock {
-                timer: 1000,
-                ticks: 1,
-                ..Clock::default()
-            },
+            clock,
             music,
             effects,
             pause_box: hud::decoded(&archives.engine, "GEN-MES.BPK")?,
@@ -831,6 +846,7 @@ impl Race {
             damage_calls: hud::DamageCalls::default(),
             waves: waver::Waves::default(),
             session,
+            practice,
         };
         let places: Vec<i32> = race
             .board_order()
@@ -933,8 +949,8 @@ impl Race {
             }
             self.after_tick(tick, sound, rand);
         }
-        // 0x416AF7: not in the Adversary's race.
-        if self.drivers[0].car != 6 {
+        // 0x416AF7: not in the Adversary's race; and there is nobody to balance in a practice.
+        if self.drivers[0].car != 6 && self.practice.is_none() {
             self.balance();
         }
     }
@@ -1137,6 +1153,9 @@ impl Race {
                     ftol((x * x + y * y) * f64::from(0x400 - car.handling.armour)).min(MAX_HURT);
                 car.handling.damage = (car.handling.damage - hurt).max(0);
             }
+            if self.practice.is_some() {
+                car.handling.damage = driving::FULL_BAR;
+            }
         }
         self.crash_sounds(sound, rand);
         // 0x4168E6: the tires' squeal from the tick before, once the start is given.
@@ -1189,7 +1208,12 @@ impl Race {
             last_lap_timed: self.last_lap_timed,
             race_record: self.race_record,
         };
+        let lap = self.cars[self.player].lap;
         let mut calls = laps::check(&mut self.cars, &zones, &mut self.laps_state, &race);
+        if let Some(practice) = &mut self.practice {
+            calls.clear();
+            practice.check(lap, &mut self.cars[self.player], &self.laps_state);
+        }
         let lap_call = i32::try_from(sound.effect_ticks(laps::RECORD, CALL_PITCH)).unwrap_or(0);
         laps::queue_race_record(&mut calls, &mut self.laps_state, lap_call);
         for laps::Call(effect) in calls {
@@ -1199,7 +1223,9 @@ impl Race {
             }
         }
         laps::place_wrecks(&mut self.cars, &mut self.wrecks);
-        self.over_ticks += laps::ending(&self.cars, self.player);
+        if self.practice.is_none() {
+            self.over_ticks += laps::ending(&self.cars, self.player);
+        }
     }
 
     /// 0x41674F: the player's car against a wall or a car, its sounds as loud as the push
@@ -1237,6 +1263,15 @@ impl Race {
         self.clock.tick();
         if let Some(hd) = &mut self.buffer.hd {
             hd.make_some();
+        }
+        if self.practice.is_some() && matches!(self.stage, Stage::Loop { .. } | Stage::Intro { .. })
+        {
+            if keys.held(ESCAPE) {
+                return Outcome::Aborted;
+            }
+            if self.retry_asked(keys) {
+                self.retry(sound);
+            }
         }
         match &mut self.stage {
             Stage::Loop { first } => {
@@ -1986,6 +2021,9 @@ impl Race {
             left,
             self.clock.between,
         );
+        if let Some(practice) = &mut self.practice {
+            practice.draw(&mut self.buffer, &self.hud, left, self.clock.between);
+        }
         if self.clock.frame < 290 {
             let event = self
                 .semaphore
@@ -2044,7 +2082,7 @@ impl Race {
             i64::from(left),
             boards,
             &gauge,
-            self.laps,
+            self.practice.is_none().then_some(self.laps),
         );
         if let Some(hd) = &mut self.buffer.hd {
             hd.status_bar(shown);

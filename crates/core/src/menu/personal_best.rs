@@ -1,6 +1,7 @@
 //! DeadRally's personal best (docs/design/2026-10-13-personal-best-design.md): the player's
 //! best lap and best whole races of the game on every circuit with every car, after the
-//! statistics of the Start Racing menu, a page for each circuit and the Arena.
+//! statistics of the Start Racing menu, a page for each circuit and the Arena. The practice
+//! ([`super::practice`]) chooses its circuit on the same pages.
 
 use deadrally_gamedata::dr_cfg::{ARENA, ARENA_LAPS, RACE_LAPS};
 use deadrally_gamedata::image::Image;
@@ -12,6 +13,7 @@ use crate::keys;
 /// The screen's title, centred on the lines of the records' "TRACK RECORDS" (`RECOTXT`, from
 /// line 92), whose letters the title font has.
 const TITLE: &[u8] = b"PERSONAL BEST";
+const PRACTICE_TITLE: &[u8] = b"PRACTICE";
 const TITLE_Y: usize = 92;
 /// What a page clears: from line 128 to the bottom, where the menus' panel is not drawn.
 const PAGE_TOP: usize = 128;
@@ -34,11 +36,11 @@ const GRID: usize = 8;
 /// for 8 waits.
 const SNAPSHOT: (usize, usize) = (256, 184);
 const ARROW_WAITS: u32 = 8;
-/// The headings' boxes from line 302, their text from 307; the columns: the car's from
+/// The headings' boxes from line 302, their text 5 lines down; the columns: the car's from
 /// column 40, 132 wide, and the times' from 186, 100 wide and 106 apart; the cars' rows from
 /// line 330, 22 apart.
 const HEADINGS_Y: usize = 302;
-const HEADING_TEXT_Y: usize = HEADINGS_Y + 5;
+const HEADING_TEXT: usize = 5;
 /// The line joining the heading boxes, as on the records bar: its colour on its line 57
 /// between the first two boxes (column 345), 10 lines down the boxes.
 const JOIN: (usize, usize) = (345, 57);
@@ -54,20 +56,27 @@ const NONE: &[u8] = b"--:--.--";
 /// Effect 26 sounds as Left or Right change the circuit, as on the records.
 const STEP_SOUND: u8 = 26;
 
+/// What the pages are for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Pages {
+    PersonalBest,
+    Practice,
+}
+
 impl Menu {
-    /// The personal best's screen at page `index`, after the statistics: the menus'
-    /// background with the title and the page, the whole screen down to its bottom.
-    pub(super) fn draw_personal_best_screen(&mut self, canvas: &mut Canvas, index: usize) {
+    /// The screen of page `index` of `pages`: the menus' background with the title and the
+    /// page, the whole screen down to its bottom.
+    pub(super) fn draw_page_screen(&mut self, canvas: &mut Canvas, index: usize, pages: Pages) {
         canvas.copy_all(&self.graphics.background);
-        self.draw_title(canvas);
-        self.draw_personal_best(canvas, index);
+        self.draw_title(canvas, pages);
+        self.draw_page(canvas, index, pages);
         self.lit_arrow = None;
     }
 
     /// A key on page `index`: Left and Right step through the circuits and the Arena, the
-    /// page drawn afresh; the page it shows, or none when Enter, keypad Enter, Space or
+    /// page drawn afresh; the page it shows, or the key when Enter, keypad Enter, Space or
     /// Escape leave.
-    pub(super) fn personal_best_key(&mut self, index: usize) -> Option<usize> {
+    pub(super) fn page_key(&mut self, index: usize, pages: Pages) -> Result<usize, u8> {
         if let Some((right, waits)) = self.lit_arrow {
             self.lit_arrow = Some((right, waits + 1));
             if waits + 1 >= ARROW_WAITS {
@@ -78,28 +87,40 @@ impl Menu {
                 self.lit_arrow = None;
             }
         }
-        let pages = self.assets.menu.texts.hall_of_fame.circuit_order.len() + 1;
+        let count = self.assets.menu.texts.hall_of_fame.circuit_order.len() + 1;
         let (index, right) = match self.keys.take() {
-            keys::LEFT | keys::PAD_LEFT => ((index + pages - 1) % pages, false),
-            keys::RIGHT | keys::PAD_RIGHT => ((index + 1) % pages, true),
-            keys::ENTER | keys::SPACE | keys::ESCAPE | 0x9C => return None,
-            _ => return Some(index),
+            keys::LEFT | keys::PAD_LEFT => ((index + count - 1) % count, false),
+            keys::RIGHT | keys::PAD_RIGHT => ((index + 1) % count, true),
+            key @ (keys::ENTER | keys::SPACE | keys::ESCAPE | 0x9C) => return Err(key),
+            _ => return Ok(index),
         };
         self.sound(STEP_SOUND);
         let mut screen = std::mem::take(&mut self.screen);
-        self.draw_personal_best(&mut screen, index);
+        self.draw_page(&mut screen, index, pages);
         self.draw_arrow(&mut screen, right, true);
         self.screen = screen;
         self.shown = self.screen.clone();
         self.lit_arrow = Some((right, 0));
-        Some(index)
+        Ok(index)
+    }
+
+    /// The circuit of page `index`: the Hall of Fame's order, then the Arena.
+    pub(super) fn page_circuit(&self, index: usize) -> usize {
+        let order = &self.assets.menu.texts.hall_of_fame.circuit_order;
+        order
+            .get(index)
+            .map_or(ARENA, |&circuit| usize::from(circuit))
     }
 
     /// The title in DeadRally's title font, as "TRACK RECORDS" is lettered.
-    fn draw_title(&self, canvas: &mut Canvas) {
+    fn draw_title(&self, canvas: &mut Canvas, pages: Pages) {
+        let title = match pages {
+            Pages::PersonalBest => TITLE,
+            Pages::Practice => PRACTICE_TITLE,
+        };
         let font = &self.graphics.title;
-        let half = font.width(TITLE) / 2;
-        font.draw(canvas, TITLE, at(320 - half, TITLE_Y));
+        let half = font.width(title) / 2;
+        font.draw(canvas, title, at(320 - half, TITLE_Y));
     }
 
     /// The left or `right` arrow beside the snapshot, `lit` or dark (`TRARR1`'s frames: the
@@ -111,15 +132,26 @@ impl Menu {
         canvas.draw(&self.assets.menu.arrows[frame], at(at_x, y + 14), false);
     }
 
+    /// `text` centred in a heading box of the records bar's, `width` wide from (`x`, `y`).
+    pub(super) fn draw_heading(
+        &self,
+        canvas: &mut Canvas,
+        text: &[u8],
+        (x, y, width): (usize, usize, usize),
+    ) {
+        let medium = &self.graphics.medium;
+        let heading = heading_box(&self.assets.menu.records_bar, width);
+        canvas.draw(&heading, at(x, y), true);
+        let half = medium.width(text) / 2;
+        medium.draw(canvas, text, at(x + width / 2 - half, y + HEADING_TEXT));
+    }
+
     /// Page `index`: the circuit's name in the title box, the headings, and each car's best
-    /// lap and races, car 5 down to car 0 as on the records.
-    fn draw_personal_best(&self, canvas: &mut Canvas, index: usize) {
+    /// lap and races, car 5 down to car 0 as on the records; the practice's boxes on its own.
+    fn draw_page(&self, canvas: &mut Canvas, index: usize, pages: Pages) {
         let menu = &self.assets.menu;
         let hall = &menu.texts.hall_of_fame;
-        let circuit = hall
-            .circuit_order
-            .get(index)
-            .map_or(ARENA, |&circuit| usize::from(circuit));
+        let circuit = self.page_circuit(index);
         canvas.copy_rows(&self.graphics.background, PAGE_TOP, PAGE_LINES);
         let bar = &menu.records_bar;
         let (box_x, box_width, box_lines) = TITLE_BOX;
@@ -160,9 +192,10 @@ impl Menu {
             canvas.fill(at(from, JOIN_Y), to - from, 1, join);
         }
         for (x, width, text) in &headings {
-            canvas.draw(&heading_box(bar, *width), at(*x, HEADINGS_Y), true);
-            let half = medium.width(text) / 2;
-            medium.draw(canvas, text, at(x + width / 2 - half, HEADING_TEXT_Y));
+            self.draw_heading(canvas, text, (*x, HEADINGS_Y, *width));
+        }
+        if pages == Pages::Practice {
+            self.draw_practice_boxes(canvas, circuit);
         }
         let best = &self.campaign.personal_best;
         for row in 0..6 {
@@ -178,15 +211,20 @@ impl Menu {
                     None => best.lap(circuit, car),
                     Some(laps) => best.race(circuit, *laps, car),
                 };
-                let text = time.map_or(NONE.to_vec(), |[m, s, h]| {
-                    format!("{m:02}:{s:02}.{h:02}").into_bytes()
-                });
+                let text = time_text(time);
                 let centre = TIME_COLUMNS + TIME_STEP * column + TIME_WIDTH / 2;
                 let half = medium.width(&text) / 2;
                 medium.draw(canvas, &text, at(centre - half, y));
             }
         }
     }
+}
+
+/// A best time as the pages show it.
+pub(super) fn time_text(time: Option<[u32; 3]>) -> Vec<u8> {
+    time.map_or(NONE.to_vec(), |[m, s, h]| {
+        format!("{m:02}:{s:02}.{h:02}").into_bytes()
+    })
 }
 
 /// `image`'s `width` x `height` from (`x`, `y`).

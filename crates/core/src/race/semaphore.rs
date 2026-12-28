@@ -48,6 +48,11 @@ impl Semaphore {
         }
     }
 
+    /// The second light about to show, in the first one's place, for a race that starts again.
+    pub(crate) fn second_light(&mut self) {
+        (self.x, self.ready, self.stage) = (0, true, 0);
+    }
+
     /// The lights at the race's frame `frame`, `ticks` the ticks the HUD counted last frame.
     pub(crate) fn draw(&mut self, buffer: &mut Buffer, frame: i32, ticks: i32) -> Option<Event> {
         let mut event = None;
