@@ -23,7 +23,7 @@ The same menus, only sharper: beside the original at the same moment each is the
 
 ## 3. The player's own cars (issue #34)
 
-`MenuPictures` finds the sharp picture for one of the original's by the original's own pixels. A larger picture takes its place if it is put into the list as that one's made picture before the threads start (`Listed::made`): palette indices, twice as wide and high, 192x128 for the cars. Then it shows wherever the menus draw the original's, turns, wipes and is covered by popups with it, and no menu has to know.
+`MenuPictures` finds the sharp picture for one of the original's by the original's own pixels. A larger picture takes its place if it is put into the list as that one's made picture before the threads start (`Listed::made`): palette indices, exactly twice as wide and high as the original's: 192x128 for the turning cars and the driver's box, 200x104 for the results' cars, which are 100x52. Then it shows wherever the menus draw the original's, turns, wipes and is covered by popups with it, and no menu has to know.
 
 - The turning cars are `car_turning` (seven of 64 pictures), the one in the driver's box `side_cars`, those on the results `results.cars` (four of each, one a place).
 - The original's have the box's grid behind the car and are drawn whole. `CARBAS2`, the empty box, has the same grid at the same place: a car with clear pixels has to be laid over that part of it, made sharp, first.
