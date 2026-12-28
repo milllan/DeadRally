@@ -446,6 +446,8 @@ pub(crate) struct Menu {
     pub(crate) hd_race: bool,
     /// Whether HD ones show the movement between ticks (see [`crate::Game::set_smooth_race`]).
     pub(crate) smooth_race: bool,
+    /// How far ahead HD ones look (see [`crate::Game::set_look_ahead`]).
+    pub(crate) look_ahead: u8,
     /// The player's own car pictures for those (see [`crate::Game::set_car_pictures`]).
     pub(crate) car_pictures: CarPictures,
 }
@@ -534,6 +536,7 @@ impl Menu {
             wide_race: None,
             hd_race: false,
             smooth_race: false,
+            look_ahead: 0,
             car_pictures: CarPictures::default(),
         }
     }

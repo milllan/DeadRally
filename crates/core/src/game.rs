@@ -21,6 +21,8 @@ pub struct Game {
     hd_race: bool,
     /// Whether those show the movement between ticks (see [`Game::set_smooth_race`]).
     smooth_race: bool,
+    /// How far ahead they look (see [`Game::set_look_ahead`]).
+    look_ahead: u8,
     /// The player's own car pictures, until the menu takes them (see
     /// [`Game::set_car_pictures`]).
     car_pictures: CarPictures,
@@ -58,6 +60,7 @@ impl Game {
             wide_race: None,
             hd_race: false,
             smooth_race: false,
+            look_ahead: 0,
             car_pictures: CarPictures::default(),
         }
     }
@@ -147,6 +150,16 @@ impl Game {
         }
     }
 
+    /// The view of the HD races that start from now on looks further ahead of the player's car
+    /// than the original's, `strength` 1 (a little) to 3 (much), or as far, 0, as at the start.
+    /// Only the picture changes.
+    pub fn set_look_ahead(&mut self, strength: u8) {
+        self.look_ahead = strength;
+        if let Scene::Menu(menu) = &mut self.scene {
+            menu.look_ahead = strength;
+        }
+    }
+
     /// Draws a race that shows the movement between its ticks as it is `fraction` of a tick
     /// after the last one, from 0 up to 1 ([`crate::host::Pacer::fraction`]), for
     /// [`Game::frame`] to give out. At 0 it is the frame the race shows without the movement.
@@ -187,6 +200,7 @@ impl Game {
             wide_race: None,
             hd_race: false,
             smooth_race: false,
+            look_ahead: 0,
             car_pictures: CarPictures::default(),
         }
     }
@@ -215,6 +229,7 @@ impl Game {
             menu.wide_race = self.wide_race;
             menu.hd_race = self.hd_race;
             menu.smooth_race = self.smooth_race;
+            menu.look_ahead = self.look_ahead;
             menu.car_pictures = std::mem::take(&mut self.car_pictures);
             self.scene = Scene::Menu(Box::new(menu));
         }

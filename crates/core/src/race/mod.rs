@@ -389,6 +389,8 @@ pub(crate) struct Setup {
     pub(crate) hd: bool,
     /// Whether an HD race shows the movement between its ticks ([`Race::draw_between`]).
     pub(crate) smooth: bool,
+    /// How much further ahead than the original's an HD race's view looks: 0, or 1 to 3.
+    pub(crate) look_ahead: u8,
     /// What the last race left in the original's globals.
     pub(crate) session: Session,
 }
@@ -616,6 +618,7 @@ impl Race {
             wide,
             hd,
             smooth,
+            look_ahead,
             session,
         } = setup;
         let mut track = Track::load(&archives.tracks[number], number)?;
@@ -655,7 +658,8 @@ impl Race {
                 blood: track.blood,
             };
             // From the track's picture before anything is painted into it.
-            let hd = Hd::new(layout.width, &track.image, still, &palette, smooth);
+            let mut hd = Hd::new(layout.width, &track.image, still, &palette, smooth);
+            hd.look_ahead(look_ahead);
             buffer.hd = Some(Box::new(hd));
         }
         let obstacles = hud::decoded(
@@ -2206,6 +2210,10 @@ impl Race {
                 cars::draw_fire(&mut self.buffer, car, &self.fire, now);
             } else if layout.near((x, y), left, 8) {
                 cars::draw_fire_beside(&mut self.buffer, car, &self.fire, now);
+            } else if let Some(hd) = &mut self.buffer.hd
+                && hd.corner_ahead().is_some()
+            {
+                cars::draw_fire_ahead(hd, car, &self.fire, now);
             }
         }
     }

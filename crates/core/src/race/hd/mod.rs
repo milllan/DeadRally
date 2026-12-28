@@ -14,6 +14,7 @@
 //! drawn at this size ([`scene`]).
 //! [`screens`] has what shows it another way: the intro, the race's ends, the pause, the help.
 
+mod ahead;
 mod areas;
 mod between;
 mod blank;
@@ -62,6 +63,7 @@ use super::marks::{Stain, Wheel};
 use super::raster::ftol;
 use super::scene::Setup;
 
+use self::ahead::Ahead;
 use self::damage::Soot;
 use self::effect_pictures::Effect;
 use self::enlarge::Enlarger;
@@ -209,6 +211,8 @@ pub(crate) struct Hd {
     left: i32,
     /// The view's lead ahead of the player's car in the original's pixels, unrounded.
     lead: [f64; 2],
+    /// What leads it when it looks further ahead than the original's.
+    ahead: Option<Ahead>,
     /// The enlarged pictures of the sheets, or the player's own; an empty one has not shown yet.
     sheets: Vec<Vec<Vec<u8>>>,
     /// The same of the sheets that are effects.
@@ -269,6 +273,7 @@ impl Hd {
             camera: (0, 0),
             left: 0,
             lead: [0.0; 2],
+            ahead: None,
             sheets: vec![Vec::new(); SHEETS],
             effects: vec![Vec::new(); SHEETS],
             soot: Soot::new(),
@@ -318,7 +323,7 @@ impl Hd {
 
     /// The race's next frame, from the view on: its `cars`, the view over the one in place
     /// `player` and `left` of the original's pixels from the picture's left. The view's lead
-    /// goes towards `target` in the original's `steps`, but unrounded.
+    /// goes towards `target` in the original's `steps`, but unrounded; or as [`ahead`] has it.
     pub(super) fn move_view(
         &mut self,
         (cars, player): (&[Car], usize),
@@ -326,7 +331,11 @@ impl Hd {
         steps: i32,
         left: i32,
     ) {
-        if steps > 0 {
+        if let Some(ahead) = &mut self.ahead {
+            let before = self.next.cars.get(player);
+            let step = before.and_then(|before| before.step(&Place::of(&cars[player])));
+            self.lead = ahead.follow(step.unwrap_or_default());
+        } else if steps > 0 {
             for (at, target) in self.lead.iter_mut().zip(target) {
                 *at += (target - *at) / f64::from(steps);
             }
