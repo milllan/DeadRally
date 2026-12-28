@@ -46,7 +46,7 @@ The 2009 version's command-line options work as they did, and DeadRally adds a f
 | `-nowide` | DeadRally's: HD races in the original's 4:3 shape |
 | `-hd` | DeadRally's: races drawn at 4 times the original's size, as wide as the screen, and sharp menus, see [HD races](#hd-races) |
 | `-nosmoothmotion` | DeadRally's: HD races show only the original's 71 steps a second, not the movement between them |
-| `-lookahead` | DeadRally's, to try: the view of HD races looks further ahead of your car at speed; `-lookahead=1` a little, `=2` as without a number, `=3` much, `=0` off |
+| `-lookahead` | DeadRally's, to try: the view of HD races looks further ahead of your car at speed; `-lookahead=1` a little, `=2` as without a number, `=3` much, `=0` off; F10 steps through them at any time |
 | `--data <dir>` | the game's folder, for this start only |
 | `-novsync` | does not wait for the screen's refresh, but shows frames at its rate by the clock; try it if the game stutters |
 
@@ -81,6 +81,7 @@ With `-hd` (or `hd = true` in `config.toml`) a race is drawn at 4 times the orig
 - The race moves as often as your screen shows a frame, not only at the original's 71 steps a second, so the track scrolls evenly. `-nosmoothmotion` (or `smooth_motion = false`) turns that off.
 - The picture is always filtered when it is scaled to the screen, so `-smooth` and F12 do not change it.
 - The menus, the logos, the title and the credits are sharp too, at twice the original's size: the same letters, frames, faces, cars and backgrounds in the same places and colours, made from the original's own pictures while the intro runs. The animations stay as they are. With [your own car pictures](#your-own-car-pictures) the cars in them are yours.
+- **F11** switches to the original's picture and back at any moment, in races and in the menus, to compare the two: the same moment, in the original's graphics, as wide as the HD race. **F10** steps how far the view looks ahead (`-lookahead`) through off, a little, more and much, in a race too. Only the picture changes. Neither is kept: the next start shows HD again, with the look ahead you set. With HD on the two keys cannot drive the car; without it they are keys like any other.
 - With `-nogl` it does nothing: that picture is the original's 640x480 window.
 
 #### Your own car pictures
@@ -124,6 +125,7 @@ These are the original's keys:
   - F1 shows the info screen and P pauses.
   - TAB hides the status bar; F2 and F3 switch the music and the effects; F4 and F5 the scene's pictures and the shadows.
   - Esc asks whether to abandon the race; Y does.
+- **With `-hd`** (DeadRally's): F11 switches between HD and the original's picture, F10 steps the look ahead, see [HD races](#hd-races).
 - **In the shop:** F2 saves the game to the quicksave slot and F3 loads it.
 - **See Current Statistics** (DeadRally's): any key but Esc goes on to your personal best, where Left and Right change the circuit and Enter goes back.
 - **In the Hall of Fame** (DeadRally's): Up and Down scroll the winners past the tenth. On the records, Left and Right change the circuit, and Up and Down step from the lap records to the race records of 4, 5 and 6 laps (the Arena's: 9).
