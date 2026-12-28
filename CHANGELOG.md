@@ -15,9 +15,10 @@
 - Smooth smoke, muzzle flashes, sparks, turbo flames, fires, blasts and mines in HD races: the original's shapes, sizes, colours and timing, at the HD size and with soft edges instead of blocky ones.
 - Sharp pick-ups, people and splats in HD races: the original's shapes, sizes, colours and timing, at the HD size, with smooth outlines between their colours.
 - A sharper track in HD races, with its skid marks, craters and mines and the pictures on its buildings: kerbs, painted lines, arrows and fences without steps, thin slanting lines whole, and the light and the ground's grain as in the original. A race loads in about half the time it took before.
+- Sharp menus with `-hd`, from the logos and the title to the results, the Hall of Fame and the credits: the original's letters, frames, faces, cars and backgrounds at twice the size, in the same places, colours and timing. The animations stay as they are.
 - Damage shows on the cars in HD races, for all four: scorched paint in three small steps, at 40, 60 and 80 % damage. The original shows nothing on the track until a car burns.
 - `deadrally-headless render` and `trace` take `--wide WIDTHxHEIGHT` for a widescreen race on a screen of that size, and `--hd` for an HD one.
-- `deadrally-headless bench` measures how long a race's ticks take.
+- `deadrally-headless bench` measures how long a race's ticks take, and `bench --menus` the menus'.
 - Race records: the best time of each whole race, by circuit, car and number of laps, on the Hall of Fame's records with Up and Down.
 - The Hall of Fame keeps every winner; Up and Down scroll past the tenth.
 - The last lap of a player who finishes after the winner counts for the best lap and the lap record.
