@@ -448,6 +448,8 @@ pub(crate) struct Menu {
     pub(crate) smooth_race: bool,
     /// How far ahead HD ones look (see [`crate::Game::set_look_ahead`]).
     pub(crate) look_ahead: u8,
+    /// Whether an HD game shows the original's pictures (see [`crate::Game::show_original`]).
+    pub(crate) original: bool,
     /// The player's own car pictures for those (see [`crate::Game::set_car_pictures`]).
     pub(crate) car_pictures: CarPictures,
 }
@@ -537,6 +539,7 @@ impl Menu {
             hd_race: false,
             smooth_race: false,
             look_ahead: 0,
+            original: false,
             car_pictures: CarPictures::default(),
         }
     }
@@ -569,9 +572,27 @@ impl Menu {
             .map(|race| race.trace(&self.campaign.rand))
     }
 
-    /// The HD race's picture for a moment between ticks ([`crate::Game::draw_between`]).
-    pub(crate) fn draw_between(&mut self, fraction: f64) {
+    /// Shows the original's pictures or the HD ones ([`crate::Game::show_original`]).
+    pub(crate) fn show_original(&mut self, original: bool) {
+        self.original = original;
+        // Until the race's first tick the preview stands in the window.
+        if let (State::Race { ticks: 1.. }, Some(race)) = (&self.state, &self.race) {
+            race.present(self.shown.pixels_mut(), original);
+        }
+    }
+
+    /// How far ahead the HD races look, the one under way too ([`crate::Game::set_look_ahead`]).
+    pub(crate) fn set_look_ahead(&mut self, strength: u8) {
+        self.look_ahead = strength;
         if let Some(race) = &mut self.race {
+            race.look_ahead(strength);
+        }
+    }
+
+    /// The HD race's picture for a moment between ticks ([`crate::Game::draw_between`]), if it
+    /// shows.
+    pub(crate) fn draw_between(&mut self, fraction: f64) {
+        if let Some(race) = self.race.as_mut().filter(|_| !self.original) {
             race.draw_between(fraction);
         }
     }
@@ -598,11 +619,11 @@ impl Menu {
         }
         // The race's screen is its own from its first tick: until then the preview stands.
         if let (State::Race { ticks: 1.. }, Some(race)) = (&self.state, &self.race)
-            && let Some(frame) = race.own_frame(self.palette.shown())
+            && let Some(frame) = race.own_frame(self.palette.shown(), self.original)
         {
             return frame;
         }
-        let (times, pixels) = match self.shown.large() {
+        let (times, pixels) = match self.shown.large().filter(|_| !self.original) {
             Some(pixels) => (crate::large::TIMES, pixels),
             None => (1, self.shown.pixels()),
         };

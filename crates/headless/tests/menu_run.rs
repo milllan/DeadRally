@@ -5,6 +5,8 @@
 mod common;
 #[path = "menu_run/sharp.rs"]
 mod sharp;
+#[path = "menu_run/switch.rs"]
+mod switch;
 
 use std::fmt::Write as _;
 

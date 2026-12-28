@@ -359,7 +359,7 @@ impl Menu {
             return self.race_stand_in();
         };
         let outcome = race.tick(&mut self.sound, &mut self.keys, &mut self.campaign.rand);
-        race.present(self.shown.pixels_mut());
+        race.present(self.shown.pixels_mut(), self.original);
         let palette = race.shown().clone();
         self.palette.show(&palette, 100);
         if outcome != crate::race::Outcome::Racing {

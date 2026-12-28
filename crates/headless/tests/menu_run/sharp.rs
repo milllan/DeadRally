@@ -52,7 +52,7 @@ fn check_reads_the_same(plain: &Frame<'_>, sharp: &Frame<'_>, tick: u64) {
 }
 
 /// A game with the original's menus, or with the sharp ones and the player's `own` cars in them.
-fn game(save: Option<&Vec<u8>>, hd: Option<CarPictures>) -> Game {
+pub(super) fn game(save: Option<&Vec<u8>>, hd: Option<CarPictures>) -> Game {
     let assets = Assets::load(&located().validation).unwrap_or_else(|error| panic!("{error}"));
     let config = assets.menu.default_config.clone();
     let mut game = Game::with_seed(assets, config, SEED);
@@ -67,6 +67,21 @@ fn game(save: Option<&Vec<u8>>, hd: Option<CarPictures>) -> Game {
     game
 }
 
+/// Presses and lets go the keys due after `done` ticks.
+pub(super) fn press(game: &mut Game, (keys, held): (&[(u64, Key)], &[Held]), done: u64) {
+    for &(at, key, ticks) in held {
+        if at == done || at + ticks == done {
+            let pressed = at == done;
+            game.input(InputEvent::Key { key, pressed });
+        }
+    }
+    for &(_, key) in keys.iter().filter(|(at, _)| *at == done) {
+        for pressed in [true, false] {
+            game.input(InputEvent::Key { key, pressed });
+        }
+    }
+}
+
 /// Plays both `games` on the same keys, checks that they are the same game at every tick, and
 /// gives `compare` the frames of one tick in so many.
 fn play(
@@ -77,17 +92,7 @@ fn play(
 ) {
     for done in 0..ticks {
         let [one, other] = games.each_mut().map(|game| {
-            for &(at, key, ticks) in held {
-                if at == done || at + ticks == done {
-                    let pressed = at == done;
-                    game.input(InputEvent::Key { key, pressed });
-                }
-            }
-            for &(_, key) in keys.iter().filter(|(at, _)| *at == done) {
-                for pressed in [true, false] {
-                    game.input(InputEvent::Key { key, pressed });
-                }
-            }
+            press(game, (keys, held), done);
             game.tick();
             let mut sound = Vec::new();
             game.take_audio(&mut sound);
@@ -117,7 +122,7 @@ fn check(save: Option<Vec<u8>>, keys: &[(u64, Key)], held: &[Held], ticks: u64) 
     assert!(compared > 30, "the run has menus");
 }
 
-fn test_game() -> Option<Vec<u8>> {
+pub(super) fn test_game() -> Option<Vec<u8>> {
     let assets = Assets::load(&located().validation).unwrap_or_else(|error| panic!("{error}"));
     Some(test_save(&assets.menu.texts))
 }

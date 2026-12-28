@@ -40,7 +40,7 @@ const USAGE: &str = "usage:
   deadrally-headless run --ticks N
   deadrally-headless check-data [--data PATH]
   deadrally-headless dump-assets [--data PATH] [--out DIR]
-  deadrally-headless render [--data PATH] --tick T [--key-at T[:KEY[+N]]]... [--smooth] [--cfg DR.CFG] [--deadrally] [--wide WIDTHxHEIGHT] [--hd [--hd-pictures DIR] [--look-ahead N]] --out FILE.png
+  deadrally-headless render [--data PATH] --tick T [--key-at T[:KEY[+N]]]... [--smooth] [--cfg DR.CFG] [--deadrally] [--wide WIDTHxHEIGHT] [--hd [--hd-pictures DIR] [--look-ahead N] [--original]] --out FILE.png
   deadrally-headless trace [--data PATH] --tick T [--key-at T[:KEY[+N]]]... [--menus] [--cfg DR.CFG] [--wide WIDTHxHEIGHT] [--hd [--hd-pictures DIR] [--look-ahead N]]
   deadrally-headless bench [--data PATH] --ticks N [--key-at T[:KEY[+N]]]... [--save SLOT:FILE]... [--cfg DR.CFG] [--wide WIDTHxHEIGHT] [--hd [--hd-pictures DIR] [--look-ahead N] [--hz N]] [--menus]
   deadrally-headless motion [--data PATH] [--tick FROM] --ticks N [--hz N] [--key-at T[:KEY[+N]]]... [--save SLOT:FILE]... [--cfg DR.CFG] [--wide WIDTHxHEIGHT] [--look-ahead N]
@@ -427,6 +427,8 @@ fn parse(args: &[OsString]) -> Result<Command, String> {
             deadrally = true;
         } else if matches!(command, "render" | "trace" | "bench") && name == "--hd" {
             look.hd = true;
+        } else if command == "render" && name == "--original" {
+            look.original = true;
         } else if options.contains(&name) || (command == "motion" && name == "--tick") {
             let value = args.next().ok_or(format!("{name} needs a value"))?;
             let number = || {
@@ -509,6 +511,9 @@ fn parse(args: &[OsString]) -> Result<Command, String> {
     }
     if look.ahead > 0 && !look.hd {
         return Err("--look-ahead is for HD races: give --hd too".into());
+    }
+    if look.original && !look.hd {
+        return Err("--original is what F11 shows of an HD game: give --hd too".into());
     }
     if look != Look::default() && smooth {
         // The frontend's smoothing there is the GPU's, which this picture could not show.
@@ -754,13 +759,15 @@ const KEY_NAMES: [(&str, Key); 22] = [
 
 /// How the races are shown: on a screen of the size `--wide` gives, and in HD (`--hd`), then
 /// maybe with the car pictures in a folder (`--hd-pictures`) and looking further ahead
-/// (`--look-ahead`, 1 to 3).
+/// (`--look-ahead`, 1 to 3), or switched to the original's picture at the end (`--original`), as
+/// F11 does in the game.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct Look {
     wide: Option<(u32, u32)>,
     hd: bool,
     pictures: Option<PathBuf>,
     ahead: u8,
+    original: bool,
 }
 
 /// The screen an HD race that is not a widescreen one is shown on: 4:3.
@@ -927,6 +934,7 @@ fn render(
     let mut game = started(&located, start, cfg, !deadrally)?;
     look.set(&mut game)?;
     play(&mut game, tick, keys, |_, _| {});
+    game.show_original(look.original);
     match look.screen() {
         Some(screen) => window::on_screen(&game.frame(), screen).write_png(out),
         None => window::present(&game.frame(), smooth)?.write_png(out),
@@ -1426,6 +1434,7 @@ mod tests {
                     hd: false,
                     pictures: None,
                     ahead: 0,
+                    original: false,
                 },
                 ..
             })
@@ -1447,6 +1456,17 @@ mod tests {
             panic!("{hd:?}");
         };
         assert_eq!((look.hd, look.screen()), (true, Some(HD_SCREEN)));
+        // Without --hd there is nothing to switch from.
+        let original = [
+            "render",
+            "--tick",
+            "5",
+            "--out",
+            "a.png",
+            "--original",
+            "--hd",
+        ];
+        assert!(parse(&args(&original)).is_ok() && parse(&args(&original[..6])).is_err());
         // Without --hd the pictures would silently not show.
         let pictures = ["trace", "--tick", "5", "--hd-pictures", "cars", "--hd"];
         let with_pictures = parse(&args(&pictures));

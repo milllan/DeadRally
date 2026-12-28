@@ -16,8 +16,9 @@
 //! `DEADRALLY_DATA`, else `data_path` in the config file, else the folder the player chooses
 //! in the system's dialog, which the config file then keeps). The config file can also keep
 //! `window`, `smooth`, `nogl`, `vsync`, `wide`, `hd`, `smooth_motion` and `look_ahead`. Alt+Enter toggles
-//! fullscreen, F12 toggles the smoothing, closing the window quits. One stats line per second
-//! goes to stdout.
+//! fullscreen, F12 toggles the smoothing, closing the window quits. With `-hd`, F11 switches
+//! between the original's picture and the HD one, and F10 steps the look ahead; neither is kept.
+//! One stats line per second goes to stdout.
 
 // A player's Windows build opens no console window; a debug build keeps it for the stats.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
@@ -421,7 +422,8 @@ fn run() -> Result<(), Box<dyn Error>> {
     };
     game.set_hd_race(options.hd_races());
     game.set_smooth_race(options.smooth_motion);
-    game.set_look_ahead(options.look_ahead.unwrap_or(0));
+    let mut look_ahead = options.look_ahead.unwrap_or(0);
+    game.set_look_ahead(look_ahead);
     if let Some(dir) = options.car_pictures_dir(config_path().as_deref()) {
         let (pictures, warnings) = CarPictures::load(&dir);
         if !warnings.is_empty() {
@@ -473,6 +475,7 @@ fn run() -> Result<(), Box<dyn Error>> {
     let mut samples = Vec::new();
     let mut outgoing = Vec::new();
     let mut smooth = options.smooth;
+    let mut original = false;
     let mut open_pads: Vec<Gamepad> = Vec::new();
 
     let mut pacer = Pacer::new();
@@ -517,10 +520,30 @@ fn run() -> Result<(), Box<dyn Error>> {
                     repeat: false,
                     ..
                 } => smooth = !smooth,
+                Event::KeyDown {
+                    scancode: Some(Scancode::F11),
+                    repeat: false,
+                    ..
+                } if options.hd_races() => {
+                    original = !original;
+                    game.show_original(original);
+                }
+                Event::KeyDown {
+                    scancode: Some(Scancode::F10),
+                    repeat: false,
+                    ..
+                } if options.hd_races() => {
+                    look_ahead = (look_ahead + 1) % (LOOK_AHEAD_MOST + 1);
+                    game.set_look_ahead(look_ahead);
+                }
                 Event::KeyUp {
                     scancode: Some(Scancode::F12),
                     ..
                 } => {}
+                Event::KeyUp {
+                    scancode: Some(Scancode::F10 | Scancode::F11),
+                    ..
+                } if options.hd_races() => {}
                 Event::KeyDown {
                     scancode: Some(scancode),
                     repeat: false,
