@@ -10,14 +10,15 @@
 //! `hd` beside the config file if there are any, and shows the movement between the race's
 //! ticks, which `-nosmoothmotion` turns off, and the menus sharp at twice their size;
 //! `-lookahead` lets those races' view look further ahead of the car, `-lookahead=1` to `=3` a
-//! little to much, `=0` as the original's;
+//! little to much, `=0` as the original's; `-slick` starts them in the slick look;
 //! `-novsync` does not wait for the screen, but presents at its rate by the clock; `-testscene` runs the M0 test scene,
 //! which needs no game data; `--data <dir>` names the game data directory (else
 //! `DEADRALLY_DATA`, else `data_path` in the config file, else the folder the player chooses
 //! in the system's dialog, which the config file then keeps). The config file can also keep
-//! `window`, `smooth`, `nogl`, `vsync`, `wide`, `hd`, `smooth_motion` and `look_ahead`. Alt+Enter toggles
+//! `window`, `smooth`, `nogl`, `vsync`, `wide`, `hd`, `smooth_motion`, `look_ahead` and `slick`. Alt+Enter toggles
 //! fullscreen, F12 toggles the smoothing, closing the window quits. With `-hd`, F11 switches
-//! between the original's picture and the HD one, and F10 steps the look ahead; neither is kept.
+//! between the original's picture and the HD one, F10 steps the look ahead, and F9 switches the
+//! slick look on and off; none of it is kept.
 //! One stats line per second goes to stdout.
 
 // A player's Windows build opens no console window; a debug build keeps it for the stats.
@@ -70,6 +71,7 @@ struct Options {
     smooth_motion: bool,
     /// None when the player did not say.
     look_ahead: Option<u8>,
+    slick: bool,
     vsync: bool,
     test_scene: bool,
     data: Option<PathBuf>,
@@ -84,6 +86,7 @@ fn parse_options(args: impl IntoIterator<Item = OsString>) -> Result<Options, St
         hd: false,
         smooth_motion: true,
         look_ahead: None,
+        slick: false,
         vsync: true,
         test_scene: false,
         data: None,
@@ -106,6 +109,7 @@ fn parse_options(args: impl IntoIterator<Item = OsString>) -> Result<Options, St
                     return Err(format!("{arg}: -lookahead= takes 0 to {LOOK_AHEAD_MOST}"));
                 }
             }
+            Some("-slick") => options.slick = true,
             Some("-novsync") => options.vsync = false,
             Some("-testscene") => options.test_scene = true,
             // macOS's Finder may add its process serial number on a first launch.
@@ -118,7 +122,7 @@ fn parse_options(args: impl IntoIterator<Item = OsString>) -> Result<Options, St
             _ => {
                 return Err(format!(
                     "unknown option {}; known: -window, -smooth, -nogl, -wide, -nowide, \
-                     -hd, -nosmoothmotion, -lookahead, -novsync, -testscene, --data <dir>",
+                     -hd, -nosmoothmotion, -lookahead, -slick, -novsync, -testscene, --data <dir>",
                     arg.to_string_lossy()
                 ));
             }
@@ -140,6 +144,7 @@ impl Options {
             hd: self.hd || config.hd.unwrap_or(false),
             smooth_motion: self.smooth_motion && config.smooth_motion.unwrap_or(true),
             look_ahead: self.look_ahead.or(config.look_ahead),
+            slick: self.slick || config.slick.unwrap_or(false),
             vsync: self.vsync && config.vsync.unwrap_or(true),
             ..self
         }
@@ -424,6 +429,8 @@ fn run() -> Result<(), Box<dyn Error>> {
     game.set_smooth_race(options.smooth_motion);
     let mut look_ahead = options.look_ahead.unwrap_or(0);
     game.set_look_ahead(look_ahead);
+    let mut slick = options.slick;
+    game.set_slick(slick);
     if let Some(dir) = options.car_pictures_dir(config_path().as_deref()) {
         let (pictures, warnings) = CarPictures::load(&dir);
         if !warnings.is_empty() {
@@ -548,12 +555,20 @@ fn run() -> Result<(), Box<dyn Error>> {
                     look_ahead = (look_ahead + 1) % (LOOK_AHEAD_MOST + 1);
                     game.set_look_ahead(look_ahead);
                 }
+                Event::KeyDown {
+                    scancode: Some(Scancode::F9),
+                    repeat: false,
+                    ..
+                } if options.hd_races() => {
+                    slick = !slick;
+                    game.set_slick(slick);
+                }
                 Event::KeyUp {
                     scancode: Some(Scancode::F12),
                     ..
                 } => {}
                 Event::KeyUp {
-                    scancode: Some(Scancode::F10 | Scancode::F11),
+                    scancode: Some(Scancode::F9 | Scancode::F10 | Scancode::F11),
                     ..
                 } if options.hd_races() => {}
                 Event::KeyDown {
@@ -909,6 +924,18 @@ mod tests {
         ] {
             assert!(parse(&[wrong]).is_err(), "{wrong}");
         }
+    }
+
+    #[test]
+    fn the_slick_look_is_off_until_it_is_asked_for() {
+        // The original's look is the default; who likes the other one keeps it in the file.
+        let kept = Config {
+            slick: Some(true),
+            ..Config::default()
+        };
+        assert!(!parse(&["-hd"]).unwrap().slick);
+        assert!(parse(&["-hd", "-slick"]).unwrap().slick);
+        assert!(parse(&["-hd"]).unwrap().with_config(&kept).slick);
     }
 
     #[test]

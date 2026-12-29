@@ -24,6 +24,8 @@ pub struct Game {
     smooth_race: bool,
     /// How far ahead they look (see [`Game::set_look_ahead`]).
     look_ahead: u8,
+    /// Whether they show the slick look (see [`Game::set_slick`]).
+    slick: bool,
     /// Whether it shows the original's pictures (see [`Game::show_original`]).
     original: bool,
     /// The player's own car pictures, until the menu takes them (see
@@ -66,6 +68,7 @@ impl Game {
             hd_race: false,
             smooth_race: false,
             look_ahead: 0,
+            slick: false,
             original: false,
             car_pictures: CarPictures::default(),
             practice_best: PracticeBest::default(),
@@ -167,6 +170,17 @@ impl Game {
         }
     }
 
+    /// HD races show the slick look from now on when `on`: fire, shots and blasts that light the
+    /// ground, thin smoke, and light and shade on the buildings, in the place of the original's
+    /// effects and flat colours. Off at the start. In a race under way it comes at once and at the
+    /// same moment. Only the picture changes.
+    pub fn set_slick(&mut self, on: bool) {
+        self.slick = on;
+        if let Scene::Menu(menu) = &mut self.scene {
+            menu.set_slick(on);
+        }
+    }
+
     /// A game whose races and menus are HD shows the original's pictures in their place from now
     /// on, at once and as a game without HD would have them, or the HD ones again; off at the
     /// start. Only what [`Game::frame`] gives out changes, and a race's movement between ticks
@@ -240,6 +254,7 @@ impl Game {
             hd_race: false,
             smooth_race: false,
             look_ahead: 0,
+            slick: false,
             original: false,
             car_pictures: CarPictures::default(),
             practice_best: PracticeBest::default(),
@@ -272,6 +287,7 @@ impl Game {
             menu.set_practice_best(std::mem::take(&mut self.practice_best));
             menu.smooth_race = self.smooth_race;
             menu.look_ahead = self.look_ahead;
+            menu.slick = self.slick;
             menu.original = self.original;
             menu.car_pictures = std::mem::take(&mut self.car_pictures);
             self.scene = Scene::Menu(Box::new(menu));

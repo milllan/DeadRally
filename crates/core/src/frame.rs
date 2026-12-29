@@ -1,4 +1,4 @@
-use crate::layer::Layer;
+use crate::layer::{Layer, look_up};
 
 /// The picture the core hands to a frontend: 8-bit indexed pixels, the 6-bit VGA palette they
 /// index into, and the aspect ratio the picture must be shown at.
@@ -38,13 +38,13 @@ impl Frame<'_> {
         let rows = out.chunks_mut(width).zip(self.pixels.chunks(width));
         for (y, (rgba, pixels)) in rows.enumerate() {
             rgba[..left].copy_from_slice(&ahead[y * left..][..left]);
-            for (rgba, &index) in rgba[left..].iter_mut().zip(&pixels[left..]) {
-                *rgba = lut[usize::from(index)];
-            }
-            if let Some(layer) = self.layer {
-                // Row by row, while the processor still has the row at hand.
-                layer.lay_over(y, rgba, &lut, left == 0);
-            }
+            let Some(layer) = self.layer else {
+                look_up(&mut rgba[left..], &pixels[left..], &lut);
+                continue;
+            };
+            layer.write_row((y, left), rgba, pixels, &lut);
+            // Row by row, while the processor still has the row at hand.
+            layer.lay_over(y, rgba, &lut, left == 0);
         }
     }
 }

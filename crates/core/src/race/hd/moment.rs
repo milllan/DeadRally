@@ -8,6 +8,7 @@ use super::super::driving::{Car, RADIANS, direction_of};
 use super::super::hud::{Instruments, Shown};
 use super::super::marks::Stain;
 use super::super::practice::LapEnd;
+use super::slick::Extra;
 use super::stains::Step;
 use super::status_bar::Moving;
 use super::{Sheet, TIMES, quarters};
@@ -78,6 +79,8 @@ pub(super) enum Piece {
     /// What the boards show.
     StatusBar(Shown),
     SmallBoard(Instruments),
+    /// What only the slick look shows.
+    Extra(Extra),
 }
 
 /// What a tick has painted into the track.

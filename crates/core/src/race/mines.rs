@@ -9,7 +9,7 @@ use crate::trig::{cos, sin};
 
 use super::buffer::Buffer;
 use super::driving::{BRAKE, Car, MINE, RADIANS};
-use super::hd::{Hd, Sheet};
+use super::hd::{Extra, Hd, Sheet};
 use super::raster::{ftol, nearest};
 
 /// The mines the race keeps (0x481C00, 16 bytes each), and an armed one's state.
@@ -234,6 +234,11 @@ impl Mines {
                 let which = usize::try_from(mine.state).unwrap_or(0);
                 let at = (mine.x - 8, mine.y - 8);
                 hd.on_track(Sheet::Blast, &self.blast, which, at);
+                // The first picture shows once, as the slot's time is an old one.
+                let shown = now.wrapping_sub(mine.time).min(BLAST_TICKS) as i32;
+                let before = (mine.state - 1) * BLAST_TICKS as i32;
+                let age = if mine.state == 0 { 0 } else { before + shown };
+                hd.extra(Extra::Blast((mine.x, mine.y), age));
             }
             let shown = layout.shows(column, row, BLAST as i32);
             if shown && mine.state != CRATER as i32 {

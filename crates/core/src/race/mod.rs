@@ -395,6 +395,8 @@ pub(crate) struct Setup {
     pub(crate) smooth: bool,
     /// How much further ahead than the original's an HD race's view looks: 0, or 1 to 3.
     pub(crate) look_ahead: u8,
+    /// Whether an HD race starts in the slick look ([`Race::set_slick`]).
+    pub(crate) slick: bool,
     /// What the last race left in the original's globals.
     pub(crate) session: Session,
     /// The best lap so far (`[0; 3]` without one) when this is DeadRally's practice race: the
@@ -627,6 +629,7 @@ impl Race {
             hd,
             smooth,
             look_ahead,
+            slick,
             session,
             practice,
         } = setup;
@@ -669,6 +672,7 @@ impl Race {
             // From the track's picture before anything is painted into it.
             let mut hd = Hd::new(layout.width, &track.image, still, &palette, smooth);
             hd.look_ahead(look_ahead);
+            hd.set_slick(slick);
             buffer.hd = Some(Box::new(hd));
         }
         let obstacles = hud::decoded(
@@ -2322,6 +2326,13 @@ impl Race {
     pub(crate) fn look_ahead(&mut self, strength: u8) {
         if let Some(hd) = &mut self.buffer.hd {
             hd.look_ahead(strength);
+        }
+    }
+
+    /// An HD race shows the slick look from now on when `on`, or the usual one.
+    pub(crate) fn set_slick(&mut self, on: bool) {
+        if let Some(hd) = &mut self.buffer.hd {
+            hd.set_slick(on);
         }
     }
 
