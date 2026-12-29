@@ -5,10 +5,13 @@
 use super::super::scene::Fill;
 use super::making::StuckOn;
 use super::raster::Point;
+use super::slick::Lights;
 use super::{HEIGHT, Hd, SCALE, Still, TIMES};
 
 /// The places' fractions: a point is given in 256ths of the original's pixels.
 const FRACTION: f32 = 256.0;
+/// The last of the entries that are black, which no light falls on.
+const BLACK: u8 = 4;
 
 impl Hd {
     /// A point `at` on the track in 256ths of the original's pixels at `depth`, in the
@@ -30,10 +33,16 @@ impl Hd {
     }
 
     /// The scene over the picture, its objects in `order`; the pictures stuck on them only with
-    /// `pictures`.
-    pub(super) fn scene(&mut self, still: &Still, order: &[usize], pictures: bool) {
+    /// `pictures`, and the `lights` on them only if there are any.
+    pub(super) fn scene(
+        &mut self,
+        still: &Still,
+        order: &[usize],
+        (pictures, lights): (bool, Option<&Lights>),
+    ) {
         let (scene, setup) = (&still.scene, &still.setup);
         let in_256ths = |at: i32| i64::from(at) * FRACTION as i64;
+        let lights = lights.map(|lights| lights.of(scene));
         for &index in order {
             let object = &scene.objects[index];
             let (x, y) = object.position;
@@ -51,7 +60,13 @@ impl Hd {
                     if facing < 0.0 {
                         let target = &mut self.picture;
                         match setup.fill(object, (index, triangle)) {
-                            Fill::Flat(colour) => target.flat([a, b, c], colour),
+                            Fill::Flat(colour) => {
+                                let lights = lights.and_then(|lights| lights[index][number]);
+                                match lights.filter(|_| colour > BLACK) {
+                                    Some(lights) => target.solid([a, b, c], colour, lights),
+                                    None => target.flat([a, b, c], colour),
+                                }
+                            }
                             Fill::Shaded(colours) => target.shaded([a, b, c], colours),
                         }
                     }
@@ -65,7 +80,7 @@ impl Hd {
                 let size = [picture.width, picture.height].map(|side| side * TIMES);
                 if let Some((x, y)) = self.seen(at, picture.depth) {
                     let place = ((x + 0.5).floor() as i32, (y + 0.5).floor() as i32);
-                    self.stick(self.which_stuck_on[which], place, size);
+                    self.stick(self.which_stuck_on[which], place, size, lights.is_some());
                 }
             }
         }
@@ -75,7 +90,13 @@ impl Hd {
 impl Hd {
     /// Picture `which` of those stuck on the scene, so wide and high, with its top left at (`x`,
     /// `y`) of the picture.
-    fn stick(&mut self, which: Option<usize>, (x, y): (i32, i32), [width, height]: [i32; 2]) {
+    fn stick(
+        &mut self,
+        which: Option<usize>,
+        (x, y): (i32, i32),
+        [width, height]: [i32; 2],
+        shaded: bool,
+    ) {
         let outside = x + width <= self.picture.left as i32
             || x >= self.width as i32
             || y + height <= 0
@@ -85,7 +106,7 @@ impl Hd {
         };
         self.make_stuck_on(which);
         if let StuckOn::Made(cutout) = &self.stuck_on[which] {
-            self.picture.paint_cutout(cutout, (x, y));
+            self.picture.paint_cutout(cutout, (x, y), shaded);
         }
     }
 }

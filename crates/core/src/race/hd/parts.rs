@@ -29,27 +29,22 @@ impl Picture {
         }
     }
 
-    /// Takes these `columns` of row `from_y` of `from`, one after another, to row `y` from column
-    /// `x` on, where it is black.
+    /// Takes these `columns` of row `from_y` of `from`, each no further left than the one before it,
+    /// to row `y` from column `x` on.
     pub(super) fn take(
         &mut self,
         (x, y): (usize, usize),
         from: &Picture,
         from_y: usize,
-        columns: impl DoubleEndedIterator<Item = usize> + Clone,
+        columns: &[u32],
     ) {
-        let line = &from.pixels[from_y * from.width..(from_y + 1) * from.width];
-        let row = &mut self.pixels[y * self.width + x..(y + 1) * self.width];
-        for (pixel, column) in row.iter_mut().zip(columns.clone()) {
-            *pixel = line[column];
+        let line = &from.pixels[from_y * from.width..][..from.width];
+        let row = &mut self.pixels[y * self.width + x..][..columns.len()];
+        for (pixel, &column) in row.iter_mut().zip(columns) {
+            *pixel = line[column as usize];
         }
-        let mut ends = columns.clone();
-        let first = ends.next().unwrap_or(0);
-        let last = ends.next_back().unwrap_or(first);
-        if from.layer.has(from_y, first..last + 1) {
-            self.layer
-                .take_columns((x, y), &from.layer, from_y, columns);
-        }
+        self.layer
+            .take_columns((x, y), &from.layer, from_y, columns);
     }
 
     /// Takes `columns` of `rows` of `from`, a picture of its size, true colours and all.

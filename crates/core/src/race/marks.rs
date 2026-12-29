@@ -9,7 +9,7 @@ use crate::trig::{cos, sin};
 
 use super::buffer::Buffer;
 use super::driving::{ACCELERATE, BRAKE, Car, MINE, RADIANS};
-use super::hd::{Hd, Sheet};
+use super::hd::{Extra, Hd, Sheet};
 use super::raster::ftol;
 
 /// The puffs each rear wheel has, the age one is gone at, and the skid ticks between them.
@@ -247,6 +247,7 @@ pub(super) fn draw_puffs(
             };
             if let Some(hd) = &mut buffer.hd {
                 hd.on_track(Sheet::Smoke, pictures, which, (x - 4, y - 4));
+                hd.extra(Extra::Puff((x, y), age));
             }
             let column = x - camera_x + left - 4;
             let row = y - camera_y - 4;

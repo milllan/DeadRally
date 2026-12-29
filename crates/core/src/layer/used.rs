@@ -8,12 +8,18 @@ use std::ops::Range;
 pub(super) const BLOCK: usize = 16;
 const BITS: usize = u64::BITS as usize;
 
+/// The ends of a row that has nothing.
+const NONE: (u16, u16) = (u16::MAX, 0);
+
 /// A bit for each block of each row.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub(super) struct Used {
     bits: Vec<u64>,
     /// How many of those a row has.
     words: usize,
+    /// From which block of each row to which there may be any: whatever is painted asks, and mostly
+    /// it is somewhere else.
+    ends: Vec<(u16, u16)>,
 }
 
 /// The words these columns are in, which are some, and what of the first and of the last word is
@@ -39,16 +45,18 @@ impl Used {
         Used {
             bits: vec![0; words * height],
             words,
+            ends: vec![NONE; height],
         }
     }
 
     pub(super) fn is_empty(&self) -> bool {
-        self.bits.iter().all(|&bits| bits == 0)
+        self.ends.iter().all(|&ends| ends == NONE)
     }
 
     pub(super) fn clone_from(&mut self, from: &Used) {
         self.bits.clone_from(&from.bits);
         self.words = from.words;
+        self.ends.clone_from(&from.ends);
     }
 
     /// Whether block `block` of row `y` may have something.
@@ -64,7 +72,73 @@ impl Used {
         let bit = 1 << (block % BITS);
         let is_new = *bits & bit == 0;
         *bits |= bit;
+        if is_new {
+            self.widen(y, block..block + 1);
+        }
         is_new
+    }
+
+    #[inline(always)]
+    fn widen(&mut self, y: usize, blocks: Range<usize>) {
+        let (first, end) = self.ends[y];
+        // A picture is a few hundred blocks wide at most.
+        self.ends[y] = (first.min(blocks.start as u16), end.max(blocks.end as u16));
+    }
+
+    /// Whether a block that has some of `columns` of row `y` may have something.
+    #[inline(always)]
+    pub(super) fn has_any(&self, y: usize, columns: &Range<usize>) -> bool {
+        let (first, end) = self.ends[y];
+        columns.start < usize::from(end) * BLOCK
+            && columns.end > usize::from(first) * BLOCK
+            && !columns.is_empty()
+            && self.has_some(y, columns)
+    }
+
+    fn has_some(&self, y: usize, columns: &Range<usize>) -> bool {
+        let of_columns = words(columns);
+        let row = &self.bits[y * self.words..][..self.words];
+        let mut all = of_columns.0.clone();
+        all.any(|word| row[word] & within(word, &of_columns) != 0)
+    }
+
+    /// The blocks `columns` of row `y`, which are some, are in have something now.
+    #[inline]
+    pub(super) fn add_all(&mut self, y: usize, columns: &Range<usize>) {
+        let of_columns = words(columns);
+        let row = &mut self.bits[y * self.words..][..self.words];
+        for word in of_columns.0.clone() {
+            row[word] |= within(word, &of_columns);
+        }
+        self.widen(y, columns.start / BLOCK..columns.end.div_ceil(BLOCK));
+    }
+
+    /// Nothing is in `columns` of row `y`, which are some, any more: from where to where there may
+    /// have been something, to be cleared.
+    pub(super) fn take_out(&mut self, y: usize, columns: &Range<usize>) -> Range<usize> {
+        let of_columns = words(columns);
+        // A block that is cut at an end keeps what is past it.
+        let whole = columns.start.next_multiple_of(BLOCK)..columns.end / BLOCK * BLOCK;
+        let of_whole = (!whole.is_empty()).then(|| words(&whole));
+        let row = &mut self.bits[y * self.words..][..self.words];
+        let (mut first, mut last) = (usize::MAX, 0);
+        for word in of_columns.0.clone() {
+            let bits = row[word] & within(word, &of_columns);
+            if bits != 0 {
+                first = first.min(word * BITS + bits.trailing_zeros() as usize);
+                last = word * BITS + BITS - bits.leading_zeros() as usize;
+                if let Some(of_whole) = of_whole.as_ref().filter(|of| of.0.contains(&word)) {
+                    row[word] &= !within(word, of_whole);
+                }
+            }
+        }
+        if row.iter().all(|&bits| bits == 0) {
+            self.ends[y] = NONE;
+        }
+        if last == 0 {
+            return 0..0;
+        }
+        (first * BLOCK).max(columns.start)..(last * BLOCK).min(columns.end)
     }
 
     /// Calls `clear` with the columns of `columns` in row `y` that may have something, block after
@@ -91,6 +165,38 @@ impl Used {
                 bits &= bits - 1;
             }
         }
+        if row.iter().all(|&bits| bits == 0) {
+            self.ends[y] = NONE;
+        }
+    }
+
+    /// The columns of `columns` in row `y` that may have something, as many as there are next to
+    /// each other at once.
+    #[inline]
+    pub(super) fn runs(
+        &self,
+        y: usize,
+        columns: Range<usize>,
+    ) -> impl Iterator<Item = Range<usize>> {
+        let mut parts = self.of(y, columns).peekable();
+        std::iter::from_fn(move || {
+            let mut run = parts.next()?;
+            while let Some(next) = parts.next_if(|next| next.start == run.end) {
+                run.end = next.end;
+            }
+            Some(run)
+        })
+    }
+
+    /// Which of these `columns` of row `y`, each no further left than the one before it, may have
+    /// something: their places in the list.
+    pub(super) fn taken(&self, y: usize, columns: &[u32]) -> impl Iterator<Item = Range<usize>> {
+        let all = columns.first().zip(columns.last());
+        let all = all.map_or(0..0, |(&first, &last)| first as usize..last as usize + 1);
+        self.runs(y, all).map(|run| {
+            let before = |at: usize| columns.partition_point(|&column| (column as usize) < at);
+            before(run.start)..before(run.end)
+        })
     }
 
     /// The columns of `columns` in row `y` that may have something, block after block.
@@ -172,6 +278,24 @@ mod tests {
             std::slice::from_ref(&(1024..1040))
         );
         used.empty(1, 1030..1040, |_| true);
+        assert!(used.is_empty());
+        for block in [3, 63, 70, 143] {
+            used.add(2, block);
+        }
+        assert_eq!(used.take_out(2, &(0..40)), 0..0);
+        assert_eq!(used.take_out(2, &(50..2290)), 50..2290);
+        assert_eq!(found(&used, 2, 0..2300), [48..64, 2288..2300]);
+        assert!(used.has_any(2, &(40..49)) && !used.has_any(2, &(64..2288)));
+        used.add_all(2, &(1000..1030));
+        assert!(used.has_any(2, &(64..2288)));
+        assert_eq!(
+            found(&used, 2, 64..2200),
+            [992..1008, 1008..1024, 1024..1040]
+        );
+        let taken = |columns: &[u32]| used.taken(2, columns).collect::<Vec<_>>();
+        assert_eq!(taken(&[0, 47, 47, 48, 63, 64, 1000, 1020]), [3..5, 6..8]);
+        assert!(taken(&[]).is_empty() && taken(&[70, 90]).is_empty());
+        assert_eq!(used.take_out(2, &(0..2304)), 48..2304);
         assert!(used.is_empty());
     }
 }

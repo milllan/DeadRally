@@ -30,8 +30,9 @@ impl Cutout {
 }
 
 impl Picture {
-    /// `cutout` over the picture, its top left at (`x`, `y`); what falls outside is left out.
-    pub(super) fn paint_cutout(&mut self, cutout: &Cutout, (x, y): (i32, i32)) {
+    /// `cutout` over the picture, its top left at (`x`, `y`); what falls outside is left out. With
+    /// `shaded` the light and shade on what it is stuck on lie on it too.
+    pub(super) fn paint_cutout(&mut self, cutout: &Cutout, (x, y): (i32, i32), shaded: bool) {
         let from = &cutout.picture;
         let inside = |at: i32| {
             usize::try_from(at)
@@ -53,6 +54,10 @@ impl Picture {
                 let entries = &from.pixels[row * from.width..][of_picture.clone()];
                 if run.whole {
                     self.pixels[y * self.width..][columns.clone()].copy_from_slice(entries);
+                    if shaded {
+                        self.layer.cover_shaded(y, columns);
+                        continue;
+                    }
                     let to = (columns.start, y);
                     self.layer.take_row(to, &from.layer, row, of_picture);
                     continue;
@@ -100,7 +105,7 @@ mod tests {
             }
             let before = to.clone();
             to.left = left;
-            to.paint_cutout(&sign, at);
+            to.paint_cutout(&sign, at, false);
             for (place, (&entry, &old)) in to.pixels.iter().zip(&before.pixels).enumerate() {
                 let (x, y) = (place % 40, place / 40);
                 let (column, row) = (x as i32 - at.0, y as i32 - at.1);

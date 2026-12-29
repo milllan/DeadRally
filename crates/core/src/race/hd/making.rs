@@ -215,9 +215,13 @@ impl Hd {
         self.next = next;
     }
 
-    /// A little more of the track and the pictures on it made, each tick of the race.
+    /// A little more of the track and the pictures on it made, each tick of the race, and then of
+    /// what the slick look is painted with.
     pub(in crate::race) fn make_some(&mut self) {
         let Some(making) = &mut self.making else {
+            if self.slick {
+                self.slick_look.make_some();
+            }
             return;
         };
         let mut count = 0;

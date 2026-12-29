@@ -12,7 +12,7 @@ use crate::trig::{cos, sin};
 
 use super::buffer::Buffer;
 use super::driving::{Car, RADIANS};
-use super::hd::{At, Sheet};
+use super::hd::{At, Extra, Sheet};
 use super::pedestrians::Pedestrians;
 use super::raster::{ftol, nearest};
 
@@ -222,6 +222,9 @@ pub(super) fn draw_flash(
                 // It stays at the muzzle while the car drives on.
                 let at = At::Beside(car.slot(), car.gunfire.muzzle.map(|at| at * 4).into());
                 hd.picture(Sheet::Flashes(kind), pictures, which, at);
+                let (stage, hit) = car.gunfire.sparks[0];
+                let hit = (stage > 0).then_some(hit.into());
+                hd.extra(Extra::Shot(car.slot(), car.gunfire.muzzle.into(), hit));
             }
             put(
                 buffer,

@@ -1,0 +1,80 @@
+//! The slick look (DeadRally's, off unless asked for): another picture of the same moment of the
+//! race. What the race's layers have put down for the tick ([`super::moment`]) stays as it is, and
+//! where the usual look paints the original's effects enlarged ([`super::effects`]) this one paints
+//! its own: fire, jets, flashes, sparks and blasts that light the ground, smoke that thins, soft
+//! lamps, and buildings with light and shade on them ([`lights`]). So it can come and go between
+//! any two frames, and nothing of the race knows of it.
+
+mod blast;
+mod effects;
+mod ground;
+mod guns;
+mod jet;
+mod lights;
+mod noise;
+mod ramp;
+mod shapes;
+mod stamp;
+#[cfg(test)]
+mod tests;
+
+use deadrally_gamedata::image::Palette;
+
+pub(super) use self::lights::Lights;
+use self::ramp::Ramp;
+use self::shapes::Shapes;
+
+/// The entry of the smoke, a warm light grey, the same on every track.
+const SMOKE: u8 = 85;
+
+/// What only this look shows of a tick, put down beside the usual look's pictures.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(in crate::race) enum Extra {
+    /// A tire's puff of smoke, its middle at this whole pixel of the original's track, and the
+    /// ticks since it came.
+    Puff((i32, i32), i32),
+    /// A mine's blast, the same.
+    Blast((i32, i32), i32),
+    /// A shot of the car in this place on the grid: its muzzle, and what it hit, if anything.
+    Shot(usize, (i32, i32), Option<(i32, i32)>),
+}
+
+/// The moment that is painted, in ticks since the race began.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Now {
+    /// The tick whose pieces show.
+    pub(super) tick: u32,
+    /// How far the moment is from that tick: from half a tick before to half of one after.
+    pub(super) since: f32,
+}
+
+/// What the look is painted with. What of it takes time is made when it first shows, so a race
+/// loads as fast as without it.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Slick {
+    shapes: Shapes,
+    fire: Ramp,
+    sparks: Ramp,
+    smoke: Ramp,
+    /// How much of a light each entry gives back.
+    gives_back: [u8; 256],
+    pub(super) lights: Lights,
+}
+
+impl Slick {
+    pub(super) fn new(palette: &Palette) -> Slick {
+        Slick {
+            shapes: Shapes::default(),
+            fire: Ramp::fire(),
+            sparks: Ramp::sparks(),
+            smoke: Ramp::plain(SMOKE),
+            gives_back: ground::gives_back(palette),
+            lights: Lights::new(palette),
+        }
+    }
+
+    /// A little more of what it is painted with made, each tick of a race that shows it.
+    pub(super) fn make_some(&self) {
+        self.shapes.make_one();
+    }
+}

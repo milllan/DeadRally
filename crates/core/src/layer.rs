@@ -12,12 +12,18 @@
 mod blend;
 mod blocks;
 mod parts;
+mod plane;
+mod under;
 mod used;
 
 use std::ops::Range;
 
 use self::blend::Ahead;
 use self::blocks::Blocks;
+use self::under::Under;
+use self::used::BLOCK;
+
+pub(crate) use self::under::{Glow, Shading, look_up};
 
 /// Its light's palette entry, how much of that it adds, and how much it hides.
 pub(crate) type Pixel = [u8; 3];
@@ -31,6 +37,8 @@ pub struct Layer {
     /// and its colours can be worked out ahead.
     split: usize,
     blocks: Blocks,
+    /// The light and shade under all that; none until there is some.
+    under: Option<Box<Under>>,
     ahead: Ahead,
 }
 
@@ -45,6 +53,7 @@ impl Layer {
             width,
             split,
             blocks: Blocks::new(width, height),
+            under: None,
             ahead: Ahead::NOTHING,
         }
     }
@@ -52,7 +61,7 @@ impl Layer {
     /// Whether nothing is in it, by its blocks: one cleared part by part still counts as some.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.blocks.is_empty()
+        self.blocks.is_empty() && self.under.as_ref().is_none_or(|under| under.is_empty())
     }
 
     pub(crate) fn clear(&mut self) {
@@ -64,12 +73,18 @@ impl Layer {
     /// Something opaque is painted under it over `columns` of row `y`: they are empty again.
     #[inline]
     pub(crate) fn cover(&mut self, y: usize, columns: Range<usize>) {
+        if let Some(under) = &mut self.under {
+            under.reset(y, columns.clone());
+        }
         self.blocks.cover(y, columns);
     }
 
     /// The same where `line`, painted from column `left` of row `y`, is not 0.
     pub(crate) fn cover_by(&mut self, y: usize, left: usize, line: &[u8]) {
         let columns = left..left + line.len();
+        if let Some(under) = &mut self.under {
+            under.reset_by(y, left, line);
+        }
         self.blocks.change(y, columns, |x, pixels| {
             for (pixel, &new) in pixels.iter_mut().zip(&line[x - left..]) {
                 *pixel = if new == 0 { *pixel } else { EMPTY };
@@ -91,8 +106,10 @@ impl Layer {
         self.cover_by(y, left, &line[..first]);
         self.cover_by(y, left + end, &line[end..]);
         let dimmed = |of: u8| ((u32::from(of) * u32::from(255 - by) + 127) / 255) as u8;
-        self.change(y, left + first..left + end, |x, pixels| {
-            for (pixel, &new) in pixels.iter_mut().zip(&line[x - left..]) {
+        self.paint(y, left + first..left + end, |x, pixels, covered| {
+            let line = &line[x - left..];
+            for ((pixel, covered), &new) in pixels.iter_mut().zip(covered).zip(line) {
+                *covered = u8::from(new != shadow && new != 0);
                 let [colour, light, hides] = *pixel;
                 *pixel = if new == shadow && light != 0 && light == hides {
                     // In a shadow already it hides more than its light.
@@ -125,6 +142,50 @@ impl Layer {
         });
     }
 
+    /// Something opaque painted at `columns` of row `y` on what has light and shade on it
+    /// ([`Layer::shade`]): that falls on it too.
+    #[inline]
+    pub(crate) fn cover_shaded(&mut self, y: usize, columns: Range<usize>) {
+        if let Some(under) = &mut self.under {
+            under.reset_glows(y, columns.clone());
+        }
+        self.blocks.cover(y, columns);
+    }
+
+    /// Light and shade over something opaque at `columns` of row `y`, in the place of what was
+    /// there.
+    #[inline]
+    pub(crate) fn shade(&mut self, y: usize, columns: Range<usize>, shading: &Shading) {
+        self.cover_shaded(y, columns.clone());
+        self.under().shade(y, columns, shading);
+    }
+
+    /// Calls `change` with how much of the light `glow` there is on what is painted at `columns` of
+    /// row `y` so far, a few pixels at a time, and the column of the first of those. What is
+    /// painted later lies over it.
+    #[inline]
+    pub(crate) fn glow(
+        &mut self,
+        glow: Glow,
+        y: usize,
+        columns: Range<usize>,
+        change: impl FnMut(usize, &mut [u8]),
+    ) {
+        self.under().glow(glow, y, columns, change);
+    }
+
+    /// Nothing of the light and shade under it stays, nor the memory it takes.
+    pub(crate) fn forget_under(&mut self) {
+        self.under = None;
+    }
+
+    #[inline]
+    fn under(&mut self) -> &mut Under {
+        let size = (self.width, self.blocks.height());
+        self.under
+            .get_or_insert_with(|| Box::new(Under::new(size.0, size.1)))
+    }
+
     /// The lights over `columns` of row `y` turned through `table` with what is under them.
     pub(crate) fn turn(&mut self, y: usize, columns: Range<usize>, table: &[u8; 256]) {
         self.blocks.change(y, columns, |_, pixels| {
@@ -146,10 +207,32 @@ impl Layer {
         self.blocks.fill(y, columns, change);
     }
 
-    /// `line` from column `x` of row `y` on, over what is there.
+    /// The same, `paint` painting under them too: where it is opaque it puts 1 in the last of what
+    /// it gets, which is 0.
     #[inline]
-    pub(crate) fn replace(&mut self, at: (usize, usize), line: &[Pixel]) {
-        self.blocks.replace(at, line);
+    pub(crate) fn paint(
+        &mut self,
+        y: usize,
+        columns: Range<usize>,
+        mut paint: impl FnMut(usize, &mut [Pixel], &mut [u8]),
+    ) {
+        let under = &mut self.under;
+        self.blocks.fill(y, columns, |x, pixels| {
+            let covered = &mut [0; BLOCK][..pixels.len()];
+            paint(x, pixels, covered);
+            if let Some(under) = under.as_mut().filter(|_| covered.contains(&1)) {
+                under.reset_by(y, x, covered);
+            }
+        });
+    }
+
+    /// Something opaque at row `y` from column `x` on, with `line` over it.
+    #[inline]
+    pub(crate) fn replace(&mut self, (x, y): (usize, usize), line: &[Pixel]) {
+        if let Some(under) = &mut self.under {
+            under.reset(y, x..x + line.len());
+        }
+        self.blocks.replace((x, y), line);
     }
 
     pub(crate) fn pixel(&self, x: usize, y: usize) -> Pixel {
@@ -249,7 +332,7 @@ mod tests {
         assert_eq!(layer.lights()[..8], [0, 0, 10, 20, 15, 0, 0, 0]);
         assert_eq!(layer.hides()[..8], [0, 0, 100, 100, 0, 0, 0, 0]);
         layer.light((1, 0), &[0; 8], 5);
-        assert!(!layer.has(1, 0..8), "no light");
+        assert!(layer.parts(1, 0..8).next().is_none(), "no light");
     }
 
     /// Two cars side by side share their shadow: darker where they cross, it would show as a
@@ -354,7 +437,8 @@ mod tests {
         }
         // The columns a narrower row takes, some twice.
         let mut to = Layer::new(80, 1);
-        to.take_columns((3, 0), &from, 0, (0..60).map(|x| x * 3 / 2));
+        let columns: Vec<u32> = (0..60).map(|x| x * 3 / 2).collect();
+        to.take_columns((3, 0), &from, 0, &columns);
         let there: Vec<usize> = (0..80).filter(|&x| to.pixel(x, 0) != EMPTY).collect();
         assert_eq!(there, [3 + 9, 3 + 20, 3 + 47]);
     }
