@@ -15,6 +15,8 @@ pub(super) const BOARD: usize = 32;
 pub(super) const CAR: (usize, usize) = (64, 21);
 /// Left of this column and from this row on what it is called is written over it.
 pub(super) const NAMED: (usize, usize) = (34, 14);
+/// A pixel of the "DAMAGE" written there that is as bright as any of it.
+pub(super) const LIT: (usize, usize) = (5, 16);
 pub(super) const TURBO: usize = 35;
 pub(super) const WEAPONS: usize = 47;
 pub(super) const TIME: i32 = 44;
@@ -24,8 +26,8 @@ pub(super) fn ramp(slot: usize) -> f32 {
     (15 + 10 * slot) as f32
 }
 
-/// The boards with the bars full and the opponents' strips free.
-pub(super) fn full(letters: &mut Letters, shown: &Shown) -> Picture {
+/// The boards with the bars full and the opponents' strips free, "DAMAGE" in the ramp of `lit`.
+pub(super) fn full(letters: &mut Letters, shown: &Shown, lit: f32) -> Picture {
     let mut picture = Picture::new(HUD * SCALE, HEIGHT);
     picture.pixels.fill(4);
     let own = ramp(shown.boards[0].slot);
@@ -40,7 +42,7 @@ pub(super) fn full(letters: &mut Letters, shown: &Shown) -> Picture {
         panels::weapons(&mut picture, WEAPONS as f32, true);
     }
     panels::player(&mut picture, letters, shown.laps.is_some());
-    panels::damage_label(&mut picture, letters, (3, 66));
+    panels::damage_label(&mut picture, letters, (3, 66), lit);
     panels::name(&mut picture, letters, &shown.boards[0].name, (3, 2));
     if shown.laps.is_none() {
         panels::nobody(&mut picture, BOARDS as f32);

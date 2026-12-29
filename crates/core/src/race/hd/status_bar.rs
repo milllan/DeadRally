@@ -7,7 +7,7 @@ use std::ops::Range;
 use super::super::hud::{Board, Instruments, Shown, UnderTurbo};
 use super::super::intro::HUD;
 use super::SCALE;
-use super::blank::{self, BOARD, BOARDS, CAR, NAMED, TIME, TURBO, WEAPONS, ramp};
+use super::blank::{self, BOARD, BOARDS, CAR, LIT, NAMED, TIME, TURBO, WEAPONS, ramp};
 use super::dial::Dial;
 use super::figures::{cross, damage, flag, lap, medal, mines, time};
 use super::letters::{Letters, at};
@@ -64,6 +64,8 @@ struct Drawn {
 pub(super) struct StatusBar {
     /// The car's six pictures, enlarged.
     cars: Vec<Picture>,
+    /// The brightest entry of "DAMAGE" under it: red, or for two of the cars the driver's colour.
+    lit: f32,
     drawn: Option<Box<Drawn>>,
     /// The rows changed so far while it is drawn.
     changed: Vec<Range<usize>>,
@@ -74,6 +76,7 @@ impl StatusBar {
     pub(super) fn set_cars(&mut self, pictures: &[u8]) {
         let cars = pictures.chunks(CAR.0 * CAR.1).map(blank::car_alone);
         self.cars = cars.map(|car| enlarged(&car, CAR.0)).collect();
+        self.lit = f32::from(pictures[LIT.1 * CAR.0 + LIT.0]);
     }
 
     /// The status bar showing `shown`, its bars as `moving` has them; and the rows that have
@@ -87,7 +90,7 @@ impl StatusBar {
         let known = self.drawn.take();
         let fresh = known.is_none();
         let mut drawn = known.unwrap_or_else(|| {
-            let mut full = blank::full(letters, shown);
+            let mut full = blank::full(letters, shown, self.lit);
             let empty = blank::empty(letters, shown, &full);
             let dial = Dial::new(&mut full, ramp(shown.boards[0].slot));
             Box::new(Drawn {
@@ -357,6 +360,31 @@ mod tests {
                 }
             }
             before = whole;
+        }
+    }
+
+    /// "DAMAGE" is red for four of the cars and in the driver's colour for the other two, as in
+    /// the original's pictures of them, which are all that tells the one from the other.
+    #[test]
+    fn the_damage_s_label_has_the_colour_of_the_original_s() {
+        for (slot, red) in (0..4).flat_map(|slot| [(slot, true), (slot, false)]) {
+            let first = if red { 72 } else { 15 + 10 * slot as u8 };
+            let mut pictures = vec![4; 6 * CAR.0 * CAR.1];
+            pictures[LIT.1 * CAR.0 + LIT.0] = first + if red { 4 } else { 5 };
+            let mut bar = StatusBar::default();
+            bar.set_cars(&pictures);
+            let mut now = shown();
+            now.boards[0].slot = slot;
+            let moving = Moving::of(&now.instruments);
+            let picture = bar.draw(&mut Letters::default(), &now, moving).0;
+            let (columns, rows) = part([3, 66, 34, 71]);
+            let places = rows.flat_map(|y| columns.clone().map(move |x| (x as u16, y as u16)));
+            let entries = places.map(|at| picture.pixel(at).0);
+            // The rest is the board's greys.
+            let coloured: Vec<u8> = entries.filter(|&entry| entry > 14).collect();
+            assert!(coloured.len() > 500, "{slot} {red}: {}", coloured.len());
+            let ramp = first..first + 10;
+            assert!(coloured.iter().all(|entry| ramp.contains(entry)), "{slot}");
         }
     }
 
