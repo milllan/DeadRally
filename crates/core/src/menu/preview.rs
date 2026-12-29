@@ -264,6 +264,7 @@ impl Menu {
             hd: self.hd_race,
             smooth: self.smooth_race,
             look_ahead: self.look_ahead,
+            slick: self.slick,
             session: self.campaign.race_session,
             practice: None,
         }

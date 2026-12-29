@@ -43,6 +43,7 @@ mod raster;
 mod scene;
 mod screens;
 mod shapes;
+mod slick;
 mod small_board;
 mod stains;
 mod status_bar;
@@ -61,6 +62,7 @@ use super::cars::FRAMES;
 use super::driving::Car;
 use super::intro::HUD;
 use super::marks::{Stain, Wheel};
+use super::pause;
 use super::raster::ftol;
 use super::scene::Setup;
 
@@ -74,13 +76,16 @@ use self::moment::{Moment, Paint, Piece, Place, View};
 use self::picture::Picture;
 use self::raster::Point;
 pub(super) use self::raster::Table;
+use self::slick::Slick;
 use self::small_board::SmallBoard;
 use self::stains::Step;
 use self::status_bar::StatusBar;
 
 pub(super) use self::lap_end::{GAP_ROW, TIME_ROW};
 pub(super) use self::moment::{Arm, At};
+use self::screens::Screen;
 pub(super) use self::screens::Waves;
+pub(super) use self::slick::Extra;
 
 /// How many times as wide and as high as the original's the HD picture is.
 pub(crate) const SCALE: usize = 4;
@@ -189,6 +194,13 @@ pub(crate) struct Hd {
     picture: Picture,
     shown: Picture,
     as_painted: bool,
+    /// How far from the last tick to the next that is.
+    painted_at: f64,
+    /// Whether it is painted in the slick look, what that is painted with, and the ticks shown so
+    /// far, which its fires move by.
+    slick: bool,
+    slick_look: Rc<Slick>,
+    ticks: u32,
     /// Whether the movement between the ticks shows, and whether the race is what shows.
     smooth: bool,
     moving: bool,
@@ -235,8 +247,11 @@ pub(crate) struct Hd {
     bar_stays: bool,
     changed: Vec<Range<usize>>,
     small_board: SmallBoard,
-    /// The screen the help came over, and the pause's box.
-    behind: Picture,
+    /// What shows the picture painted now, and what did as the help came over it.
+    screen: Screen,
+    behind: Screen,
+    /// The pause's box, and the squares of it that show.
+    tiles: Vec<pause::Shown>,
     pause_box: Picture,
     empty_box: Picture,
 }
@@ -253,6 +268,7 @@ impl Hd {
         smooth: bool,
     ) -> Hd {
         let making = Making::new(palette, track, &still);
+        let slick_look = Rc::new(Slick::new(palette));
         let pixels = std::mem::take(&mut still.scene.pixels);
         let (stuck_on, which_stuck_on) = making::stuck_on(&still.scene.textures, &pixels);
         let mut letters = Letters::default();
@@ -263,6 +279,10 @@ impl Hd {
             picture: picture(),
             shown: picture(),
             as_painted: true,
+            painted_at: 0.0,
+            slick: false,
+            slick_look,
+            ticks: 0,
             smooth,
             moving: false,
             last: Moment::default(),
@@ -291,7 +311,9 @@ impl Hd {
             bar_stays: false,
             changed: Vec::new(),
             small_board: SmallBoard::default(),
-            behind: picture(),
+            screen: Screen::default(),
+            behind: Screen::default(),
+            tiles: Vec::new(),
             pause_box: Picture::new(1, 0),
         }
     }
@@ -412,6 +434,11 @@ impl Hd {
             self.enlarge(sheet, pictures, which);
         }
         self.next.pieces.push(Piece::Picture { sheet, which, at });
+    }
+
+    /// What only the slick look shows, for the race's next frame.
+    pub(super) fn extra(&mut self, extra: Extra) {
+        self.next.pieces.push(Piece::Extra(extra));
     }
 
     /// What a power-up gave for the race's next frame, `text` with its first letter's top left at

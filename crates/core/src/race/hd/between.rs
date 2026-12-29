@@ -17,6 +17,8 @@ use super::field::MARGIN;
 use super::letters::{Ink, SMALL};
 use super::moment::{At, Between, Moment, Paint, Piece};
 use super::picture::Picture;
+use super::screens::Screen;
+use super::slick::{Now, Slick};
 use super::{Arm, CAR, HEIGHT, Hd, SCALE, Sheet, Still, Waves, quarters};
 
 impl Still {
@@ -70,6 +72,7 @@ impl Hd {
     pub(in crate::race) fn show(&mut self, waves: Option<Waves>) {
         self.keep_painted();
         self.last.clone_from(&self.next);
+        self.ticks = self.ticks.wrapping_add(1);
         self.waves = waves;
         self.moving = true;
         if !self.smooth {
@@ -87,10 +90,31 @@ impl Hd {
 
     pub(super) fn show_between(&mut self, fraction: f64) {
         self.paint_between(fraction.clamp(0.0, 1.0));
+        self.painted_at = fraction;
+        self.show_painted();
+    }
+
+    /// The picture painted shown as the race does.
+    pub(super) fn show_painted(&mut self) {
+        self.screen = Screen::Race;
         self.as_painted = true;
         if let Some(waves) = self.waves.take() {
             self.waver(&waves);
             self.waves = Some(waves);
+        }
+    }
+
+    /// The race in the slick look from now on when `on`, or in the usual one, at once: also where
+    /// it stands tilted, under the pause's box or behind the help.
+    pub(in crate::race) fn set_slick(&mut self, on: bool) {
+        if self.slick != on {
+            self.slick = on;
+            if !on {
+                self.picture.layer.forget_under();
+                self.shown.layer.forget_under();
+            }
+            self.paint_between(self.painted_at);
+            self.show_as(self.screen);
         }
     }
 
@@ -121,12 +145,28 @@ impl Hd {
         for what in self.painted.iter().filter(|what| what.when() <= fraction) {
             Hd::put((&self.effects, &still), what, &mut self.picture, corner);
         }
+        let look = self.slick.then(|| Rc::clone(&self.slick_look));
+        // The last tick's pieces show in the first half of the way to the next.
+        let now = if fraction < 0.5 {
+            Now {
+                tick: self.ticks,
+                since: fraction as f32,
+            }
+        } else {
+            Now {
+                tick: self.ticks.wrapping_add(1),
+                since: fraction as f32 - 1.0,
+            }
+        };
         for piece in pieces {
-            self.piece(piece, between, &still);
+            let look = look.as_deref();
+            if !look.is_some_and(|look| self.slick_piece(look, piece, between, now)) {
+                self.piece(piece, between, &still, look);
+            }
         }
     }
 
-    fn piece(&mut self, piece: &Piece, between: &Between, still: &Still) {
+    fn piece(&mut self, piece: &Piece, between: &Between, still: &Still, look: Option<&Slick>) {
         match piece {
             Piece::Picture { sheet, which, at } => {
                 let place = self.top_left(*sheet, *at, between);
@@ -156,7 +196,9 @@ impl Hd {
                     );
                 }
             }
-            Piece::Scene(order, pictures) => self.scene(still, order, *pictures),
+            Piece::Scene(order, pictures) => {
+                self.scene(still, order, (*pictures, look.map(|look| &look.lights)));
+            }
             Piece::Note(text, at) => {
                 let at = self.in_picture(*at);
                 let picture = &mut self.picture;
@@ -172,6 +214,7 @@ impl Hd {
                 let board = self.small_board.draw(&mut self.letters, shown, moving);
                 self.picture.paint_picture(board, (0, 0));
             }
+            Piece::Extra(_) => {}
         }
     }
 

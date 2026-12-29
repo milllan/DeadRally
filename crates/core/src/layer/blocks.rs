@@ -44,11 +44,6 @@ impl Blocks {
         self.used.is_empty()
     }
 
-    /// Whether row `y` may have something in `columns`.
-    pub(super) fn has(&self, y: usize, columns: Range<usize>) -> bool {
-        self.used.of(y, columns).next().is_some()
-    }
-
     /// What is in `columns` of row `y`, block after block where there may be something: the column
     /// it starts at, and its pixels.
     #[inline]
@@ -113,8 +108,14 @@ impl Blocks {
     }
 
     /// `columns` of row `y` are empty.
-    #[inline]
+    #[inline(always)]
     pub(super) fn cover(&mut self, y: usize, columns: Range<usize>) {
+        if self.used.has_any(y, &columns) {
+            self.clear(y, columns);
+        }
+    }
+
+    fn clear(&mut self, y: usize, columns: Range<usize>) {
         let which = &self.which[y * self.across..][..self.across];
         self.used.empty(y, columns, |part| {
             let which = which[part.start / BLOCK];
@@ -166,6 +167,29 @@ impl Blocks {
             done = at + pixels.len();
         }
         self.cover(y, to(done)..to(columns.end));
+    }
+
+    /// The same for these `columns`, each no further left than the one before it.
+    pub(super) fn take(
+        &mut self,
+        (x, y): (usize, usize),
+        from: &Blocks,
+        from_y: usize,
+        columns: &[u32],
+    ) {
+        self.cover(y, x..x + columns.len());
+        let which = &from.which[from_y * from.across..][..from.across];
+        for places in from.used.taken(from_y, columns) {
+            self.fill(y, x + places.start..x + places.end, |to, pixels| {
+                for (pixel, &column) in pixels.iter_mut().zip(&columns[to - x..]) {
+                    let column = column as usize;
+                    // One of a block that has nothing may be between two that have.
+                    if from.used.has(from_y, column / BLOCK) {
+                        *pixel = from.pixels[which[column / BLOCK] as usize][column % BLOCK];
+                    }
+                }
+            });
+        }
     }
 
     #[inline]

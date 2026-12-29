@@ -2,6 +2,7 @@
 
 use std::ops::Range;
 
+use super::under::look_up;
 use super::used::BLOCK as AT_ONCE;
 use super::{EMPTY, Layer, Pixel};
 
@@ -91,6 +92,25 @@ impl Layer {
         let first = if left { 0 } else { self.split };
         for (x, from) in self.parts(y, first..self.width) {
             lay(&mut rgba[x..x + from.len()], from, colours);
+        }
+    }
+
+    /// The colours of its picture's row `y` from column `first` on, whose entries are `pixels` and
+    /// whose palette is `colours`, as it is laid over: with the light and shade that are under it.
+    #[inline]
+    pub(crate) fn write_row(
+        &self,
+        (y, first): (usize, usize),
+        rgba: &mut [[u8; 4]],
+        pixels: &[u8],
+        colours: &[[u8; 4]; 256],
+    ) {
+        let under = self.under.as_deref();
+        if !under.is_some_and(|under| under.write_shaded((y, first), rgba, pixels, colours)) {
+            look_up(&mut rgba[first..], &pixels[first..], colours);
+        }
+        if let Some(under) = under {
+            under.light((y, first), rgba, colours);
         }
     }
 

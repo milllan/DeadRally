@@ -22,6 +22,35 @@ pub(in crate::race) struct Waves {
     pub(in crate::race) squares: Vec<((i32, i32), (i32, i32))>,
 }
 
+/// What shows the picture painted, and how, so that it can show another one in its place
+/// ([`Hd::set_slick`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(super) enum Screen {
+    /// The picture as it is, or wavering.
+    #[default]
+    Race,
+    Tilted(f64, bool),
+    Turned((i32, i32)),
+    /// Under the pause's box, whose squares are kept beside it.
+    Box,
+    /// One of the help's pages, or nothing: none of it shows.
+    Other,
+}
+
+/// `count` columns from `first` on, each `step` 65536ths further than the one before it, into
+/// `columns`.
+fn spread(columns: &mut Vec<u32>, count: usize, (first, step): (u32, u32)) {
+    /// So many at once, that the compiler sees they do not depend on each other.
+    const AT_ONCE: usize = 8;
+    let mut next: [u32; AT_ONCE] = std::array::from_fn(|at| step.wrapping_mul(at as u32));
+    columns.resize(count.next_multiple_of(AT_ONCE), 0);
+    for some in columns.as_chunks_mut::<AT_ONCE>().0 {
+        *some = next.map(|at| first.wrapping_add(at >> 16));
+        next = next.map(|at| at.wrapping_add(step.wrapping_mul(AT_ONCE as u32)));
+    }
+    columns.truncate(count);
+}
+
 impl Hd {
     /// The picture painted shown wavering.
     pub(super) fn waver(&mut self, waves: &Waves) {
@@ -37,14 +66,15 @@ impl Hd {
                 && from_x + SIDE <= width
                 && from_y >= 0
                 && from_y + SIDE <= height;
+            if inside {
+                let from = (from_x as usize, from_y as usize);
+                let part = (&self.picture, from, (SIDE as usize, SIDE as usize));
+                self.shown.paint_part(part, (x, y));
+                continue;
+            }
             for row in 0..SIDE {
                 let (to, count) = ((x as usize, (y + row) as usize), SIDE.min(width - x));
                 self.shown.blacken(to, count as usize);
-                if inside {
-                    let columns = (from_x..from_x + count).map(|x| x as usize);
-                    let row = (from_y + row) as usize;
-                    self.shown.take(to, &self.picture, row, columns);
-                }
             }
         }
     }
@@ -54,6 +84,7 @@ impl Hd {
     /// of the view from further down it and narrowed towards the middle; `from_below` as the
     /// race's end tilts it, about its bottom.
     pub(in crate::race) fn show_tilted(&mut self, factor: f64, from_below: bool) {
+        self.screen = Screen::Tilted(factor, from_below);
         let bar = HUD * SCALE;
         let bar_shown = ((factor * intro::HUD_PER_DEGREE) as usize * SCALE).min(bar);
         let (row_step, narrowing) = intro::tilt(factor);
@@ -62,6 +93,7 @@ impl Hd {
         self.shown.clear();
         let part = (&self.picture, (bar - bar_shown, 0), (bar_shown, HEIGHT));
         self.shown.paint_part(part, (0, 0));
+        let mut columns = Vec::new();
         for y in 0..HEIGHT {
             let down = if from_below { HEIGHT - 1 - y } else { y };
             let from = (down * row_step.max(0) as usize) >> 8;
@@ -74,16 +106,17 @@ impl Hd {
             let shown = across - narrow.min(across - 1);
             let from = if from_below { HEIGHT - 1 - from } else { from };
             // 16 bits of fraction: a row is at most 2240 wide.
-            let step = (across << 16) / shown;
-            let columns = (0..shown).map(|x| bar + ((x * step) >> 16));
+            let step = ((across << 16) / shown) as u32;
+            spread(&mut columns, shown, (bar as u32, step));
             let to = (bar + narrow / 2, y);
-            self.shown.take(to, &self.picture, from, columns);
+            self.shown.take(to, &self.picture, from, &columns);
         }
     }
 
     /// The race's other end's view of the picture painted, turned about its top left corner by
     /// the angle whose cosine and sine these are, times 1024 ([`super::outro::Spin`]).
     pub(in crate::race) fn show_turned(&mut self, (cos, sin): (i32, i32)) {
+        self.screen = Screen::Turned((cos, sin));
         self.as_painted = false;
         self.shown.clear();
         let (width, height) = (self.width as i32, HEIGHT as i32);
@@ -117,6 +150,9 @@ impl Hd {
     /// column and row in the box, and its place on the screen (16.16).
     pub(in crate::race) fn show_box(&mut self, tiles: &[pause::Shown]) {
         const SIDE: usize = pause::TILE * SCALE;
+        self.screen = Screen::Box;
+        self.tiles.clear();
+        self.tiles.extend_from_slice(tiles);
         self.as_painted = false;
         self.shown.copy(&self.picture);
         for tile in tiles {
@@ -134,22 +170,31 @@ impl Hd {
             self.show_between(0.0);
             self.moving = false;
         }
-        let shown = if self.as_painted {
-            &self.picture
-        } else {
-            &self.shown
-        };
-        self.behind.copy(shown);
+        self.behind = self.screen;
     }
 
     /// The help shows the screen it opened over again.
     pub(in crate::race) fn show_behind(&mut self) {
-        self.as_painted = false;
-        self.shown.copy(&self.behind);
+        self.show_as(self.behind);
+    }
+
+    /// The picture painted shown as `screen` shows it.
+    pub(super) fn show_as(&mut self, screen: Screen) {
+        match screen {
+            Screen::Race => self.show_painted(),
+            Screen::Tilted(factor, from_below) => self.show_tilted(factor, from_below),
+            Screen::Turned(turn) => self.show_turned(turn),
+            Screen::Box => {
+                let tiles = std::mem::take(&mut self.tiles);
+                self.show_box(&tiles);
+            }
+            Screen::Other => {}
+        }
     }
 
     /// The help shows a page, the original's as wide as the race, in its own `palette`.
     pub(in crate::race) fn show_page(&mut self, pixels: &[u8], palette: &Palette) {
+        self.screen = Screen::Other;
         self.as_painted = false;
         self.shown.layer.clear();
         self.shown.pixels = Enlarger::new(palette).whole(Source {
@@ -171,6 +216,7 @@ impl Hd {
 
     /// The screen cleared.
     pub(in crate::race) fn clear(&mut self) {
+        self.screen = Screen::Other;
         self.as_painted = false;
         self.shown.clear();
     }
@@ -258,7 +304,6 @@ mod tests {
         hd.show_page(&[5; 320 * 200], &Palette::BLACK);
         assert!(hd.shown.pixels.iter().all(|&pixel| pixel == 5));
         hd.show_behind();
-        assert!(hd.shown == hd.picture);
         assert!(hd.shown().2 == hd.picture.pixels);
     }
 

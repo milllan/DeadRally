@@ -4,15 +4,7 @@ use std::ops::Range;
 
 use super::{EMPTY, Layer, Pixel};
 
-/// How many columns are taken at once.
-const AT_ONCE: usize = 16;
-
 impl Layer {
-    /// Whether row `y` may have something in `columns`.
-    pub(crate) fn has(&self, y: usize, columns: Range<usize>) -> bool {
-        self.blocks.has(y, columns)
-    }
-
     /// What is in `columns` of row `y`, a few pixels at a time where there may be something, and the
     /// column of the first of those.
     #[inline]
@@ -36,52 +28,25 @@ impl Layer {
         if pixel != EMPTY {
             self.put(x, y, pixel);
         }
+        if let Some(from) = &from.under {
+            self.under().take((x, y), from, from_y, &[from_x as u32]);
+        }
     }
 
-    /// The same for these `columns`, each no further left than the one before it, from column `x`
-    /// of row `y` on.
+    /// Takes these `columns` of row `from_y` of `from`, each no further left than the one before it,
+    /// to row `y` from column `x` on, over what is there.
     pub(crate) fn take_columns(
         &mut self,
-        (mut x, y): (usize, usize),
+        at: (usize, usize),
         from: &Layer,
         from_y: usize,
-        mut columns: impl Iterator<Item = usize>,
+        columns: &[u32],
     ) {
-        let mut some = [0; AT_ONCE];
-        while x < self.width {
-            let mut count = 0;
-            for (to, column) in some[..AT_ONCE.min(self.width - x)]
-                .iter_mut()
-                .zip(&mut columns)
-            {
-                *to = column;
-                count += 1;
-            }
-            let some = &some[..count];
-            let (Some(&first), Some(&last)) = (some.first(), some.last()) else {
-                return;
-            };
-            // They are close together: of two blocks or three.
-            let mut near = [EMPTY; 4 * AT_ONCE];
-            if last - first < near.len() {
-                let mut is_some = false;
-                for (at, pixels) in from.parts(from_y, first..last + 1) {
-                    near[at - first..][..pixels.len()].copy_from_slice(pixels);
-                    is_some = true;
-                }
-                if is_some {
-                    let mut taken = [EMPTY; AT_ONCE];
-                    for (to, column) in taken.iter_mut().zip(some) {
-                        *to = near[column - first];
-                    }
-                    self.replace((x, y), &taken[..count]);
-                }
-            } else {
-                for (at, &column) in some.iter().enumerate() {
-                    self.take((x + at, y), from, (column, from_y));
-                }
-            }
-            x += count;
+        self.blocks.take(at, &from.blocks, from_y, columns);
+        if let Some(from) = &from.under {
+            self.under().take(at, from, from_y, columns);
+        } else if let Some(under) = &mut self.under {
+            under.reset(at.1, at.0..at.0 + columns.len());
         }
     }
 
@@ -94,13 +59,23 @@ impl Layer {
         from_y: usize,
         columns: Range<usize>,
     ) {
+        if let Some(from) = &from.under {
+            self.under().take_row((x, y), from, from_y, columns.clone());
+        } else if let Some(under) = &mut self.under {
+            under.reset(y, x..x + columns.len());
+        }
         self.blocks.take_row((x, y), &from.blocks, from_y, columns);
     }
 }
 
 impl PartialEq for Layer {
     fn eq(&self, other: &Layer) -> bool {
-        self.width == other.width && self.blocks == other.blocks
+        let under = match (&self.under, &other.under) {
+            (Some(ours), Some(theirs)) => ours == theirs,
+            (Some(under), None) | (None, Some(under)) => under.is_usual(),
+            (None, None) => true,
+        };
+        self.width == other.width && self.blocks == other.blocks && under
     }
 }
 
@@ -110,6 +85,7 @@ impl Clone for Layer {
             width: self.width,
             split: self.split,
             blocks: self.blocks.clone(),
+            under: self.under.clone(),
             ahead: super::Ahead::NOTHING,
         }
     }
@@ -117,6 +93,7 @@ impl Clone for Layer {
     fn clone_from(&mut self, from: &Layer) {
         (self.width, self.split) = (from.width, from.split);
         self.blocks.clone_from(&from.blocks);
+        self.under.clone_from(&from.under);
         self.forget_ahead();
     }
 }

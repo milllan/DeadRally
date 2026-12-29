@@ -450,6 +450,8 @@ pub(crate) struct Menu {
     pub(crate) smooth_race: bool,
     /// How far ahead HD ones look (see [`crate::Game::set_look_ahead`]).
     pub(crate) look_ahead: u8,
+    /// Whether HD ones show the slick look (see [`crate::Game::set_slick`]).
+    pub(crate) slick: bool,
     /// Whether an HD game shows the original's pictures (see [`crate::Game::show_original`]).
     pub(crate) original: bool,
     /// The player's own car pictures for those (see [`crate::Game::set_car_pictures`]).
@@ -542,6 +544,7 @@ impl Menu {
             hd_race: false,
             smooth_race: false,
             look_ahead: 0,
+            slick: false,
             original: false,
             car_pictures: CarPictures::default(),
         }
@@ -602,6 +605,15 @@ impl Menu {
         self.look_ahead = strength;
         if let Some(race) = &mut self.race {
             race.look_ahead(strength);
+        }
+    }
+
+    /// Whether the HD races show the slick look, the one under way too
+    /// ([`crate::Game::set_slick`]).
+    pub(crate) fn set_slick(&mut self, on: bool) {
+        self.slick = on;
+        if let Some(race) = &mut self.race {
+            race.set_slick(on);
         }
     }
 
