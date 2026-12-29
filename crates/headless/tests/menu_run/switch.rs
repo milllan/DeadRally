@@ -1,6 +1,6 @@
 //! An HD game switched to the original's picture and back while it runs (F11), beside a game
 //! without HD and an HD one that is never switched, on the same keys; and its look ahead stepped
-//! (F10).
+//! (F10); and one switched between the slick look and the usual one (F9).
 
 use super::sharp::{game, press, test_game};
 use super::*;
@@ -19,6 +19,13 @@ fn own_cars() -> CarPictures {
         own.insert_menu(car, &sheet);
     }
     own
+}
+
+/// What the player sees of a frame.
+fn colours(frame: &Frame<'_>) -> Vec<u8> {
+    let mut rgba = vec![0; frame.pixels.len() * 4];
+    frame.write_rgba(&mut rgba);
+    rgba
 }
 
 /// Plays a run in the three games at once. Whatever shows, the switched one is the same game at
@@ -115,4 +122,87 @@ fn switched_menus_show_the_original_s_and_the_sharp_ones_whole() {
     assert!(switches[0] > 300, "{switches:?}");
     let shop = (&PURCHASES_KEYS[..], &[][..]);
     check(test_game().as_ref(), shop, 5_300, (None, false));
+}
+
+/// Whether the effect power-up lasts for the player, the trace's first car.
+fn is_wavering(trace: Option<&str>) -> bool {
+    let car = trace.and_then(|trace| trace.split(" | ").nth(1));
+    let left = car.and_then(|car| car.split(' ').find_map(|word| word.strip_prefix("ef")));
+    left.is_some_and(|left| left != "0")
+}
+
+#[test]
+#[ignore = "needs game data (DEADRALLY_DATA)"]
+fn the_slick_look_comes_and_goes_without_a_trace() {
+    // A race with shots, a mine, the turbo, both pauses, the help and the status bar away; one that
+    // ends in a wreck; and the effect power-up's waves. Switched every so often it is the same race
+    // as without the look, and each frame is that of a game that has never shown the other one,
+    // whatever is on the screen as the key is pressed. The original's picture knows of neither.
+    let assets = Assets::load(&located().validation).unwrap_or_else(|error| panic!("{error}"));
+    let texts = &assets.menu.texts;
+    let held = every_key_held();
+    let saves = [(37, [4, 1, 1]), (99, [1, 0, 0])];
+    let [every_key, wreck] = saves.map(|(damage, arms)| Some(armed_save(texts, damage, arms)));
+    const WAVES: usize = 2;
+    let runs = [
+        (every_key, (&RACE_START_KEYS[..], &held[..]), 6_600),
+        (wreck, (&RESULTS_KEYS[..], &RESULTS_HELD[..]), 7_160),
+        (test_game(), (&RACE_START_KEYS[..], &EFFECT_HELD[..]), 4_720),
+    ];
+    for (which, (save, (keys, held), ticks)) in runs.into_iter().enumerate() {
+        let mut games = [false, true, false].map(|slick| {
+            let mut game = game(save.as_ref(), Some(own_cars()));
+            game.set_wide_race(Some(384));
+            game.set_smooth_race(true);
+            game.set_slick(slick);
+            if which == WAVES {
+                // Driving, they push the car off its way to the power-up.
+                game.keep_opponents_still();
+            }
+            game
+        });
+        let (mut looks, mut slick, mut wavering) = ([0, 0], false, 0);
+        for done in 0..ticks {
+            let states = games.each_mut().map(|game| {
+                press(game, (keys, held), done);
+                game.tick();
+                let mut sound = Vec::new();
+                game.take_audio(&mut sound);
+                let files = (game.take_saved_game(), game.take_config());
+                (sound, files, game.race_trace(), game.menu_waits())
+            });
+            assert!(states[0] == states[1], "another race at tick {done}");
+            assert!(states[0] == states[2], "another race at tick {done}");
+            if states[0].2.is_none() {
+                continue;
+            }
+            let fraction = FRACTIONS[(done % FRACTIONS.len() as u64) as usize];
+            for game in &mut games {
+                game.draw_between(fraction);
+            }
+            if done % SHOWN == 0 {
+                slick = !slick;
+                games[2].set_slick(slick);
+                let original = [0, 1].map(|game| {
+                    games[game].show_original(true);
+                    let frame = games[game].frame();
+                    let shown = (frame.pixels.to_vec(), frame.layer.is_none());
+                    games[game].show_original(false);
+                    shown
+                });
+                assert!(original[0] == original[1], "the original's at tick {done}");
+            }
+            let [usual, always, switched] = &games;
+            let (shown, other) = (switched.frame(), usual.frame());
+            let meant = if slick { always.frame() } else { other };
+            assert!(shown.pixels == meant.pixels, "run {which}, tick {done}");
+            // One that nothing is left in may still count as a layer.
+            let is_same = shown.layer == meant.layer || colours(&shown) == colours(&meant);
+            assert!(is_same, "run {which}, colours, tick {done}");
+            looks[usize::from(slick)] += u32::from(slick == (shown.layer != other.layer));
+            wavering += u32::from(is_wavering(states[0].2.as_deref()));
+        }
+        assert!(looks[0] > 200 && looks[1] > 200, "{looks:?}");
+        assert!(which != WAVES || wavering > 200, "{wavering} ticks");
+    }
 }

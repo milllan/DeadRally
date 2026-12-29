@@ -28,6 +28,8 @@ pub struct Config {
     /// [`LOOK_AHEAD_MOST`], or 0 for the original's view. `true` in the file is
     /// [`LOOK_AHEAD_USUAL`].
     pub look_ahead: Option<u8>,
+    /// `slick`: whether HD races start in the slick look (`-slick`).
+    pub slick: Option<bool>,
     /// Human-readable notes about keys that were ignored.
     pub warnings: Vec<String>,
 }
@@ -142,7 +144,8 @@ pub fn load_config(path: &Path) -> Result<Option<Config>, ConfigError> {
                     });
                 }
             },
-            key @ ("window" | "smooth" | "nogl" | "vsync" | "wide" | "hd" | "smooth_motion") => {
+            key @ ("window" | "smooth" | "nogl" | "vsync" | "wide" | "hd" | "smooth_motion"
+            | "slick") => {
                 // A display option is no reason to refuse the file's `data_path`.
                 let Some(on) = value.as_bool() else {
                     config.warnings.push(format!(
@@ -158,6 +161,7 @@ pub fn load_config(path: &Path) -> Result<Option<Config>, ConfigError> {
                     "wide" => &mut config.wide,
                     "hd" => &mut config.hd,
                     "smooth_motion" => &mut config.smooth_motion,
+                    "slick" => &mut config.slick,
                     _ => &mut config.vsync,
                 };
                 *slot = Some(on);
