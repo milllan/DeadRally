@@ -3,7 +3,7 @@
 
 use super::super::moment::Between;
 use super::super::{Hd, SCALE, TIMES};
-use super::effects::{Point, any_way, on, way};
+use super::effects::{any_way, on, way};
 use super::noise::{mixed, part};
 use super::shapes::{KINDS, MUZZLE};
 use super::stamp::{Place, TALL};
@@ -34,8 +34,10 @@ impl Hd {
             .shine(on(at, ahead, 16.0), 48.0, light, &look.gives_back);
         let (way, far) = match hit {
             Some(hit) => {
-                let (x, y) = (hit.0 - muzzle.0, hit.1 - muzzle.1);
-                let (x, y) = (x as f32 * SCALE as f32, y as f32 * SCALE as f32 * TALL);
+                // The sparks stay where the shot hit, while the muzzle goes on with its car.
+                let hit = self.in_picture((hit.0 * TIMES, hit.1 * TIMES));
+                let x = hit.0 as f32 + 16.0 - at.0;
+                let y = (hit.1 as f32 + 16.0 - at.1) * TALL;
                 let far = (x * x + y * y).sqrt();
                 (if far > 1.0 { (x / far, y / far) } else { ahead }, far)
             }
@@ -59,12 +61,15 @@ impl Hd {
         self.picture.stamp(flash, &look.fire, place);
     }
 
-    /// The sparks of a hit, `which` of the original's pictures: three for each kind, one after the
-    /// other.
-    pub(super) fn sparks(&mut self, look: &Slick, at: Point, which: usize, now: Now) {
+    /// The sparks of a hit at this place on the track, `which` of the original's pictures: three for
+    /// each kind, one after the other.
+    pub(super) fn sparks(&mut self, look: &Slick, hit: (i32, i32), which: usize, now: Now) {
+        let at = self.in_picture(hit);
+        let at = (at.0 as f32 + 16.0, at.1 as f32 + 16.0);
         let age = (which % 3) as f32 + now.since + 0.5;
         // The same ones for the three ticks they show.
-        let seed = mixed(now.tick as i32 - (which % 3) as i32, at.0 as i32 & 3);
+        let first = now.tick as i32 - (which % 3) as i32;
+        let seed = mixed(first, mixed(hit.0, hit.1) as i32);
         let half = 15.0 - 3.0 * age;
         let place = Place {
             at,

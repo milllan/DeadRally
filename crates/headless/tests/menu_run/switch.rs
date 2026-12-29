@@ -186,7 +186,7 @@ fn the_slick_look_comes_and_goes_without_a_trace() {
                 let original = [0, 1].map(|game| {
                     games[game].show_original(true);
                     let frame = games[game].frame();
-                    let shown = (frame.pixels.to_vec(), frame.layer.is_none());
+                    let shown = (frame.pixels.to_vec(), *frame.palette, frame.layer.is_none());
                     games[game].show_original(false);
                     shown
                 });
@@ -196,6 +196,7 @@ fn the_slick_look_comes_and_goes_without_a_trace() {
             let (shown, other) = (switched.frame(), usual.frame());
             let meant = if slick { always.frame() } else { other };
             assert!(shown.pixels == meant.pixels, "run {which}, tick {done}");
+            assert!(shown.palette == meant.palette, "run {which}, tick {done}");
             // One that nothing is left in may still count as a layer.
             let is_same = shown.layer == meant.layer || colours(&shown) == colours(&meant);
             assert!(is_same, "run {which}, colours, tick {done}");

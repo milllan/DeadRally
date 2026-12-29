@@ -4,6 +4,7 @@
 use super::effect_pictures::{Run, runs};
 use super::effects::edge;
 use super::picture::Picture;
+use crate::layer::{Layer, Pixel};
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Cutout {
@@ -64,6 +65,12 @@ impl Picture {
                 }
                 for (at, line) in from.layer.parts(row, of_picture) {
                     let at = columns.start + at - first;
+                    if shaded {
+                        for (x, &new) in (at..).zip(line) {
+                            self.layer.edge_shaded((x, y), new);
+                        }
+                        continue;
+                    }
                     self.layer.change(y, at..at + line.len(), |x, over| {
                         for (over, new) in over.iter_mut().zip(&line[x - at..]) {
                             *over = edge(*over, *new);
@@ -75,10 +82,25 @@ impl Picture {
     }
 }
 
+impl Layer {
+    /// An edge, `new` of a pixel, over what is there, in the light and shade on that.
+    fn edge_shaded(&mut self, (x, y): (usize, usize), new: Pixel) {
+        let own = new[1];
+        let lit = self.as_shaded((x, y), own);
+        self.change(y, x..x + 1, |_, over| {
+            for over in over {
+                let [entry, light, hides] = edge(*over, new);
+                *over = [entry, light.saturating_sub(own).saturating_add(lit), hides];
+            }
+        });
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::layer::EMPTY;
+    use crate::Frame;
+    use crate::layer::{EMPTY, Shading};
 
     /// A sign's posts stand on the ground, which shows between them and through their soft edges,
     /// and nothing of a sign that is partly under the status bar or past the picture's sides shows
@@ -117,6 +139,50 @@ mod tests {
                     5..15 if shown => assert_eq!((entry, over), (9, EMPTY)),
                     _ => assert_eq!((entry, over), (old, [2, 60, 60]), "({x}, {y})"),
                 }
+            }
+        }
+    }
+
+    /// On a wall in the shade a sign's soft edges are as dark as the sign: were they not, each
+    /// would have a bright line round it.
+    #[test]
+    fn a_sign_s_edges_have_the_light_of_the_wall() {
+        let mut picture = Picture::new(12, 4);
+        picture.pixels.fill(9);
+        let mut hides = vec![255; 12 * 4];
+        for row in 0..4 {
+            hides[row * 12] = 128;
+            picture.layer.put(0, row, [9, 128, 128]);
+        }
+        let mut sign = Cutout::new(picture);
+        sign.add_rows(&hides);
+        for light in [-32.0, 0.0, 20.0] {
+            let mut wall = Picture::new(40, 8);
+            wall.pixels.fill(9);
+            for y in 0..8 {
+                wall.layer.shade(y, 0..40, &Shading::new(light, 0.0, 0.0));
+            }
+            wall.paint_cutout(&sign, (10, 2), true);
+            let mut palette = [[0; 3]; 256];
+            palette[9] = [50, 40, 30];
+            let frame = Frame {
+                width: 40,
+                height: 8,
+                pixels: &wall.pixels,
+                palette: &palette,
+                aspect: (4, 3),
+                layer: Some(&wall.layer),
+            };
+            let mut rgba = vec![0; 40 * 8 * 4];
+            frame.write_rgba(&mut rgba);
+            let row = &rgba.as_chunks::<4>().0[3 * 40..][..40];
+            for (x, pixel) in row.iter().enumerate() {
+                let off = pixel.iter().zip(&row[0]).map(|(a, b)| a.abs_diff(*b)).max();
+                assert!(
+                    off <= Some(2),
+                    "{light}, column {x}: {pixel:?} {:?}",
+                    row[0]
+                );
             }
         }
     }

@@ -180,6 +180,12 @@ impl Under {
         }
     }
 
+    /// See [`super::Layer::as_shaded`].
+    pub(super) fn as_shaded(&self, (x, y): (usize, usize), much: u8) -> u8 {
+        let light = u32::from(much) * u32::from(self.shade.row(y)[x]);
+        (light / u32::from(PLAIN)).min(255) as u8
+    }
+
     /// `columns` of row `from_y` of `from`, to row `y` from column `x` on, over what is there.
     pub(super) fn take_row(
         &mut self,

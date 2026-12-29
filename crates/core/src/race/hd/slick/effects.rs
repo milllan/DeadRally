@@ -3,7 +3,7 @@
 //! [`super::guns`] and [`super::blast`] have the others.
 
 use super::super::moment::{At, Between, Piece};
-use super::super::{Hd, SCALE, Sheet, TIMES};
+use super::super::{Hd, Sheet, TIMES};
 use super::noise::{mixed, part};
 use super::shapes::KINDS;
 use super::stamp::{Place, TALL};
@@ -51,12 +51,7 @@ impl Hd {
                 (Sheet::Smoke | Sheet::Blast | Sheet::Flashes(_), _) => {}
                 (Sheet::Fire, At::Car(slot, _)) => self.burn(look, *slot, between, now),
                 (Sheet::Flames(_), At::Car(slot, _)) => self.jet(look, *slot, between, now),
-                (Sheet::Sparks, At::Track(at)) => {
-                    let at = self.in_picture(*at);
-                    let middle = (Sheet::Sparks.size().0 * SCALE / 2) as i32;
-                    let at = ((at.0 + middle) as f32, (at.1 + middle) as f32);
-                    self.sparks(look, at, *which, now);
-                }
+                (Sheet::Sparks, At::Track(at)) => self.sparks(look, *at, *which, now),
                 _ => return false,
             },
             Piece::Light(slot, far) => {

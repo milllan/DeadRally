@@ -152,6 +152,12 @@ impl Layer {
         self.blocks.cover(y, columns);
     }
 
+    /// So `much` of a colour as it is on what is at column `x` of row `y`, in its light or shade.
+    pub(crate) fn as_shaded(&self, (x, y): (usize, usize), much: u8) -> u8 {
+        let under = self.under.as_ref();
+        under.map_or(much, |under| under.as_shaded((x, y), much))
+    }
+
     /// Light and shade over something opaque at `columns` of row `y`, in the place of what was
     /// there.
     #[inline]
