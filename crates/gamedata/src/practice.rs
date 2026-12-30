@@ -1,7 +1,8 @@
 //! DeadRally's best practice laps (docs/design/2026-12-28-practice-design.md), by circuit and
-//! car, in a small file of their own beside `dr.cfg`: a tag, each lap in hundredths, then for each
-//! whether its drive is there ([`Drive`]) and the drive, and a sum over all that. The first files
-//! had only the laps, under a tag of their own.
+//! car, the player's own cars and those borrowed as they are sold ([`AS_SOLD`]) apart, in a small
+//! file of their own beside `dr.cfg`: a tag, each lap in hundredths, then for each whether its
+//! drive is there ([`Drive`]) and the drive, and a sum over all that. Each kind of file has its
+//! tag: the first had only the laps, and the next no borrowed cars.
 
 use std::collections::BTreeMap;
 use std::io;
@@ -11,12 +12,14 @@ use crate::dr_cfg::ARENA;
 use crate::drive::Drive;
 use crate::save_game::{clock, in_hundredths};
 
-const TAG: &[u8; 4] = b"DRPD";
+const TAG: &[u8; 4] = b"DRPS";
+const TAG_OF_OWN: &[u8; 4] = b"DRPD";
 const TAG_OF_LAPS: &[u8; 4] = b"DRPL";
-/// The 18 circuits and the Arena, and the cars.
+/// Car `c` as it is sold, without upgrades, is car `AS_SOLD + c` here; the player's own is `c`.
+pub const AS_SOLD: usize = 6;
+/// The 18 circuits and the Arena, and the cars: the player's own, then those as sold.
 const CIRCUITS: usize = ARENA + 1;
-const CARS: usize = 6;
-const LAPS_BYTES: usize = 4 * CIRCUITS * CARS;
+const CARS: usize = 2 * AS_SOLD;
 
 /// The best practice laps, in hundredths, 0 for none, and their drives.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -34,7 +37,7 @@ fn sum(bytes: &[u8]) -> u32 {
 }
 
 impl PracticeBest {
-    /// The best practice lap of `car` on `circuit` (or [`ARENA`]).
+    /// The best practice lap of `car` (or [`AS_SOLD`] and a car) on `circuit` (or [`ARENA`]).
     pub fn lap(&self, circuit: usize, car: usize) -> Option<[u32; 3]> {
         clock(self.laps[circuit][car])
     }
@@ -67,7 +70,7 @@ impl PracticeBest {
         let mut file = TAG.to_vec();
         let laps = self.laps.as_flattened().iter();
         file.extend(laps.flat_map(|lap| lap.to_le_bytes()));
-        for at in places() {
+        for at in places(CARS) {
             let drive = self.drives.get(&at);
             file.push(drive.is_some().into());
             if let Some(drive) = drive {
@@ -82,18 +85,20 @@ impl PracticeBest {
     pub fn parse(file: &[u8]) -> Option<PracticeBest> {
         let mut best = PracticeBest::default();
         if let Some(laps) = file.strip_prefix(TAG_OF_LAPS) {
-            return (laps.len() == LAPS_BYTES).then(|| {
-                best.read_laps(laps);
-                best
-            });
+            return best.read_laps(laps, AS_SOLD)?.is_empty().then_some(best);
         }
         let (whole, end) = file.split_last_chunk::<4>()?;
         if sum(whole) != u32::from_le_bytes(*end) {
             return None;
         }
-        let (laps, mut drives) = whole.strip_prefix(TAG)?.split_at_checked(LAPS_BYTES)?;
-        best.read_laps(laps);
-        for at in places() {
+        let (tag, rest) = whole.split_first_chunk::<4>()?;
+        let cars = match tag {
+            TAG => CARS,
+            TAG_OF_OWN => AS_SOLD,
+            _ => return None,
+        };
+        let mut drives = best.read_laps(rest, cars)?;
+        for at in places(cars) {
             let (&there, rest) = drives.split_first()?;
             drives = rest;
             if there != 0 {
@@ -103,17 +108,19 @@ impl PracticeBest {
         drives.is_empty().then_some(best)
     }
 
-    fn read_laps(&mut self, laps: &[u8]) {
-        let laps = laps.as_chunks::<4>().0;
-        for (lap, &bytes) in self.laps.as_flattened_mut().iter_mut().zip(laps) {
-            *lap = u32::from_le_bytes(bytes);
+    /// The laps at the start of `file`, which has the first `cars` cars', and what follows them.
+    fn read_laps<'a>(&mut self, file: &'a [u8], cars: usize) -> Option<&'a [u8]> {
+        let (laps, rest) = file.split_at_checked(4 * CIRCUITS * cars)?;
+        for ((circuit, car), &bytes) in places(cars).zip(laps.as_chunks::<4>().0) {
+            self.laps[circuit][car] = u32::from_le_bytes(bytes);
         }
+        Some(rest)
     }
 }
 
-/// Each circuit with each car, in the file's order.
-fn places() -> impl Iterator<Item = (usize, usize)> {
-    (0..CIRCUITS).flat_map(|circuit| (0..CARS).map(move |car| (circuit, car)))
+/// Each circuit with each of the first `cars` cars, in the file's order.
+fn places(cars: usize) -> impl Iterator<Item = (usize, usize)> {
+    (0..CIRCUITS).flat_map(move |circuit| (0..cars).map(move |car| (circuit, car)))
 }
 
 /// The file beside DeadRally's own `dr.cfg`.
@@ -201,8 +208,8 @@ mod tests {
     #[test]
     fn a_file_of_laps_alone_is_read_too() {
         let mut old = b"DRPL".to_vec();
-        old.resize(4 + LAPS_BYTES, 0);
-        old[4 + 4 * (3 * CARS + 1)..][..4].copy_from_slice(&2_431u32.to_le_bytes());
+        old.resize(460, 0);
+        old[4 + 4 * (3 * 6 + 1)..][..4].copy_from_slice(&2_431u32.to_le_bytes());
         let mut best = PracticeBest::parse(&old).unwrap();
         assert_eq!(best.lap(3, 1), Some([0, 24, 31]));
         assert_eq!(best.drive(3, 1), None);
@@ -211,14 +218,48 @@ mod tests {
         assert_eq!(PracticeBest::parse(&old[..old.len() - 1]), None);
     }
 
+    /// The files from before cars could be borrowed: every lap and ghost of the player's own cars
+    /// must still be there, in its place, and a car borrowed later must not touch them.
+    #[test]
+    fn a_file_without_borrowed_cars_is_read_too() {
+        let mut old = b"DRPD".to_vec();
+        let mut laps = vec![0u32; 19 * 6];
+        (laps[3 * 6 + 1], laps[ARENA * 6 + 5]) = (2_431, 1_157);
+        old.extend(laps.iter().flat_map(|lap| lap.to_le_bytes()));
+        for place in 0..19 * 6 {
+            old.push(u8::from(place == 3 * 6 + 1));
+            if place == 3 * 6 + 1 {
+                drive(100.0, 30).unwrap().write(&mut old);
+            }
+        }
+        old.extend(sum(&old).to_le_bytes());
+        let mut best = PracticeBest::parse(&old).unwrap();
+        assert_eq!(best.lap(3, 1), Some([0, 24, 31]));
+        assert_eq!(best.drive(3, 1), drive(100.0, 30).as_ref());
+        assert_eq!(best.lap(ARENA, 5), Some([0, 11, 57]));
+        assert!((0..19).all(|circuit| best.lap(circuit, AS_SOLD + 1).is_none()));
+
+        assert!(best.keep_lap(3, AS_SOLD + 1, [0, 26, 0], drive(200.0, 40)));
+        let read = PracticeBest::parse(&best.to_bytes()).unwrap();
+        assert_eq!(read, best);
+        assert_eq!(read.lap(3, 1), Some([0, 24, 31]), "the player's own");
+        assert_eq!(read.lap(3, AS_SOLD + 1), Some([0, 26, 0]));
+        assert_eq!(read.drive(3, 1), drive(100.0, 30).as_ref());
+        assert_eq!(read.drive(3, AS_SOLD + 1), drive(200.0, 40).as_ref());
+    }
+
     /// How large it can get: every circuit with every car, a lap of 25 seconds each.
     #[test]
     fn a_full_file_is_small() {
         let mut best = PracticeBest::default();
-        for (circuit, car) in places() {
+        for (circuit, car) in places(CARS) {
             best.keep_lap(circuit, car, [0, 25, 0], drive(100.0, 25 * 70));
         }
-        assert_eq!(best.to_bytes().len(), 460 + 114 * (15 + 3 * 1_750) + 4);
+        assert_eq!(
+            best.to_bytes().len(),
+            4 + 228 * (4 + 15 + 3 * 1_750) + 4,
+            "1.2 MB"
+        );
     }
 
     /// What a player drove must be there at the next start, and a file that is damaged must not
@@ -244,7 +285,7 @@ mod tests {
         let longer = [&whole[..], &[0]].concat();
         let mut other = whole.clone();
         // A step of the first drive.
-        other[TAG.len() + LAPS_BYTES + 1 + 14 + 9] ^= 4;
+        other[TAG.len() + 4 * CIRCUITS * CARS + 1 + 14 + 9] ^= 4;
         let half = &whole[..whole.len() / 2];
         for broken in [half, &whole[1..], &longer, &other, &[], b"x"] {
             std::fs::write(&path, broken).unwrap();
