@@ -1,8 +1,8 @@
-# Sharp films: design
+# Sharp films, and a key that saves a picture: design
 
 - **Date:** 2026-12-30
 - **Status:** built for issue #75; the decisions below were taken while building it.
-- **Scope:** beyond the original, with `-hd`: the intro, the Adversary's animation and the end's are sharp, which the [HD menus](2026-12-28-hd-menus-design.md) left out (section 2, point 8).
+- **Scope:** beyond the original, with `-hd`: the intro, the Adversary's animation and the end's are sharp, which the [HD menus](2026-12-28-hd-menus-design.md) left out (section 2, point 8), and Insert saves a picture.
 
 ## 1. The films
 
@@ -18,6 +18,17 @@
 6. **When a frame is made:** while the one before it shows, its rows shared out over those ticks (`animation/sharp.rs`). What is not ready when it is due is made then, so each shows at the original's tick whatever happens, with its sound. The core starts no thread for it. The last frame, which never shows, is not made.
 7. **What it costs:** on the player's laptop, busy with other programs, a tick of the intro with its sound and colours took 5.0 ms in the middle, 7.6 at p95 and 9.0 at p99, of 14. The frames that show for 2 ticks are mostly letters on black and take half as long as the others. `bench --hd --menus` measures it.
 
-## 2. Tests
+## 2. The picture's key
+
+1. **Insert,** and for keyboards without it the key left of 1. Print is the desktop's on most systems, F1 to F12 are taken, and letters are typed into names. The original's controls know neither key, so nobody can drive with them and they skip no screen.
+2. **What is saved** is the frame last shown, before the notes and the list are laid over it: the HD picture, or the original's when F11 shows that. Its shape is that on the screen. A race's and a film's pixels are higher than wide, so their 800 rows are stretched to 960, the menus' number: 1280x960, or as wide as the race is.
+3. **Not in the way:** the loop only copies the frame's colours. A thread of its own brings them into shape and writes the PNG, and the game's end waits for it.
+4. **The answer** comes when the file is written: "PICTURE SAVED", or "PICTURE NOT SAVED" with the reason on stderr. In a race it shows beside the list of keys, which does not tell it.
+5. **On the list** as "INS PHOTO" where there is room at full size: on 16:10 and wider in a race, not on 4:3 nor in a practice.
+6. **Its name** has the player's own date and time, which the standard library does not know: hence `jiff`, which brings the time zones for Windows along. A second picture in the same second gets a number.
+7. **With `-hd` only,** as DeadRally's other keys for the picture.
+
+## 3. Tests
 
 - **The films:** each frame at the original's tick, F11's the original's to the pixel, and a frame the same whether made in parts or at once. With the game's data: the Adversary's animation from the results and back, and the end's, the same game and sound at every tick and the same colours in every square.
+- **The key:** the shape of each kind of frame, three pictures in one second, a folder that cannot be made, and that no control can be on it.

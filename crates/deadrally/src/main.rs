@@ -8,7 +8,7 @@
 //! (not with `-nogl`, whose picture is always 640x480); `-hd` draws the races at 4 times the
 //! original's size (not with `-nogl` either) and widescreen unless `-nowide` is given, with the player's own car pictures from the folder
 //! `hd` beside the config file if there are any, and shows the movement between the race's
-//! ticks, which `-nosmoothmotion` turns off, and the menus sharp at twice their size;
+//! ticks, which `-nosmoothmotion` turns off, the menus sharp at twice their size and the films at 4 times;
 //! those races are in the slick look unless `-noslick` is given (`-slick` says yes), look further
 //! ahead of the car, `-lookahead=1` to `=3` a little to much, `=0` as the original's, and have the
 //! original's status bar made sharp, `-panel=original` its own pixels, `-panel=new` another one;
@@ -23,7 +23,8 @@
 //! fullscreen, F12 toggles the smoothing, closing the window quits. With `-hd`, F9 and F11 switch
 //! between the original's picture and the HD one, F7 switches the slick look on and off, F8 steps
 //! the panel and F10 the look ahead ([`switches`]), and F6 hides the list of these keys that a race
-//! has at its foot ([`overlay`]). A page in Configure sets the same but the original's picture,
+//! has at its foot ([`overlay`]). Insert, or the key left of 1, saves a picture ([`snapshots`]).
+//! A page in Configure sets the same but the original's picture,
 //! and what is set either way is kept in the config file ([`keeper`]). In a race T turns the stereo.
 //! One stats line per second goes to stdout.
 
@@ -33,6 +34,7 @@
 mod keeper;
 mod keymap;
 mod overlay;
+mod snapshots;
 mod switches;
 
 use std::error::Error;
@@ -67,6 +69,7 @@ use sdl3::video::{FullscreenType, Window};
 
 use self::keeper::{Keeper, Kept};
 use self::overlay::Overlay;
+use self::snapshots::Snapshots;
 use self::switches::Switches;
 
 const BYTES_PER_SAMPLE: usize = 2;
@@ -564,6 +567,8 @@ fn run() -> Result<(), Box<dyn Error>> {
     let mut texture_size = (0, 0);
     let mut texture = None;
     let mut rgba = Vec::new();
+    let mut aspect = (4, 3);
+    let mut snapshots = Snapshots::new();
     let mut samples = Vec::new();
     let mut outgoing = Vec::new();
     let mut smooth = options.smooth;
@@ -619,6 +624,19 @@ fn run() -> Result<(), Box<dyn Error>> {
                         let text = if smooth { "SMOOTH ON" } else { "SMOOTH OFF" };
                         overlay.answer(Scancode::F12, &[text]);
                     }
+                }
+                Event::KeyDown {
+                    scancode: Some(key),
+                    repeat: false,
+                    ..
+                } if options.hd_races() && snapshots::is_key(key) && texture.is_some() => {
+                    // The last frame's colours: those on the screen.
+                    snapshots.take(snapshots::Shown {
+                        rgba: rgba.clone(),
+                        size: texture_size,
+                        aspect,
+                        smoothed: scale_mode(texture_size.0, smooth) == ScaleMode::Linear,
+                    });
                 }
                 Event::KeyDown {
                     scancode: Some(key),
@@ -750,6 +768,9 @@ fn run() -> Result<(), Box<dyn Error>> {
         }
         stats.add_ticks(ticks);
         overlay.pass(ticks);
+        while let Some(line) = snapshots.answer() {
+            overlay.answer_beside(Scancode::Insert, &[line]);
+        }
         // The page in Configure may have changed it.
         switches.picture = game.hd_picture();
         if game.stereo() != kept.stereo {
@@ -831,6 +852,7 @@ fn run() -> Result<(), Box<dyn Error>> {
                 texture.set_scale_mode(scale_mode(frame.width, smooth));
                 letterbox(output.0, output.1, frame.aspect)
             };
+            aspect = frame.aspect;
             texture.update(None, &rgba, size.0 as usize * 4)?;
             canvas.set_draw_color(Color::BLACK);
             canvas.clear();

@@ -128,6 +128,10 @@ These work at any moment, in a pause, behind the help and in the menus too, and 
 
 A race lists them along the foot of the track, each with what it is now, and T for the [stereo](#stereo); the one you press lights up. In a practice it has Backspace, G and Esc too. Elsewhere, or with the list hidden, a short note at the bottom right says it. Only the picture changes. What you set with F6, F7, F8 and F10 is kept for the next start; F9 and F11 are not, so a start always shows HD. With HD on these keys cannot drive the car; without it they are keys like any other.
 
+#### Saving a picture
+
+With `-hd` **Insert**, or the key left of 1, saves what is on the screen, in a race, a menu or a film: a PNG named by the date and the time, in the folder `DeadRally` of your pictures folder. It has the HD picture's size, 1280x960 or as wide as the race is, without the notes and the list of keys; after F11 it is the original's picture. The game goes on meanwhile, and a note says "PICTURE SAVED", or "PICTURE NOT SAVED" when the folder cannot be written to.
+
 #### The page in Configure
 
 With `-hd` "Configure" in the main menu has one more row, "HD Picture". Its page shows what is set now: the slick look, the status bar, the look ahead, the smooth motion, the list of keys, the lap times and the shake. Left and Right change a row at once, Enter steps it on, and Esc goes back. F6 to F11 work there too.
@@ -261,6 +265,7 @@ These are the original's keys:
 - **Between the races** (DeadRally's): Enter, Space or Esc ends a wait at once, see [quick screens](#quick-screens).
 - **In a [practice](#practice)** (DeadRally's): Backspace starts again, G hides the ghost and brings it back, and Esc leaves at once; the other keys are the race's.
 - **With `-hd`** (DeadRally's): F9 or F11 switches between HD and the original's picture, F7 the slick look, F8 the status bar and F10 the look ahead, and F6 hides the list of them, see [the keys to compare](#the-keys-to-compare). [A page in Configure](#the-page-in-configure) sets them too.
+- **Saving a picture** with `-hd` (DeadRally's): Insert, or the key left of 1, see [saving a picture](#saving-a-picture).
 - **On the sign-up** with `-hd` (DeadRally's): P opens the [practice](#practice) of the circuit under the cursor.
 - **In the shop:** F2 saves the game to the quicksave slot and F3 loads it.
 - **In the shop** (DeadRally's): R on Repair repairs everything, or as much as your money is enough for, at the price of the single steps. The text there says what all of it costs. Enter repairs ten points, as in the original.
