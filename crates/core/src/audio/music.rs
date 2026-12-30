@@ -208,6 +208,22 @@ impl Music {
         }
     }
 
+    /// The song goes on by `frames` that nobody hears.
+    pub(crate) fn skip(&mut self, frames: usize) {
+        let mut left = u32::try_from(frames).unwrap_or(u32::MAX);
+        while left > 0 {
+            if self.frames_left == 0 {
+                if !self.orders.is_empty() {
+                    self.process_tick();
+                }
+                self.start_tick_timer();
+            }
+            let count = left.min(self.frames_left);
+            left -= count;
+            self.frames_left -= count;
+        }
+    }
+
     /// The next tick's length: FMOD's whole number of 44.1 kHz samples, converted to our rate
     /// exactly by carrying the remainder.
     fn start_tick_timer(&mut self) {
@@ -985,6 +1001,21 @@ mod tests {
         music.set_order(1);
         assert_eq!(music.position(), (1, 0, 0));
         assert_eq!(music.order(), 1);
+    }
+
+    #[test]
+    fn a_song_nobody_heard_a_part_of_is_where_it_would_be() {
+        // The game keeps the order a song was left at, and the quick screens must not change it.
+        let rows = [(0, 3, cell(C4, 1, None, 'T', 141))];
+        let start = || Music::new(&module(&rows, 3, 125), UNITY, 0);
+        let (mut heard, mut skipped) = (start(), start());
+        for frames in [672, 7 * 672, 90_000, 500_001] {
+            play(&mut heard, frames);
+            skipped.skip(frames);
+            assert_eq!(heard.position(), skipped.position());
+            assert_eq!(heard.frames_left, skipped.frames_left);
+        }
+        assert_ne!(heard.position().0, 0, "another order");
     }
 
     #[test]

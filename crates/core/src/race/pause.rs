@@ -186,6 +186,11 @@ impl Pause {
         (pause, sounds)
     }
 
+    /// Whether it is answered and flies apart.
+    pub(crate) fn leaving(&self) -> bool {
+        matches!(self.phase, Phase::Away { .. })
+    }
+
     /// The screen as shown.
     pub(crate) fn screen(&self) -> &[u8] {
         &self.shown

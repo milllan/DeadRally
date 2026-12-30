@@ -21,6 +21,7 @@ mod picture;
 mod practice;
 mod practice_page;
 mod preview;
+mod quick;
 mod records;
 mod results;
 mod shop;
@@ -474,6 +475,10 @@ pub(crate) struct Menu {
     /// Whether the menu comes after a quick startup (see [`crate::Game::quick_start`]), until it is
     /// there.
     quick: bool,
+    /// Whether a key goes on at once where the original waits (see
+    /// [`crate::Game::set_quick_screens`]), and the stretch one has cut short, until that is over.
+    pub(crate) quick_screens: bool,
+    cut: Option<quick::Stretch>,
 }
 
 /// How a game starts: the seed of its random numbers, the saved games' files, the
@@ -569,6 +574,8 @@ impl Menu {
             original: false,
             car_pictures: CarPictures::default(),
             quick: false,
+            quick_screens: false,
+            cut: None,
         }
     }
 
@@ -600,6 +607,7 @@ impl Menu {
     /// Everything of the game under way, for checking what must leave it alone.
     pub(crate) fn campaign_trace(&self) -> String {
         let books = (&self.outcome, &self.books, &self.panel, &self.shop);
+        let books = (books, self.music_order);
         let config = self.config.to_bytes();
         format!("{:?}\n{books:?}\n{config:?}", self.campaign)
     }
@@ -673,10 +681,22 @@ impl Menu {
     }
 
     pub(crate) fn tick(&mut self) {
-        self.ticks = self.ticks.wrapping_add(1);
         self.keys.tick();
-        self.state = self.run();
+        self.cut_short();
+        self.step();
+        self.go_faster();
         self.sound.render(AUDIO_FRAMES_PER_TICK, &mut self.audio);
+    }
+
+    /// A tick of the original's.
+    fn step(&mut self) {
+        self.ticks = self.ticks.wrapping_add(1);
+        self.state = self.run();
+    }
+
+    /// The original's ticks since the menus took over ([`crate::Game::ticks_gone_by`]).
+    pub(crate) fn ticks_gone_by(&self) -> u32 {
+        self.ticks
     }
 
     pub(crate) fn frame(&self) -> Frame<'_> {

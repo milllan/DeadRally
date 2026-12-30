@@ -252,7 +252,7 @@ impl Menu {
         let Some(race) = self.race.as_mut() else {
             return self.practice_over();
         };
-        let outcome = race.tick(&mut self.sound, &mut self.keys, &mut self.practice.rand);
+        let outcome = race.tick(1, &mut self.sound, &mut self.keys, &mut self.practice.rand);
         race.present(self.shown.pixels_mut(), self.original);
         self.palette.show(race.shown(), 100);
         let laps = race.take_laps();
