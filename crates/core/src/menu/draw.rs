@@ -116,19 +116,19 @@ pub(crate) const SLOTS_MENU: MenuTable = MenuTable {
     active: [true, true, true, true, true, true, true, true, false],
 };
 
-/// DeadRally's page of the HD picture, from Configure: five settings and previous menu. It stands
-/// a row lower than Configure, as wide, and ends where that does, so that the lower corners, whose
-/// shadows a menu over them does not cover, are in the same places.
+/// DeadRally's page of the HD picture, from Configure: six settings and previous menu. It stands
+/// where Configure does with its row for the page, so that the corners, whose shadows a menu over
+/// them does not cover, are in the same places.
 pub(crate) const PICTURE_MENU: MenuTable = MenuTable {
     text: 9,
-    rows: 6,
+    rows: 7,
     x: 95,
-    y: 174,
+    y: 146,
     row_height: 28,
     width: 485,
-    height: 192,
+    height: 220,
     selected: 0,
-    active: [true, true, true, true, true, true, false, false, false],
+    active: [true, true, true, true, true, true, true, false, false],
 };
 
 /// How a menu is drawn: unfocused (mode 0) or focused (mode 1).

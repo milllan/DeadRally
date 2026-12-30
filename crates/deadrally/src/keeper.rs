@@ -88,6 +88,7 @@ mod tests {
         look_ahead: 2,
         smooth_motion: true,
         keys: true,
+        lap_times: true,
     };
 
     #[test]

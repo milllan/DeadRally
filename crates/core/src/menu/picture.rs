@@ -18,7 +18,8 @@ const PANEL_ROW: usize = 1;
 const LOOK_AHEAD_ROW: usize = 2;
 const SMOOTH_MOTION_ROW: usize = 3;
 const KEYS_ROW: usize = 4;
-const SETTINGS: usize = 5;
+const LAP_TIMES_ROW: usize = 5;
+const SETTINGS: usize = 6;
 
 fn rows(picture: &HdPicture) -> [String; SETTINGS] {
     let on = |on: bool| if on { "On" } else { "Off" };
@@ -34,6 +35,7 @@ fn rows(picture: &HdPicture) -> [String; SETTINGS] {
     rows[LOOK_AHEAD_ROW] = format!("Look Ahead: {ahead}");
     rows[SMOOTH_MOTION_ROW] = format!("Smooth Motion: {}", on(picture.smooth_motion));
     rows[KEYS_ROW] = format!("List of Keys: {}", on(picture.keys));
+    rows[LAP_TIMES_ROW] = format!("Lap Times: {}", on(picture.lap_times));
     rows
 }
 
@@ -49,7 +51,8 @@ fn turned(picture: HdPicture, row: usize, on: bool) -> HdPicture {
             picture.look_ahead = (picture.look_ahead + step) % (LOOK_AHEAD_MOST + 1);
         }
         SMOOTH_MOTION_ROW => picture.smooth_motion = !picture.smooth_motion,
-        _ => picture.keys = !picture.keys,
+        KEYS_ROW => picture.keys = !picture.keys,
+        _ => picture.lap_times = !picture.lap_times,
     }
     picture
 }
@@ -58,7 +61,7 @@ impl Menu {
     /// Gives Configure the page's row in an HD game, and takes it away otherwise: the menu is then
     /// the original's.
     pub(super) fn fit_configure_menu(&mut self) {
-        let page = self.hd_race && !self.campaign.windows_version;
+        let page = self.has_hd_extras();
         let configure = &mut self.submenus[Submenu::Configure.table()];
         let rows = CONFIGURE_MENU.rows + usize::from(page);
         if configure.rows == rows {

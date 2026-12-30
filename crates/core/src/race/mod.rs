@@ -20,6 +20,7 @@ mod hd;
 mod help;
 mod hud;
 mod intro;
+mod lap_times;
 mod laps;
 mod marks;
 mod mines;
@@ -31,6 +32,7 @@ mod practice;
 mod raster;
 mod scene;
 mod semaphore;
+mod told;
 mod waver;
 
 use deadrally_gamedata::RacePanel;
@@ -52,6 +54,7 @@ use self::buffer::{Buffer, Layout};
 use self::driving::Car;
 use self::hd::Hd;
 pub(crate) use self::hd::NoteLetters;
+use self::lap_times::LapTimes;
 use self::practice::Practice;
 pub(crate) use self::practice::Start as PracticeStart;
 use self::raster::ftol;
@@ -295,6 +298,8 @@ pub(crate) struct Race {
     session: Session,
     /// What a practice race has beyond a race; none in a race.
     practice: Option<Practice>,
+    /// DeadRally's lap times, in a race that shows them.
+    lap_times: Option<LapTimes>,
 }
 
 /// What the original keeps in its globals from race to race, never set back: the switches
@@ -408,6 +413,9 @@ pub(crate) struct Setup {
     /// The best laps so far when this is DeadRally's practice race: the player alone, without
     /// damage or pick-ups, and without an end.
     pub(crate) practice: Option<PracticeStart>,
+    /// The player's best lap so far, `[0; 3]` without one, when an HD race shows the lap times
+    /// (DeadRally's); none when it does not.
+    pub(crate) lap_times: Option<[i32; 3]>,
 }
 
 /// `recalculateCircuitImageOffset`'s lead (0x40D560): the view runs ahead of a moving car,
@@ -639,6 +647,7 @@ impl Race {
             panel,
             session,
             practice,
+            lap_times,
         } = setup;
         let mut track = Track::load(&archives.tracks[number], number)?;
         // The scene's lights and pictures are worked out before the track is turned round
@@ -868,6 +877,7 @@ impl Race {
             waves: waver::Waves::default(),
             session,
             practice,
+            lap_times: lap_times.map(LapTimes::new),
         };
         let places: Vec<i32> = race
             .board_order()
@@ -1229,11 +1239,18 @@ impl Race {
             last_lap_timed: self.last_lap_timed,
             race_record: self.race_record,
         };
-        let lap = self.cars[self.player].lap;
+        let (lap, clock) = (self.cars[self.player].lap, self.laps_state.lap_clock);
         let mut calls = laps::check(&mut self.cars, &zones, &mut self.laps_state, &race);
         if let Some(practice) = &mut self.practice {
             calls.clear();
             practice.check(lap, &mut self.cars[self.player], &self.laps_state);
+        }
+        // The race's last lap leaves the car's count as it is, but starts the clock again too.
+        if let Some(lap_times) = &mut self.lap_times
+            && clock > 0
+            && self.laps_state.lap_clock == 0
+        {
+            lap_times.lap_over(self.laps_state.last_lap);
         }
         let lap_call = i32::try_from(sound.effect_ticks(laps::RECORD, CALL_PITCH)).unwrap_or(0);
         laps::queue_race_record(&mut calls, &mut self.laps_state, lap_call);
@@ -2044,7 +2061,7 @@ impl Race {
         for car in &mut self.cars {
             guns::draw_sparks(&mut self.buffer, car, &self.sparks, view, left);
         }
-        self.power_ups.draw_notes(
+        let notes = self.power_ups.draw_notes(
             &mut self.buffer,
             &self.hud.small_font,
             self.pickup_money,
@@ -2054,6 +2071,10 @@ impl Race {
         );
         if let Some(practice) = &mut self.practice {
             practice.draw(&mut self.buffer, &self.hud, left, self.clock.between);
+        }
+        if let Some(lap_times) = &mut self.lap_times {
+            let at = (left, self.clock.between);
+            lap_times.draw(&mut self.buffer, &self.hud, at, &notes);
         }
         if self.clock.frame < 290 {
             let event = self

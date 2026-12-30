@@ -47,7 +47,7 @@ pub(super) const PLACE: &Size = &size(52, (7.0, 5.0), (3.6, 5.3), (33.0, 70.0, 0
 pub(super) const OTHER_PLACE: &Size = &size(42, (6.0, 4.4), (2.8, 4.2), (26.0, 56.0, 0.12));
 pub(super) const AFTER: &Size = &size(21, (2.6, 2.4), (1.85, 2.6), (9.5, 22.0, 0.1));
 pub(super) const OTHER_AFTER: &Size = &size(18, (2.2, 2.0), (1.6, 2.15), (8.0, 19.0, 0.1));
-/// A practice race's lap as it ends, and its gap to the best: with a wide dark edge, as they
+/// A lap as it ends, and its gap to the best: with a wide dark edge, as they
 /// stand on any track and are read at speed.
 pub(super) const LAP: &Size = &Size {
     edge: 26.0,

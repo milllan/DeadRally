@@ -14,6 +14,7 @@ mod ending;
 mod hall_of_fame;
 mod licence;
 mod market;
+mod new_best;
 pub(crate) mod palette;
 mod personal_best;
 mod picture;
@@ -410,6 +411,8 @@ pub(crate) struct Menu {
     outcome: crate::books::Outcome,
     books: crate::books::Books,
     press_blink: u32,
+    /// How much better than the player's best before it that race was.
+    gains: new_best::Gains,
     /// The personal best's arrow lit by Left or Right: whether the right one, and its waits.
     lit_arrow: Option<(bool, u32)>,
     /// What the results follow: a race (`postRaceMain(0)`), or no race (1).
@@ -521,6 +524,7 @@ impl Menu {
             outcome: crate::books::Outcome::default(),
             books: crate::books::Books::default(),
             press_blink: 0,
+            gains: new_best::Gains::default(),
             lit_arrow: None,
             results_from: results::ResultsFrom::Race,
             newly_leading: false,
@@ -567,6 +571,11 @@ impl Menu {
         self.hd_race = on;
         self.fit_start_menu();
         self.fit_configure_menu();
+    }
+
+    /// Whether the game has what only DeadRally's HD one has: never as the Windows version.
+    fn has_hd_extras(&self) -> bool {
+        self.hd_race && !self.campaign.windows_version
     }
 
     /// Everything of the game under way, for checking what must leave it alone.

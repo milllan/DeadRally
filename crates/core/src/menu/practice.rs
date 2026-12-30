@@ -73,7 +73,7 @@ impl Menu {
     /// Gives the Start Racing menu the practice's row while there is one to choose, and takes it
     /// away otherwise: the menu is then the original's.
     pub(super) fn fit_start_menu(&mut self) {
-        let practice = self.hd_race && self.campaign.started && !self.campaign.windows_version;
+        let practice = self.has_hd_extras() && self.campaign.started;
         let start = &mut self.submenus[Submenu::Start.table()];
         let rows = START_MENU.rows + usize::from(practice);
         if start.rows == rows {

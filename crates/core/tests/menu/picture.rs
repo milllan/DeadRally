@@ -4,13 +4,14 @@ use deadrally_gamedata::{HdPicture, RacePanel};
 
 use super::*;
 
-const PAGE: (usize, usize) = (95, 174);
+const PAGE: (usize, usize) = (95, 146);
 const START_PICTURE: HdPicture = HdPicture {
     slick: true,
     panel: RacePanel::Sharp,
     look_ahead: 2,
     smooth_motion: true,
     keys: true,
+    lap_times: true,
 };
 
 /// A game in Configure, HD or not, as DeadRally or as the Windows version.
@@ -109,6 +110,9 @@ fn each_row_steps_its_own_setting_both_ways() {
     step(&mut game, Key::Down);
     now.keys = false;
     set(&mut game, Key::Right, now);
+    step(&mut game, Key::Down);
+    now.lap_times = false;
+    set(&mut game, Key::Left, now);
     // The last row has nothing to set, and leads back.
     step(&mut game, Key::Down);
     assert_eq!(sound_after(&mut game, Key::Right), SILENT);
