@@ -76,6 +76,7 @@ fn parse(args: &[OsString]) -> Result<Races, String> {
 fn pilot(name: &str) -> Result<Pilot, String> {
     match name {
         "original" => Ok(Pilot::Original),
+        "smart" => Ok(Pilot::Smart),
         _ => Err(format!("no driver is called {name}")),
     }
 }

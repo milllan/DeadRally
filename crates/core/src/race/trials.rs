@@ -29,6 +29,8 @@ const STARTING: u32 = 100;
 pub enum Pilot {
     /// The original's opponents' driving.
     Original,
+    /// DeadRally's.
+    Smart,
 }
 
 /// A race to run.
@@ -209,6 +211,7 @@ pub fn run(
         slick: false,
         panel: deadrally_gamedata::RacePanel::New,
         session: Session::default(),
+        smart: [trial.opponents, trial.player].contains(&Pilot::Smart),
         practice: None,
     };
     let rand = &mut campaign.rand;
@@ -226,6 +229,8 @@ pub fn run(
     }));
     let (mut sound, mut keys) = (Sound::default(), Keys::default());
     race.begin(&mut sound, (0, 0), &mut keys, rand);
+    // Nobody listens: without its sounds none of them wait to be heard.
+    sound = Sound::default();
     let mut ways: Vec<Way> = race.cars.iter().map(Way::new).collect();
     for (drive, car) in drives.iter_mut().zip(&race.cars) {
         drive.engine = car.handling.engine_backup;

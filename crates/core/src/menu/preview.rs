@@ -267,6 +267,7 @@ impl Menu {
             slick: self.picture.slick,
             panel: self.picture.panel,
             session: self.campaign.race_session,
+            smart: false,
             practice: None,
         }
     }

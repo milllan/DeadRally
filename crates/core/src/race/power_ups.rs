@@ -266,6 +266,12 @@ pub(crate) struct Taken {
 }
 
 impl PowerUps {
+    /// The power-ups lying on the track now: their kinds and places.
+    pub(super) fn lying(&self) -> Vec<(i32, [i32; 2])> {
+        let lying = self.places[..PICKED_AT].iter().filter(|spot| spot.kind > 0);
+        lying.map(|spot| (spot.kind, spot.at)).collect()
+    }
+
     /// The ticks before the next power-up may come (0x456AC4), for the race's trace.
     pub(crate) fn wait(&self) -> i32 {
         self.wait

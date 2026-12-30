@@ -31,6 +31,7 @@ mod practice;
 mod raster;
 mod scene;
 mod semaphore;
+mod smart;
 pub mod trials;
 mod waver;
 
@@ -298,6 +299,8 @@ pub(crate) struct Race {
     session: Session,
     /// What a practice race has beyond a race; none in a race.
     practice: Option<Practice>,
+    /// DeadRally's own driving of the opponents ([`smart`]); none with the original's.
+    smart: Option<smart::Smart>,
     /// Who drives the cars when nobody plays the race ([`trials`]); none in a race.
     watch: Option<Box<trials::Watch>>,
 }
@@ -410,6 +413,8 @@ pub(crate) struct Setup {
     pub(crate) panel: RacePanel,
     /// What the last race left in the original's globals.
     pub(crate) session: Session,
+    /// Whether the opponents drive DeadRally's way ([`smart`]) and not the original's.
+    pub(crate) smart: bool,
     /// The best laps so far when this is DeadRally's practice race: the player alone, without
     /// damage or pick-ups, and without an end.
     pub(crate) practice: Option<PracticeStart>,
@@ -643,6 +648,7 @@ impl Race {
             slick,
             panel,
             session,
+            smart,
             practice,
         } = setup;
         let mut track = Track::load(&archives.tracks[number], number)?;
@@ -873,8 +879,12 @@ impl Race {
             waves: waver::Waves::default(),
             session,
             practice,
+            smart: None,
             watch: None,
         };
+        if smart {
+            race.set_smart(rand);
+        }
         let places: Vec<i32> = race
             .board_order()
             .iter()
@@ -882,6 +892,11 @@ impl Race {
             .collect();
         race.medals = hud::Medals::new(&places);
         Ok(race)
+    }
+
+    /// DeadRally's own driving for the opponents from the start on.
+    fn set_smart(&mut self, rand: &mut Rand) {
+        self.smart = smart::Smart::new(&self.track, &self.cars, &self.drivers, rand);
     }
 
     /// The race's sound set up (0x416215: the menu's stopped, the track's music started at
@@ -1037,8 +1052,28 @@ impl Race {
                 sprites: &self.sprites,
             };
             let watched = self.watch.is_some();
+            let things = self.smart.as_ref().map(|_| smart::Things {
+                mines: mines.clone(),
+                pickups: self.power_ups.lying(),
+            });
             for slot in (0..self.cars.len()).filter(|&slot| watched || slot != self.player) {
-                ai::steer(&mut self.cars, slot, tick, &guide, rand);
+                let smart = self.smart.as_mut().filter(|_| {
+                    let watch = self.watch.as_ref();
+                    watch.is_none_or(|watch| watch.pilots[slot] != trials::Pilot::Original)
+                });
+                if let (Some(smart), Some(things)) = (smart, &things) {
+                    let ground = driving::Ground {
+                        mask: &self.track.mask.pixels,
+                        width: self.track.info.width as i32,
+                        height: self.track.info.height as i32,
+                    };
+                    let steering = guide.steering(&self.cars[slot]);
+                    let last_lap = self.cars[slot].lap >= self.laps;
+                    let seen = (things, &ground, last_lap);
+                    smart.steer(&mut self.cars, slot, tick, seen, steering);
+                } else {
+                    ai::steer(&mut self.cars, slot, tick, &guide, rand);
+                }
             }
         }
         for car in &mut self.cars {

@@ -72,6 +72,11 @@ impl Guide<'_> {
             .unwrap_or(0)
     }
 
+    /// The share of its steering an opponent may turn with where `car` is.
+    pub(super) fn steering(&self, car: &Car) -> f32 {
+        self.steering.get(self.zone(car)).copied().unwrap_or(0.0)
+    }
+
     /// The zone under the car.
     fn zone(&self, car: &Car) -> usize {
         let at = (ftol(f64::from(car.y)) >> 2)
@@ -112,7 +117,7 @@ fn car_near(
 
 /// Whether the effect power-up's count `effect` is in one of the windows that turn the car
 /// (the 30 ticks before each of `first`, `first - 60`, ... down to `last`).
-fn wobbles(effect: i32, first: i32, last: i32) -> bool {
+pub(super) fn wobbles(effect: i32, first: i32, last: i32) -> bool {
     let mut end = first;
     let mut inside = false;
     loop {
