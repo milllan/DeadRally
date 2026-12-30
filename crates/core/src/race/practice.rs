@@ -293,6 +293,20 @@ impl Practice {
         (self.told, self.shown) = (Some(told), shown);
     }
 
+    /// Hides the ghost or brings it back, and says so where nothing else shows.
+    fn turn_ghost(&mut self) {
+        self.ghost_shows = !self.ghost_shows;
+        if self.shown <= 0 || matches!(self.told, Some(Told::Ghost(_))) {
+            self.tell(Told::Ghost(self.ghost_shows), GAP_SHOWN);
+        }
+    }
+
+    /// The lap under way is given up, and what was told of it.
+    fn start_again(&mut self) {
+        (self.told, self.shown) = (None, 0);
+        self.drive = ghost::Lap::default();
+    }
+
     /// After the zones' check of a tick that `car` began on lap `lap`: a lap done is told
     /// against the best, and the next one starts with the turbo full; and at the places for it
     /// the gap to the ghost's lap is told.
@@ -417,10 +431,7 @@ impl Race {
             return;
         }
         if let Some(practice) = &mut self.practice {
-            practice.ghost_shows = !practice.ghost_shows;
-            if practice.shown <= 0 || matches!(practice.told, Some(Told::Ghost(_))) {
-                practice.tell(Told::Ghost(practice.ghost_shows), GAP_SHOWN);
-            }
+            practice.turn_ghost();
         }
     }
 
@@ -435,8 +446,7 @@ impl Race {
         let Some(practice) = &mut self.practice else {
             return;
         };
-        practice.told = None;
-        practice.drive = ghost::Lap::default();
+        practice.start_again();
         self.cars.clone_from(&practice.cars);
         self.pedestrians.clone_from(&practice.people);
         self.clock = Clock {
@@ -658,6 +668,19 @@ pub(super) mod tests {
             assert!(first > 64 + 16 && last < columns - 16);
             assert!(places.iter().all(|at| (7..28).contains(&at.1)));
         }
+    }
+
+    /// G answers over nothing but a time or a gap that shows; after a retry in the middle of one
+    /// there is none.
+    #[test]
+    fn the_ghost_s_key_answers_after_a_retry() {
+        let mut practice = practice([0; 3]);
+        practice.tell(Told::Within(17), GAP_SHOWN);
+        practice.turn_ghost();
+        assert_eq!(practice.told, Some(Told::Within(17)));
+        practice.start_again();
+        practice.turn_ghost();
+        assert_eq!(practice.told, Some(Told::Ghost(true)));
     }
 
     /// Within the lap the gap shows for a second and a half, small and in the same colours.
