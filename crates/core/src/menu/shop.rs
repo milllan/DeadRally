@@ -152,6 +152,28 @@ impl Shop {
     }
 }
 
+/// What Enter on the repair costs with `damage` left, where ten points cost `full`, and the
+/// damage after it: ten points, or what is left under ten.
+fn repair_step(damage: i32, full: i32, weapons: bool) -> (i32, i32) {
+    let (cost, left) = if damage < 10 {
+        (damage * (full / 10), 0)
+    } else {
+        (full, damage - 10)
+    };
+    (if weapons { cost / 2 } else { cost }, left)
+}
+
+/// What Enter pressed until there is no damage left costs.
+fn whole_repair(mut damage: i32, full: i32, weapons: bool) -> i32 {
+    let mut whole = 0;
+    while damage > 0 {
+        let (cost, left) = repair_step(damage, full, weapons);
+        whole += cost;
+        damage = left;
+    }
+    whole
+}
+
 /// `n` as the shop prints a price.
 fn dollars(n: i32) -> Vec<u8> {
     format!("${n}").into_bytes()
@@ -293,7 +315,16 @@ impl Menu {
                     d if d < 10 => 10,
                     d => (10 - d / 10) as usize,
                 };
-                shop.repairs[step].clone()
+                let mut info = shop.repairs[step].clone();
+                // DeadRally's key, on the last line, which the original leaves empty.
+                if player.damage > 0
+                    && !self.campaign.windows_version
+                    && let Some(last) = info.last_mut()
+                {
+                    let whole = whole_repair(player.damage, full, self.campaign.use_weapons);
+                    *last = format!("Press [R{{ to repair all for [${whole}").into_bytes();
+                }
+                info
             }
             _ => {
                 let x = ITEM_X[4];
@@ -430,6 +461,14 @@ impl Menu {
                 }
             }
             keys::ENTER | 0x9C => return self.enter_item(),
+            // The R of a cheat word is none for the repair: each begins with D and R.
+            keys::R
+                if self.shop.selected == REPAIR
+                    && !self.campaign.windows_version
+                    && !self.shop.typed.ends_with(&DRAW[..2]) =>
+            {
+                self.buy_repair(true);
+            }
             keys::ESCAPE => return self.leave_shop(),
             _ => {}
         }
@@ -470,7 +509,7 @@ impl Menu {
     fn enter_item(&mut self) -> State {
         match self.shop.selected {
             ENGINE | TIRES | ARMOUR => self.buy_upgrade(self.shop.selected - ENGINE),
-            REPAIR => self.buy_repair(),
+            REPAIR => self.buy_repair(false),
             CONTINUE => return self.go_on(),
             _ => return self.offer_car(),
         }
@@ -837,32 +876,30 @@ impl Menu {
         true
     }
 
-    /// A repair: ten points of damage (what is left under ten) for the price the box shows.
-    fn buy_repair(&mut self) {
+    /// A repair: ten points of damage (what is left under ten) for the price the box shows; or,
+    /// for DeadRally's key, `all` the steps to no damage that the money is enough for, in one go.
+    fn buy_repair(&mut self, all: bool) {
         let player = *self.campaign.player();
         let full = self.assets.menu.texts.campaign.cars[player.car as usize].repair_price;
         let weapons = self.campaign.use_weapons;
-        let cost = if player.damage < 10 {
-            let step = full / 10;
-            let cost = player.damage * step;
-            if weapons { cost / 2 } else { cost }
-        } else if weapons {
-            full / 2
-        } else {
-            full
-        };
-        if player.damage <= 0 || self.short_of(cost) {
+        let (first, _) = repair_step(player.damage, full, weapons);
+        if player.damage <= 0 || self.short_of(first) {
             return;
         }
         self.sound(REPAIR_SOUND);
         let player = self.campaign.player_mut();
-        player.damage = if player.damage < 10 {
-            0
-        } else {
-            player.damage - 10
-        };
-        player.money -= cost;
-        player.car_price = player.car_price.wrapping_add(cost);
+        while player.damage > 0 {
+            let (cost, left) = repair_step(player.damage, full, weapons);
+            if player.money < cost {
+                break;
+            }
+            player.damage = left;
+            player.money -= cost;
+            player.car_price = player.car_price.wrapping_add(cost);
+            if !all {
+                break;
+            }
+        }
         let mut screen = std::mem::take(&mut self.screen);
         self.draw_side_panel(&mut screen);
         self.draw_item(&mut screen, REPAIR);
@@ -1020,5 +1057,25 @@ impl Menu {
         self.graphics.panel_text(&mut back, &self.panel);
         self.back = back;
         self.start_wipe()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The shop names the price of the whole repair before the player pays it: it must be the
+    /// original's steps added up, roundings and all, for each car's price of ten points.
+    #[test]
+    fn the_whole_repair_costs_what_its_steps_do() {
+        for full in [45, 125, 375, 575, 825, 1625] {
+            for damage in 0..=100 {
+                let (tens, rest) = (damage / 10, damage % 10);
+                let without = tens * full + rest * (full / 10);
+                assert_eq!(whole_repair(damage, full, false), without);
+                let with = tens * (full / 2) + rest * (full / 10) / 2;
+                assert_eq!(whole_repair(damage, full, true), with);
+            }
+        }
     }
 }
