@@ -38,6 +38,9 @@ pub struct Config {
     pub lap_times: Option<bool>,
     /// `autosave`: whether the game saves itself after each race; it does when it is not given.
     pub autosave: Option<bool>,
+    /// `quick_start`: whether one Escape leads past the intro and the logos to the main menu, and
+    /// the intro sounds at the player's volumes; so it is when it is not given.
+    pub quick_start: Option<bool>,
     /// Human-readable notes about keys that were ignored.
     pub warnings: Vec<String>,
 }
@@ -232,7 +235,7 @@ pub fn load_config(path: &Path) -> Result<Option<Config>, ConfigError> {
                 }
             },
             key @ ("window" | "smooth" | "nogl" | "vsync" | "wide" | "hd" | "smooth_motion"
-            | "slick" | "keys" | "lap_times" | "autosave") => {
+            | "slick" | "keys" | "lap_times" | "autosave" | "quick_start") => {
                 // Such an option is no reason to refuse the file's `data_path`.
                 let Some(on) = value.as_bool() else {
                     config.warnings.push(format!(
@@ -252,6 +255,7 @@ pub fn load_config(path: &Path) -> Result<Option<Config>, ConfigError> {
                     "keys" => &mut config.keys,
                     "lap_times" => &mut config.lap_times,
                     "autosave" => &mut config.autosave,
+                    "quick_start" => &mut config.quick_start,
                     _ => &mut config.vsync,
                 };
                 *slot = Some(on);

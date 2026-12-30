@@ -143,6 +143,14 @@ fn the_results_say_what_was_a_new_personal_best() {
         let [from, first, to, last] = RACE_PART;
         assert!(from < left && right < to && first < top && foot < last);
         let pixels = game.frame().pixels.to_vec();
+        // The rows give way for a word, so look where the words themselves are: "NEW" and a half
+        // lies between the rows' names and their values, where there is nothing else.
+        let word = |rows: std::ops::Range<usize>| {
+            let mut places = rows.flat_map(|y| (486..524).map(move |x| y * 640 + x));
+            places.any(|at| pixels[at] != seen[0][at])
+        };
+        let words = (word(415..422), word(385..399));
+        assert_eq!(words, (lap == slow_lap, race == slow_race), "{lap:?}");
         assert!(!seen.contains(&pixels), "{lap:?} {race:?}");
         seen.push(pixels);
     }

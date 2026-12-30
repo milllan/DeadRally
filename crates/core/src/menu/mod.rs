@@ -58,7 +58,8 @@ const CHOOSE_SOUND: u8 = 28;
 
 /// The player's colour at the first start: driver 19's, 0 until a game sets it.
 const PLAYER_COLOUR: usize = 0;
-/// The main menu's rows: 0 start, 2 configure, 3 Hall of Fame, 4 credits, 5 exit.
+/// The main menu's rows: 0 start, 2 configure, 3 Hall of Fame, 4 credits, 5 exit; a row lower
+/// each with DeadRally's above them (`autosave`).
 const START_ROW: usize = 0;
 const CONFIGURE_ROW: usize = 2;
 const HALL_OF_FAME_ROW: usize = 3;
@@ -468,6 +469,9 @@ pub(crate) struct Menu {
     pub(crate) original: bool,
     /// The player's own car pictures for those (see [`crate::Game::set_car_pictures`]).
     pub(crate) car_pictures: CarPictures,
+    /// Whether the menu comes after a quick startup (see [`crate::Game::quick_start`]), until it is
+    /// there.
+    quick: bool,
 }
 
 /// How a game starts: the seed of its random numbers, the saved games' files, the
@@ -562,6 +566,19 @@ impl Menu {
             picture: crate::game::AT_THE_START,
             original: false,
             car_pictures: CarPictures::default(),
+            quick: false,
+        }
+    }
+
+    /// The startup was a quick one; when the player `left` it with Escape, the menu comes at once,
+    /// without the title, whose sharp picture may not even be made yet.
+    pub(crate) fn after_quick_start(&mut self, left: bool) {
+        self.quick = true;
+        if left {
+            self.shown = Canvas::default();
+            self.state = State::TitleToBlack {
+                step: FADE_OUT_STEPS - 1,
+            };
         }
     }
 
@@ -707,6 +724,11 @@ impl Menu {
                 self.palette.fade(2 * i64::from(step));
                 if step + 1 < MENU_FADE_STEPS {
                     return State::FadeIn { step: step + 1 };
+                }
+                // One Escape too many on the way here, or one still held, would move the highlight
+                // to the exit.
+                if std::mem::take(&mut self.quick) {
+                    self.keys.end_escape();
                 }
                 self.shown = self.screen.clone();
                 State::Main { second: false }
@@ -954,7 +976,6 @@ impl Menu {
     /// The top of `mainMenu`'s loop: rows 84..=366 restored, the main menu drawn with focus.
     fn draw_main(&mut self) {
         self.screen.copy_rows(&self.graphics.background, 84, 283);
-        self.main.active[1] = false;
         self.graphics
             .menu(&mut self.screen, &self.main, Focus::Focused, self.cursor);
     }
@@ -1042,6 +1063,14 @@ impl Menu {
 
     /// What a main menu row does.
     fn choose(&mut self, row: usize) -> State {
+        let row = if self.continues() {
+            let Some(row) = row.checked_sub(1) else {
+                return self.continue_game();
+            };
+            row
+        } else {
+            row
+        };
         match row {
             START_ROW => self.submenu_pass(Submenu::Start),
             CONFIGURE_ROW => self.submenu_pass(Submenu::Configure),
@@ -1182,6 +1211,12 @@ impl Menu {
     /// (`startRacingMenu`).
     fn start_or_enter(&mut self) -> State {
         if !self.campaign.started {
+            if self.continues() {
+                // The licence hides the original's main menu, but not a row above that.
+                self.screen.copy_rows(&self.graphics.background, 84, 283);
+                self.graphics
+                    .menu(&mut self.screen, &MAIN_MENU, Focus::Unfocused, self.cursor);
+            }
             self.graphics.menu(
                 &mut self.screen,
                 &self.submenus[Submenu::Start as usize],
@@ -1231,6 +1266,7 @@ impl Menu {
         self.graphics.set_row(MAIN_MENU.text, 0, racing);
         self.campaign.started = true;
         self.fit_start_menu();
+        self.fit_main_menu();
         self.compose_palette();
         self.open_sign_up()
     }
@@ -1292,6 +1328,7 @@ impl Menu {
         campaign.race_welcome = false;
         campaign.started = false;
         self.fit_start_menu();
+        self.fit_main_menu();
         self.init_drivers();
     }
 
