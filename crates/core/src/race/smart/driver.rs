@@ -16,7 +16,7 @@ const MISTAKES: [f64; 2] = [12.0, 1.0];
 const STRETCH: usize = 16;
 const MISTAKE: f64 = 1.18;
 /// What the game's difficulty adds to the skill.
-const DIFFICULTY: [f64; 3] = [-0.25, -0.05, 0.1];
+const DIFFICULTY: [f64; 3] = [-0.5, -0.15, 0.1];
 /// The share of the turbo's bar they keep back until the last lap.
 const KEPT: [f64; 2] = [0.8, 0.2];
 /// How far beside the line a driver likes to keep, at most, and how much bolder one is.
@@ -30,7 +30,7 @@ pub(super) const FASTEST: f64 = 1.3;
 
 #[derive(Clone, Debug)]
 pub(super) struct Driver {
-    /// 0 the last of the ranking's, 1 the first's; a little less than 0 in an easy game.
+    /// 0 the last of the ranking's, 1 the first's; less in an easy game, down to -0.5.
     skill: f64,
     /// Its character: the lane it likes, how bold it is in bends.
     pub(super) lane: f64,
