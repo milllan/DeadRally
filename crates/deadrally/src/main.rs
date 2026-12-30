@@ -475,11 +475,11 @@ fn run() -> Result<(), Box<dyn Error>> {
         original: false,
     };
     game.set_hd_picture(switches.picture);
-    let stereo = config.stereo.unwrap_or(true);
-    game.set_stereo(stereo);
+    game.set_stereo(config.stereo.unwrap_or(true));
     let mut kept = Kept {
         picture: switches.picture,
-        stereo,
+        // The test scene has none, which is nothing the player has set.
+        stereo: game.stereo(),
     };
     let mut keeper = Keeper::new(config_path(), kept);
     if let Some(dir) = options.car_pictures_dir(config_path().as_deref()) {

@@ -66,7 +66,7 @@ fn the_intro_and_an_open_box_are_left_as_they_are() {
     };
     assert!(frame(&stayed[stayed.len() - 1]) > Some(100));
     let last = &left[left.len() - 1];
-    assert!(frame(last) < Some(5), "{:?}", last.2);
+    assert!(frame(last).expect("the race is on") < 5, "{:?}", last.2);
 
     for (key, answer) in [
         (Key::Escape, Key::N),

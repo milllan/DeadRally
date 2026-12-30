@@ -199,7 +199,7 @@ In a race you hear where the others are: a shot, a horn, a mine or its blast, a 
 
 ### Leaving the window
 
-When you switch to another window, a race or a practice pauses as with P, and Enter goes on when you are back. The game is silent meanwhile, in the menus too. In the race's intro, its boxes and the help it is only silent, and a race pauses as its intro ends if you are still away. A focus lost for less than a quarter of a second changes nothing. `pause_unfocused = false` in `config.toml` turns all of it off.
+When you switch to another window, a race or a practice pauses as with P, and Enter goes on when you are back. The game is silent meanwhile, in the menus too. In the race's intro, its boxes and the help it is only silent, and a race pauses as its intro ends if you are still away. Once your car is wrecked or has finished, the race goes on to its end without you. A focus lost for less than a quarter of a second changes nothing. `pause_unfocused = false` in `config.toml` turns all of it off.
 
 ### The automatic save
 
