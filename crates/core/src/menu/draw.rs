@@ -129,8 +129,7 @@ pub(crate) const SLOTS_MENU: MenuTable = MenuTable {
 };
 
 /// DeadRally's page of the HD picture, from Configure: seven settings and previous menu. It ends
-/// where Configure does with its row for the page, so that the corners there, whose shadows a menu
-/// over them does not cover, are in the same places, and begins a row above it.
+/// where Configure does with its row for the page, begins a row above it, and is shown without it.
 pub(crate) const PICTURE_MENU: MenuTable = MenuTable {
     text: 9,
     rows: 8,

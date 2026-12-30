@@ -70,8 +70,9 @@ impl Menu {
         self.graphics
             .menu(&mut self.screen, &self.main, Focus::Unfocused, self.cursor);
         let above = match menu {
-            Submenu::Keyboard | Submenu::Pad | Submenu::Picture => Some(Submenu::Configure),
+            Submenu::Keyboard | Submenu::Pad => Some(Submenu::Configure),
             Submenu::Load | Submenu::Save => Some(Submenu::Start),
+            // The page of the HD picture covers Configure whole, but not its corners' shadows.
             _ => None,
         };
         if let Some(above) = above {

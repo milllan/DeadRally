@@ -201,6 +201,8 @@ The panels (2.28), HD at 16:10, 60 Hz, a race on each of three tracks to tick 50
 
 What differs is less than from one run to the next. A tick takes 0.33 to 0.43 ms (p50) with both, against 0.30 to 0.40 before, and 1.05 to 1.21 (p95) against 1.21 to 1.39. `original` is the quickest: a load 15 to 20 ms shorter, and frames 0.05 to 0.1 ms. `sharp` needs 5 MB more memory than `new`. The first F8 to `new` in a race draws that panel then, which takes about as long as the load is shorter without it, 17 ms there: a tick or two once.
 
+The own car on the panel and the jolts (2.30, 2.31), HD at 16:10, 60 Hz, a race to tick 5500 with the player's own sheets, shots and a mine, against the build before them on the same server, which was very busy: the least of 8 runs in turns, in ms. Painting a frame takes 0.62 with `sharp` and 0.65 with `new` (p50), 0.64 and 0.64 before; p95 1.46 and 1.38 against 1.42 and 1.50; a tick 0.52 (p50) against 0.53. The tails and the load differ by more from run to run than between the builds. 1 MB more memory.
+
 ### How evenly the track moves
 
 `deadrally-headless motion`, the easy race of the test game with the accelerator held, ticks 3465 to 3535, 59 steps on a 60 Hz screen, in HD pixels moved from frame to frame:
