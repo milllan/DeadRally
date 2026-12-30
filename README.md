@@ -16,7 +16,8 @@ This is a fork of [victortrnka/DeadRally](https://github.com/victortrnka/DeadRal
 - **Sharp menus** with them: the original's screens at twice the size, with clean letters, frames, faces and cars.
 - **[Widescreen races](#widescreen-races)**: more of the track, no bars at the sides. HD races are widescreen by themselves; `-wide` gives it to races in the original look.
 - **Smooth motion** in HD races: even scrolling on any screen, with less work for the computer.
-- **[A slick look](#the-slick-look)** for HD races, if you like it: fire, jets, shots and blasts that light the ground, soft headlights, thin smoke, and light and shade on rocks and roofs. F9 switches it at any moment.
+- **[A slick look](#the-slick-look)** in HD races: fire, jets, shots and blasts that light the ground, soft headlights, thin smoke, and light and shade on rocks and roofs. F7 switches it at any moment.
+- **The original's status bar made sharp** in HD races, and a view that looks further ahead of a fast car. Keys [compare all of it](#the-keys-to-compare) with the original's look at any moment.
 - **[Your own car pictures](#your-own-car-pictures)**: HD cars from a folder on your computer.
 - **[Practice](#practice)** with `-hd`: any circuit alone, a quick retry, and the gap to your best lap.
 
@@ -48,12 +49,13 @@ The 2009 version's command-line options work as they did, and DeadRally adds a f
 | `-nowide` | DeadRally's: HD races in the original's 4:3 shape |
 | `-hd` | DeadRally's: races drawn at 4 times the original's size, as wide as the screen, and sharp menus, see [HD races](#hd-races) |
 | `-nosmoothmotion` | DeadRally's: HD races show only the original's 71 steps a second, not the movement between them |
-| `-lookahead` | DeadRally's, to try: the view of HD races looks further ahead of your car at speed; `-lookahead=1` a little, `=2` as without a number, `=3` much, `=0` off; F10 steps through them at any time |
-| `-slick` | DeadRally's: HD races start in [the slick look](#the-slick-look); F9 switches it at any time |
+| `-lookahead=N` | DeadRally's: how much further than the original's the view of HD races looks ahead of your car at speed: `=1` a little, `=2` as without this option, `=3` much, `=0` not at all; F10 steps through them at any time |
+| `-noslick` | DeadRally's: HD races start without [the slick look](#the-slick-look); F7 switches it at any time |
+| `-panel=NAME` | DeadRally's: the status bar of HD races: `sharp`, the original's made sharp, as without this option; `original`, the original's own pixels; `new`, another one drawn anew; F8 steps through them at any time |
 | `--data <dir>` | the game's folder, for this start only |
 | `-novsync` | does not wait for the screen's refresh, but shows frames at its rate by the clock; try it if the game stutters |
 
-To keep options for every start, write them into DeadRally's `config.toml`. As in the original, the command line can only switch an option on (or, with `-novsync` and `-nosmoothmotion`, vsync and the smooth motion off), so one written there stays for every start until it is taken out of the file. Only for widescreen are there two, `-wide` and `-nowide`, and they win over the file, as `-lookahead` with a number does.
+To keep options for every start, write them into DeadRally's `config.toml`. As in the original, the command line can only switch an option on (or, with `-novsync` and `-nosmoothmotion`, vsync and the smooth motion off), so one written there stays for every start until it is taken out of the file. A few can be given either way and win over the file: `-wide` and `-nowide`, `-slick` and `-noslick`, `-lookahead=` with a number, and `-panel=`.
 
 ```toml
 data_path = "/home/me/games/DeathRally"
@@ -64,8 +66,10 @@ vsync = true
 wide = true
 hd = true
 smooth_motion = true
-look_ahead = false   # or true, or 1 to 3
-slick = false
+look_ahead = true    # or false, or 1 to 3
+slick = true
+panel = "sharp"      # or "original" or "new"
+keys = true          # the list of keys in HD races
 ```
 
 ### Widescreen races
@@ -79,18 +83,49 @@ With `-wide` (or `wide = true` in `config.toml`) a race fills the screen: 384 of
 
 ### HD races
 
-With `-hd` (or `hd = true` in `config.toml`) a race is drawn at 4 times the original's size each way: sharp buildings, a sharp status bar and text, smoother cars, a sharp track with its skid marks and craters, smoke, shots, fire, blasts, pick-ups and people without blocky edges, and smoother movement. A damaged car shows it: its paint is scorched from 40 % damage on, a little more at 60 and at 80 %. It fills the screen as [widescreen races](#widescreen-races) do, unless you say `-nowide` (or `wide = false`). It is off unless you switch it on. The pictures are made from your own copy of the game each time a race loads, which takes about a quarter of a second longer; most of the track is made while the cars wait for the green light.
+With `-hd` (or `hd = true` in `config.toml`) races are drawn at 4 times the original's size each way. That alone gives you all of this:
 
-- The race itself stays the same, as in widescreen.
-- The race moves as often as your screen shows a frame, not only at the original's 71 steps a second, so the track scrolls evenly. `-nosmoothmotion` (or `smooth_motion = false`) turns that off.
-- The picture is always filtered when it is scaled to the screen, so `-smooth` and F12 do not change it.
-- The menus, the logos, the title and the credits are sharp too, at twice the original's size: the same letters, frames, faces, cars and backgrounds in the same places and colours, made from the original's own pictures while the intro runs. The animations stay as they are. With [your own car pictures](#your-own-car-pictures) the cars in them are yours.
-- **F11** switches to the original's picture and back at any moment, in races and in the menus, to compare the two: the same moment, in the original's graphics, as wide as the HD race. **F10** steps how far the view looks ahead (`-lookahead`) through off, a little, more and much, in a race too. **F9** switches [the slick look](#the-slick-look) on and off. Only the picture changes. None of it is kept: the next start shows HD again, with the look ahead and the look you set. With HD on the three keys cannot drive the car; without it they are keys like any other.
-- With `-nogl` it does nothing: that picture is the original's 640x480 window.
+- **Sharp races:** buildings, cars, text and the track with its skid marks and craters. The pictures are made from your own copy of the game each time a race loads, which takes about a quarter of a second longer; most of the track is made while the cars wait for the green light.
+- **The whole screen,** as [widescreen races](#widescreen-races).
+- **Smooth movement:** the race moves as often as your screen shows a frame, not only at the original's 71 steps a second, so the track scrolls evenly.
+- **[The slick look](#the-slick-look):** fire, shots and blasts that light the ground, and light and shade on rocks and roofs.
+- **A view that looks further ahead** of your car at speed, most of all driving up and down.
+- **The original's status bar, made sharp:** the same picture, letters, colours and steps, without the blocky edges.
+- **Damage that shows** on the cars: scorched paint from 40 % on, a little more at 60 and at 80 %.
+- **Sharp menus,** logos, title and credits, at twice the original's size: the same letters, frames, faces, cars and backgrounds in the same places and colours, made while the intro runs. The animations stay as they are. With [your own car pictures](#your-own-car-pictures) the cars in them are yours.
+
+The race itself stays the same: the same driving, opponents, damage and money. The picture is always filtered when it is scaled to the screen, so `-smooth` and F12 do not change it. With `-nogl` HD does nothing: that picture is the original's 640x480 window.
+
+#### The keys to compare
+
+These work at any moment, in a pause, behind the help and in the menus too, and show the same moment another way:
+
+| Key | What it does |
+|---|---|
+| **F11** or **F9** | the original's picture and back, in races as wide as the HD one: one key for the original's look, whatever else is on |
+| **F7** | the slick look on and off |
+| **F8** | the status bar: the original's made sharp, a new one, the original's own pixels |
+| **F10** | how far the view looks ahead: off, 1, 2 or 3 |
+| **F6** | hides the list of these keys, and brings it back |
+
+A race lists them along the foot of the track, each with what it is now; the one you press lights up. Elsewhere, or with the list hidden, a short note at the bottom right says it. Only the picture changes. None of it is kept: the next start has what you set in `config.toml`. With HD on these keys cannot drive the car; without it they are keys like any other.
+
+#### To turn a part off
+
+In `config.toml` for every start, or on the command line for one:
+
+| | In `config.toml` | On the command line |
+|---|---|---|
+| The slick look | `slick = false` | `-noslick` |
+| Looking further ahead | `look_ahead = false` | `-lookahead=0` |
+| The sharp status bar | `panel = "original"` or `"new"` | `-panel=original` or `-panel=new` |
+| The smooth movement | `smooth_motion = false` | `-nosmoothmotion` |
+| The whole screen | `wide = false` | `-nowide` |
+| The list of keys | `keys = false` | |
 
 #### The slick look
 
-An HD race looks as the original does, only sharper. The slick look is another picture of the same race, off unless you want it: **F9** switches it on and off at any moment, in the intro, a pause or behind the help too, and `-slick` (or `slick = true` in `config.toml`) starts races with it.
+The slick look draws the effects anew, at the original's times and places. Without it (F7, `-noslick` or `slick = false`) an HD race has the original's effects, only sharper.
 
 - A wreck's fire, a mine's blast, turbo jets and muzzle flashes are drawn anew, from white over yellow to red without steps, and light the ground and the cars round them.
 - Bullets show on their way, and sparks fly where they hit.
@@ -152,7 +187,7 @@ These are the original's keys:
   - TAB hides the status bar; F2 and F3 switch the music and the effects; F4 and F5 the scene's pictures and the shadows.
   - Esc asks whether to abandon the race; Y does.
 - **In a [practice](#practice)** (DeadRally's): Backspace starts again and Esc leaves at once; the other keys are the race's.
-- **With `-hd`** (DeadRally's): F11 switches between HD and the original's picture, F10 steps the look ahead, F9 switches [the slick look](#the-slick-look), see [HD races](#hd-races).
+- **With `-hd`** (DeadRally's): F9 or F11 switches between HD and the original's picture, F7 the slick look, F8 the status bar and F10 the look ahead, and F6 hides the list of them, see [the keys to compare](#the-keys-to-compare).
 - **In the shop:** F2 saves the game to the quicksave slot and F3 loads it.
 - **See Current Statistics** (DeadRally's): any key but Esc goes on to your personal best, where Left and Right change the circuit and Enter goes back.
 - **In the Hall of Fame** (DeadRally's): Up and Down scroll the winners past the tenth. On the records, Left and Right change the circuit, and Up and Down step from the lap records to the race records of 4, 5 and 6 laps (the Arena's: 9).
