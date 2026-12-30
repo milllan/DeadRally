@@ -5,7 +5,7 @@
 //! shop loads, a key, and the way back.
 
 use crate::books::WRECKED;
-use crate::campaign::quicksort;
+use crate::campaign::{Driver, quicksort};
 use crate::canvas::{Canvas, HEIGHT, WIDTH, at};
 use crate::keys;
 
@@ -150,6 +150,16 @@ pub(super) enum ResultsFrom {
 pub(crate) enum Film {
     Adversary,
     End,
+}
+
+/// The places of a race the player was not in: `entrants` sorted by their cars, the best last, as
+/// the game leaves them, read backwards.
+pub(crate) fn unplayed(entrants: &mut [usize; PLACES], drivers: &[Driver]) -> [usize; PLACES] {
+    let car = |&driver: &usize| drivers[driver].car;
+    quicksort(entrants, 0, PLACES - 1, &car, &mut |_, _| {});
+    let mut places = *entrants;
+    places.reverse();
+    places
 }
 
 impl Menu {
@@ -622,16 +632,7 @@ impl Menu {
             }
             return places;
         }
-        quicksort(
-            entrants,
-            0,
-            PLACES - 1,
-            &|&driver: &usize| drivers[driver].car,
-            &mut |_, _| {},
-        );
-        let mut places = *entrants;
-        places.reverse();
-        places
+        unplayed(entrants, &drivers)
     }
 
     /// `sub_424420`: the four places' boxes and numbers.

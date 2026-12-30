@@ -10,7 +10,7 @@ use crate::audio::Sound;
 use crate::campaign::{Campaign, Rand, SignUp};
 use crate::keys::Keys;
 
-use super::driving::{BRAKE, Car, LEFT, MINE, RIGHT, TURBO};
+use super::driving::{Car, LEFT, RIGHT, TURBO};
 use super::raster::ftol;
 use super::{Driver, Outcome, Race, Session, Setup};
 
@@ -81,6 +81,7 @@ pub struct Drive {
     pub damage: i32,
     pub shots: u32,
     pub hits: u32,
+    /// The mines it dropped.
     pub mines: i32,
     pub turbo: u32,
     /// How often its steering went from one side straight to the other.
@@ -265,6 +266,7 @@ fn drive(
     let mut ways: Vec<Way> = race.cars.iter().map(Way::new).collect();
     for (drive, car) in drives.iter_mut().zip(&race.cars) {
         drive.engine = car.handling.engine_backup;
+        drive.mines = car.handling.mines;
     }
     let mut ticks = 0;
     while ticks < LONGEST && !race.cars.iter().all(done) {
@@ -357,9 +359,6 @@ impl Way {
         drive.held_up += u32::from(slow && tick > STARTING);
         let keys = car.keys[0];
         drive.turbo += u32::from(keys & TURBO != 0 && car.handling.turbo > 0);
-        if keys & MINE != 0 && keys & BRAKE == 0 && drive.mines == 0 {
-            drive.mines = car.handling.mines;
-        }
         let side = keys & (LEFT | RIGHT);
         self.side.1 += 1;
         if side == LEFT || side == RIGHT {

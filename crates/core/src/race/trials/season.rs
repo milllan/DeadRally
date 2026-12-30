@@ -6,7 +6,8 @@ use deadrally_gamedata::assets::Assets;
 use super::{Pilot, Trial, drive, grid};
 use crate::books::WRECKED;
 use crate::campaign::{Campaign, SignUp};
-use crate::menu::results::POINTS;
+use crate::menu::results::{POINTS, unplayed};
+use crate::menu::shop::{repair_step, trade_in};
 use crate::menu::sponsors::broke;
 
 /// The money kept when a car or an upgrade is bought: for so many repairs of ten points of damage.
@@ -109,7 +110,7 @@ fn points(
                 places[(finish.place - 1).clamp(0, 3) as usize] = driver;
             }
         } else {
-            places.sort_by_key(|&driver| -campaign.drivers[driver].car);
+            places = unplayed(&mut places, &campaign.drivers);
         }
         for (&driver, points) in places.iter().zip(POINTS[race]) {
             let record = &mut campaign.drivers[driver];
@@ -131,8 +132,8 @@ fn shop(assets: &Assets, campaign: &mut Campaign) -> bool {
     let cars = &assets.menu.texts.campaign.cars;
     let player = campaign.player_mut();
     let spec = cars[player.car as usize];
-    let refund = (player.car_price + 3) / 4 - spec.repair_price / 10 * player.damage / 2;
-    let refund = refund.max(0);
+    // With weapons on, as in all of these races.
+    let refund = trade_in(player, spec.repair_price, true);
     if broke(player, refund, spec.repair_price / 2) {
         return true;
     }
@@ -148,16 +149,19 @@ fn shop(assets: &Assets, campaign: &mut Campaign) -> bool {
         (player.tires, player.armour) = (0, 0);
         return false;
     }
-    // With weapons on, as in all of these races, a repair costs half.
-    let repair = spec.repair_price / 2;
-    while player.damage > 0 && player.money >= repair {
-        player.money -= repair;
-        player.car_price += repair;
-        player.damage = (player.damage - 10).max(0);
+    while player.damage > 0 {
+        let (cost, left) = repair_step(player.damage, spec.repair_price, true);
+        if player.money < cost {
+            break;
+        }
+        player.money -= cost;
+        player.car_price += cost;
+        player.damage = left;
     }
+    let repair = spec.repair_price / 2;
     // Hurt and no money: a lesser car in one piece.
     if player.damage > 60 {
-        let refund = ((player.car_price + 3) / 4 - repair * player.damage / 10).max(0);
+        let refund = trade_in(player, spec.repair_price, true);
         let whole = |&car: &i32| cars[car as usize].price <= player.money + refund;
         if let Some(car) = (0..player.car).rev().find(whole) {
             let price = cars[car as usize].price;

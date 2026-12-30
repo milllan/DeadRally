@@ -10,6 +10,7 @@ use super::draw::Focus;
 use super::hall_of_fame::Wipe;
 use super::licence::draw_price;
 use super::{Menu, State};
+use crate::campaign::Driver;
 use crate::canvas::{Canvas, at};
 use crate::keys;
 
@@ -154,13 +155,21 @@ impl Shop {
 
 /// What Enter on the repair costs with `damage` left, where ten points cost `full`, and the
 /// damage after it: ten points, or what is left under ten.
-fn repair_step(damage: i32, full: i32, weapons: bool) -> (i32, i32) {
+pub(crate) fn repair_step(damage: i32, full: i32, weapons: bool) -> (i32, i32) {
     let (cost, left) = if damage < 10 {
         (damage * (full / 10), 0)
     } else {
         (full, damage - 10)
     };
     (if weapons { cost / 2 } else { cost }, left)
+}
+
+/// What the shop gives for the `player`'s car, where ten points of damage cost `full`.
+pub(crate) fn trade_in(player: &Driver, full: i32, weapons: bool) -> i32 {
+    let quarter = (i64::from(player.car_price) + 3) / 4;
+    let damage = i64::from(full / 10) * i64::from(player.damage);
+    let damage = if weapons { damage / 2 } else { damage };
+    (quarter - damage).max(0) as i32
 }
 
 /// What Enter pressed until there is no damage left costs.
@@ -527,15 +536,8 @@ impl Menu {
     /// A quarter of the car's worth rounded up, less the damage's repair, never below 0.
     pub(super) fn trade_in(&self) -> i32 {
         let player = self.campaign.player();
-        let spec = self.assets.menu.texts.campaign.cars[player.car as usize];
-        let quarter = (i64::from(player.car_price) + 3) / 4;
-        let damage = i64::from(spec.repair_price / 10) * i64::from(player.damage);
-        let damage = if self.campaign.use_weapons {
-            damage / 2
-        } else {
-            damage
-        };
-        (quarter - damage).max(0) as i32
+        let full = self.assets.menu.texts.campaign.cars[player.car as usize].repair_price;
+        trade_in(player, full, self.campaign.use_weapons)
     }
 
     /// Enter on the car box: the offer in the popup, "yes" and "no" under it.

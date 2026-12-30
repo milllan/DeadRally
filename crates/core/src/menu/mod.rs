@@ -24,7 +24,7 @@ mod practice_page;
 mod preview;
 mod records;
 pub(crate) mod results;
-mod shop;
+pub(crate) mod shop;
 mod sign_up;
 mod slots;
 pub(crate) mod sponsors;

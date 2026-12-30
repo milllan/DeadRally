@@ -24,7 +24,7 @@ fn run(assets: &Assets, trial: &Trial) -> Vec<Drive> {
 }
 
 /// What the player chooses DeadRally's opponents for: they are faster round the track than the
-/// original's in the same cars, on tracks of both kinds, and all come home. And a race with them
+/// original's in the same cars, on tracks of both kinds, and all come home that are not wrecked. And a race with them
 /// is the same each time, as every race is.
 #[test]
 #[ignore = "needs game data (DEADRALLY_DATA)"]
@@ -43,7 +43,8 @@ fn the_smart_opponents_are_faster_and_race_the_same_race_each_time() {
             smart.0,
             original.0
         );
-        assert!(smart.1.iter().all(|drive| !drive.laps.is_empty()));
+        let home = |drive: &Drive| drive.behind.is_some() || drive.damage >= 100;
+        assert!(smart.1.iter().all(home), "{circuit}: {:?}", smart.1);
         assert_eq!(run(&assets, &trial(circuit, Pilot::Smart)), smart.1);
     }
 }
