@@ -7,7 +7,7 @@ use deadrally_gamedata::assets::Assets;
 use deadrally_gamedata::car_pictures::CarPictures;
 
 use crate::audio::Sound;
-use crate::campaign::{Campaign, SignUp};
+use crate::campaign::{Campaign, Rand, SignUp};
 use crate::keys::Keys;
 
 use super::driving::{BRAKE, Car, LEFT, MINE, RIGHT, TURBO};
@@ -23,6 +23,10 @@ const LONGEST: u32 = 30_000;
 /// A car slower than this share of its engine is held up, once it has had time to start.
 const HELD_UP: f64 = 0.2;
 const STARTING: u32 = 100;
+
+mod season;
+
+pub use season::{Round, season};
 
 /// Who drives a car.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -138,7 +142,15 @@ fn field(assets: &Assets, trial: &Trial, campaign: &mut Campaign) -> (Vec<Driver
     sign_up.fill_at_once(&mut campaign.rand, &campaign.drivers);
     sign_up.sort_entrants();
     campaign.set_up_racers(&sign_up.entrants[trial.race]);
-    // The first of the ranking would meet the Adversary, whose race is not one of these.
+    (
+        grid(assets, campaign, trial.difficulty),
+        campaign.player_racer(),
+    )
+}
+
+/// The campaign's racers as the race has them, but for the Adversary, who is in none of these.
+fn grid(assets: &Assets, campaign: &Campaign, difficulty: usize) -> Vec<Driver> {
+    let me = campaign.player_index;
     let drivers = campaign.racers.iter().map(|racer| {
         let record = &campaign.drivers[racer.driver];
         Driver {
@@ -147,20 +159,20 @@ fn field(assets: &Assets, trial: &Trial, campaign: &mut Campaign) -> (Vec<Driver
             level: if racer.driver == me {
                 PLAYER_LEVEL
             } else {
-                trial.difficulty
+                difficulty
             },
             rank: record.rank,
             engine: record.engine,
             tires: record.tires,
             armour: record.armour,
-            damage: 0,
+            damage: record.damage,
             rocket: racer.rocket,
             mines: racer.mines,
             spikes: racer.spikes != 0,
             colour: assets.menu.car_colours.0[record.colour.clamp(0, 255) as usize],
         }
     });
-    (drivers.collect(), campaign.player_racer())
+    drivers.collect()
 }
 
 /// Runs `trial` and reports each car's drive, in their places on the grid; `each` sees the cars
@@ -172,11 +184,22 @@ fn field(assets: &Assets, trial: &Trial, campaign: &mut Campaign) -> (Vec<Driver
 pub fn run(
     assets: &Assets,
     trial: &Trial,
-    mut each: impl FnMut(&[Place], &[u8], &[[u8; 3]; 256]),
+    each: impl FnMut(&[Place], &[u8], &[[u8; 3]; 256]),
 ) -> Vec<Drive> {
     // Each circuit another field.
     let mut campaign = Campaign::new(18 * trial.seed + trial.circuit as u32);
-    let (drivers, player) = field(assets, trial, &mut campaign);
+    let field = field(assets, trial, &mut campaign);
+    drive(assets, trial, field, &mut campaign.rand, each).1
+}
+
+/// Runs the race of `trial` with these drivers, the player's place on the grid with them.
+fn drive(
+    assets: &Assets,
+    trial: &Trial,
+    (drivers, player): (Vec<Driver>, usize),
+    rand: &mut Rand,
+    mut each: impl FnMut(&[Place], &[u8], &[[u8; 3]; 256]),
+) -> (Race, Vec<Drive>) {
     let mut drives: Vec<Drive> = drivers
         .iter()
         .enumerate()
@@ -218,7 +241,6 @@ pub fn run(
         smart: [trial.opponents, trial.player] != [Pilot::Original; 2],
         practice: None,
     };
-    let rand = &mut campaign.rand;
     let pictures = CarPictures::default();
     let race = Race::new(&assets.race, &pictures, setup, drivers, rand);
     let mut race = race.unwrap_or_else(|error| panic!("{error}"));
@@ -273,7 +295,7 @@ pub fn run(
             Some(way.reached.last()?.saturating_sub(*there))
         });
     }
-    drives
+    (race, drives)
 }
 
 fn done(car: &Car) -> bool {

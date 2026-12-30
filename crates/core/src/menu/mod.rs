@@ -20,11 +20,11 @@ mod picture;
 mod practice;
 mod preview;
 mod records;
-mod results;
+pub(crate) mod results;
 mod shop;
 mod sign_up;
 mod slots;
-mod sponsors;
+pub(crate) mod sponsors;
 
 use std::collections::VecDeque;
 use std::sync::Arc;

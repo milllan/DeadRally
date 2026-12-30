@@ -29,11 +29,15 @@ const AIM_FASTER: f64 = 9.0;
 const NEAREST: usize = 2;
 const NOSE: f64 = 24.0;
 const OUT: usize = 3;
-const SIDE: f64 = 8.0;
+const WIDTH: [f64; 3] = [-8.0, 0.0, 8.0];
+/// Further than this from the road's middle it looks for the road anew.
+const LOST: f64 = 80.0;
 /// Turned further off its way than this (the sine), it does not accelerate.
 const ASTRAY: f64 = 0.7;
 /// It brakes when this much faster than the bend ahead allows, and else only lets go.
 const TOO_FAST: f64 = 1.03;
+/// The fastest a car goes without the turbo, of its engine.
+const USUAL: f64 = 0.78;
 /// How far ahead a straight must go for the turbo.
 const STRAIGHT: f64 = 150.0;
 /// A rocket hurts the car, so it is for healthy ones.
@@ -196,9 +200,17 @@ impl Smart {
         let car = &cars[slot];
         let most = f(most_steering) * f(car.handling.steering);
         let (at, going) = motion(car);
-        let (near, far) = self.line.nearest(at, me.at + n - 6, 24);
-        me.at = if far > 80.0 * 80.0 {
-            self.line.nearest(at, 0, n).0
+        let (near, far) = self.line.nearest(at, me.at + n - 6, 13);
+        me.at = if far > LOST * LOST || me.back == BACK {
+            // Off the road, or held up: perhaps it is not where it takes itself to be.
+            let open = |i: &usize| {
+                let (to, far) = towards(at, self.line.0[*i].at);
+                clear(ground, at, to, far, &[0.0])
+            };
+            let far = |i: &usize| towards(at, self.line.0[*i].at).1;
+            let seen = (0..n).filter(|i| far(i) < SIGHT && open(i));
+            seen.min_by(|a, b| far(a).total_cmp(&far(b)))
+                .unwrap_or(near)
         } else {
             near
         };
@@ -224,7 +236,7 @@ impl Smart {
         let (to, far) = (NEAREST..=reach)
             .rev()
             .map(aim)
-            .find(|&(to, far)| ground_clear(ground, at, to, far))
+            .find(|&(to, far)| clear(ground, at, to, far, &WIDTH))
             .unwrap_or_else(|| {
                 // Else out onto the road's middle.
                 let i = (me.at + OUT) % n;
@@ -259,7 +271,7 @@ impl Smart {
             keys |= if speed < 0.2 * engine { ACCELERATE } else { 0 };
         } else if speed > allowed * TOO_FAST {
             keys |= BRAKE;
-        } else if speed < allowed {
+        } else if speed < allowed.min(me.driver.pace * USUAL * engine) {
             keys |= ACCELERATE;
         }
         // The turbo where the road ahead lets it run out.
@@ -267,17 +279,19 @@ impl Smart {
             (0..(STRAIGHT / STEP) as usize).all(|k| me.fast[(next + k) % n] > 1.05 * engine);
         let kept = if last_lap { 0 } else { me.driver.kept };
         let sound = car.handling.rocket == 0 || car.handling.damage > ROCKET_HEALTH;
-        if keys & ACCELERATE != 0
+        if keys & BRAKE == 0
+            && speed < allowed
+            && !astray
             && straight
             && allowed > 1.05 * engine
             && sound
             && car.handling.turbo > if me.turbo { kept } else { kept + FULL_BAR / 10 }
         {
-            keys |= TURBO;
+            keys |= ACCELERATE | TURBO;
         }
         me.turbo = keys & TURBO != 0;
         // Held up at a wall or a car: back, and round to the line again.
-        let at_wall = car.stuck > 0 && !ground_clear(ground, at, facing(car.angle), NOSE);
+        let at_wall = car.stuck > 0 && !clear(ground, at, facing(car.angle), NOSE, &WIDTH);
         if me.held_up < 0 {
             // It has just been back: time to get going.
             me.held_up += i32::from(me.back == 0);
@@ -422,12 +436,12 @@ struct Choice {
     speed: f64,
 }
 
-/// Whether a car gets from `at` as far as `far` along `to` with no wall in its way.
-fn ground_clear(ground: &Ground, at: Vector, to: Vector, far: f64) -> bool {
+/// Whether no wall is in the way from `at` as far as `far` along `to`, at each of `sides` of it.
+fn clear(ground: &Ground, at: Vector, to: Vector, far: f64, sides: &[f64]) -> bool {
     let across = left_of(to);
     (1..=(far / STEP) as i32).all(|k| {
         let along = f64::from(k) * STEP;
-        [-SIDE, 0.0, SIDE].into_iter().all(|side| {
+        sides.iter().all(|side| {
             let place = [0, 1].map(|i| at[i] + to[i] * along + across[i] * side);
             ground.open(place[0], place[1] / TALL)
         })
@@ -450,11 +464,7 @@ fn fires(cars: &[Car], slot: usize, ground: &Ground) -> bool {
         if !(15.0..SHOT).contains(&far) || dot(d, left_of(ahead)).abs() > SHOT_WIDE {
             return false;
         }
-        let steps = (far / 8.0) as i32;
-        (1..steps).all(|k| {
-            let far = f64::from(k) * 8.0;
-            ground.open(at[0] + ahead[0] * far, (at[1] + ahead[1] * far) / TALL)
-        })
+        clear(ground, at, ahead, far - STEP, &[0.0])
     })
 }
 

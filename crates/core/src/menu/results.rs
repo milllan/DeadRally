@@ -33,7 +33,7 @@ const MARKER_X: usize = 217;
 const POINTS_TEXT_X: usize = 230;
 const POINTS_TEXT_DY: usize = 2;
 /// The points of a race's first three places, by race.
-const POINTS: [[i32; 3]; 3] = [[3, 2, 1], [5, 3, 1], [10, 7, 4]];
+pub(crate) const POINTS: [[i32; 3]; 3] = [[3, 2, 1], [5, 3, 1], [10, 7, 4]];
 /// `sub_424420` and `drawRightPositions` (0x425BD0): four places 85 lines apart from line 114;
 /// the place's box at 389, its number at 401 (the first) or 396, 7 lines down; the rank
 /// right-aligned to 420 52 lines down, the name at 495 57 lines down, the face at 422 3 lines

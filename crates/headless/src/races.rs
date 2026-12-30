@@ -27,6 +27,8 @@ struct Races {
     opponents: Pilot,
     even: bool,
     rows: bool,
+    /// Whole campaigns of at most so many races in the place of single races.
+    season: Option<usize>,
 }
 
 fn parse(args: &[OsString]) -> Result<Races, String> {
@@ -41,6 +43,7 @@ fn parse(args: &[OsString]) -> Result<Races, String> {
         opponents: Pilot::Original,
         even: false,
         rows: false,
+        season: None,
     };
     let mut args = args.iter().map(|arg| arg.to_string_lossy().into_owned());
     while let Some(name) = args.next() {
@@ -64,6 +67,7 @@ fn parse(args: &[OsString]) -> Result<Races, String> {
             "--seeds" => races.seeds = within(1, 10_000)? as u32,
             "--rank" => races.rank = Some(within(2, 20)?),
             "--race" => races.race = Some(within(1, 3)? - 1),
+            "--season" => races.season = Some(within(1, 1000)?),
             "--difficulty" => races.difficulty = Some(within(0, 2)?),
             "--player" => races.player = pilot(&value)?,
             "--opponents" => races.opponents = pilot(&value)?,
@@ -116,6 +120,10 @@ pub fn main(args: &[OsString]) -> Result<ExitCode, String> {
     let races = parse(args)?;
     let located = crate::locate_data(races.data.as_deref())?;
     let assets = Assets::load(&located.validation).map_err(|error| error.to_string())?;
+    if let Some(rounds) = races.season {
+        seasons(&assets, &races, rounds);
+        return Ok(ExitCode::SUCCESS);
+    }
     let trials = races.trials();
     let results = run_all(&assets, &trials);
     if races.rows {
@@ -153,27 +161,67 @@ pub fn main(args: &[OsString]) -> Result<ExitCode, String> {
 
 /// Every trial's drives, in the trials' order, worked out on all processors allowed.
 fn run_all(assets: &Assets, trials: &[Trial]) -> Vec<Vec<Drive>> {
+    in_parallel(trials, |trial| trials::run(assets, trial, |_, _, _| {}))
+}
+
+/// Plays a campaign for each seed and tells how the player came up the ranking.
+fn seasons(assets: &Assets, races: &Races, most: usize) {
+    let starts: Vec<(u32, usize)> = (1..=races.seeds)
+        .map(|seed| (seed, races.difficulty.unwrap_or(seed as usize % 3)))
+        .collect();
+    let pilots = (races.player, races.opponents);
+    let played = in_parallel(&starts, |&start| {
+        trials::season(assets, start, pilots, most)
+    });
+    for ((seed, difficulty), rounds) in starts.iter().zip(played) {
+        let mut line = format!(
+            "seed {seed} difficulty {difficulty}: {} races",
+            rounds.len()
+        );
+        for rank in [15, 10, 5, 1] {
+            let there = rounds.iter().position(|round| round.rank <= rank);
+            let there = there.map_or("never".to_owned(), |at| format!("after {}", at + 1));
+            line += &format!(", rank {rank} {there}");
+        }
+        let last = rounds.last().map_or(20, |round| round.rank);
+        if rounds.len() < most && last > 1 {
+            line += ", then broke";
+        }
+        println!("{line}");
+        if races.rows {
+            for round in rounds {
+                println!("  {round:?}");
+            }
+        }
+    }
+}
+
+/// What `run` makes of each of `items`, in their order.
+fn in_parallel<T: Sync, R: Send + Clone + Default>(
+    items: &[T],
+    run: impl Fn(&T) -> R + Sync,
+) -> Vec<R> {
     let next = AtomicUsize::new(0);
     let threads = std::env::var("RACES_JOBS")
         .ok()
         .and_then(|n| n.parse().ok());
     let threads: usize = threads
         .unwrap_or_else(|| std::thread::available_parallelism().map_or(1, std::num::NonZero::get));
-    let mut results = vec![Vec::new(); trials.len()];
+    let mut results = vec![R::default(); items.len()];
     let work = || {
         let mut done = Vec::new();
         while let Some(at) =
-            Some(next.fetch_add(1, Ordering::Relaxed)).filter(|&at| at < trials.len())
+            Some(next.fetch_add(1, Ordering::Relaxed)).filter(|&at| at < items.len())
         {
-            done.push((at, trials::run(assets, &trials[at], |_, _, _| {})));
+            done.push((at, run(&items[at])));
         }
         done
     };
     std::thread::scope(|scope| {
         let workers: Vec<_> = (0..threads).map(|_| scope.spawn(work)).collect();
         for worker in workers {
-            for (at, drives) in worker.join().expect("a race does not panic") {
-                results[at] = drives;
+            for (at, result) in worker.join().expect("a race does not panic") {
+                results[at] = result;
             }
         }
     });
