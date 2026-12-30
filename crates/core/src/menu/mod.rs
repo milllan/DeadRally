@@ -41,7 +41,7 @@ use crate::campaign::{Campaign, NAME_BYTES};
 use crate::canvas::{Canvas, HEIGHT, WIDTH, at};
 use crate::keys::{self, Keys};
 use crate::large::MenuPictures;
-use crate::{AUDIO_FRAMES_PER_TICK, Frame};
+use crate::{AUDIO_FRAMES_PER_TICK, Frame, TrackView};
 
 /// The menus' sounds (`loadMenuSoundEffect`, 0x43C380): channel 1, at the configured effects
 /// volume and pitch 0x28000.
@@ -640,6 +640,12 @@ impl Menu {
     /// The HD race's view, while one runs ([`crate::Game::hd_race_view`]).
     pub(crate) fn hd_race_view(&self) -> Option<(i32, i32)> {
         self.race.as_ref().and_then(crate::race::Race::hd_view)
+    }
+
+    /// Where its track shows ([`crate::Game::track_view`]).
+    pub(crate) fn track_view(&self) -> Option<TrackView> {
+        let race = self.race.as_ref().filter(|_| self.racing());
+        race.and_then(|race| race.track_view(self.original))
     }
 
     /// Whether a race, or a practice's, is what shows.

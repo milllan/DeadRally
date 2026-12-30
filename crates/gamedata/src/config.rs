@@ -32,6 +32,8 @@ pub struct Config {
     pub slick: Option<bool>,
     /// `panel`: which status bar HD races show (`-panel=`).
     pub panel: Option<RacePanel>,
+    /// `keys`: whether HD races list the keys that change their picture.
+    pub keys: Option<bool>,
     /// Human-readable notes about keys that were ignored.
     pub warnings: Vec<String>,
 }
@@ -190,7 +192,7 @@ pub fn load_config(path: &Path) -> Result<Option<Config>, ConfigError> {
                 }
             },
             key @ ("window" | "smooth" | "nogl" | "vsync" | "wide" | "hd" | "smooth_motion"
-            | "slick") => {
+            | "slick" | "keys") => {
                 // A display option is no reason to refuse the file's `data_path`.
                 let Some(on) = value.as_bool() else {
                     config.warnings.push(format!(
@@ -207,6 +209,7 @@ pub fn load_config(path: &Path) -> Result<Option<Config>, ConfigError> {
                     "hd" => &mut config.hd,
                     "smooth_motion" => &mut config.smooth_motion,
                     "slick" => &mut config.slick,
+                    "keys" => &mut config.keys,
                     _ => &mut config.vsync,
                 };
                 *slot = Some(on);

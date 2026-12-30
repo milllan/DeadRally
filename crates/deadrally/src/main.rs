@@ -9,22 +9,26 @@
 //! original's size (not with `-nogl` either) and widescreen unless `-nowide` is given, with the player's own car pictures from the folder
 //! `hd` beside the config file if there are any, and shows the movement between the race's
 //! ticks, which `-nosmoothmotion` turns off, and the menus sharp at twice their size;
-//! `-lookahead` lets those races' view look further ahead of the car, `-lookahead=1` to `=3` a
-//! little to much, `=0` as the original's; `-slick` starts them in the slick look;
+//! those races are in the slick look unless `-noslick` is given (`-slick` says yes), look further
+//! ahead of the car, `-lookahead=1` to `=3` a little to much, `=0` as the original's, and have the
+//! original's status bar made sharp, `-panel=original` its own pixels, `-panel=new` another one;
 //! `-novsync` does not wait for the screen, but presents at its rate by the clock; `-testscene` runs the M0 test scene,
 //! which needs no game data; `--data <dir>` names the game data directory (else
 //! `DEADRALLY_DATA`, else `data_path` in the config file, else the folder the player chooses
 //! in the system's dialog, which the config file then keeps). The config file can also keep
-//! `window`, `smooth`, `nogl`, `vsync`, `wide`, `hd`, `smooth_motion`, `look_ahead` and `slick`. Alt+Enter toggles
-//! fullscreen, F12 toggles the smoothing, closing the window quits. With `-hd`, F11 switches
-//! between the original's picture and the HD one, F10 steps the look ahead, and F9 switches the
-//! slick look on and off; none of it is kept.
+//! `window`, `smooth`, `nogl`, `vsync`, `wide`, `hd`, `smooth_motion`, `look_ahead`, `slick`, `panel` and `keys`. Alt+Enter toggles
+//! fullscreen, F12 toggles the smoothing, closing the window quits. With `-hd`, F9 and F11 switch
+//! between the original's picture and the HD one, F7 switches the slick look on and off, F8 steps
+//! the panel and F10 the look ahead ([`switches`]), and F6 hides the list of these keys that a race
+//! has at its foot ([`overlay`]); none of it is kept.
 //! One stats line per second goes to stdout.
 
 // A player's Windows build opens no console window; a debug build keeps it for the stats.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod keymap;
+mod overlay;
+mod switches;
 
 use std::error::Error;
 use std::ffi::OsString;
@@ -42,7 +46,7 @@ use deadrally_gamedata::assets::Assets;
 use deadrally_gamedata::car_pictures::CarPictures;
 use deadrally_gamedata::{
     Config, DATA_ENV_VAR, DataSource, LOOK_AHEAD_MOST, LOOK_AHEAD_USUAL, LocateError, Outcome,
-    config_path, load_config, locate, save_data_path,
+    RacePanel, config_path, load_config, locate, save_data_path,
 };
 use deadrally_gamedata::{dr_cfg, practice, save_game};
 use sdl3::Sdl;
@@ -55,6 +59,9 @@ use sdl3::messagebox::{MessageBoxFlag, show_simple_message_box};
 use sdl3::pixels::{Color, PixelFormat};
 use sdl3::render::{FRect, ScaleMode};
 use sdl3::video::{FullscreenType, Window};
+
+use self::overlay::Overlay;
+use self::switches::Switches;
 
 const BYTES_PER_SAMPLE: usize = 2;
 /// How many threads make the menus' sharp pictures while the intro runs.
@@ -71,7 +78,10 @@ struct Options {
     smooth_motion: bool,
     /// None when the player did not say.
     look_ahead: Option<u8>,
-    slick: bool,
+    slick: Option<bool>,
+    /// Whether races list the keys that change their picture: only the config file says.
+    keys: bool,
+    panel: Option<RacePanel>,
     vsync: bool,
     test_scene: bool,
     data: Option<PathBuf>,
@@ -86,7 +96,9 @@ fn parse_options(args: impl IntoIterator<Item = OsString>) -> Result<Options, St
         hd: false,
         smooth_motion: true,
         look_ahead: None,
-        slick: false,
+        slick: None,
+        keys: true,
+        panel: None,
         vsync: true,
         test_scene: false,
         data: None,
@@ -109,7 +121,14 @@ fn parse_options(args: impl IntoIterator<Item = OsString>) -> Result<Options, St
                     return Err(format!("{arg}: -lookahead= takes 0 to {LOOK_AHEAD_MOST}"));
                 }
             }
-            Some("-slick") => options.slick = true,
+            Some("-slick") => options.slick = Some(true),
+            Some("-noslick") => options.slick = Some(false),
+            Some(arg) if arg.starts_with("-panel=") => {
+                options.panel = RacePanel::named(&arg["-panel=".len()..]);
+                if options.panel.is_none() {
+                    return Err(format!("{arg}: -panel= takes original, sharp or new"));
+                }
+            }
             Some("-novsync") => options.vsync = false,
             Some("-testscene") => options.test_scene = true,
             // macOS's Finder may add its process serial number on a first launch.
@@ -122,7 +141,8 @@ fn parse_options(args: impl IntoIterator<Item = OsString>) -> Result<Options, St
             _ => {
                 return Err(format!(
                     "unknown option {}; known: -window, -smooth, -nogl, -wide, -nowide, \
-                     -hd, -nosmoothmotion, -lookahead, -slick, -novsync, -testscene, --data <dir>",
+                     -hd, -nosmoothmotion, -lookahead, -slick, -noslick, -panel=<name>, -novsync, \
+                     -testscene, --data <dir>",
                     arg.to_string_lossy()
                 ));
             }
@@ -134,7 +154,8 @@ fn parse_options(args: impl IntoIterator<Item = OsString>) -> Result<Options, St
 impl Options {
     /// The options with the config file's where the command line gave none: the command line's
     /// flags only turn an option on (or vsync and the smooth motion off), so either source can.
-    /// Only widescreen and the look ahead can be given either way, and the command line's wins.
+    /// Widescreen, the look ahead, the slick look and the panel can be given either way, and the
+    /// command line's wins.
     fn with_config(self, config: &Config) -> Options {
         Options {
             windowed: self.windowed || config.window.unwrap_or(false),
@@ -144,7 +165,9 @@ impl Options {
             hd: self.hd || config.hd.unwrap_or(false),
             smooth_motion: self.smooth_motion && config.smooth_motion.unwrap_or(true),
             look_ahead: self.look_ahead.or(config.look_ahead),
-            slick: self.slick || config.slick.unwrap_or(false),
+            slick: self.slick.or(config.slick),
+            keys: config.keys.unwrap_or(true),
+            panel: self.panel.or(config.panel),
             vsync: self.vsync && config.vsync.unwrap_or(true),
             ..self
         }
@@ -159,6 +182,18 @@ impl Options {
     /// Whether races are HD: not in `-nogl`'s picture either.
     fn hd_races(&self) -> bool {
         self.hd && !self.nogl
+    }
+
+    /// How HD races look as the game starts: all that DeadRally has for them, but what the player
+    /// has said otherwise.
+    fn switches(&self) -> Switches {
+        Switches {
+            slick: self.slick.unwrap_or(true),
+            panel: self.panel.unwrap_or(RacePanel::Sharp),
+            look_ahead: self.look_ahead.unwrap_or(LOOK_AHEAD_USUAL),
+            original: false,
+            keys: self.keys,
+        }
     }
 
     /// The folder of the player's own car pictures, `hd` beside the config file; none when no
@@ -427,10 +462,8 @@ fn run() -> Result<(), Box<dyn Error>> {
     };
     game.set_hd_race(options.hd_races());
     game.set_smooth_race(options.smooth_motion);
-    let mut look_ahead = options.look_ahead.unwrap_or(0);
-    game.set_look_ahead(look_ahead);
-    let mut slick = options.slick;
-    game.set_slick(slick);
+    let mut switches = options.switches();
+    switches.set(&mut game);
     if let Some(dir) = options.car_pictures_dir(config_path().as_deref()) {
         let (pictures, warnings) = CarPictures::load(&dir);
         if !warnings.is_empty() {
@@ -494,7 +527,7 @@ fn run() -> Result<(), Box<dyn Error>> {
     let mut samples = Vec::new();
     let mut outgoing = Vec::new();
     let mut smooth = options.smooth;
-    let mut original = false;
+    let mut overlay = Overlay::default();
     let mut open_pads: Vec<Gamepad> = Vec::new();
 
     let mut pacer = Pacer::new();
@@ -538,39 +571,29 @@ fn run() -> Result<(), Box<dyn Error>> {
                     scancode: Some(Scancode::F12),
                     repeat: false,
                     ..
-                } => smooth = !smooth,
-                Event::KeyDown {
-                    scancode: Some(Scancode::F11),
-                    repeat: false,
-                    ..
-                } if options.hd_races() => {
-                    original = !original;
-                    game.show_original(original);
+                } => {
+                    smooth = !smooth;
+                    if options.hd_races() && game.frame().width < WINDOW_WIDTH {
+                        let text = if smooth { "SMOOTH ON" } else { "SMOOTH OFF" };
+                        overlay.answer(Scancode::F12, &[text]);
+                    }
                 }
                 Event::KeyDown {
-                    scancode: Some(Scancode::F10),
+                    scancode: Some(key),
                     repeat: false,
                     ..
-                } if options.hd_races() => {
-                    look_ahead = (look_ahead + 1) % (LOOK_AHEAD_MOST + 1);
-                    game.set_look_ahead(look_ahead);
-                }
-                Event::KeyDown {
-                    scancode: Some(Scancode::F9),
-                    repeat: false,
-                    ..
-                } if options.hd_races() => {
-                    slick = !slick;
-                    game.set_slick(slick);
+                } if options.hd_races() && Switches::has(key) => {
+                    let lines = switches.press(key, &mut game);
+                    overlay.answer(key, &lines.iter().map(String::as_str).collect::<Vec<_>>());
                 }
                 Event::KeyUp {
                     scancode: Some(Scancode::F12),
                     ..
                 } => {}
                 Event::KeyUp {
-                    scancode: Some(Scancode::F9 | Scancode::F10 | Scancode::F11),
+                    scancode: Some(key),
                     ..
-                } if options.hd_races() => {}
+                } if options.hd_races() && Switches::has(key) => {}
                 Event::KeyDown {
                     scancode: Some(scancode),
                     repeat: false,
@@ -674,6 +697,7 @@ fn run() -> Result<(), Box<dyn Error>> {
             }
         }
         stats.add_ticks(ticks);
+        overlay.pass(ticks);
         if let (Some(bytes), Some(path)) = (game.take_config(), &dr_cfg_path)
             && let Err(error) = dr_cfg::save(path, &bytes)
         {
@@ -706,8 +730,12 @@ fn run() -> Result<(), Box<dyn Error>> {
         game.draw_between(pacer.fraction());
         let frame = game.frame();
         let output = canvas.output_size()?;
-        // F12 and the window's size change what is on the screen too.
-        let showing = Some((output, smooth));
+        // F12 smooths only frames of the original's 320 columns or a few more.
+        let smoothed = (frame.width < WINDOW_WIDTH).then_some(smooth);
+        let track = game.track_view().filter(|_| switches.keys);
+        let list = track.map(|track| (track, switches.list(track, overlay.lit(), smoothed)));
+        // F12, the window's size and what is laid over the frame change the screen too.
+        let showing = Some((output, smooth, overlay.choose(list)));
         let changed = shown.change(&frame) | (shown_as != showing) | redraw;
         (shown_as, redraw) = (showing, false);
         let upload_start = Instant::now();
@@ -752,6 +780,7 @@ fn run() -> Result<(), Box<dyn Error>> {
                 );
                 canvas.copy(texture, None, Some(target))?;
             }
+            overlay.draw(&mut canvas, &texture_creator, viewport)?;
         }
         let mut took = upload_start.elapsed();
         if !options.vsync {
@@ -901,41 +930,35 @@ mod tests {
     }
 
     #[test]
-    fn looking_ahead_is_off_until_it_is_asked_for() {
-        // The original's view for whoever does not know of it; a player who tries it has the
-        // middle one, or names another, and one start can go against the file.
-        let ahead = |list: &[&str], kept| {
-            let config = Config {
-                look_ahead: kept,
-                ..Config::default()
-            };
-            parse(list).unwrap().with_config(&config).look_ahead
+    fn hd_races_have_all_there_is_until_the_player_says_otherwise() {
+        // Who starts with -hd alone gets the whole modern picture; who has turned a part of it off
+        // or chosen another strength or panel, in the file or for one start, keeps that.
+        let look = |list: &[&str], config: &Config| {
+            let now = parse(list).unwrap().with_config(config).switches();
+            assert!(!now.original);
+            assert_eq!(now.keys, config.keys != Some(false));
+            (now.slick, now.look_ahead, now.panel.name())
         };
-        assert_eq!(ahead(&["-hd"], None), None);
-        assert_eq!(ahead(&["-hd", "-lookahead"], None), Some(2));
-        assert_eq!(ahead(&["-hd", "-lookahead=3"], Some(1)), Some(3));
-        assert_eq!(ahead(&["-hd"], Some(1)), Some(1));
-        assert_eq!(ahead(&["-hd", "-lookahead=0"], Some(1)), Some(0));
+        let (none, mut kept) = (Config::default(), Config::default());
+        assert_eq!(look(&["-hd"], &none), (true, 2, "sharp"));
+        let list = ["-hd", "-noslick", "-lookahead=0", "-panel=original"];
+        assert_eq!(look(&list, &none), (false, 0, "original"));
+        (kept.slick, kept.look_ahead) = (Some(false), Some(1));
+        (kept.panel, kept.keys) = (Some(RacePanel::New), Some(false));
+        assert_eq!(look(&["-hd"], &kept), (false, 1, "new"));
+        let list = ["-hd", "-slick", "-lookahead", "-panel=sharp"];
+        assert_eq!(look(&list, &kept), (true, 2, "sharp"));
+        assert_eq!(look(&["-hd", "-lookahead=3"], &kept).1, 3);
         for wrong in [
             "-lookahead=4",
             "-lookahead=",
             "-lookahead=far",
             "-lookaheads",
+            "-panel",
+            "-panel=old",
         ] {
             assert!(parse(&[wrong]).is_err(), "{wrong}");
         }
-    }
-
-    #[test]
-    fn the_slick_look_is_off_until_it_is_asked_for() {
-        // The original's look is the default; who likes the other one keeps it in the file.
-        let kept = Config {
-            slick: Some(true),
-            ..Config::default()
-        };
-        assert!(!parse(&["-hd"]).unwrap().slick);
-        assert!(parse(&["-hd", "-slick"]).unwrap().slick);
-        assert!(parse(&["-hd"]).unwrap().with_config(&kept).slick);
     }
 
     #[test]

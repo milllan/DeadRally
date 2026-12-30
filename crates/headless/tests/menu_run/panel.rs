@@ -167,3 +167,51 @@ fn a_practice_has_every_panel_too() {
     });
     assert!(seen.whole > 200, "{seen:?}");
 }
+
+#[test]
+#[ignore = "needs game data (DEADRALLY_DATA)"]
+fn the_track_shows_only_while_the_race_moves() {
+    // The list of keys goes by it: over the intro's tilt, a pause, the help or the race's end it
+    // would hang in the air, and over the status bar hide a driver's place.
+    let assets = Assets::load(&located().validation).unwrap_or_else(|error| panic!("{error}"));
+    let save = armed_save(&assets.menu.texts, 37, [4, 1, 1]);
+    let held = every_key_held();
+    for (wide, in_window) in [(Some(384), false), (None, true)] {
+        let mut game = game(Some(&save), Some(own_cars()));
+        game.set_wide_race(wide);
+        // The race's first tick after it stood shows the frame it stood on.
+        let (mut told, mut still) = (None, 0);
+        let (mut moving, mut standing) = (0, 0);
+        let mut lefts = std::collections::BTreeSet::new();
+        for done in 0..6_600 {
+            press(&mut game, (&RACE_START_KEYS, &held), done);
+            game.tick();
+            let now = game.race_trace();
+            let view = game.track_view();
+            still = if now == told { still + 1 } else { 0 };
+            if still > 1 {
+                assert_eq!(view, None, "tick {done}");
+                standing += u32::from(now.is_some());
+            }
+            told = now;
+            let Some(view) = view else {
+                continue;
+            };
+            assert_eq!(view.columns, wide.unwrap_or(320) * 4);
+            assert!(!view.practice && !view.retry && !view.in_window);
+            game.show_original(true);
+            let original = game.track_view().expect("the same moment");
+            game.show_original(false);
+            assert_eq!((original.left, original.in_window), (view.left, in_window));
+            lefts.insert(view.left);
+            moving += 1;
+        }
+        assert!(moving > 1_000 && standing > 500, "{moving} {standing}");
+        assert!(lefts.first() == Some(&0) && lefts.last() == Some(&256) && lefts.len() > 10);
+    }
+    let mut game = practice::game_on(|_| {});
+    practice::to_the_page(&mut game, practice::PAGE);
+    practice::start(&mut game);
+    let view = game.track_view().expect("a practice moves");
+    assert!(view.practice && view.retry);
+}

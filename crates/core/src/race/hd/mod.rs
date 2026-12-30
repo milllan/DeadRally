@@ -87,6 +87,7 @@ use self::stains::Step;
 use self::status_bar::StatusBar;
 
 pub(super) use self::lap_end::{GAP_ROW, TIME_ROW};
+pub(crate) use self::letters::NoteLetters;
 pub(super) use self::moment::{Arm, At};
 use self::screens::Screen;
 pub(super) use self::screens::Waves;
@@ -353,6 +354,17 @@ impl Hd {
         } else {
             &self.shown
         }
+    }
+
+    /// The first column of the track's view in the picture shown, `original` the original's, while
+    /// the race moves.
+    pub(super) fn view_left(&self, original: bool) -> Option<i32> {
+        let left = if original {
+            self.last.view.left * TIMES
+        } else {
+            self.left
+        };
+        self.moving.then_some(left)
     }
 
     /// Where the view's corner is on the track for the picture painted last, in its pixels, while

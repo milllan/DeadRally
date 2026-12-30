@@ -41,15 +41,16 @@ use deadrally_gamedata::sound;
 use deadrally_gamedata::text::HelpTexts;
 use deadrally_gamedata::xm::Bank;
 
-use crate::Frame;
 use crate::audio::Sound;
 use crate::campaign::Rand;
 use crate::keys::Keys;
 use crate::trig::{cos, sin};
+use crate::{Frame, TrackView};
 
 use self::buffer::{Buffer, Layout};
 use self::driving::Car;
 use self::hd::Hd;
+pub(crate) use self::hd::NoteLetters;
 use self::practice::Practice;
 use self::raster::ftol;
 
@@ -2351,6 +2352,20 @@ impl Race {
     /// the race moves.
     pub(crate) fn hd_view(&self) -> Option<(i32, i32)> {
         self.buffer.hd.as_ref().and_then(|hd| hd.view())
+    }
+
+    /// Where an HD race's track shows on its frame, `original` the original's, while the race moves.
+    pub(crate) fn track_view(&self, original: bool) -> Option<TrackView> {
+        let hd = self.buffer.hd.as_ref();
+        let hd = hd.filter(|_| matches!(self.stage, Stage::Loop { .. }))?;
+        let retry = u32::from(practice::RETRY_KEY);
+        Some(TrackView {
+            left: hd.view_left(original)? as u32,
+            columns: (self.buffer.layout().width * hd::SCALE) as u32,
+            in_window: original && !self.wide,
+            practice: self.practice.is_some(),
+            retry: self.practice.is_some() && !self.controls.contains(&retry),
+        })
     }
 
     /// The original's screen doubled into the 640x480 window from row 40; black for a

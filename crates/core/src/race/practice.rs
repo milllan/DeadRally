@@ -16,7 +16,7 @@ use super::{
 };
 
 /// Backspace's scancode.
-const RETRY_KEY: u8 = 0x0E;
+pub(super) const RETRY_KEY: u8 = 0x0E;
 /// The countdown's frame a retry goes on from: the second light's first, 60 ticks before the
 /// cars may drive.
 const RETRY_FRAME: i32 = 131;

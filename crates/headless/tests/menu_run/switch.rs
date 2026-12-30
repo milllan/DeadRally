@@ -1,6 +1,6 @@
 //! An HD game switched to the original's picture and back while it runs (F11), beside a game
 //! without HD and an HD one that is never switched, on the same keys; and its look ahead stepped
-//! (F10); and one switched between the slick look and the usual one (F9).
+//! (F10); and one switched between the slick look and the usual one (F7).
 
 use super::sharp::{game, press, test_game};
 use super::*;

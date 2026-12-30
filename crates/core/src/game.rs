@@ -38,6 +38,20 @@ pub struct Game {
     practice_best: PracticeBest,
 }
 
+/// Where the track shows on a moving HD race's frame ([`Game::track_view`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TrackView {
+    /// The first of its columns, right of the status bar as far as that is in; and where they
+    /// end, the frame's width. In the HD picture's pixels, whichever picture shows.
+    pub left: u32,
+    pub columns: u32,
+    /// Whether it is in the original's 640x480 window, with black above and below it.
+    pub in_window: bool,
+    /// Whether it is a practice, and Backspace starts that again.
+    pub practice: bool,
+    pub retry: bool,
+}
+
 #[derive(Debug)]
 enum Scene {
     Test(Box<TestScene>),
@@ -316,6 +330,16 @@ impl Game {
     pub fn race_trace(&self) -> Option<String> {
         match &self.scene {
             Scene::Menu(scene) => scene.race_trace(),
+            _ => None,
+        }
+    }
+
+    /// Where the track shows on the frame [`Game::frame`] gives out while an HD race moves: not in
+    /// its intro, a pause, the help or its end. For what a frontend lays over it.
+    #[must_use]
+    pub fn track_view(&self) -> Option<TrackView> {
+        match &self.scene {
+            Scene::Menu(menu) => menu.track_view(),
             _ => None,
         }
     }
