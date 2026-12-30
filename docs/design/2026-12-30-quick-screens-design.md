@@ -33,10 +33,10 @@ So a player who presses at once saves some 15 seconds a round; 3.9 of them the o
 ## 3. Decisions
 
 1. **The keys** are Enter, Space, Escape and any button of a gamepad that is switched on. Only a key going down counts, not one held or repeated, so the Enter that led to a screen cannot cut it short.
-2. **One press, one step.** A press cuts one stretch short, between two places where there is something to read or to choose, and is then used up: dropped, not repeated, and a gamepad's button not read until it is let go. The original keeps a key pressed during a fade for the next screen; with the quick screens that key has done its work. A second press during the few quick ticks is used up too.
+2. **One press, one step.** A press cuts one stretch short, between two places where there is something to read or to choose, and is then used up: dropped, not repeated, and the menus do not read a gamepad's button until it is let go. The original keeps a key pressed during a fade for the next screen; with the quick screens that key has done its work. A second press during the few quick ticks is used up too.
 3. **The sign-up filling and the wait after it are one step,** as one key does for both in the original. If the sabotage's popup or an offer comes instead, the key ends there.
 4. **The preview is a page:** a press during its wipe brings it in, the next one ends it.
-5. **Escape is no longer held** once it has cut something, or it would pause the race that starts. Enter and Space stay held, since they may be the player's controls.
+5. **Escape is no longer held** once it has cut something, or it would pause the race that starts. Enter, Space and a gamepad's buttons stay held, since they may be the player's controls: who holds the accelerator through the intro starts with it.
 6. **The intro in HD** goes on at its own pace until the track's picture is made, which is spread over the intro and the countdown. A press makes four times as much of it in each tick, then the intro is over in up to 18. The longest track needs 330 ticks' work, so some 80 ticks at worst.
 7. **The music plays on** over what is cut short, without a jump. Where the game asks for its order, to come back to it, or sends it elsewhere, it first takes up the time nobody heard, without a sound (`Sound::pass_over`). So it comes back to the order it would have.
 8. **Left alone:** the shop's first load, the menus and the practice, which are not between races; the animations, which a key ends already; the Adversary's screen, where Enter and Escape choose; and the countdown.

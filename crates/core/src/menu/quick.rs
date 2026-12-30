@@ -42,7 +42,7 @@ impl Menu {
             | State::NoSignUpFade { .. }
             | State::AdversaryOut { .. } => Stretch::Fades,
             State::Wipe {
-                wipe: Wipe::SignUp | Wipe::Shop | Wipe::Preview | Wipe::Adversary,
+                wipe: Wipe::SignUp | Wipe::Preview | Wipe::Adversary,
                 ..
             } => Stretch::Wipe,
             State::SignUp {
