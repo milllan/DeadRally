@@ -14,6 +14,7 @@ mod cars;
 mod collisions;
 mod driving;
 mod flag;
+mod ghost;
 mod guns;
 mod hd;
 mod help;
@@ -50,6 +51,7 @@ use self::buffer::{Buffer, Layout};
 use self::driving::Car;
 use self::hd::Hd;
 use self::practice::Practice;
+pub(crate) use self::practice::Start as PracticeStart;
 use self::raster::ftol;
 
 /// The race buffer's shown size in the original, and the window rows it is doubled into from.
@@ -399,9 +401,9 @@ pub(crate) struct Setup {
     pub(crate) slick: bool,
     /// What the last race left in the original's globals.
     pub(crate) session: Session,
-    /// The best lap so far (`[0; 3]` without one) when this is DeadRally's practice race: the
-    /// player alone, without damage or pick-ups, and without an end.
-    pub(crate) practice: Option<[i32; 3]>,
+    /// The best laps so far when this is DeadRally's practice race: the player alone, without
+    /// damage or pick-ups, and without an end.
+    pub(crate) practice: Option<PracticeStart>,
 }
 
 /// `recalculateCircuitImageOffset`'s lead (0x40D560): the view runs ahead of a moving car,
@@ -650,6 +652,9 @@ impl Race {
         }
         let mut palette = track.palette.clone();
         car_ramps(&mut palette, &drivers, spare_ramps);
+        if practice.is_some() {
+            car_ramp(&mut palette, RAMPS[1], ghost::COLOUR);
+        }
         // Never wider than the track's picture, which the view must not leave.
         let layout = wide.map_or(Layout::ORIGINAL, |columns| {
             let columns = columns.min(track.info.width) as usize & !3;
@@ -684,7 +689,7 @@ impl Race {
             },
         )?;
         // Without places no pick-up ever lies on the track.
-        let spots = match practice {
+        let spots = match &practice {
             None => track.info.power_ups.as_slice(),
             Some(_) => &[],
         };
@@ -764,7 +769,13 @@ impl Race {
             ticks: 1,
             ..Clock::default()
         };
-        let practice = practice.map(|best| Practice::new(best, &cars, &pedestrians, clock));
+        let practice = practice.map(|start| {
+            let grid = (&*cars, &pedestrians, clock);
+            Practice::new(start, grid, track.info.zones, &palette)
+        });
+        if let (Some(practice), Some(hd)) = (&practice, &mut buffer.hd) {
+            hd.set_ghost(practice.ghost_shades());
+        }
         let mut race = Race {
             track,
             drivers,
@@ -1525,6 +1536,7 @@ impl Race {
         if let Some(on) = effects {
             sound.set_effects_volume(if on { self.volumes.1 } else { 0 });
         }
+        self.ghost_key(keys);
         if keys.held(PAUSE_KEY) {
             self.game_paused(sound, keys, rand);
             return;
@@ -1986,6 +1998,12 @@ impl Race {
                 left,
                 self.clock.between,
             );
+        }
+        if let Some(practice) = &self.practice
+            && self.clock.frame > START_FRAME
+        {
+            let tick = self.laps_state.lap_clock;
+            practice.draw_ghost(&mut self.buffer, &self.sprites, tick, (view, left));
         }
         self.draw_cars();
         self.mines.draw(&mut self.buffer, view, left, now);

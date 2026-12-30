@@ -1,15 +1,16 @@
-//! The end of a practice race's lap over the HD race's track (DeadRally's,
-//! [`super::super::practice`]): the lap's time, and under it the gap to the best, in the middle
-//! of the view's top, wherever the status bar leaves off.
+//! What a practice race tells over the HD race's track (DeadRally's,
+//! [`super::super::practice`]): at a lap's end its time, and under it the gap to the best, and
+//! within a lap the gap alone, in the middle of the view's top, wherever the status bar leaves off.
 
-use super::super::practice::{LapEnd, Tone};
-use super::letters::{GAP, Ink, LAP, Size};
+use super::super::practice::{LapEnd, Told, Tone, gap_text};
+use super::letters::{GAP, Ink, LAP, Size, WITHIN};
 use super::moment::Piece;
 use super::{Hd, TIMES};
 
 /// Their first rows, in the original's pixels.
 pub(in crate::race) const TIME_ROW: i32 = 8;
 pub(in crate::race) const GAP_ROW: i32 = 17;
+pub(in crate::race) const WITHIN_ROW: i32 = 18;
 
 fn ink(tone: Tone) -> Ink {
     // The turbo bar's green and red, and the light of each at the top.
@@ -26,12 +27,25 @@ fn ink(tone: Tone) -> Ink {
 }
 
 impl Hd {
-    /// The end of a lap for the race's next frame.
-    pub(in crate::race) fn lap_end(&mut self, ended: LapEnd) {
-        self.next.pieces.push(Piece::LapEnd(ended));
+    /// What a practice tells for the race's next frame.
+    pub(in crate::race) fn tell(&mut self, told: Told) {
+        self.next.pieces.push(Piece::Told(told));
     }
 
-    pub(super) fn show_lap_end(&mut self, ended: LapEnd) {
+    pub(super) fn show_told(&mut self, told: Told) {
+        match told {
+            Told::Lap(ended) => self.show_lap_end(ended),
+            Told::Within(gap) => {
+                let (gap, tone) = gap_text(gap);
+                self.write_in_the_middle(&gap, WITHIN_ROW, WITHIN, ink(tone));
+            }
+            Told::Ghost(on) => {
+                self.write_in_the_middle(Told::ghost(on), TIME_ROW, LAP, Ink::WHITE);
+            }
+        }
+    }
+
+    fn show_lap_end(&mut self, ended: LapEnd) {
         let time = ended.time();
         self.write_in_the_middle(&time, TIME_ROW, LAP, Ink::WHITE);
         if let Some((gap, tone)) = ended.gap() {
@@ -60,7 +74,7 @@ mod tests {
     fn inked(hd: &mut Hd, gap: Option<i32>, left: i32) -> Vec<(usize, usize, u8)> {
         all_of(hd, 99);
         hd.move_view((&[car((200.0, 150.0), 0.0)], 0), [0.0; 2], 0, left);
-        hd.lap_end(ended([0, 24, 31], gap));
+        hd.tell(Told::Lap(ended([0, 24, 31], gap)));
         if left == HUD as i32 {
             hd.status_bar(alone());
         } else {

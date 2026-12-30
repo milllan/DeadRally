@@ -204,7 +204,8 @@ impl Hd {
                 let picture = &mut self.picture;
                 self.letters.write(picture, text, at, SMALL, Ink::WHITE);
             }
-            Piece::LapEnd(ended) => self.show_lap_end(*ended),
+            Piece::Ghost(shows) => self.show_ghost(*shows, between),
+            Piece::Told(told) => self.show_told(*told),
             Piece::StatusBar(shown) => {
                 let moving = between.moving(&shown.instruments);
                 self.show_status_bar(shown, moving);

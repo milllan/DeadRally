@@ -57,6 +57,11 @@ pub(super) const GAP: &Size = &Size {
     edge: 28.0,
     ..size(40, (5.6, 3.6), (2.8, 3.8), (22.0, 46.0, 0.1))
 };
+/// The gap to the ghost's lap within a practice's lap: smaller than at its end.
+pub(super) const WITHIN: &Size = &Size {
+    edge: 26.0,
+    ..size(30, (4.2, 2.7), (2.1, 2.7), (16.0, 34.0, 0.1))
+};
 /// "DEATH RALLY" on the pause's box.
 pub(super) const LOGO: &Size = &size(100, (12.0, 9.0), (7.4, 7.2), (62.0, 70.0, 0.24));
 

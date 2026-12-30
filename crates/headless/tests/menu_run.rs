@@ -3,6 +3,8 @@
 //! unset.
 
 mod common;
+#[path = "menu_run/ghost.rs"]
+mod ghost;
 #[path = "menu_run/practice.rs"]
 mod practice;
 #[path = "menu_run/sharp.rs"]

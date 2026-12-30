@@ -28,6 +28,7 @@ mod enlarge;
 mod entries;
 mod field;
 mod figures;
+mod ghost;
 mod lap_end;
 mod letter_shapes;
 mod letters;
@@ -81,7 +82,7 @@ use self::small_board::SmallBoard;
 use self::stains::Step;
 use self::status_bar::StatusBar;
 
-pub(super) use self::lap_end::{GAP_ROW, TIME_ROW};
+pub(super) use self::lap_end::{GAP_ROW, TIME_ROW, WITHIN_ROW};
 pub(super) use self::moment::{Arm, At};
 use self::screens::Screen;
 pub(super) use self::screens::Waves;
@@ -235,6 +236,8 @@ pub(crate) struct Hd {
     effects: Vec<Vec<Effect>>,
     /// What a damaged car has over its picture.
     soot: Soot,
+    /// The entry a practice's ghost has for each of its car's.
+    ghost_shades: [u8; 256],
     /// The scene's pictures, each that is not the same as another, and which of them each is.
     stuck_on: Vec<StuckOn>,
     which_stuck_on: Vec<Option<usize>>,
@@ -302,6 +305,7 @@ impl Hd {
             sheets: vec![Vec::new(); SHEETS],
             effects: vec![Vec::new(); SHEETS],
             soot: Soot::new(),
+            ghost_shades: [0; 256],
             stuck_on,
             which_stuck_on,
             making: Some(Box::new(making)),
@@ -376,6 +380,7 @@ impl Hd {
         };
         self.next.cars.clear();
         self.next.cars.extend(cars.iter().map(Place::of));
+        self.next.ghost = None;
         self.next.pieces.clear();
     }
 
@@ -461,19 +466,25 @@ impl Hd {
     /// `car` for the race's next frame, its brake lights lit when it brakes, and scorched when it
     /// is damaged; `sprites` all the cars' in the original.
     pub(super) fn car(&mut self, car: &Car, sprites: &[u8]) {
-        const ROUND: i32 = FRAMES as i32;
         let slot = car.slot();
-        let next = self.next.cars[slot].picture() as i32;
+        let next = self.next.cars[slot].picture();
         let last = self.last.cars.get(slot);
-        let last = last.map_or(next, |car| car.picture() as i32);
-        // Between the two ticks it shows the pictures between theirs, the short way round.
+        let last = last.map_or(next, Place::picture);
+        self.enlarge_turn(sprites, slot, (last, next));
+        let damage = damage::step(car.handling.damage);
+        self.next.pieces.push(Piece::Car(slot, car.braking, damage));
+    }
+
+    /// The pictures of the car in place `slot` that it shows between two ticks as it turns from
+    /// one to the other, the short way round, enlarged.
+    fn enlarge_turn(&mut self, sprites: &[u8], slot: usize, (last, next): (usize, usize)) {
+        const ROUND: i32 = FRAMES as i32;
+        let (last, next) = (last as i32, next as i32);
         let by = (next - last + ROUND + ROUND / 2) % ROUND - ROUND / 2;
         for step in 0..=by.abs() {
             let direction = (last + step * by.signum()).rem_euclid(ROUND) as usize;
             self.enlarge(Sheet::Cars, sprites, slot * FRAMES + direction);
         }
-        let damage = damage::step(car.handling.damage);
-        self.next.pieces.push(Piece::Car(slot, car.braking, damage));
     }
 
     /// Picture `which` of `sheet`, enlarged already, its top left at (`x`, `y`) of the picture.

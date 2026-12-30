@@ -18,7 +18,7 @@ This is a fork of [victortrnka/DeadRally](https://github.com/victortrnka/DeadRal
 - **Smooth motion** in HD races: even scrolling on any screen, with less work for the computer.
 - **[A slick look](#the-slick-look)** for HD races, if you like it: fire, jets, shots and blasts that light the ground, soft headlights, thin smoke, and light and shade on rocks and roofs. F9 switches it at any moment.
 - **[Your own car pictures](#your-own-car-pictures)**: HD cars from a folder on your computer.
-- **[Practice](#practice)** with `-hd`: any circuit alone, a quick retry, and the gap to your best lap.
+- **[Practice](#practice)** with `-hd`: any circuit alone, a quick retry, a ghost of your best lap, and the gap to it.
 
 These are not in the releases yet: [build this fork from source](#building-from-source) to try them.
 
@@ -126,14 +126,17 @@ The new cars in these pictures are 3D models made for this fork and rendered in 
 With `-hd` and a game on, "Practice" in the Start Racing menu lets you drive any of the 18 circuits or the Arena alone. Left and Right choose the circuit, Enter drives and Esc goes back.
 
 - **Your own car** with its upgrades, repaired. There are no opponents, weapons, pick-ups or damage, the turbo is full again at the start of each lap, and the laps do not end.
-- **The gap:** at the end of each lap its time shows at the top of the track, and under it how far it is off your best before it: green when faster, red when slower. The best is your personal best of this game or your best practice lap, whichever is faster, on that circuit with that car.
+- **The ghost:** your best practice lap on that circuit with that car drives along as a see-through, pale blue car. It starts as your lap starts and is where that lap was after as long. Nothing can touch it. A better lap is the ghost from the next lap on, and it is kept for the next time you play. **G** hides it and brings it back, unless one of your controls is G.
+- **The gap:** at the end of each lap its time shows at the top of the track, and under it how far it is off your best before it: green when faster, red when slower. A quarter, half and three quarters of the way round, the gap at that place shows there for a moment, smaller.
+- **What the gaps are to:** always the ghost's lap, also while it is hidden. Until there is a ghost, the gap at the line is to your personal best of this game or your best practice lap, whichever is faster, and there is none within the lap. A best practice lap from before there were ghosts has none until you beat it.
+- The first lap after a start begins standing and the others flying, and the ghost is your best lap of either kind. So the first lap is usually behind it.
 - **Backspace starts again** at once, in the race or in its intro: the car is back on the grid, and the green light comes 0.84 seconds later. If you have put one of your controls on Backspace, it stays that control.
 - **Esc** goes back to the choice of the circuit without asking.
 - Nothing of your game changes: no money, damage, records or personal best. The best practice laps are kept in a file of their own, for all your games together.
 
 ### Where DeadRally keeps its files
 
-DeadRally keeps `config.toml` in its own folder. Next to it are `dr.cfg`, with the volumes, the keys and the Hall of Fame, the saved games `DR.SG0` to `DR.SG7`, `practice.dat` with your best [practice](#practice) laps, and the folder `hd` if you make one for [your own car pictures](#your-own-car-pictures).
+DeadRally keeps `config.toml` in its own folder. Next to it are `dr.cfg`, with the volumes, the keys and the Hall of Fame, the saved games `DR.SG0` to `DR.SG7`, `practice.dat` with your best [practice](#practice) laps and how you drove them (4 KB or so for each circuit and car), and the folder `hd` if you make one for [your own car pictures](#your-own-car-pictures).
 
 | System | Folder |
 |---|---|
@@ -151,7 +154,7 @@ These are the original's keys:
   - F1 shows the info screen and P pauses.
   - TAB hides the status bar; F2 and F3 switch the music and the effects; F4 and F5 the scene's pictures and the shadows.
   - Esc asks whether to abandon the race; Y does.
-- **In a [practice](#practice)** (DeadRally's): Backspace starts again and Esc leaves at once; the other keys are the race's.
+- **In a [practice](#practice)** (DeadRally's): Backspace starts again, G hides the ghost and brings it back, and Esc leaves at once; the other keys are the race's.
 - **With `-hd`** (DeadRally's): F11 switches between HD and the original's picture, F10 steps the look ahead, F9 switches [the slick look](#the-slick-look), see [HD races](#hd-races).
 - **In the shop:** F2 saves the game to the quicksave slot and F3 loads it.
 - **See Current Statistics** (DeadRally's): any key but Esc goes on to your personal best, where Left and Right change the circuit and Enter goes back.
