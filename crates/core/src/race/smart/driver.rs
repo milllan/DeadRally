@@ -5,7 +5,7 @@ use super::line::{Line, STEP, Vector, dot, left_of, towards};
 use crate::race::driving::{Car, FULL_BAR};
 
 /// The share of a bend's speed that the last and the first of the ranking take.
-const CORNERS: [f64; 2] = [0.72, 0.95];
+const CORNERS: [f64; 2] = [0.62, 0.95];
 /// The share of the way from the road's middle to the best line.
 const LINE: [f64; 2] = [0.35, 1.0];
 /// How often in 100 stretches of a lap one makes a mistake, how long those are (in points), and
@@ -14,7 +14,9 @@ const MISTAKES: [f64; 2] = [12.0, 1.0];
 const STRETCH: usize = 16;
 const MISTAKE: f64 = 1.18;
 /// What the game's difficulty adds to the skill.
-const DIFFICULTY: [f64; 3] = [-0.1, 0.0, 0.1];
+const DIFFICULTY: [f64; 3] = [-0.15, 0.0, 0.1];
+/// The share of the turbo's bar they keep back until the last lap.
+const KEPT: [f64; 2] = [0.8, 0.2];
 /// How far beside the line a driver likes to keep, at most, and how much bolder one is.
 const HABIT: f64 = 5.0;
 const BOLD: f64 = 0.03;
@@ -28,16 +30,21 @@ pub(super) const FASTEST: f64 = 1.3;
 pub(super) struct Driver {
     /// 0 the last of the ranking's, 1 the first's.
     skill: f64,
-    /// Its character: the lane it likes, how bold it is in bends, how it saves its turbo.
+    /// Its character: the lane it likes, how bold it is in bends.
     pub(super) lane: f64,
     bold: f64,
-    saves: f64,
+    /// The turbo's bar it keeps back.
+    pub(super) kept: i32,
     /// Where this race's mistakes are.
     luck: u32,
 }
 
 fn between([least, most]: [f64; 2], share: f64) -> f64 {
     least + (most - least) * share
+}
+
+fn share_of_bar(share: f64) -> i32 {
+    (f64::from(FULL_BAR) * share) as i32
 }
 
 /// A number that looks like chance from `a` and `b`.
@@ -53,12 +60,13 @@ impl Driver {
         let name = driver.name.iter().fold(0, |n, &c| mixed(n, u32::from(c)));
         let trait_ = |which: u32| f64::from(mixed(name, which) % 2001) / 1000.0 - 1.0;
         let ranked = f64::from(20 - driver.rank.clamp(1, 20)) / 19.0;
-        let skill = ranked + DIFFICULTY[driver.level.min(2)];
+        let skill = ranked * ranked + DIFFICULTY[driver.level.min(2)];
+        let skill = skill.clamp(0.0, 1.0);
         Driver {
-            skill: skill.clamp(0.0, 1.0),
+            skill,
             lane: HABIT * trait_(1),
             bold: BOLD * trait_(2),
-            saves: 1.0 + 0.6 * trait_(3),
+            kept: share_of_bar(between(KEPT, skill) + 0.1 * trait_(3)),
             luck: luck as u32,
         }
     }
@@ -69,7 +77,7 @@ impl Driver {
             skill: 1.0,
             lane: 0.0,
             bold: 0.0,
-            saves: 1.0,
+            kept: share_of_bar(KEPT[1]),
             luck: 0,
         }
     }
@@ -115,11 +123,6 @@ impl Driver {
         } else {
             1.0
         }
-    }
-
-    /// The turbo it keeps back when others keep `usual`.
-    pub(super) fn kept(&self, usual: i32) -> i32 {
-        (f64::from(usual) * self.saves) as i32
     }
 
     /// What a pick-up of `kind` is worth to `car`: below 0 what it had better leave alone.

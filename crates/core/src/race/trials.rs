@@ -174,7 +174,8 @@ pub fn run(
     trial: &Trial,
     mut each: impl FnMut(&[Place], &[u8], &[[u8; 3]; 256]),
 ) -> Vec<Drive> {
-    let mut campaign = Campaign::new(trial.seed);
+    // Each circuit another field.
+    let mut campaign = Campaign::new(18 * trial.seed + trial.circuit as u32);
     let (drivers, player) = field(assets, trial, &mut campaign);
     let mut drives: Vec<Drive> = drivers
         .iter()

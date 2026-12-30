@@ -18,6 +18,8 @@ use super::ai::wobbles;
 use super::driving::{ACCELERATE, BRAKE, Car, FULL_BAR, Ground, LEFT, MINE, RIGHT, TURBO};
 use super::guns::GUN;
 
+/// The share of the original's extra engine (`Race::balance`) one gets while it is behind the player.
+pub(super) const CATCHING_UP: f64 = 0.33;
 /// How far an opponent sees: no further than the player's view shows.
 const SIGHT: f64 = 130.0;
 /// It steers for the line this far ahead, and so much further for each pixel a tick it goes.
@@ -32,8 +34,7 @@ const SIDE: f64 = 8.0;
 const ASTRAY: f64 = 0.7;
 /// It brakes when this much faster than the bend ahead allows, and else only lets go.
 const TOO_FAST: f64 = 1.03;
-/// The turbo's bar kept back until the last lap, and how far ahead a straight must go for it.
-const TURBO_KEPT: i32 = FULL_BAR / 4;
+/// How far ahead a straight must go for the turbo.
 const STRAIGHT: f64 = 150.0;
 /// A rocket hurts the car, so it is for healthy ones.
 const ROCKET_HEALTH: i32 = FULL_BAR / 2;
@@ -264,11 +265,7 @@ impl Smart {
         // The turbo where the road ahead lets it run out.
         let straight =
             (0..(STRAIGHT / STEP) as usize).all(|k| me.fast[(next + k) % n] > 1.05 * engine);
-        let kept = if last_lap {
-            0
-        } else {
-            me.driver.kept(TURBO_KEPT)
-        };
+        let kept = if last_lap { 0 } else { me.driver.kept };
         let sound = car.handling.rocket == 0 || car.handling.damage > ROCKET_HEALTH;
         if keys & ACCELERATE != 0
             && straight
