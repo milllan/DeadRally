@@ -5,7 +5,7 @@ use super::line::{Line, STEP, Vector, dot, left_of, towards};
 use crate::race::driving::{Car, FULL_BAR};
 
 /// The share of a bend's speed that the last and the first of the ranking take.
-const CORNERS: [f64; 2] = [0.58, 0.95];
+const CORNERS: [f64; 2] = [0.66, 0.97];
 /// The share of its usual top speed one drives at on the straights.
 const PACE: [f64; 2] = [0.99, 1.0];
 /// The share of the way from the road's middle to the best line.

@@ -89,5 +89,5 @@ fn the_practice_and_the_opponents_have_a_row_each() {
     game.set_hd_race(false);
     step(&mut game, Key::Up);
     step(&mut game, Key::Down);
-    assert_eq!(rows(&game, WITH_IT, 7)[6], BIG_B);
+    assert_eq!(rows(&game, WITH_IT, 7)[5..], [BIG_B, BIG_A]);
 }
