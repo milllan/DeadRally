@@ -3,6 +3,8 @@
 //! ends at the wrong brightness, a key that does not skip.
 
 mod common;
+#[path = "startup/quick.rs"]
+mod quick;
 
 use deadrally_core::{AUDIO_CHANNELS, AUDIO_FRAMES_PER_TICK, Game, InputEvent, Key, PadButton};
 use deadrally_gamedata::assets::{Assets, Picture};

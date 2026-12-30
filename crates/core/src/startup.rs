@@ -96,7 +96,11 @@ pub(crate) struct Startup {
     /// Whether the races keep the opponents still (see [`crate::Game::keep_opponents_still`]).
     pub(crate) still_opponents: bool,
     /// Whether it plays as the Windows version (see [`crate::Game::as_the_windows_version`]).
-    pub(crate) windows_version: bool,
+    windows_version: bool,
+    /// Whether it is a quick one (see [`crate::Game::quick_start`]), and whether an Escape has
+    /// ended it: the main menu comes next.
+    quick: bool,
+    left: bool,
 }
 
 impl Startup {
@@ -129,13 +133,16 @@ impl Startup {
             sabotage_clock: None,
             still_opponents: false,
             windows_version: false,
+            quick: false,
+            left: false,
         };
         if startup.assets.intro.is_empty() {
             // `openAnimation` plays nothing when the file has no frames.
             startup.stage = startup.end_intro();
         } else {
             // `openAnimation` loads the music and the effects and starts the music just before
-            // the first frame, at full volume: `dr.cfg`'s volumes apply only after the intro.
+            // the first frame, at full volume: `dr.cfg`'s volumes apply only after the intro
+            // (but for DeadRally's quick start).
             startup
                 .sound
                 .play_music(&startup.assets.intro_music, 0, FULL_VOLUME);
@@ -152,6 +159,36 @@ impl Startup {
         pictures
     }
 
+    /// See [`crate::Game::quick_start`].
+    pub(crate) fn quick_start(&mut self) {
+        self.quick = true;
+        self.set_intro_volumes();
+    }
+
+    /// See [`crate::Game::as_the_windows_version`].
+    pub(crate) fn as_the_windows_version(&mut self) {
+        self.windows_version = true;
+        self.set_intro_volumes();
+    }
+
+    fn is_quick(&self) -> bool {
+        self.quick && !self.windows_version
+    }
+
+    /// The intro's volumes: `dr.cfg`'s for a quick start, else the original's full ones.
+    fn set_intro_volumes(&mut self) {
+        if self.stage != Stage::Intro {
+            return;
+        }
+        let (music, effects) = if self.is_quick() {
+            (self.config.music_volume(), self.config.effects_volume())
+        } else {
+            (FULL_VOLUME, FULL_VOLUME)
+        };
+        self.sound.set_music_volume(music);
+        self.sound.set_effects_volume(effects);
+    }
+
     pub(crate) fn input(&mut self, event: InputEvent) {
         self.keys.event(event);
     }
@@ -163,6 +200,7 @@ impl Startup {
 
     /// The main menu, taking over the data, the sound, the remembered key and `dr.cfg`.
     pub(crate) fn into_menu(self) -> Menu {
+        let quick = self.is_quick();
         let mut menu = Menu::new(
             self.assets,
             self.sound,
@@ -177,6 +215,9 @@ impl Startup {
                 (self.still_opponents, self.windows_version),
             ),
         );
+        if quick {
+            menu.after_quick_start(self.left);
+        }
         if let Some(pictures) = &self.sharp {
             menu.sharpen(pictures);
         }
@@ -193,8 +234,30 @@ impl Startup {
 
     pub(crate) fn tick(&mut self) {
         self.keys.tick();
+        if self.is_quick() && self.keys.take_escape() {
+            self.leave();
+        }
         self.stage = self.next_stage();
         self.sound.render(AUDIO_FRAMES_PER_TICK, &mut self.audio);
+    }
+
+    /// Escape in a quick start: the intro is cut as by any key, a logo or the title fades out from
+    /// as bright as it is, and the main menu follows.
+    fn leave(&mut self) {
+        self.left = true;
+        self.stage = match self.stage {
+            Stage::Intro => {
+                self.start_menu_sound();
+                self.palette = Palette::BLACK;
+                Stage::Done
+            }
+            Stage::FadeIn { screen, ticks } => Stage::FadeOut {
+                screen,
+                ticks: FADE_IN_TICKS - ticks,
+            },
+            Stage::Hold { screen, .. } => Stage::FadeOut { screen, ticks: 0 },
+            stage => stage,
+        };
     }
 
     fn next_stage(&mut self) -> Stage {
@@ -250,6 +313,8 @@ impl Startup {
                         screen,
                         ticks: ticks + 1,
                     }
+                } else if self.left {
+                    Stage::Done
                 } else {
                     self.show(match screen {
                         Screen::Apogee => Screen::Remedy,
@@ -261,9 +326,15 @@ impl Startup {
         }
     }
 
-    /// The intro's sound stops (`openAnimation`, `checkAndOpenAnimation`); `mainMenu` then
-    /// starts the menu music at the configured volume and shows the logos.
+    /// `mainMenu` starts the menu music and shows the logos.
     fn end_intro(&mut self) -> Stage {
+        self.start_menu_sound();
+        self.show(Screen::Apogee)
+    }
+
+    /// The intro's sound stops (`openAnimation`, `checkAndOpenAnimation`); `mainMenu` then
+    /// starts the menu music at the configured volume.
+    fn start_menu_sound(&mut self) {
         self.sound.stop();
         self.sound.play_music(
             &self.assets.menu_music,
@@ -272,7 +343,6 @@ impl Startup {
         );
         self.sound.load_effects(&self.assets.menu.effects);
         self.sound.set_effects_volume(self.config.effects_volume());
-        self.show(Screen::Apogee)
     }
 
     /// The picture drawn under a black palette, ready to fade in.
