@@ -50,6 +50,8 @@ pub struct TrackView {
     /// Whether it is a practice, and Backspace starts that again.
     pub practice: bool,
     pub retry: bool,
+    /// Whether that shows its ghost, when G hides it and brings it back.
+    pub ghost: Option<bool>,
 }
 
 #[derive(Debug)]

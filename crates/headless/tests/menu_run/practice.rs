@@ -5,7 +5,7 @@ use deadrally_gamedata::practice::PracticeBest;
 use super::*;
 
 /// Rock Zone, and its page.
-const CIRCUIT: usize = 3;
+pub(super) const CIRCUIT: usize = 3;
 pub(super) const PAGE: usize = 3;
 /// Its way round, from the start.
 const WAY: [(f32, f32); 39] = [
@@ -57,18 +57,18 @@ const LAP: u64 = 1_600;
 /// What the race's trace tells of its only car.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Seen {
-    frame: i32,
+    pub(super) frame: i32,
     x: f32,
     y: f32,
     angle: f32,
-    speed: f32,
-    lap: i32,
+    pub(super) speed: f32,
+    pub(super) lap: i32,
     damage: i32,
     turbo: i32,
     finished: bool,
 }
 
-fn seen(game: &Game) -> Option<Seen> {
+pub(super) fn seen(game: &Game) -> Option<Seen> {
     let trace = game.race_trace()?;
     let mut cars = trace.split(" | ");
     let (race, car) = (cars.next()?, cars.next()?);
@@ -95,7 +95,7 @@ fn seen(game: &Game) -> Option<Seen> {
     })
 }
 
-fn hold(game: &mut Game, key: Key, pressed: bool) {
+pub(super) fn hold(game: &mut Game, key: Key, pressed: bool) {
     game.input(InputEvent::Key { key, pressed });
 }
 
@@ -104,7 +104,7 @@ fn press(game: &mut Game, key: Key) {
     hold(game, key, false);
 }
 
-fn run(game: &mut Game, ticks: u64) {
+pub(super) fn run(game: &mut Game, ticks: u64) {
     for _ in 0..ticks {
         game.tick();
     }
@@ -200,7 +200,7 @@ impl Driver {
     }
 
     /// Up to the end of the lap, and what `each` tick shows.
-    fn lap(&mut self, game: &mut Game, mut each: impl FnMut(&Seen)) -> Seen {
+    pub(super) fn lap(&mut self, game: &mut Game, mut each: impl FnMut(&Seen)) -> Seen {
         let lap = seen(game).expect("a race").lap;
         for _ in 0..LAP {
             let car = self.tick(game);

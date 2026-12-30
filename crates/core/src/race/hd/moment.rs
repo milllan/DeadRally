@@ -9,7 +9,7 @@ use std::rc::Rc;
 use super::super::driving::{Car, RADIANS, direction_of};
 use super::super::hud::{Instruments, Shown};
 use super::super::marks::Stain;
-use super::super::practice::LapEnd;
+use super::super::practice::Told;
 use super::slick::Extra;
 use super::stains::Step;
 use super::status_bar::Moving;
@@ -76,8 +76,10 @@ pub(super) enum Piece {
     Scene(Vec<usize>, bool),
     /// What a power-up gave, its first letter's top left at this place on the track.
     Note(Vec<u8>, (i32, i32)),
-    /// A practice race's lap as it ended.
-    LapEnd(LapEnd),
+    /// A practice race's ghost, and how much of it shows.
+    Ghost(f32),
+    /// What a practice race tells at the top of the view.
+    Told(Told),
     /// What the boards show, and the original's own pixels of them.
     StatusBar(Shown, Rc<[u8]>),
     SmallBoard(Instruments, Rc<[u8]>),
@@ -119,6 +121,17 @@ pub(super) struct Place {
 }
 
 impl Place {
+    /// At `x` and `y` of the track, facing `angle`.
+    pub(super) fn at([x, y, angle]: [f32; 3]) -> Place {
+        let [x, y, angle] = [x, y, angle].map(f64::from);
+        Place {
+            x,
+            y,
+            angle,
+            facing: angle,
+        }
+    }
+
     pub(super) fn of(car: &Car) -> Place {
         let angle = f64::from(car.angle);
         let facing = if direction_of(angle) == car.direction {
@@ -180,6 +193,8 @@ pub(super) struct Moment {
     pub(super) view: View,
     /// The cars by their place on the grid.
     pub(super) cars: Vec<Place>,
+    /// Where a practice's ghost is, while it shows.
+    pub(super) ghost: Option<Place>,
     pub(super) pieces: Vec<Piece>,
 }
 
@@ -192,6 +207,7 @@ pub(super) struct Between<'a> {
     /// How much of the way to the other it is.
     part: f64,
     pub(super) cars: Vec<Place>,
+    pub(super) ghost: Option<Place>,
 }
 
 impl<'a> Between<'a> {
@@ -207,11 +223,16 @@ impl<'a> Between<'a> {
             let between = other.and_then(|other| car.towards(other, part));
             between.unwrap_or(*car)
         });
+        let ghost = shown.ghost.map(|ghost| {
+            let between = other.ghost.and_then(|other| ghost.towards(&other, part));
+            between.unwrap_or(ghost)
+        });
         Between {
             shown,
             other,
             part,
             cars: cars.collect(),
+            ghost,
         }
     }
 

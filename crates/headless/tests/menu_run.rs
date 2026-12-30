@@ -5,6 +5,8 @@
 #[path = "menu_run/autosave.rs"]
 mod autosave;
 mod common;
+#[path = "menu_run/ghost.rs"]
+mod ghost;
 #[path = "menu_run/panel.rs"]
 mod panel;
 #[path = "menu_run/practice.rs"]

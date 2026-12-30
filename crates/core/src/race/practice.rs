@@ -1,13 +1,19 @@
 //! A practice race (DeadRally's, docs/design/2026-12-28-practice-design.md): the player alone,
 //! without damage or pick-ups, lap after lap until they leave. Each lap ends with its time and
-//! the gap to the best before it, and Backspace puts the car back on the grid at once.
+//! the gap to the best before it, and Backspace puts the car back on the grid at once. The best
+//! practice lap drives along as a ghost ([`super::ghost`]), and the gap to it shows at a few places
+//! within the lap too.
+
+use deadrally_gamedata::drive::Drive;
+use deadrally_gamedata::image::Palette;
 
 use crate::audio::Sound;
 use crate::keys::Keys;
 
 use super::buffer::Buffer;
 use super::driving::{Car, FULL_BAR};
-use super::hd::{GAP_ROW, TIME_ROW};
+use super::ghost::{self, Ghost};
+use super::hd::{GAP_ROW, TIME_ROW, WITHIN_ROW};
 use super::hud::HudImages;
 use super::laps::{LAP_SHOWN, Laps, Time, hundredths, time};
 use super::pedestrians::Pedestrians;
@@ -15,13 +21,35 @@ use super::{
     CHANNELS, Clock, ENGINE_CHANNEL, ENGINE_PITCH, ENGINE_SOUND, FULL, FULL_MASK, Lead, Race, Stage,
 };
 
-/// Backspace's scancode.
+/// Backspace's scancode, and G's.
 pub(super) const RETRY_KEY: u8 = 0x0E;
+pub(super) const GHOST_KEY: u8 = 0x22;
 /// The countdown's frame a retry goes on from: the second light's first, 60 ticks before the
 /// cars may drive.
 const RETRY_FRAME: i32 = 131;
 /// The most laps counted: the board has room for two digits.
 const MOST_LAPS: i32 = 99;
+/// The ticks a gap within the lap shows, and what the ghost's key has done.
+const GAP_SHOWN: i32 = 105;
+
+/// What a practice race starts with.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Start {
+    /// The best lap there is, the game's personal best or the best practice lap, `[0; 3]` without
+    /// one; and the best practice lap, the same, with its drive if that is known.
+    pub(crate) best: Time,
+    pub(crate) lap: Time,
+    pub(crate) drive: Option<Drive>,
+    /// Whether the ghost shows.
+    pub(crate) ghost: bool,
+}
+
+/// A lap driven, and its drive if it is the best practice lap now.
+#[derive(Clone, Debug)]
+pub(crate) struct Driven {
+    pub(crate) time: Time,
+    pub(crate) drive: Option<Drive>,
+}
 
 /// What a practice race has beyond a race.
 #[derive(Debug)]
@@ -30,13 +58,37 @@ pub(super) struct Practice {
     cars: Vec<Car>,
     people: Pedestrians,
     clock: Clock,
-    /// The best lap, `[0; 3]` without one.
+    /// The best lap, and the best practice lap, `[0; 3]` without one.
     best: Time,
-    /// The last lap's end, and the ticks it still shows.
-    ended: Option<LapEnd>,
+    lap: Time,
+    /// That lap's ghost, whether it shows, and how.
+    ghost: Option<Ghost>,
+    ghost_shows: bool,
+    look: ghost::Look,
+    /// The lap under way, and the circuit's zones.
+    drive: ghost::Lap,
+    zones: i32,
+    /// What the player was told last, and the ticks it still shows.
+    told: Option<Told>,
     shown: i32,
     /// The laps driven that have not been asked for yet.
-    laps: Vec<Time>,
+    laps: Vec<Driven>,
+}
+
+/// What a practice tells the player at the top of the view.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Told {
+    Lap(LapEnd),
+    /// The gap to the ghost's lap within the lap, in hundredths.
+    Within(i32),
+    /// Whether the ghost shows from now on.
+    Ghost(bool),
+}
+
+impl Told {
+    pub(super) fn ghost(on: bool) -> &'static str {
+        if on { "GHOST ON" } else { "GHOST OFF" }
+    }
 }
 
 /// What shows of a lap as it ends: its time, and how many hundredths it is off the best before
@@ -62,16 +114,25 @@ impl LapEnd {
     }
 
     pub(super) fn gap(self) -> Option<(String, Tone)> {
-        self.gap.map(|gap| {
-            let (sign, tone) = match gap {
-                ..0 => ("-", Tone::Faster),
-                0 => ("", Tone::Same),
-                1.. => ("+", Tone::Slower),
-            };
-            let gap = gap.abs();
-            (format!("{sign}{}.{:02}", gap / 100, gap % 100), tone)
-        })
+        self.gap.map(gap_text)
     }
+}
+
+/// A gap as it is written, and its colour.
+pub(super) fn gap_text(gap: i32) -> (String, Tone) {
+    let (sign, tone) = match gap {
+        ..0 => ("-", Tone::Faster),
+        0 => ("", Tone::Same),
+        1.. => ("+", Tone::Slower),
+    };
+    let gap = gap.abs();
+    (format!("{sign}{}.{:02}", gap / 100, gap % 100), tone)
+}
+
+/// How far a lap of `time` is off one of `best`, none without one. A damaged file's best can be
+/// any number.
+fn gap(time: Time, best: Time) -> Option<i32> {
+    (best != [0; 3]).then(|| hundredths(time).saturating_sub(hundredths(best)))
 }
 
 /// The signs the big digits lack, in their style: 8 columns a row, each an entry of the greys, `e`
@@ -119,19 +180,10 @@ impl LapEnd {
     /// Its time in the small font and its gap in the big digits, in the middle of the original's
     /// view from column `left`.
     fn draw(self, buffer: &mut Buffer, images: &HudImages, left: i32) {
-        const SMALL: (usize, usize) = (6, 6);
         const BIG: (usize, usize) = (8, 10);
         let layout = buffer.layout();
         let middle = (left + layout.width as i32) / 2;
-        let time = self.time().into_bytes();
-        let glyphs = time.iter().map(|&letter| {
-            let start = SMALL.0 * SMALL.1 * usize::from(letter - b' ');
-            images.small_font.get(start..start + SMALL.0 * SMALL.1)
-        });
-        let first = middle - (SMALL.0 * time.len() / 2) as i32;
-        for (x, glyph) in (first..).step_by(SMALL.0).zip(glyphs) {
-            outlined(buffer, glyph.unwrap_or(&[]), SMALL, layout.at(x, TIME_ROW));
-        }
+        write_small(buffer, images, (&self.time(), Tone::Same), (left, TIME_ROW));
         let Some((gap, tone)) = self.gap() else {
             return;
         };
@@ -147,18 +199,42 @@ impl LapEnd {
                     glyph.unwrap_or(&[]).to_vec()
                 }
             };
-            let first = match tone {
-                Tone::Faster => Some(64),
-                Tone::Slower => Some(72),
-                Tone::Same => None,
-            };
-            let coloured = glyph.iter().map(|&grey| match (first, grey) {
-                (Some(first), 5..=14) => first + LIGHT[usize::from(grey - 5)],
-                _ => grey,
-            });
-            let glyph: Vec<u8> = coloured.collect();
-            outlined(buffer, &glyph, BIG, layout.at(x, GAP_ROW));
+            outlined(buffer, &coloured(&glyph, tone), BIG, layout.at(x, GAP_ROW));
         }
+    }
+}
+
+/// A letter's greys in the colour of `tone`.
+fn coloured(glyph: &[u8], tone: Tone) -> Vec<u8> {
+    let first = match tone {
+        Tone::Faster => Some(64),
+        Tone::Slower => Some(72),
+        Tone::Same => None,
+    };
+    let coloured = glyph.iter().map(|&grey| match (first, grey) {
+        (Some(first), 5..=14) => first + LIGHT[usize::from(grey - 5)],
+        _ => grey,
+    });
+    coloured.collect()
+}
+
+/// `text` in the small font, in the middle of the original's view from column `left`.
+fn write_small(
+    buffer: &mut Buffer,
+    images: &HudImages,
+    (text, tone): (&str, Tone),
+    (left, row): (i32, i32),
+) {
+    const SMALL: (usize, usize) = (6, 6);
+    let layout = buffer.layout();
+    let glyphs = text.bytes().map(|letter| {
+        let start = SMALL.0 * SMALL.1 * usize::from(letter - b' ');
+        images.small_font.get(start..start + SMALL.0 * SMALL.1)
+    });
+    let first = (left + layout.width as i32) / 2 - (SMALL.0 * text.len() / 2) as i32;
+    for (x, glyph) in (first..).step_by(SMALL.0).zip(glyphs) {
+        let glyph = coloured(glyph.unwrap_or(&[]), tone);
+        outlined(buffer, &glyph, SMALL, layout.at(x, row));
     }
 }
 
@@ -183,43 +259,109 @@ fn sign(rows: &[&[u8; 8]; 10]) -> Vec<u8> {
 }
 
 impl Practice {
-    pub(super) fn new(best: Time, cars: &[Car], people: &Pedestrians, clock: Clock) -> Practice {
+    /// What stands on the track, `cars` and `people`, on a circuit of `zones` in `palette`.
+    pub(super) fn new(
+        start: Start,
+        (cars, people, clock): (&[Car], &Pedestrians, Clock),
+        zones: i32,
+        palette: &Palette,
+    ) -> Practice {
+        let drive = start.drive.as_ref();
         Practice {
             cars: cars.to_vec(),
             people: people.clone(),
             clock,
-            best,
-            ended: None,
+            best: start.best,
+            lap: start.lap,
+            ghost: drive.map(|drive| Ghost::new(start.lap, drive)),
+            ghost_shows: start.ghost,
+            look: ghost::Look::new(palette),
+            drive: ghost::Lap::default(),
+            zones,
+            told: None,
             shown: 0,
             laps: Vec::new(),
         }
     }
 
-    /// After the zones' check of a tick that `car` began on lap `lap`: a lap done is told
-    /// against the best, and the next one starts with the turbo full.
-    pub(super) fn check(&mut self, lap: i32, car: &mut Car, laps: &Laps) {
-        if car.lap == lap {
-            return;
-        }
-        car.lap = car.lap.min(MOST_LAPS);
-        car.handling.turbo = FULL_BAR;
-        let time = time(laps.last_lap);
-        let known = self.best != [0; 3];
-        // A damaged file's best can be any number.
-        let gap = hundredths(time).saturating_sub(hundredths(self.best));
-        self.ended = Some(LapEnd {
-            time,
-            gap: known.then_some(gap),
-        });
-        self.shown = LAP_SHOWN;
-        if !known || gap < 0 {
-            self.best = time;
-        }
-        self.laps.push(time);
+    /// How the ghost shows the entries of the player's car.
+    pub(super) fn ghost_shades(&self) -> [u8; 256] {
+        self.look.shades
     }
 
-    /// The last lap's end over the track's view, which starts at column `left`, and `between`
-    /// ticks fewer left of it.
+    fn tell(&mut self, told: Told, shown: i32) {
+        (self.told, self.shown) = (Some(told), shown);
+    }
+
+    /// After the zones' check of a tick that `car` began on lap `lap`: a lap done is told
+    /// against the best, and the next one starts with the turbo full; and at the places for it
+    /// the gap to the ghost's lap is told.
+    pub(super) fn check(&mut self, lap: i32, car: &mut Car, laps: &Laps) {
+        if car.lap != lap {
+            car.lap = car.lap.min(MOST_LAPS);
+            car.handling.turbo = FULL_BAR;
+            self.lap_over(car, laps.last_lap);
+        }
+        self.drive.at(laps.lap_clock, car);
+        if let Some(mark) = self.drive.mark(laps.lap_clock, car, self.zones)
+            && let Some(ghost) = &self.ghost
+            && let Some(gap) = gap(time(laps.lap_clock), time(ghost.marks[mark].into()))
+        {
+            self.tell(Told::Within(gap), GAP_SHOWN);
+        }
+    }
+
+    /// A lap of `ticks` is over, `car` at the line. It is told against the ghost's lap, as the
+    /// gaps within it were, and against the best there is while there is no ghost.
+    fn lap_over(&mut self, car: &Car, ticks: i32) {
+        self.drive.at(ticks, car);
+        let drive = self.drive.finish();
+        let time = time(ticks);
+        let against = self.ghost.as_ref().map_or(self.best, |ghost| ghost.time);
+        let gap_to = |best| gap(time, best);
+        let ended = LapEnd {
+            time,
+            gap: gap_to(against),
+        };
+        self.tell(Told::Lap(ended), LAP_SHOWN);
+        let better = |best| gap_to(best).is_none_or(|gap| gap < 0);
+        if better(self.best) {
+            self.best = time;
+        }
+        let drive = drive.filter(|_| better(self.lap));
+        if better(self.lap) {
+            self.lap = time;
+            self.ghost = drive.as_ref().map(|drive| Ghost::new(time, drive));
+        }
+        self.laps.push(Driven { time, drive });
+    }
+
+    /// The ghost under the cars, `tick` ticks into the lap; `sprites` the player's car's, the view
+    /// at `corner` of the track and from column `left`.
+    pub(super) fn draw_ghost(
+        &self,
+        buffer: &mut Buffer,
+        sprites: &[u8],
+        tick: i32,
+        (corner, left): ((i32, i32), i32),
+    ) {
+        let ghost = self.ghost.as_ref().filter(|_| self.ghost_shows);
+        let Some((place, shows)) = ghost.and_then(|ghost| ghost.at(tick)) else {
+            return;
+        };
+        if let Some(hd) = &mut buffer.hd {
+            hd.ghost(place, shows, sprites);
+        }
+        let [x, y, angle] = place;
+        let at = (x as i32 - corner.0 + left, y as i32 - corner.1);
+        // This picture has no colours to fade it with.
+        if shows >= 0.5 && buffer.layout().near(at, left, 20) {
+            self.look.draw(buffer, sprites, at, angle);
+        }
+    }
+
+    /// What the player was told last over the track's view, which starts at column `left`, and
+    /// `between` ticks fewer left of it.
     pub(super) fn draw(
         &mut self,
         buffer: &mut Buffer,
@@ -227,32 +369,64 @@ impl Practice {
         left: i32,
         between: i32,
     ) {
-        let Some(ended) = self.ended.filter(|_| self.shown > 0) else {
+        let Some(told) = self.told.filter(|_| self.shown > 0) else {
             return;
         };
         if let Some(hd) = &mut buffer.hd {
-            hd.lap_end(ended);
+            hd.tell(told);
         }
-        ended.draw(buffer, images, left);
+        match told {
+            Told::Lap(ended) => ended.draw(buffer, images, left),
+            Told::Within(gap) => {
+                let (gap, tone) = gap_text(gap);
+                write_small(buffer, images, (&gap, tone), (left, WITHIN_ROW));
+            }
+            Told::Ghost(on) => {
+                let text = (Told::ghost(on), Tone::Same);
+                write_small(buffer, images, text, (left, TIME_ROW));
+            }
+        }
         self.shown -= between;
     }
 }
 
 impl Race {
     /// The laps of a practice race driven since the last call.
-    pub(crate) fn take_laps(&mut self) -> Vec<Time> {
+    pub(crate) fn take_laps(&mut self) -> Vec<Driven> {
         let practice = self.practice.as_mut();
         practice.map_or_else(Vec::new, |practice| std::mem::take(&mut practice.laps))
     }
 
-    /// Whether the player asks to start again: Backspace, unless one of their controls is; each
-    /// press counts once.
+    /// Whether the player asks to start again: Backspace, unless one of their controls is.
     pub(super) fn retry_asked(&self, keys: &mut Keys) -> bool {
-        let asked = keys.held(RETRY_KEY) && !self.controls.contains(&u32::from(RETRY_KEY));
+        self.asked(RETRY_KEY, keys)
+    }
+
+    /// Whether `key`, no control of the player's, is pressed; each press counts once.
+    fn asked(&self, key: u8, keys: &mut Keys) -> bool {
+        let asked = keys.held(key) && !self.controls.contains(&u32::from(key));
         if asked {
-            keys.release(RETRY_KEY);
+            keys.release(key);
         }
         asked
+    }
+
+    /// In a practice G hides the ghost or brings it back, and says so where nothing else shows.
+    pub(super) fn ghost_key(&mut self, keys: &mut Keys) {
+        if self.practice.is_none() || !self.asked(GHOST_KEY, keys) {
+            return;
+        }
+        if let Some(practice) = &mut self.practice {
+            practice.ghost_shows = !practice.ghost_shows;
+            if practice.shown <= 0 || matches!(practice.told, Some(Told::Ghost(_))) {
+                practice.tell(Told::Ghost(practice.ghost_shows), GAP_SHOWN);
+            }
+        }
+    }
+
+    /// Whether a practice's ghost shows, for the next one.
+    pub(crate) fn ghost_shows(&self) -> bool {
+        self.practice.as_ref().is_none_or(|own| own.ghost_shows)
     }
 
     /// The race from the end of its countdown again: all but the track's picture and the race's
@@ -261,7 +435,8 @@ impl Race {
         let Some(practice) = &mut self.practice else {
             return;
         };
-        practice.ended = None;
+        practice.told = None;
+        practice.drive = ghost::Lap::default();
         self.cars.clone_from(&practice.cars);
         self.pedestrians.clone_from(&practice.people);
         self.clock = Clock {
@@ -301,16 +476,15 @@ pub(super) mod tests {
         LapEnd { time, gap }
     }
 
+    /// A practice on a circuit of 20 zones, `best` the only lap known.
     fn practice(best: Time) -> Practice {
-        Practice {
-            cars: Vec::new(),
-            people: Pedestrians::default(),
-            clock: Clock::default(),
+        let start = Start {
             best,
-            ended: None,
-            shown: 0,
-            laps: Vec::new(),
-        }
+            ghost: true,
+            ..Start::default()
+        };
+        let grid = (&[][..], &Pedestrians::default(), Clock::default());
+        Practice::new(start, grid, 20, &Palette::BLACK)
     }
 
     /// `practice` told of a lap of `ticks`, the car's `lap`th.
@@ -322,7 +496,10 @@ pub(super) mod tests {
             ..Laps::default()
         };
         practice.check(lap, car, &laps);
-        practice.ended.expect("a lap")
+        match practice.told {
+            Some(Told::Lap(ended)) => ended,
+            told => panic!("{told:?} at a lap's end"),
+        }
     }
 
     /// The gap is to the best before the lap, whoever set it, and what shows adds up: the lap's
@@ -388,6 +565,60 @@ pub(super) mod tests {
         assert_eq!(practice.laps.len(), 202);
     }
 
+    /// A lap of `ticks` driven tick by tick through the 20 zones, all as far apart, from lap `lap`
+    /// on; the gaps told within it, and its end.
+    fn drive_round(practice: &mut Practice, lap: i32, ticks: i32) -> (Vec<i32>, LapEnd) {
+        let mut car = hd::tests::car((5.0, 5.0), 0.0);
+        car.lap = lap;
+        let mut gaps = Vec::new();
+        for tick in 1..ticks {
+            car.zone = 20 * tick / ticks;
+            practice.told = None;
+            let laps = Laps {
+                lap_clock: tick,
+                ..Laps::default()
+            };
+            practice.check(lap, &mut car, &laps);
+            gaps.extend(practice.told.map(|told| match told {
+                Told::Within(gap) => gap,
+                told => panic!("{told:?} within a lap"),
+            }));
+        }
+        car.zone = 0;
+        (gaps, drive(practice, &mut car, lap, ticks))
+    }
+
+    /// The gaps within a lap add up to the one at its end, since all are to the lap that drives
+    /// along: also when the game's personal best is faster than any practice lap. Until there is a
+    /// ghost there is nothing within the lap, and the end is told against the best there is.
+    #[test]
+    fn every_gap_is_to_the_ghost_s_lap() {
+        let mut practice = practice([0, 15, 0]);
+        let (gaps, end) = drive_round(&mut practice, 1, 70 * 20);
+        assert_eq!((gaps, end.gap), (vec![], Some(500)));
+        let (gaps, end) = drive_round(&mut practice, 2, 70 * 24);
+        assert_eq!((gaps, end.gap), (vec![100, 200, 300], Some(400)));
+        // Slower than the ghost, so that stays; and a faster one is the next.
+        let (gaps, end) = drive_round(&mut practice, 3, 70 * 16);
+        assert_eq!((gaps, end.gap), (vec![-100, -200, -300], Some(-400)));
+        let (gaps, end) = drive_round(&mut practice, 4, 70 * 16);
+        assert_eq!((gaps, end.gap), (vec![0; 3], Some(0)));
+        let kept = practice.laps.iter().map(|lap| lap.drive.is_some());
+        assert_eq!(kept.collect::<Vec<_>>(), [true, false, true, false]);
+    }
+
+    /// A time from a file without drives stays the best until it is beaten: a slower lap is no
+    /// ghost, or the ghost would not be the lap the page shows.
+    #[test]
+    fn a_best_without_a_drive_has_no_ghost_until_it_is_beaten() {
+        let mut practice = practice([0, 20, 0]);
+        practice.lap = [0, 20, 0];
+        assert_eq!(drive_round(&mut practice, 1, 70 * 24).1.gap, Some(400));
+        assert!(practice.ghost.is_none());
+        assert_eq!(drive_round(&mut practice, 2, 70 * 18).1.gap, Some(-200));
+        assert_eq!(practice.ghost.map(|ghost| ghost.time), Some([0, 18, 0]));
+    }
+
     fn images() -> HudImages {
         HudImages::plain(9, 14)
     }
@@ -426,6 +657,27 @@ pub(super) mod tests {
             );
             assert!(first > 64 + 16 && last < columns - 16);
             assert!(places.iter().all(|at| (7..28).contains(&at.1)));
+        }
+    }
+
+    /// Within the lap the gap shows for a second and a half, small and in the same colours.
+    #[test]
+    fn a_gap_within_the_lap_is_small_and_short() {
+        for (gap, ramp) in [(-52, 64..72), (52, 72..80)] {
+            let mut practice = practice([0; 3]);
+            practice.tell(Told::Within(gap), GAP_SHOWN);
+            let shown = (0..200).take_while(|_| {
+                let mut buffer = Buffer::new(Layout::ORIGINAL);
+                practice.draw(&mut buffer, &images(), 64, 1);
+                let picture = buffer.picture();
+                let inked = (0..picture.len()).filter(|&at| picture[at] > 4);
+                let inked: Vec<usize> = inked.collect();
+                let rows = WITHIN_ROW as usize..WITHIN_ROW as usize + 6;
+                assert!(inked.iter().all(|at| ramp.contains(&picture[*at])));
+                assert!(inked.iter().all(|at| rows.contains(&(at / 320))));
+                !inked.is_empty()
+            });
+            assert_eq!(shown.count(), 105);
         }
     }
 

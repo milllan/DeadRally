@@ -118,6 +118,9 @@ impl Switches {
         if track.retry {
             list.push((None, "BACKSPACE RETRY".to_owned()));
         }
+        if let Some(shows) = track.ghost {
+            list.push((None, format!("G GHOST {}", on(shows))));
+        }
         if track.practice {
             list.push((None, "ESC LEAVE".to_owned()));
         }
@@ -186,6 +189,7 @@ mod tests {
             in_window: false,
             practice: false,
             retry: false,
+            ghost: None,
         };
         let text = |list: Vec<(String, bool)>| {
             let items = list.into_iter().map(|(text, lit)| {
@@ -206,12 +210,13 @@ mod tests {
         let practice = TrackView {
             practice: true,
             retry: true,
+            ghost: Some(true),
             ..race
         };
         assert_eq!(
             text(original.list(practice, Some(Scancode::F9), Some(false))),
             "F6 HIDE  IN HD: F7 SLICK ON  F8 PANEL SHARP  F10 AHEAD OFF  <F11 PICTURE ORIGINAL>  \
-             F12 SMOOTH OFF  BACKSPACE RETRY  ESC LEAVE"
+             F12 SMOOTH OFF  BACKSPACE RETRY  G GHOST ON  ESC LEAVE"
         );
     }
 }
