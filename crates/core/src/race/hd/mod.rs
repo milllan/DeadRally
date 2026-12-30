@@ -47,6 +47,7 @@ mod scene;
 mod screens;
 mod shapes;
 mod sharp_board;
+mod side_car;
 mod slick;
 mod small_board;
 mod stains;

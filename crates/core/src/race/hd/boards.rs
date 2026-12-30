@@ -8,7 +8,7 @@ use super::super::hud::{Instruments, SMALL_ROWS, Shown};
 use super::super::intro::HUD;
 use super::moment::Piece;
 use super::status_bar::Moving;
-use super::{HEIGHT, Hd, SCALE, TIMES};
+use super::{HEIGHT, Hd, SCALE, TIMES, side_car};
 
 /// The status bar's columns.
 const BAR: usize = HUD * SCALE;
@@ -36,9 +36,17 @@ impl Buffer {
 }
 
 impl Hd {
-    /// Takes the six pictures of the player's car on the status bar, the original's.
-    pub(in crate::race) fn set_status_bar_car(&mut self, pictures: &[u8], slot: usize) {
-        self.status_bar.set_cars(pictures);
+    /// Takes the six pictures of the player's car on the status bar, the original's; `own` the
+    /// player's picture of this car from the side, if there is one, which shows in their place.
+    pub(in crate::race) fn set_status_bar_car(
+        &mut self,
+        pictures: &[u8],
+        slot: usize,
+        (car, own): (usize, Option<&[u8]>),
+    ) {
+        let own = own.and_then(|own| side_car::states(own, car, (pictures, slot)));
+        self.original_boards.set_car(own.clone());
+        self.status_bar.set_cars(pictures, own);
         self.small_board.set_slot(slot);
     }
 
@@ -50,7 +58,7 @@ impl Hd {
                 continue;
             };
             if self.panel != RacePanel::New {
-                self.original_boards.bar(original, self.panel);
+                self.original_boards.bar(original, self.panel, shown.car);
                 let small = &original[..HUD * SMALL_ROWS];
                 self.original_boards.small(small, self.panel);
                 continue;
@@ -118,7 +126,7 @@ impl Hd {
     pub(super) fn show_status_bar(&mut self, (shown, moving): (&Shown, Moving), original: &[u8]) {
         let (bar, changed) = match self.panel {
             RacePanel::New => self.status_bar.draw(&mut self.letters, shown, moving),
-            panel => self.original_boards.bar(original, panel),
+            panel => self.original_boards.bar(original, panel, shown.car),
         };
         if self.picture.left == BAR {
             for rows in &changed {
