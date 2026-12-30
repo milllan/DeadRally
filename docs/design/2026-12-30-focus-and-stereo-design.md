@@ -11,7 +11,7 @@
 3. **The pause is P's** (`Race::game_paused`), box, music, `rand()` and all, whatever is on the P key. Not in the race's first pass, before the intro, and not once the player's car is wrecked or has finished: that race comes to its box by itself.
 4. **Silent means zeros.** The game ticks on and its samples are replaced by as many zeros before they go to the audio gate. The queue, the drift correction, the pacing and the statistics see no difference, nothing old is played on the return and no ticks are caught up with. *Cost:* music and menus have moved on meanwhile. One tick fades out and one in, against clicks.
 5. **Keys held** are let go by SDL, which sends their release as the focus goes. The pause also forgets those held, as with P.
-6. **A limit of SDL's on Wayland:** when the last keyboard is unplugged and another plugged in, it no longer tells that the focus is lost, and the race goes on as it did before.
+6. **A limit seen on Wayland:** in a session whose only keyboard came and went, SDL no longer told that the focus was lost, and the race went on as it did before. With a keyboard that stays it always did.
 
 ## 2. Stereo
 
@@ -20,7 +20,7 @@
 3. **At most two thirds,** where the near ear gets five sixths of the energy, 7 dB more than the far one.
 4. **As loud:** left and right are multiplied by the square roots of 1 - side and 1 + side (`effects::to_side`), in whole numbers, so their energy together stays. At 0 both are 1 exactly, so what is in the middle is the original's to the bit.
 5. **Far sounds** were quieter in the original already (75 a pixel off the volume, 88 for a horn). Nothing is added.
-6. **Set as a sound starts,** as the original sets its volume. A sound does not follow its car; the longest that matter last about a second.
+6. **Set as a sound starts,** as the original sets its volume. A sound does not follow its car, so a horn held down stays on the side it began on.
 7. **T turns it,** rather than a row in Configure: it can only be judged while a car shoots, Configure cannot be reached from a race, seven rows are all that fit there, and without HD it stays the original's to the pixel. The core reads the key, since it may be one of the player's controls. A practice has no sound but the player's, so T does nothing there.
 8. **Off until a host says so** (`Game::set_stereo`), and T is then a key without a meaning: `deadrally-headless` has the original's sound.
 
