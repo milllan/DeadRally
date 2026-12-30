@@ -15,6 +15,8 @@ mod lap_times;
 mod panel;
 #[path = "menu_run/practice.rs"]
 mod practice;
+#[path = "menu_run/shake.rs"]
+mod shake;
 #[path = "menu_run/sharp.rs"]
 mod sharp;
 #[path = "menu_run/stereo.rs"]

@@ -265,6 +265,7 @@ impl Menu {
             smooth: self.picture.smooth_motion,
             look_ahead: self.picture.look_ahead,
             slick: self.picture.slick,
+            shake: self.picture.shake,
             panel: self.picture.panel,
             session: self.campaign.race_session,
             practice: None,

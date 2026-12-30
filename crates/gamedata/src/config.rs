@@ -34,6 +34,8 @@ pub struct Config {
     pub panel: Option<RacePanel>,
     /// `keys`: whether HD races list the keys that change their picture.
     pub keys: Option<bool>,
+    /// `shake`: whether blasts and crashes jolt the view of HD races.
+    pub shake: Option<bool>,
     /// `lap_times`: whether HD races show each lap's time and its gap to the best.
     pub lap_times: Option<bool>,
     /// `autosave`: whether the game saves itself after each race; it does when it is not given.
@@ -116,12 +118,14 @@ pub struct HdPicture {
     pub keys: bool,
     /// Whether they show each lap's time as it ends.
     pub lap_times: bool,
+    /// Whether blasts and crashes jolt their view.
+    pub shake: bool,
 }
 
 impl HdPicture {
     /// Each setting's key in the file, and its value there.
     #[must_use]
-    pub fn settings(&self) -> [(&'static str, String); 6] {
+    pub fn settings(&self) -> [(&'static str, String); 7] {
         [
             ("slick", self.slick.to_string()),
             ("panel", format!("\"{}\"", self.panel.name())),
@@ -129,6 +133,7 @@ impl HdPicture {
             ("smooth_motion", self.smooth_motion.to_string()),
             ("keys", self.keys.to_string()),
             ("lap_times", self.lap_times.to_string()),
+            ("shake", self.shake.to_string()),
         ]
     }
 }
@@ -240,7 +245,7 @@ pub fn load_config(path: &Path) -> Result<Option<Config>, ConfigError> {
                 }
             },
             key @ ("window" | "smooth" | "nogl" | "vsync" | "wide" | "hd" | "smooth_motion"
-            | "slick" | "keys" | "lap_times" | "autosave" | "quick_start"
+            | "slick" | "keys" | "lap_times" | "shake" | "autosave" | "quick_start"
             | "pause_unfocused" | "stereo") => {
                 // Such an option is no reason to refuse the file's `data_path`.
                 let Some(on) = value.as_bool() else {
@@ -260,6 +265,7 @@ pub fn load_config(path: &Path) -> Result<Option<Config>, ConfigError> {
                     "slick" => &mut config.slick,
                     "keys" => &mut config.keys,
                     "lap_times" => &mut config.lap_times,
+                    "shake" => &mut config.shake,
                     "autosave" => &mut config.autosave,
                     "quick_start" => &mut config.quick_start,
                     "pause_unfocused" => &mut config.pause_unfocused,

@@ -42,9 +42,9 @@ const USAGE: &str = "usage:
   deadrally-headless run --ticks N
   deadrally-headless check-data [--data PATH]
   deadrally-headless dump-assets [--data PATH] [--out DIR]
-  deadrally-headless render [--data PATH] --tick T [--key-at T[:KEY[+N]]]... [--smooth] [--cfg DR.CFG] [--deadrally] [--wide WIDTHxHEIGHT] [--hd [--hd-pictures DIR] [--look-ahead N] [--slick] [--panel original|sharp|new] [--original]] --out FILE.png
-  deadrally-headless trace [--data PATH] --tick T [--key-at T[:KEY[+N]]]... [--menus] [--cfg DR.CFG] [--wide WIDTHxHEIGHT] [--hd [--hd-pictures DIR] [--look-ahead N] [--slick] [--panel original|sharp|new]]
-  deadrally-headless bench [--data PATH] --ticks N [--key-at T[:KEY[+N]]]... [--save SLOT:FILE]... [--cfg DR.CFG] [--wide WIDTHxHEIGHT] [--hd [--hd-pictures DIR] [--look-ahead N] [--slick] [--panel original|sharp|new] [--hz N]] [--menus]
+  deadrally-headless render [--data PATH] --tick T [--key-at T[:KEY[+N]]]... [--smooth] [--cfg DR.CFG] [--deadrally] [--wide WIDTHxHEIGHT] [--hd [--hd-pictures DIR] [--look-ahead N] [--slick] [--shake] [--panel original|sharp|new] [--original]] --out FILE.png
+  deadrally-headless trace [--data PATH] --tick T [--key-at T[:KEY[+N]]]... [--menus] [--cfg DR.CFG] [--wide WIDTHxHEIGHT] [--hd [--hd-pictures DIR] [--look-ahead N] [--slick] [--shake] [--panel original|sharp|new]]
+  deadrally-headless bench [--data PATH] --ticks N [--key-at T[:KEY[+N]]]... [--save SLOT:FILE]... [--cfg DR.CFG] [--wide WIDTHxHEIGHT] [--hd [--hd-pictures DIR] [--look-ahead N] [--slick] [--shake] [--panel original|sharp|new] [--hz N]] [--menus]
   deadrally-headless motion [--data PATH] [--tick FROM] --ticks N [--hz N] [--key-at T[:KEY[+N]]]... [--save SLOT:FILE]... [--cfg DR.CFG] [--wide WIDTHxHEIGHT] [--look-ahead N]
   deadrally-headless compare A.png B.png
   deadrally-headless find [--data PATH] [--key-at T[:KEY[+N]]]... [--sabotage-clock MS] [--no-ai] [--smooth] [--cfg DR.CFG] [--ticks N] SHOT.png...
@@ -438,6 +438,8 @@ fn parse(args: &[OsString]) -> Result<Command, String> {
             look.original = true;
         } else if matches!(command, "render" | "trace" | "bench") && name == "--slick" {
             look.slick = true;
+        } else if matches!(command, "render" | "trace" | "bench") && name == "--shake" {
+            look.shake = true;
         } else if matches!(command, "render" | "trace" | "bench") && name == "--panel" {
             let value = args.next().ok_or("--panel needs a value")?;
             look.panel = value.to_str().and_then(RacePanel::named);
@@ -529,6 +531,9 @@ fn parse(args: &[OsString]) -> Result<Command, String> {
     }
     if look.slick && !look.hd {
         return Err("--slick is for HD races: give --hd too".into());
+    }
+    if look.shake && !look.hd {
+        return Err("--shake is for HD races: give --hd too".into());
     }
     if look.panel.is_some() && !look.hd {
         return Err("--panel is for HD races: give --hd too".into());
@@ -784,7 +789,7 @@ const KEY_NAMES: [(&str, Key); 22] = [
 
 /// How the races are shown: on a screen of the size `--wide` gives, and in HD (`--hd`), then
 /// maybe with the car pictures in a folder (`--hd-pictures`) and looking further ahead
-/// (`--look-ahead`, 1 to 3), in the slick look (`--slick`), with another panel (`--panel`), or switched to the original's picture at the end (`--original`), as
+/// (`--look-ahead`, 1 to 3), in the slick look (`--slick`), its view jolted by blasts and crashes (`--shake`), with another panel (`--panel`), or switched to the original's picture at the end (`--original`), as
 /// F11 does in the game.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct Look {
@@ -793,6 +798,7 @@ struct Look {
     pictures: Option<PathBuf>,
     ahead: u8,
     slick: bool,
+    shake: bool,
     panel: Option<RacePanel>,
     original: bool,
 }
@@ -808,6 +814,7 @@ impl Look {
         game.set_hd_race(self.hd);
         game.set_look_ahead(self.ahead);
         game.set_slick(self.slick);
+        game.set_shake(self.shake);
         game.set_panel(self.panel.unwrap_or(RacePanel::New));
         if let Some(dir) = &self.pictures {
             // The game does without the folder; one named here is meant to be there.
@@ -1474,6 +1481,7 @@ mod tests {
                     pictures: None,
                     ahead: 0,
                     slick: false,
+                    shake: false,
                     panel: None,
                     original: false,
                 },

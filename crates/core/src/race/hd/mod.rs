@@ -45,6 +45,7 @@ mod picture;
 mod raster;
 mod scene;
 mod screens;
+mod shake;
 mod shapes;
 mod sharp_board;
 mod side_car;
@@ -93,6 +94,7 @@ pub(crate) use self::letters::NoteLetters;
 pub(super) use self::moment::{Arm, At};
 use self::screens::Screen;
 pub(super) use self::screens::Waves;
+use self::shake::Shake;
 pub(super) use self::slick::Extra;
 
 /// How many times as wide and as high as the original's the HD picture is.
@@ -237,6 +239,9 @@ pub(crate) struct Hd {
     original_lead: [f64; 2],
     /// What leads it when it looks further ahead than the original's, or goes back from there.
     ahead: Option<Ahead>,
+    /// What jolts it, and how far off its place that has the picture painted last, in its pixels.
+    shake: Shake,
+    jolted: (i32, i32),
     /// The enlarged pictures of the sheets, or the player's own; an empty one has not shown yet.
     sheets: Vec<Vec<Vec<u8>>>,
     /// The same of the sheets that are effects.
@@ -314,6 +319,8 @@ impl Hd {
             lead: [0.0; 2],
             original_lead: [0.0; 2],
             ahead: None,
+            shake: Shake::default(),
+            jolted: (0, 0),
             sheets: vec![Vec::new(); SHEETS],
             effects: vec![Vec::new(); SHEETS],
             soot: Soot::new(),
@@ -416,6 +423,7 @@ impl Hd {
         self.next.cars.clear();
         (self.lead, self.original_lead) = ([0.0; 2], [0.0; 2]);
         self.steps.clear();
+        self.shake.stop();
         if let Some(ahead) = &mut self.ahead {
             ahead.stand();
         }

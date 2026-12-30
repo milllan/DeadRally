@@ -128,19 +128,19 @@ pub(crate) const SLOTS_MENU: MenuTable = MenuTable {
     active: [true, true, true, true, true, true, true, true, false],
 };
 
-/// DeadRally's page of the HD picture, from Configure: six settings and previous menu. It stands
-/// where Configure does with its row for the page, so that the corners, whose shadows a menu over
-/// them does not cover, are in the same places.
+/// DeadRally's page of the HD picture, from Configure: seven settings and previous menu. It ends
+/// where Configure does with its row for the page, so that the corners there, whose shadows a menu
+/// over them does not cover, are in the same places, and begins a row above it.
 pub(crate) const PICTURE_MENU: MenuTable = MenuTable {
     text: 9,
-    rows: 7,
+    rows: 8,
     x: 95,
-    y: 146,
+    y: 118,
     row_height: 28,
     width: 485,
-    height: 220,
+    height: 248,
     selected: 0,
-    active: [true, true, true, true, true, true, true, false, false],
+    active: [true, true, true, true, true, true, true, true, false],
 };
 
 /// How a menu is drawn: unfocused (mode 0) or focused (mode 1).
@@ -181,7 +181,7 @@ impl Graphics {
     pub(crate) fn new(assets: &MenuAssets) -> Graphics {
         let texts = &assets.texts;
         let mut menus = texts.menus.clone();
-        menus.resize(CONTINUE_MENU.text + 1, vec![Vec::new(); CONTINUE_MENU.rows]);
+        menus.resize(CONTINUE_MENU.text + 1, vec![Vec::new(); PICTURE_MENU.rows]);
         Graphics {
             background: assets.background.clone(),
             panel_line: assets.panel_line.clone(),
