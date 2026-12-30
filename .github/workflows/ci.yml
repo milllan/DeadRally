@@ -1,7 +1,10 @@
 name: CI
 
+# A change is tested once, as a pull request; the Macs, which are often not to be had, only once it
+# is in master.
 on:
   push:
+    branches: [master]
   pull_request:
 
 env:
@@ -24,7 +27,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest", "windows-latest"]' || '["ubuntu-latest", "macos-latest", "windows-latest"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -51,6 +54,7 @@ jobs:
             !target/release/*.pdb
 
   macos-intel:
+    if: github.event_name == 'push'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
@@ -88,8 +92,8 @@ jobs:
         with:
           pattern: determinism-*
           merge-multiple: true
-      - name: Identical hashes on Linux, macOS and Windows
+      - name: Identical hashes on each system
         run: |
           cat determinism-*.txt
-          test "$(ls determinism-*.txt | wc -l)" -eq 3
+          test "$(ls determinism-*.txt | wc -l)" -eq ${{ github.event_name == 'pull_request' && 2 || 3 }}
           test "$(sort -u determinism-*.txt | wc -l)" -eq 1
