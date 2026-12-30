@@ -167,6 +167,13 @@ impl Buffer {
         }
     }
 
+    /// The byte at `offset` changed.
+    pub(crate) fn change(&mut self, offset: i64, change: impl FnOnce(u8) -> u8) {
+        if let Some(slot) = self.slot(offset) {
+            *slot = change(*slot);
+        }
+    }
+
     /// `sub_43D530`'s inner loop: the byte at `offset` turned through `table`.
     pub(crate) fn turn(&mut self, offset: i64, table: &[u8; 256]) {
         if let Some(slot) = self.slot(offset) {

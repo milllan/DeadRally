@@ -11,7 +11,7 @@ use super::{CHOOSE_SOUND, Menu, START_MENU, State, Submenu};
 use crate::campaign::Rand;
 use crate::canvas::{Canvas, at};
 use crate::keys;
-use crate::race::{Driver, Outcome, Race, Session, Setup};
+use crate::race::{Driver, Outcome, PracticeStart, Race, Session, Setup};
 
 /// The menu's row, above the last, so that the others stay where they are.
 const ROW_TEXT: &[u8] = b"Practice";
@@ -49,6 +49,8 @@ pub(super) struct Practice {
     /// The race's random numbers, and what the last practice left of its switches.
     rand: Rand,
     session: Option<Session>,
+    /// Whether the ghost shows, as the last practice left it.
+    ghost: bool,
     /// The menus' music's order as the race started.
     music_order: usize,
 }
@@ -61,6 +63,7 @@ impl Default for Practice {
             changed: false,
             rand: Rand::new(0),
             session: None,
+            ghost: true,
             music_order: 0,
         }
     }
@@ -207,11 +210,10 @@ impl Menu {
         let circuit = self.page_circuit(self.practice.page);
         let record = self.campaign.player();
         let car = self.player_car();
-        let best = [
-            self.campaign.personal_best.lap(circuit, car),
-            self.practice.best.lap(circuit, car),
-        ];
-        let best = best.into_iter().flatten().min();
+        let lap = self.practice.best.lap(circuit, car);
+        let personal = self.campaign.personal_best.lap(circuit, car);
+        let best = [personal, lap].into_iter().flatten().min();
+        let time = |lap: Option<[u32; 3]>| lap.unwrap_or_default().map(|part| part as i32);
         let driver = Driver {
             colour: self.assets.menu.copper.0[record.colour.clamp(0, 255) as usize],
             name: record.name().to_ascii_uppercase(),
@@ -226,7 +228,12 @@ impl Menu {
             spikes: false,
         };
         let setup = Setup {
-            practice: Some(best.unwrap_or_default().map(|part| part as i32)),
+            practice: Some(PracticeStart {
+                best: time(best),
+                lap: time(lap),
+                drive: self.practice.best.drive(circuit, car).cloned(),
+                ghost: self.practice.ghost,
+            }),
             session: self.practice.session.unwrap_or(self.campaign.race_session),
             // Never come to.
             ..self.race_setup(circuit, i32::MAX)
@@ -258,13 +265,15 @@ impl Menu {
                 let circuit = self.page_circuit(self.practice.page);
                 let car = self.player_car();
                 for lap in laps {
-                    let lap = lap.map(|part| part as u32);
-                    self.practice.changed |= self.practice.best.keep_lap(circuit, car, lap);
+                    let time = lap.time.map(|part| part as u32);
+                    let best = &mut self.practice.best;
+                    self.practice.changed |= best.keep_lap(circuit, car, time, lap.drive);
                 }
             }
             return Step::Race { ticks: ticks + 1 };
         }
         self.practice.session = Some(race.session());
+        self.practice.ghost = race.ghost_shows();
         self.race = None;
         self.practice_over()
     }
