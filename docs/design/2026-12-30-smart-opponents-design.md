@@ -60,11 +60,11 @@ They are faster on each of the 18 circuits, by 0.5 to 12 % over all three diffic
 
 | | original | smart |
 |---|---|---|
-| easy game | leads in three of four, after 57, 71 and 75 races; broke at rank 5 or better in the fourth | leads in two, after 63 and 103 races; the other two among the first five |
-| medium game | leads in none; among the first ten in three | leads in none; among the first ten in two |
-| hard game | broke after 8 to 18 races | broke after 8 to 11 races |
+| easy game | leads in all four, after 65, 69, 72 and 83 races | leads in three, after 49, 61 and 101 races; among the first five in the fourth |
+| medium game | leads in none; among the first ten in two, broke after 4 races in the other two | leads in none; among the first ten in two, broke after 38 and 43 races in the other two |
+| hard game | broke after 7 to 10 races | broke after 8 to 12 races |
 
-So an easy campaign can be won, more slowly than against the original's. That driver wins a medium or a hard one against neither, so for those this only says that the two are about as hard for it. It has no mines or spikes, takes no loans and never loads a saved game, all of which a player does.
+So an easy campaign can be won against them, about as fast as against the original's or slower. That driver wins a medium or a hard one against neither, so for those this only says that the two are about as hard for it. It has no mines or spikes, takes no loans and never loads a saved game, all of which a player does.
 
 **Time:** a tick of a race takes as long as before (median 0.45 ms, no difference that can be measured), and a race loads about 30 ms later, for the line.
 
