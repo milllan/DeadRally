@@ -77,6 +77,8 @@ fn pilot(name: &str) -> Result<Pilot, String> {
     match name {
         "original" => Ok(Pilot::Original),
         "smart" => Ok(Pilot::Smart),
+        "good" => Ok(Pilot::Good),
+        "simple" => Ok(Pilot::Simple),
         _ => Err(format!("no driver is called {name}")),
     }
 }

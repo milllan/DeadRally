@@ -23,6 +23,11 @@ const SIGHT: f64 = 130.0;
 /// It steers for the line this far ahead, and so much further for each pixel a tick it goes.
 const AIM: f64 = 16.0;
 const AIM_FASTER: f64 = 9.0;
+/// The nearest point it steers for, and how much room its sides need on the way.
+const NEAREST: usize = 2;
+const NOSE: f64 = 24.0;
+const OUT: usize = 3;
+const SIDE: f64 = 8.0;
 /// Turned further off its way than this (the sine), it does not accelerate.
 const ASTRAY: f64 = 0.7;
 /// It brakes when this much faster than the bend ahead allows, and else only lets go.
@@ -42,8 +47,10 @@ const MINE_WIDE: f64 = 17.0;
 const PICKUP_WIDE: f64 = 9.0;
 /// A car it closes in on counts this many ticks before it gets there.
 const CLOSING: f64 = 70.0;
-/// Held up this many ticks it backs off for so many.
-const HELD_UP: i32 = 14;
+/// No faster than this share of its engine it stands; and after so many ticks of that, or a fifth
+/// of them at a wall, it backs off for so many.
+const STANDING: f64 = 0.06;
+const HELD_UP: i32 = 10;
 const BACK: i32 = 22;
 /// The guns: how far they reach, how near the shot's line a car must be, and the walls looked for.
 const SHOT: f64 = 125.0;
@@ -78,6 +85,26 @@ struct Under {
     held_up: i32,
     back: i32,
     mine_wait: i32,
+}
+
+impl Under {
+    fn new(driver: Driver, line: &Line, car: &Car) -> Under {
+        let way = driver.way(line);
+        let fast = driver.speeds(line, &way, car);
+        let at = [f64::from(car.x), f64::from(car.y) * TALL];
+        Under {
+            driver,
+            fast,
+            at: line.nearest(at, 0, usize::MAX).0,
+            lane: 0.0,
+            way,
+            turning: 0.0,
+            turbo: false,
+            held_up: 0,
+            back: 0,
+            mine_wait: 0,
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -119,25 +146,37 @@ impl Smart {
         let line = Line::new(track, (first.x, first.y, first.angle))?;
         let opponents = cars.iter().zip(drivers).map(|(car, driver)| {
             let driver = Driver::new(driver, rand.next());
-            let way = driver.way(&line);
-            let fast = driver.speeds(&line, &way, car);
-            let at = line.nearest([f64::from(car.x), f64::from(car.y) * TALL], 0, usize::MAX);
-            Under {
-                driver,
-                fast,
-                at: at.0,
-                // From where it stands on the grid to its line bit by bit.
-                lane: 0.0,
-                way,
-                turning: 0.0,
-                turbo: false,
-                held_up: 0,
-                back: 0,
-                mine_wait: 0,
-            }
+            Under::new(driver, &line, car)
         });
         let opponents = opponents.collect();
         Some(Smart { line, opponents })
+    }
+
+    /// The car in place `slot` is driven as well as this can, for the trials' player.
+    pub(super) fn at_its_best(&mut self, slot: usize, car: &Car) {
+        self.opponents[slot] = Under::new(Driver::best(), &self.line, car);
+    }
+
+    /// The keys of a simple driver, for the trials' player: along the road's middle with full
+    /// steering or none, on the accelerator but in bends far too sharp for it.
+    pub(super) fn plod(&mut self, car: &mut Car, slot: usize, tick: usize) {
+        let me = &mut self.opponents[slot];
+        let at = [f64::from(car.x), f64::from(car.y) * TALL];
+        me.at = self.line.nearest(at, 0, usize::MAX).0;
+        let speed = f64::from(car.speed);
+        let aim = self.line.along(me.at, 22.0 + 13.0 * speed.max(0.0));
+        let (to, _) = towards(at, self.line.place(aim, 0.0));
+        let ahead = facing(car.angle);
+        let sine = dot(to, left_of(ahead));
+        let mut keys = ACCELERATE;
+        if dot(to, ahead) < 0.57 && speed > 2.4 {
+            keys = BRAKE;
+        }
+        if sine.abs() > 0.05 {
+            keys |= if sine > 0.0 { LEFT } else { RIGHT };
+        }
+        car.turn = car.handling.steering;
+        car.keys[tick] = keys;
     }
 
     /// The keys of the opponent in place `slot` in tick `tick` of the pass, and how sharply it
@@ -171,12 +210,26 @@ impl Smart {
         let change = LANE_CHANGE.min(0.3 * speed.abs());
         me.lane += (wanted.lane - me.lane).clamp(-change, change);
 
-        // The place it steers for, and the turn that takes it there on an arc.
+        // The place it steers for, nearer where a wall juts out before it, and the turn that takes
+        // it there on an arc.
         let reach = AIM + AIM_FASTER * speed.max(0.0);
-        let aim = (me.at + (reach / STEP).round() as usize) % n;
-        let point = &self.line.0[aim];
-        let off = (me.way[aim] + me.lane).clamp(point.right, point.left);
-        let (to, far) = towards(at, self.line.place(aim, off));
+        let aim = |ahead: usize| {
+            let i = (me.at + ahead) % n;
+            let point = &self.line.0[i];
+            let off = (me.way[i] + me.lane).clamp(point.right, point.left);
+            towards(at, self.line.place(i, off))
+        };
+        let reach = (reach / STEP).round() as usize;
+        let (to, far) = (NEAREST..=reach)
+            .rev()
+            .map(aim)
+            .find(|&(to, far)| ground_clear(ground, at, to, far))
+            .unwrap_or_else(|| {
+                // Else out onto the road's middle.
+                let i = (me.at + OUT) % n;
+                let middle = (self.line.0[i].left + self.line.0[i].right) / 2.0;
+                towards(at, self.line.place(i, middle))
+            });
         let sine = dot(to, left_of(going));
         let astray = dot(to, going) < 0.0 || sine.abs() > ASTRAY;
         let turn = if astray {
@@ -198,8 +251,11 @@ impl Smart {
         if me.back > 0 {
             me.back -= 1;
             keys |= BRAKE;
-        } else if astray {
-            keys |= if speed > 0.5 * engine { BRAKE } else { 0 };
+        } else if astray && speed > 0.3 * engine {
+            keys |= BRAKE;
+        } else if dot(to, going) < 0.0 {
+            // Turned round almost where it stands.
+            keys |= if speed < 0.2 * engine { ACCELERATE } else { 0 };
         } else if speed > allowed * TOO_FAST {
             keys |= BRAKE;
         } else if speed < allowed {
@@ -224,10 +280,17 @@ impl Smart {
         }
         me.turbo = keys & TURBO != 0;
         // Held up at a wall or a car: back, and round to the line again.
-        let slow = speed < 0.15 * engine && me.back == 0;
-        me.held_up = if slow { me.held_up + 1 } else { 0 };
+        let at_wall = car.stuck > 0 && !ground_clear(ground, at, facing(car.angle), NOSE);
+        if me.held_up < 0 {
+            // It has just been back: time to get going.
+            me.held_up += i32::from(me.back == 0);
+        } else if speed.abs() > STANDING * engine {
+            me.held_up = 0;
+        } else {
+            me.held_up += if at_wall { 5 } else { 1 };
+        }
         if me.held_up > HELD_UP {
-            (me.held_up, me.back) = (-HELD_UP, BACK);
+            (me.held_up, me.back) = (-3 * HELD_UP, BACK);
         }
         if wobbles(car.effect, 560, 60) {
             keys |= LEFT;
@@ -360,6 +423,18 @@ impl Smart {
 struct Choice {
     lane: f64,
     speed: f64,
+}
+
+/// Whether a car gets from `at` as far as `far` along `to` with no wall in its way.
+fn ground_clear(ground: &Ground, at: Vector, to: Vector, far: f64) -> bool {
+    let across = left_of(to);
+    (1..=(far / STEP) as i32).all(|k| {
+        let along = f64::from(k) * STEP;
+        [-SIDE, 0.0, SIDE].into_iter().all(|side| {
+            let place = [0, 1].map(|i| at[i] + to[i] * along + across[i] * side);
+            ground.open(place[0], place[1] / TALL)
+        })
+    })
 }
 
 /// Whether a shot of the car in place `slot` would hit a car that still races, with no wall

@@ -29,8 +29,11 @@ const STARTING: u32 = 100;
 pub enum Pilot {
     /// The original's opponents' driving.
     Original,
-    /// DeadRally's.
+    /// DeadRally's, each as well as its place in the ranking has it.
     Smart,
+    /// DeadRally's at its best, and one that only follows the road: for the player's car.
+    Good,
+    Simple,
 }
 
 /// A race to run.
@@ -211,7 +214,7 @@ pub fn run(
         slick: false,
         panel: deadrally_gamedata::RacePanel::New,
         session: Session::default(),
-        smart: [trial.opponents, trial.player].contains(&Pilot::Smart),
+        smart: [trial.opponents, trial.player] != [Pilot::Original; 2],
         practice: None,
     };
     let rand = &mut campaign.rand;
@@ -219,6 +222,9 @@ pub fn run(
     let race = Race::new(&assets.race, &pictures, setup, drivers, rand);
     let mut race = race.unwrap_or_else(|error| panic!("{error}"));
     let cars = race.cars.len();
+    if let Some(smart) = race.smart.as_mut().filter(|_| trial.player == Pilot::Good) {
+        smart.at_its_best(player, &race.cars[player]);
+    }
     let mut pilots = vec![trial.opponents; cars];
     pilots[player] = trial.player;
     race.watch = Some(Box::new(Watch {

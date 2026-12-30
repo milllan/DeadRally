@@ -63,6 +63,17 @@ impl Driver {
         }
     }
 
+    /// The best there is, without a character of its own.
+    pub(super) fn best() -> Driver {
+        Driver {
+            skill: 1.0,
+            lane: 0.0,
+            bold: 0.0,
+            saves: 1.0,
+            luck: 0,
+        }
+    }
+
     /// Its line, off the road's middle at each point.
     pub(super) fn way(&self, line: &Line) -> Vec<f64> {
         let share = between(LINE, self.skill);

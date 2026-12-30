@@ -1051,22 +1051,28 @@ impl Race {
                 mines: &mines,
                 sprites: &self.sprites,
             };
-            let watched = self.watch.is_some();
             let things = self.smart.as_ref().map(|_| smart::Things {
                 mines: mines.clone(),
                 pickups: self.power_ups.lying(),
             });
-            for slot in (0..self.cars.len()).filter(|&slot| watched || slot != self.player) {
-                let smart = self.smart.as_mut().filter(|_| {
-                    let watch = self.watch.as_ref();
-                    watch.is_none_or(|watch| watch.pilots[slot] != trials::Pilot::Original)
-                });
+            let ground = driving::Ground {
+                mask: &self.track.mask.pixels,
+                width: self.track.info.width as i32,
+                height: self.track.info.height as i32,
+            };
+            for slot in 0..self.cars.len() {
+                let pilot = match &self.watch {
+                    Some(watch) => watch.pilots[slot],
+                    None if slot == self.player => continue,
+                    None => trials::Pilot::Smart,
+                };
+                let smart = self.smart.as_mut();
+                let smart = smart.filter(|_| pilot != trials::Pilot::Original);
                 if let (Some(smart), Some(things)) = (smart, &things) {
-                    let ground = driving::Ground {
-                        mask: &self.track.mask.pixels,
-                        width: self.track.info.width as i32,
-                        height: self.track.info.height as i32,
-                    };
+                    if pilot == trials::Pilot::Simple {
+                        smart.plod(&mut self.cars[slot], slot, tick);
+                        continue;
+                    }
                     let steering = guide.steering(&self.cars[slot]);
                     let last_lap = self.cars[slot].lap >= self.laps;
                     let seen = (things, &ground, last_lap);
