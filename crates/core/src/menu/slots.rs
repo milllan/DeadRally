@@ -36,20 +36,24 @@ pub(crate) enum Quick {
     NotFound,
 }
 
-/// Only a game whose player (any of the drivers, as the results sort them; 0x422428) holds
-/// numbers a game can have loads; a damaged file is as good as empty.
-fn playable(game: &SaveGame) -> bool {
-    game.drivers
-        .as_chunks::<DRIVER_BYTES>()
-        .0
-        .get(usize::from(game.driver_id))
-        .is_some_and(|record| Driver::from_bytes(record).is_playable())
+/// The player's record in `game`: any of the drivers, as the results sort them (0x422428).
+pub(super) fn player_of(game: &SaveGame) -> Option<Driver> {
+    let records = game.drivers.as_chunks::<DRIVER_BYTES>().0;
+    let record = records.get(usize::from(game.driver_id))?;
+    Some(Driver::from_bytes(record))
+}
+
+/// Only a game whose player holds numbers a game can have loads; a damaged file is as good as
+/// empty.
+pub(super) fn playable(game: &SaveGame) -> bool {
+    player_of(game).is_some_and(|player| player.is_playable())
 }
 
 impl Menu {
     /// The slots' rows as `loadGame` and `savegameWithName` fill them: a saved game's name,
     /// else the empty slot's text; the last row always the quicksave's.
     pub(super) fn open_slots(&mut self, purpose: Submenu) -> State {
+        self.fit_slots(purpose);
         let texts = &self.assets.menu.texts.campaign;
         let (empty, quick) = (texts.empty_slot.clone(), texts.quicksave_slot.clone());
         for slot in 0..save_game::SLOTS {
@@ -100,6 +104,9 @@ impl Menu {
         self.fit_start_menu();
         let file = self.slot_files[slot].clone().unwrap_or_default();
         self.take_game(&game, &file);
+        if slot == save_game::AUTOSAVE_SLOT {
+            self.take_left_out(&file);
+        }
         let loaded = self.assets.menu.texts.campaign.game_loaded.clone();
         self.confirm(&loaded, Confirmed::Loaded)
     }
@@ -165,6 +172,12 @@ impl Menu {
     /// The game saved into `slot` under `name`, with a key from `rand()`.
     fn write_game(&mut self, slot: usize, name: &[u8]) {
         let key = (self.campaign.rand.next() % 255) as u8;
+        let file = self.game_file(name, key);
+        self.keep_file(slot, file);
+    }
+
+    /// The game's file under `name`, encrypted with `key`.
+    pub(super) fn game_file(&self, name: &[u8], key: u8) -> Vec<u8> {
         let mut padded = [0; NAME_BYTES];
         let length = name.len().min(NAME_BYTES);
         padded[..length].copy_from_slice(&name[..length]);
@@ -184,8 +197,13 @@ impl Menu {
         if !self.campaign.windows_version {
             file.extend(self.campaign.personal_best.to_bytes());
         }
+        file
+    }
+
+    /// `file` in slot `slot` from now on, for the host to write.
+    pub(super) fn keep_file(&mut self, slot: usize, file: Vec<u8>) {
         self.slot_files[slot] = Some(file.clone());
-        self.written_slot = Some((slot, file));
+        self.written_slots.push_back((slot, file));
     }
 
     /// `sub_4221A0`, each pass of the shop and the market: F2 held saves the game into the
