@@ -114,7 +114,7 @@ fn check(save: Option<Vec<u8>>, keys: &[(u64, Key)], held: &[Held], ticks: u64) 
 }
 
 /// Plays a run with `games`' menus, the original's and the sharp ones, at once.
-fn check_games(games: [Game; 2], keys: &[(u64, Key)], held: &[Held], ticks: u64) {
+pub(super) fn check_games(games: [Game; 2], keys: &[(u64, Key)], held: &[Held], ticks: u64) {
     let mut compared = 0;
     play(games, (keys, held), ticks, |plain, sharp, tick| {
         if plain.width == 640 {
@@ -156,7 +156,7 @@ fn the_sharp_configure_and_hall_of_fame_are_the_original_s() {
 
 /// Configure of an HD game down to its row for the HD picture, that page with each row changed, and
 /// the way back.
-const PICTURE_KEYS: [(u64, Key); 19] = [
+const PICTURE_KEYS: [(u64, Key); 21] = [
     (130, Key::Space),
     (1728, Key::Down),
     (1760, Key::Enter),
@@ -174,8 +174,10 @@ const PICTURE_KEYS: [(u64, Key); 19] = [
     (2520, Key::Down),
     (2560, Key::Right),
     (2640, Key::Down),
-    (2680, Key::Enter),
-    (2760, Key::Escape),
+    (2680, Key::Right),
+    (2760, Key::Down),
+    (2800, Key::Enter),
+    (2880, Key::Escape),
 ];
 
 #[test]
@@ -186,7 +188,7 @@ fn the_sharp_page_for_the_hd_picture_reads_as_in_the_original_s_letters() {
     let mut plain = game(None, None);
     plain.set_hd_race(true);
     let sharp = game(None, Some(CarPictures::default()));
-    check_games([plain, sharp], &PICTURE_KEYS, &[], 2_900);
+    check_games([plain, sharp], &PICTURE_KEYS, &[], 3_020);
 }
 
 #[test]

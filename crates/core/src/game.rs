@@ -39,6 +39,7 @@ pub(crate) const AT_THE_START: HdPicture = HdPicture {
     look_ahead: 0,
     smooth_motion: false,
     keys: false,
+    lap_times: false,
 };
 
 /// Where the track shows on a moving HD race's frame ([`Game::track_view`]).
@@ -246,8 +247,9 @@ impl Game {
     }
 
     /// All of [`Game::set_slick`], [`Game::set_panel`], [`Game::set_look_ahead`] and
-    /// [`Game::set_smooth_race`] at once, and whether the page in Configure says that races list
-    /// the keys, which is the host's to do.
+    /// [`Game::set_smooth_race`] at once; whether the races of the campaign that start from now on
+    /// show each lap's time as it ends and the gap to the player's best; and whether the page in
+    /// Configure says that races list the keys, which is the host's to do.
     pub fn set_hd_picture(&mut self, picture: HdPicture) {
         self.picture = picture;
         if let Scene::Menu(menu) = &mut self.scene {
