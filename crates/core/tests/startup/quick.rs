@@ -95,6 +95,37 @@ fn an_escape_too_many_does_not_move_the_highlight() {
 }
 
 #[test]
+fn an_escape_held_too_long_does_not_either() {
+    // The keyboard repeats a key that is held, and a gamepad's button is there until it is let go.
+    let key = |pressed| InputEvent::Key {
+        key: Key::Escape,
+        pressed,
+    };
+    let button = |pressed| InputEvent::PadButton {
+        button: PadButton::ALL[1],
+        pressed,
+    };
+    for press in [&key as &dyn Fn(bool) -> InputEvent, &button] {
+        let mut config = common::config();
+        config.set_use_joystick(1);
+        let mut game = Game::new(assets(), config);
+        game.quick_start();
+        game.input(InputEvent::PadConnected { connected: true });
+        run(&mut game, 5);
+        game.input(press(true));
+        run(&mut game, 300);
+        assert!(in_the_menu(&game), "still held");
+        // Let go and pressed anew it is a key as ever.
+        game.input(press(false));
+        run(&mut game, 30);
+        assert!(in_the_menu(&game));
+        game.input(press(true));
+        run(&mut game, 4);
+        assert!(!in_the_menu(&game));
+    }
+}
+
+#[test]
 fn other_keys_and_the_original_s_escape_go_one_screen_on() {
     // A player who wants to see the logos still can, and the runs checked against the original
     // press Escape too.

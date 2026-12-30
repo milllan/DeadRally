@@ -466,7 +466,8 @@ pub(crate) struct Menu {
     pub(crate) original: bool,
     /// The player's own car pictures for those (see [`crate::Game::set_car_pictures`]).
     pub(crate) car_pictures: CarPictures,
-    /// Whether the startup was a quick one (see [`crate::Game::quick_start`]).
+    /// Whether the menu comes after a quick startup (see [`crate::Game::quick_start`]), until it is
+    /// there.
     quick: bool,
 }
 
@@ -715,9 +716,10 @@ impl Menu {
                 if step + 1 < MENU_FADE_STEPS {
                     return State::FadeIn { step: step + 1 };
                 }
-                // One Escape too many on the way here would move the highlight to the exit.
-                if self.quick {
-                    self.keys.take_escape();
+                // One Escape too many on the way here, or one still held, would move the highlight
+                // to the exit.
+                if std::mem::take(&mut self.quick) {
+                    self.keys.end_escape();
                 }
                 self.shown = self.screen.clone();
                 State::Main { second: false }

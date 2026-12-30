@@ -185,6 +185,8 @@ impl Menu {
     /// The main menu's row: the automatic save's game, and its shop at once.
     pub(super) fn continue_game(&mut self) -> State {
         self.load(AUTOSAVE_SLOT);
+        // As at the end of the box that says so after any other load.
+        self.let_go_quick_keys();
         self.enter_shop()
     }
 }

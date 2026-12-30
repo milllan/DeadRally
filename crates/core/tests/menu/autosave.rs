@@ -128,6 +128,24 @@ fn the_main_menu_goes_on_with_the_automatic_save_at_once() {
 }
 
 #[test]
+fn a_quick_save_key_held_on_the_way_into_the_shop_does_nothing() {
+    // F2 would put the automatic save in the place of the player's quicksave, F3 load that.
+    let (_, file) = after_a_round();
+    for key in [Key::F2, Key::F3] {
+        let mut game = beginning(Some(file.clone()));
+        game.input(InputEvent::Key { key, pressed: true });
+        step(&mut game, Key::Enter);
+        run(&mut game, 100);
+        assert_eq!(pixel(&game, (300, 95)), common::SHOP, "in the shop");
+        assert!(game.take_saved_game().is_none(), "{key:?}");
+        let mut plain = beginning(Some(file.clone()));
+        step(&mut plain, Key::Enter);
+        run(&mut plain, 100);
+        assert!(game.frame().pixels == plain.frame().pixels, "{key:?}");
+    }
+}
+
+#[test]
 fn the_other_rows_do_what_they_did_and_nothing_is_left_of_the_new_one() {
     // Every screen the main menu leads to, beside the same without an automatic save.
     let (_, file) = after_a_round();
