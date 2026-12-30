@@ -5,8 +5,12 @@
 #[path = "menu/autosave.rs"]
 mod autosave;
 mod common;
+#[path = "menu/opponents.rs"]
+mod opponents;
 #[path = "menu/picture.rs"]
 mod picture;
+#[path = "menu/repair.rs"]
+mod repair;
 
 use common::{
     ARROW, BACKGROUND, BIG_A, BIG_B, BIG_D, CREDITS, CURSOR, END, FAME_TITLE, KNOB, MEDIUM,

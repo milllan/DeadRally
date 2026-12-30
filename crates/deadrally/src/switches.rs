@@ -1,7 +1,7 @@
 //! The keys that change how an HD game looks while it runs: F7 the slick look, F8 the panel,
 //! F10 the look ahead, F9 and F11 the original's picture; and F6, which hides the list of them.
 //! Each is answered with what it is now. All but the original's picture are kept ([`crate::keeper`]),
-//! and a page in Configure changes them too.
+//! and a page in Configure changes them too. A race's own T, the stereo, is on that list as well.
 
 use deadrally_core::{Game, TrackView};
 use deadrally_gamedata::{HdPicture, LOOK_AHEAD_MOST};
@@ -15,7 +15,7 @@ pub struct Switches {
     pub original: bool,
 }
 
-fn on(on: bool) -> &'static str {
+pub fn on(on: bool) -> &'static str {
     if on { "ON" } else { "OFF" }
 }
 
@@ -104,6 +104,9 @@ impl Switches {
         if let Some(smooth) = smooth {
             list.push((Some(Scancode::F12), format!("F12 SMOOTH {}", on(smooth))));
         }
+        if let Some(stereo) = track.stereo {
+            list.push((Some(Scancode::T), format!("T STEREO {}", on(stereo))));
+        }
         if track.retry {
             list.push((None, "BACKSPACE RETRY".to_owned()));
         }
@@ -139,6 +142,7 @@ mod tests {
             look_ahead: 2,
             smooth_motion: true,
             keys: true,
+            lap_times: true,
         },
         original: false,
     };
@@ -184,6 +188,7 @@ mod tests {
             practice: false,
             retry: false,
             ghost: None,
+            stereo: Some(true),
         };
         let text = |list: Vec<(String, bool)>| {
             let items = list.into_iter().map(|(text, lit)| {
@@ -194,7 +199,8 @@ mod tests {
         };
         assert_eq!(
             text(START.list(race, Some(Scancode::F8), None)),
-            "F6 HIDE  F7 SLICK ON  <F8 PANEL SHARP>  F10 AHEAD 2  F11 PICTURE HD"
+            "F6 HIDE  F7 SLICK ON  <F8 PANEL SHARP>  F10 AHEAD 2  F11 PICTURE HD  \
+             T STEREO ON"
         );
         let original = Switches {
             original: true,
@@ -207,6 +213,7 @@ mod tests {
             practice: true,
             retry: true,
             ghost: Some(true),
+            stereo: None,
             ..race
         };
         assert_eq!(

@@ -241,6 +241,7 @@ fn drive(
         session: Session::default(),
         smart: [trial.opponents, trial.player] != [Pilot::Original; 2],
         practice: None,
+        lap_times: None,
     };
     let pictures = CarPictures::default();
     let race = Race::new(&assets.race, &pictures, setup, drivers, rand);

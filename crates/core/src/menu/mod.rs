@@ -14,6 +14,8 @@ mod ending;
 mod hall_of_fame;
 mod licence;
 mod market;
+mod new_best;
+mod opponents;
 pub(crate) mod palette;
 mod personal_best;
 mod picture;
@@ -57,7 +59,8 @@ const CHOOSE_SOUND: u8 = 28;
 
 /// The player's colour at the first start: driver 19's, 0 until a game sets it.
 const PLAYER_COLOUR: usize = 0;
-/// The main menu's rows: 0 start, 2 configure, 3 Hall of Fame, 4 credits, 5 exit.
+/// The main menu's rows: 0 start, 2 configure, 3 Hall of Fame, 4 credits, 5 exit; a row lower
+/// each with DeadRally's above them (`autosave`).
 const START_ROW: usize = 0;
 const CONFIGURE_ROW: usize = 2;
 const HALL_OF_FAME_ROW: usize = 3;
@@ -398,7 +401,7 @@ pub(crate) struct Menu {
     saved: Canvas,
     palette: MenuPalette,
     keys: Keys,
-    sound: Sound,
+    pub(crate) sound: Sound,
     audio: Vec<i16>,
     main: MenuTable,
     /// Start, Configure, Define Keyboard, Define Gamepad, the slots and DeadRally's page of the
@@ -410,6 +413,8 @@ pub(crate) struct Menu {
     outcome: crate::books::Outcome,
     books: crate::books::Books,
     press_blink: u32,
+    /// How much better than the player's best before it that race was.
+    gains: new_best::Gains,
     /// The personal best's arrow lit by Left or Right: whether the right one, and its waits.
     lit_arrow: Option<(bool, u32)>,
     /// What the results follow: a race (`postRaceMain(0)`), or no race (1).
@@ -457,6 +462,8 @@ pub(crate) struct Menu {
     /// The columns of the widescreen races that start from now on, `None` for the original's
     /// (see [`crate::Game::set_wide_race`]).
     pub(crate) wide_race: Option<u32>,
+    /// Which opponents they have, when the player can choose ([`opponents`]).
+    pub(crate) smart_opponents: Option<bool>,
     /// Whether they are HD ones (see [`crate::Game::set_hd_race`]).
     hd_race: bool,
     /// How HD ones look (see [`crate::Game::hd_picture`]).
@@ -465,6 +472,9 @@ pub(crate) struct Menu {
     pub(crate) original: bool,
     /// The player's own car pictures for those (see [`crate::Game::set_car_pictures`]).
     pub(crate) car_pictures: CarPictures,
+    /// Whether the menu comes after a quick startup (see [`crate::Game::quick_start`]), until it is
+    /// there.
+    quick: bool,
 }
 
 /// How a game starts: the seed of its random numbers, the saved games' files, the
@@ -521,6 +531,7 @@ impl Menu {
             outcome: crate::books::Outcome::default(),
             books: crate::books::Books::default(),
             press_blink: 0,
+            gains: new_best::Gains::default(),
             lit_arrow: None,
             results_from: results::ResultsFrom::Race,
             newly_leading: false,
@@ -554,10 +565,24 @@ impl Menu {
             race: None,
             practice: practice::Practice::default(),
             wide_race: None,
+            smart_opponents: None,
             hd_race: false,
             picture: crate::game::AT_THE_START,
             original: false,
             car_pictures: CarPictures::default(),
+            quick: false,
+        }
+    }
+
+    /// The startup was a quick one; when the player `left` it with Escape, the menu comes at once,
+    /// without the title, whose sharp picture may not even be made yet.
+    pub(crate) fn after_quick_start(&mut self, left: bool) {
+        self.quick = true;
+        if left {
+            self.shown = Canvas::default();
+            self.state = State::TitleToBlack {
+                step: FADE_OUT_STEPS - 1,
+            };
         }
     }
 
@@ -567,6 +592,11 @@ impl Menu {
         self.hd_race = on;
         self.fit_start_menu();
         self.fit_configure_menu();
+    }
+
+    /// Whether the game has what only DeadRally's HD one has: never as the Windows version.
+    fn has_hd_extras(&self) -> bool {
+        self.hd_race && !self.campaign.windows_version
     }
 
     /// Everything of the game under way, for checking what must leave it alone.
@@ -629,7 +659,7 @@ impl Menu {
     /// Where its track shows ([`crate::Game::track_view`]).
     pub(crate) fn track_view(&self) -> Option<TrackView> {
         let race = self.race.as_ref().filter(|_| self.racing());
-        race.and_then(|race| race.track_view(self.original))
+        race.and_then(|race| race.track_view(self.original, self.sound.stereo))
     }
 
     /// Whether a race, or a practice's, is what shows.
@@ -698,6 +728,11 @@ impl Menu {
                 self.palette.fade(2 * i64::from(step));
                 if step + 1 < MENU_FADE_STEPS {
                     return State::FadeIn { step: step + 1 };
+                }
+                // One Escape too many on the way here, or one still held, would move the highlight
+                // to the exit.
+                if std::mem::take(&mut self.quick) {
+                    self.keys.end_escape();
                 }
                 self.shown = self.screen.clone();
                 State::Main { second: false }
@@ -945,7 +980,6 @@ impl Menu {
     /// The top of `mainMenu`'s loop: rows 84..=366 restored, the main menu drawn with focus.
     fn draw_main(&mut self) {
         self.screen.copy_rows(&self.graphics.background, 84, 283);
-        self.main.active[1] = false;
         self.graphics
             .menu(&mut self.screen, &self.main, Focus::Focused, self.cursor);
     }
@@ -1033,6 +1067,14 @@ impl Menu {
 
     /// What a main menu row does.
     fn choose(&mut self, row: usize) -> State {
+        let row = if self.continues() {
+            let Some(row) = row.checked_sub(1) else {
+                return self.continue_game();
+            };
+            row
+        } else {
+            row
+        };
         match row {
             START_ROW => self.submenu_pass(Submenu::Start),
             CONFIGURE_ROW => self.submenu_pass(Submenu::Configure),
@@ -1173,6 +1215,12 @@ impl Menu {
     /// (`startRacingMenu`).
     fn start_or_enter(&mut self) -> State {
         if !self.campaign.started {
+            if self.continues() {
+                // The licence hides the original's main menu, but not a row above that.
+                self.screen.copy_rows(&self.graphics.background, 84, 283);
+                self.graphics
+                    .menu(&mut self.screen, &MAIN_MENU, Focus::Unfocused, self.cursor);
+            }
             self.graphics.menu(
                 &mut self.screen,
                 &self.submenus[Submenu::Start as usize],
@@ -1222,6 +1270,7 @@ impl Menu {
         self.graphics.set_row(MAIN_MENU.text, 0, racing);
         self.campaign.started = true;
         self.fit_start_menu();
+        self.fit_main_menu();
         self.compose_palette();
         self.open_sign_up()
     }
@@ -1283,6 +1332,7 @@ impl Menu {
         campaign.race_welcome = false;
         campaign.started = false;
         self.fit_start_menu();
+        self.fit_main_menu();
         self.init_drivers();
     }
 

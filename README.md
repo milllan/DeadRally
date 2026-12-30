@@ -8,7 +8,7 @@ DeadRally contains no game data. You need your own copy of the game: *Death Rall
 
 ## What this fork adds
 
-This is a fork of [victortrnka/DeadRally](https://github.com/victortrnka/DeadRally), which did the hard part: the whole game. This fork adds a modern picture to the races and the menus. Everything is off unless you switch it on, and the race itself stays the same: the same driving, opponents, damage and money.
+This is a fork of [victortrnka/DeadRally](https://github.com/victortrnka/DeadRally), which did the hard part: the whole game. This fork adds a modern picture to the races and the menus. The new picture is off unless you switch it on, and the race itself stays the same: the same driving, opponents, damage and money.
 
 ![The same race four times: the original look, widescreen, HD, and HD with new car pictures](https://github.com/user-attachments/assets/8c23eb9f-a7ba-41c8-ac62-9f4195ac5aa0)
 
@@ -21,6 +21,8 @@ This is a fork of [victortrnka/DeadRally](https://github.com/victortrnka/DeadRal
 - **[Your own car pictures](#your-own-car-pictures)**: HD cars from a folder on your computer.
 - **[A page in Configure](#the-page-in-configure)** with `-hd`: how the races look, set in the game and kept for the next start.
 - **[Practice](#practice)** with `-hd`: any circuit alone, a quick retry, a ghost of your best lap, and the gap to it.
+- **[Stereo](#stereo)**, with HD and without: shots, horns, blasts and screams come from where they are. On by itself.
+- **[A pause when you leave the window](#leaving-the-window)**: the race waits and the sound stops. On by itself.
 
 These are not in the releases yet: [build this fork from source](#building-from-source) to try them.
 
@@ -71,7 +73,11 @@ look_ahead = true    # or false, or 1 to 3
 slick = true
 panel = "sharp"      # or "original" or "new"
 keys = true          # the list of keys in HD races
+lap_times = true     # each lap's time and gap in HD races
 autosave = true      # false: the game does not save itself after each race
+quick_start = true   # false: Esc skips one screen of the start, and the intro plays at full volume
+stereo = true        # false: all of a race's sounds from the middle, as in the original
+pause_unfocused = true   # false: the race and the sound go on when you leave the window
 ```
 
 ### Widescreen races
@@ -93,6 +99,7 @@ With `-hd` (or `hd = true` in `config.toml`) races are drawn at 4 times the orig
 - **[The slick look](#the-slick-look):** fire, shots and blasts that light the ground, and light and shade on rocks and roofs.
 - **A view that looks further ahead** of your car at speed, most of all driving up and down.
 - **The original's status bar, made sharp:** the same picture, letters, colours and steps, without the blocky edges.
+- **[Lap times](#lap-times):** each lap ends with its time and the gap to your best.
 - **Damage that shows** on the cars: scorched paint from 40 % on, a little more at 60 and at 80 %.
 - **Sharp menus,** logos, title and credits, at twice the original's size: the same letters, frames, faces, cars and backgrounds in the same places and colours, made while the intro runs. The animations stay as they are. With [your own car pictures](#your-own-car-pictures) the cars in them are yours.
 
@@ -110,11 +117,11 @@ These work at any moment, in a pause, behind the help and in the menus too, and 
 | **F10** | how far the view looks ahead: off, 1, 2 or 3 |
 | **F6** | hides the list of these keys, and brings it back |
 
-A race lists them along the foot of the track, each with what it is now; the one you press lights up. In a practice it has Backspace, G and Esc too. Elsewhere, or with the list hidden, a short note at the bottom right says it. Only the picture changes. What you set with F6, F7, F8 and F10 is kept for the next start; F9 and F11 are not, so a start always shows HD. With HD on these keys cannot drive the car; without it they are keys like any other.
+A race lists them along the foot of the track, each with what it is now, and T for the [stereo](#stereo); the one you press lights up. In a practice it has Backspace, G and Esc too. Elsewhere, or with the list hidden, a short note at the bottom right says it. Only the picture changes. What you set with F6, F7, F8 and F10 is kept for the next start; F9 and F11 are not, so a start always shows HD. With HD on these keys cannot drive the car; without it they are keys like any other.
 
 #### The page in Configure
 
-With `-hd` "Configure" in the main menu has one more row, "HD Picture". Its page shows what is set now: the slick look, the status bar, the look ahead, the smooth motion and the list of keys. Left and Right change a row at once, Enter steps it on, and Esc goes back. F6 to F11 work there too.
+With `-hd` "Configure" in the main menu has one more row, "HD Picture". Its page shows what is set now: the slick look, the status bar, the look ahead, the smooth motion, the list of keys and the lap times. Left and Right change a row at once, Enter steps it on, and Esc goes back. F6 to F11 work there too.
 
 DeadRally writes what you set, on the page or with the keys, into `config.toml`, half a second later or as the game ends. It changes only that setting's line: your other settings and your comments stay as they are. What you give on the command line holds for that start and is not written, unless you then change that setting in the game. If the file cannot be read or written, your change holds until you quit.
 
@@ -130,6 +137,13 @@ On [the page in Configure](#the-page-in-configure), in `config.toml` for every s
 | The smooth movement | `smooth_motion = false` | `-nosmoothmotion` |
 | The whole screen | `wide = false` | `-nowide` |
 | The list of keys | `keys = false` | |
+| The lap times | `lap_times = false` | |
+
+#### Lap times
+
+As you end a lap of a race, its time and the gap to your best show at the top of the track for three seconds, green when you were faster and red when slower. Your best is your personal best lap in this game on that circuit with that car, then the best of the race under way once that is better. [Practice](#practice) laps do not count.
+
+After the race "Your statistics" says "NEW BEST" and by how much under the best lap and the race's time when they beat your personal best. A first time says nothing: there was nothing to beat.
 
 #### The slick look
 
@@ -177,9 +191,25 @@ With `-hd` and a game on, "Practice" in the Start Racing menu lets you drive any
 - **Esc** goes back to the choice of the circuit without asking.
 - Nothing of your game changes: no money, damage, records or personal best. The best practice laps are kept in a file of their own, for all your games together.
 
+### Stereo
+
+In a race you hear where the others are: a shot, a horn, a mine or its blast, a pick-up or a scream comes from its side of your car, never more than two thirds of the way, and as loud as before. A crash of your own, your engine, shots and horn, the announcer and the music stay in the middle, and the race itself is the same.
+
+**T** in a race switches it off and on, so that you can compare; a note says what it is now, and HD races have it on the list of keys. If you have put one of your controls on T, it stays that control. What you set is kept for the next start, as `stereo` in `config.toml`.
+
+### Leaving the window
+
+When you switch to another window, a race or a practice pauses as with P, and Enter goes on when you are back. The game is silent meanwhile, in the menus too. In the race's intro, its boxes and the help it is only silent, and a race pauses as its intro ends if you are still away. Once your car is wrecked or has finished, the race goes on to its end without you. A focus lost for less than a quarter of a second changes nothing. `pause_unfocused = false` in `config.toml` turns all of it off.
+
 ### The automatic save
 
 After each race the game saves itself, as you come back to the shop, and nothing shows or sounds. "Load Game" then has a ninth row, "Autosave" with your driver's name. It is always the last race's, also one you left, were wrecked in or did not enter, and it never touches your own slots or the quicksave. A game that is over is not saved. `autosave = false` in `config.toml` turns it off and takes the row away.
+
+### A quick start
+
+- **Go on at once:** while no game is on and there is an [automatic save](#the-automatic-save), the main menu has "Continue" with your driver's name at the top, already chosen. Enter, and you are in the shop of that game.
+- **One Esc** in the intro, at a logo or at the title leads straight to the main menu. Any other key goes one screen on, as in the original.
+- **The intro** plays at the volumes set in Configure. The original always plays it at full volume. `quick_start = false` in `config.toml` brings back that and the original's Esc.
 
 ### Where DeadRally keeps its files
 
@@ -199,11 +229,13 @@ These are the original's keys:
 - **Driving:** the arrows drive, Left Shift is the turbo, Ctrl shoots, Left Alt drops a mine and Space sounds the horn. Configure in the main menu changes them and sets up a gamepad (one stick, four buttons).
 - **In a race:**
   - F1 shows the info screen and P pauses.
+  - T switches the [stereo](#stereo) (DeadRally's).
   - TAB hides the status bar; F2 and F3 switch the music and the effects; F4 and F5 the scene's pictures and the shadows.
   - Esc asks whether to abandon the race; Y does.
 - **In a [practice](#practice)** (DeadRally's): Backspace starts again, G hides the ghost and brings it back, and Esc leaves at once; the other keys are the race's.
 - **With `-hd`** (DeadRally's): F9 or F11 switches between HD and the original's picture, F7 the slick look, F8 the status bar and F10 the look ahead, and F6 hides the list of them, see [the keys to compare](#the-keys-to-compare). [A page in Configure](#the-page-in-configure) sets them too.
 - **In the shop:** F2 saves the game to the quicksave slot and F3 loads it.
+- **In the shop** (DeadRally's): R on Repair repairs everything, or as much as your money is enough for, at the price of the single steps. The text there says what all of it costs. Enter repairs ten points, as in the original.
 - **See Current Statistics** (DeadRally's): any key but Esc goes on to your personal best, where Left and Right change the circuit and Enter goes back.
 - **In the Hall of Fame** (DeadRally's): Up and Down scroll the winners past the tenth. On the records, Left and Right change the circuit, and Up and Down step from the lap records to the race records of 4, 5 and 6 laps (the Arena's: 9).
 

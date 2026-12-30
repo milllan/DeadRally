@@ -15,6 +15,7 @@ pub(crate) const LEFT: u8 = 0x4B;
 pub(crate) const RIGHT: u8 = 0x4D;
 pub(crate) const Y: u8 = 0x15;
 pub(crate) const N: u8 = 0x31;
+pub(crate) const R: u8 = 0x13;
 pub(crate) const F2: u8 = 0x3C;
 pub(crate) const F3: u8 = 0x3D;
 /// The joystick's codes are DirectInput's: set-1 with the extended bit.
@@ -137,6 +138,9 @@ struct Repeat {
     elapsed: i64,
 }
 
+/// What the gamepad's buttons are in the menus.
+const BUTTON_CODES: [u8; 4] = [ENTER, ESCAPE, ENTER, ESCAPE];
+
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Keys {
     /// `[0x456BF8]`: the last key-down's scancode, 0 when read.
@@ -157,6 +161,10 @@ pub(crate) struct Keys {
     calibrating: bool,
     /// `keysRead` (0x45E0C0): the keys held down, by scancode.
     held: [u64; 4],
+    /// Whether the gamepad's Escape does nothing until its button is let go ([`Keys::end_escape`]).
+    pad_escape_ended: bool,
+    /// Whether the player is away ([`InputEvent::Away`]).
+    away: bool,
 }
 
 impl Keys {
@@ -189,11 +197,13 @@ impl Keys {
                     .iter()
                     .position(|&b| b == button)
                     .expect("every button is listed")] = pressed;
+                self.pad_escape_ended &= self.pad_escape_down();
             }
             InputEvent::PadAxis { axis, value } => {
                 self.stick[usize::from(axis == PadAxis::StickY)] = i32::from(value) / 256;
             }
             InputEvent::PadConnected { connected } => self.pad_connected = connected,
+            InputEvent::Away { away } => self.away = away,
         }
     }
 
@@ -219,6 +229,10 @@ impl Keys {
     /// Whether the key with scancode `code` is held down.
     pub(crate) fn held(&self, code: u8) -> bool {
         self.held[usize::from(code / 64)] & (1 << (code % 64)) != 0
+    }
+
+    pub(crate) fn away(&self) -> bool {
+        self.away
     }
 
     pub(crate) fn set_pad_on(&mut self, on: bool) {
@@ -322,6 +336,31 @@ impl Keys {
         }
     }
 
+    /// Whether an Escape is there to be read, or the gamepad's button for it is down; a key is
+    /// then cleared, and any other key stays.
+    pub(crate) fn take_escape(&mut self) -> bool {
+        if self.remembered == ESCAPE {
+            self.remembered = 0;
+            return true;
+        }
+        self.pad_on && self.pad_code() == ESCAPE
+    }
+
+    /// The Escape that is there or still held has done what it was pressed for: it is not read
+    /// again until it is let go and pressed anew. Any other key stays.
+    pub(crate) fn end_escape(&mut self) {
+        if self.remembered == ESCAPE {
+            self.remembered = 0;
+        }
+        self.repeat = self.repeat.filter(|repeat| repeat.key != Key::Escape);
+        self.pad_escape_ended = self.pad_escape_down();
+    }
+
+    fn pad_escape_down(&self) -> bool {
+        let mut buttons = self.buttons.iter().zip(BUTTON_CODES);
+        buttons.any(|(&down, code)| down && code == ESCAPE)
+    }
+
     /// The joystick's code, later checks winning as in the original: buttons over the stick,
     /// the vertical axis over the horizontal one.
     fn pad_code(&self) -> u8 {
@@ -342,8 +381,8 @@ impl Keys {
         if y > STICK_THRESHOLD {
             code = PAD_DOWN;
         }
-        for (pressed, button_code) in self.buttons.iter().zip([ENTER, ESCAPE, ENTER, ESCAPE]) {
-            if *pressed {
+        for (pressed, button_code) in self.buttons.iter().zip(BUTTON_CODES) {
+            if *pressed && !(self.pad_escape_ended && button_code == ESCAPE) {
                 code = button_code;
             }
         }

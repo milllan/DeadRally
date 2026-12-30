@@ -20,6 +20,7 @@ mod hd;
 mod help;
 mod hud;
 mod intro;
+mod lap_times;
 mod laps;
 mod marks;
 mod mines;
@@ -32,6 +33,7 @@ mod raster;
 mod scene;
 mod semaphore;
 mod smart;
+mod told;
 pub mod trials;
 mod waver;
 
@@ -45,6 +47,7 @@ use deadrally_gamedata::text::HelpTexts;
 use deadrally_gamedata::xm::Bank;
 
 use crate::audio::Sound;
+use crate::audio::mixer::UNITY;
 use crate::campaign::Rand;
 use crate::keys::Keys;
 use crate::trig::{cos, sin};
@@ -54,6 +57,7 @@ use self::buffer::{Buffer, Layout};
 use self::driving::Car;
 use self::hd::Hd;
 pub(crate) use self::hd::NoteLetters;
+use self::lap_times::LapTimes;
 use self::practice::Practice;
 pub(crate) use self::practice::Start as PracticeStart;
 use self::raster::ftol;
@@ -301,8 +305,12 @@ pub(crate) struct Race {
     practice: Option<Practice>,
     /// DeadRally's own driving of the opponents ([`smart`]); none with the original's.
     smart: Option<smart::Smart>,
+    /// What the start says of it.
+    opening: told::Teller,
     /// Who drives the cars when nobody plays the race ([`trials`]); none in a race.
     watch: Option<Box<trials::Watch>>,
+    /// DeadRally's lap times, in a race that shows them.
+    lap_times: Option<LapTimes>,
 }
 
 /// What the original keeps in its globals from race to race, never set back: the switches
@@ -418,6 +426,9 @@ pub(crate) struct Setup {
     /// The best laps so far when this is DeadRally's practice race: the player alone, without
     /// damage or pick-ups, and without an end.
     pub(crate) practice: Option<PracticeStart>,
+    /// The player's best lap so far, `[0; 3]` without one, when an HD race shows the lap times
+    /// (DeadRally's); none when it does not.
+    pub(crate) lap_times: Option<[i32; 3]>,
 }
 
 /// `recalculateCircuitImageOffset`'s lead (0x40D560): the view runs ahead of a moving car,
@@ -451,6 +462,8 @@ const WALL_SOUNDS: [u8; 3] = [10, 15, 16];
 const MAX_HURT: i32 = 10_000;
 /// The countdown's frames: the cars move from the next.
 const START_FRAME: i32 = 190;
+/// The ticks a race's start says who its opponents are: past the countdown.
+const OPENING_SHOWN: i32 = 280;
 /// A pedestrian's scream (`sub_410FA0`).
 const SCREAM_PITCH: u32 = 0x5_0000;
 /// A power-up picked up (`sub_410B90`), and the effect power-up's call.
@@ -462,6 +475,12 @@ const CALL_CHANNEL: usize = 2;
 const CALL_PITCH: u32 = 0x5_0000;
 /// The tires' squeal (on the fire's channel).
 const SQUEAL_SOUND: u8 = 37;
+
+/// How far to a side a sound comes from at most (DeadRally's), two thirds of the way, so that no ear
+/// is ever without it; and how far beside the player's car that is reached: half the original's
+/// screen.
+const FARTHEST_SIDE: i64 = UNITY * 2 / 3;
+const BESIDE: i32 = 160;
 
 /// The race's clocks: its frame count (`raceFrame` 0x481E14, the countdown under 190), the
 /// ticks the timer has counted (0x503500, and at the HUD's last frame 0x4A7CFC), the ticks
@@ -604,6 +623,8 @@ const EFFECTS_KEY: u8 = 0x3D;
 const PICTURES_KEY: u8 = 0x3E;
 const SHADOWS_KEY: u8 = 0x3F;
 const PAUSE_KEY: u8 = 0x19;
+/// T, which turns the stereo (DeadRally's).
+const STEREO_KEY: u8 = 0x14;
 /// The status bar slides away 2 pixels a tick and back 4 (0x417497).
 const SLIDE_OUT: i32 = 2;
 const SLIDE_IN: i32 = 4;
@@ -650,6 +671,7 @@ impl Race {
             session,
             smart,
             practice,
+            lap_times,
         } = setup;
         let mut track = Track::load(&archives.tracks[number], number)?;
         // The scene's lights and pictures are worked out before the track is turned round
@@ -880,7 +902,9 @@ impl Race {
             session,
             practice,
             smart: None,
+            opening: told::Teller::default(),
             watch: None,
+            lap_times: lap_times.map(LapTimes::new),
         };
         if smart {
             race.set_smart(rand);
@@ -897,6 +921,9 @@ impl Race {
     /// DeadRally's own driving for the opponents from the start on.
     fn set_smart(&mut self, rand: &mut Rand) {
         self.smart = smart::Smart::new(&self.track, &self.cars, &self.drivers, rand);
+        if self.smart.is_some() {
+            self.opening.tell(told::Told::Smart, OPENING_SHOWN);
+        }
     }
 
     /// The race's sound set up (0x416215: the menu's stopped, the track's music started at
@@ -972,7 +999,10 @@ impl Race {
                         effect,
                         volume,
                         pitch,
-                    } => sound.trigger_at(channel, effect, volume, pitch),
+                    } => {
+                        let side = self.side_of(channel - HORN_CHANNEL);
+                        sound.trigger_from(side, channel, effect, volume, pitch);
+                    }
                     Horn::Stop(channel) => sound.stop_channel(channel),
                 }
             }
@@ -1121,8 +1151,9 @@ impl Race {
                 self.player,
                 rand,
             );
+            let side = self.side_of(slot);
             for (channel, effect, volume) in blasts {
-                sound.trigger_at(channel, effect, volume, PICKUP_PITCH);
+                sound.trigger_from(side, channel, effect, volume, PICKUP_PITCH);
             }
         }
         // `sub_410FA0` for each car: the pedestrians it runs over.
@@ -1132,8 +1163,9 @@ impl Race {
             let screams = self
                 .pedestrians
                 .hit(&mut self.cars[slot], &self.sprites, near, rand);
+            let side = self.side_of(slot);
             for (channel, effect, volume) in screams {
-                sound.trigger_at(channel, effect, volume, SCREAM_PITCH);
+                sound.trigger_from(side, channel, effect, volume, SCREAM_PITCH);
             }
         }
         // `sub_410B90` for each car: the power-ups it drives over.
@@ -1152,7 +1184,8 @@ impl Race {
             for picked in taken.sounds {
                 match picked {
                     power_ups::PickupSound::Picked { channel, volume } => {
-                        sound.trigger_at(channel, PICKUP_SOUND, volume, PICKUP_PITCH);
+                        let side = self.side_of(slot);
+                        sound.trigger_from(side, channel, PICKUP_SOUND, volume, PICKUP_PITCH);
                     }
                     power_ups::PickupSound::Effect => {
                         sound.trigger_at(CALL_CHANNEL, EFFECT_CALL, FULL, CALL_PITCH);
@@ -1185,15 +1218,27 @@ impl Race {
             if let Some(watch) = &mut self.watch {
                 watch.fired(slot, before, trials::gun_state(&self.cars, slot));
             }
-            for (channel, effect, volume) in shots {
+            for (channel, effect, volume, x) in shots {
                 let pitch = if channel == 3 {
                     SCREAM_PITCH
                 } else {
                     PICKUP_PITCH
                 };
-                sound.trigger_at(channel, effect, volume, pitch);
+                sound.trigger_from(self.side(x), channel, effect, volume, pitch);
             }
         }
+    }
+
+    /// The side a sound `x` across the track comes from (DeadRally's, [`Sound::trigger_from`]): how
+    /// far left or right of the player's car that is.
+    fn side(&self, x: i32) -> i64 {
+        let off = x - ftol(f64::from(self.cars[self.player].x));
+        i64::from(off.clamp(-BESIDE, BESIDE)) * FARTHEST_SIDE / i64::from(BESIDE)
+    }
+
+    /// The side the car in place `slot` is heard from: the middle for the player's own.
+    fn side_of(&self, slot: usize) -> i64 {
+        self.side(ftol(f64::from(self.cars[slot].x)))
     }
 
     /// What every tick does after the cars' steps (0x41661A): the counters of walls and
@@ -1284,11 +1329,18 @@ impl Race {
             last_lap_timed: self.last_lap_timed,
             race_record: self.race_record,
         };
-        let lap = self.cars[self.player].lap;
+        let (lap, clock) = (self.cars[self.player].lap, self.laps_state.lap_clock);
         let mut calls = laps::check(&mut self.cars, &zones, &mut self.laps_state, &race);
         if let Some(practice) = &mut self.practice {
             calls.clear();
             practice.check(lap, &mut self.cars[self.player], &self.laps_state);
+        }
+        // The race's last lap leaves the car's count as it is, but starts the clock again too.
+        if let Some(lap_times) = &mut self.lap_times
+            && clock > 0
+            && self.laps_state.lap_clock == 0
+        {
+            lap_times.lap_over(self.laps_state.last_lap);
         }
         let lap_call = i32::try_from(sound.effect_ticks(laps::RECORD, CALL_PITCH)).unwrap_or(0);
         laps::queue_race_record(&mut calls, &mut self.laps_state, lap_call);
@@ -1590,7 +1642,7 @@ impl Race {
     /// away or back once a press, and a wrecked player always has it; F2 and F3 turn the music
     /// and the effects off or back to `dr.cfg`'s volumes, F4 and F5 the scene's pictures and
     /// the shadows, each once and the key let go; P pauses the game, and the pass is drawn
-    /// after it.
+    /// after it. So does the player leaving the window.
     fn keys_then_draw(&mut self, sound: &mut Sound, keys: &mut Keys, rand: &mut Rand) {
         let wrecked = self.cars[self.player].handling.damage <= 0;
         let [music, effects] = self.session.keys(keys, wrecked);
@@ -1601,11 +1653,30 @@ impl Race {
             sound.set_effects_volume(if on { self.volumes.1 } else { 0 });
         }
         self.ghost_key(keys);
-        if keys.held(PAUSE_KEY) {
+        if let Some(on) = self.stereo_key(sound.stereo)
+            && self.asked(STEREO_KEY, keys)
+        {
+            sound.stereo = Some(!on);
+        }
+        if keys.held(PAUSE_KEY) || (keys.away() && self.driven()) {
             self.game_paused(sound, keys, rand);
             return;
         }
         self.draw_pass(sound, keys, rand);
+    }
+
+    /// Whether the `stereo` a host has turned on or off is on, where T turns it: not where it is the
+    /// player's control, nor in a practice, which has no sound but the player's own.
+    fn stereo_key(&self, stereo: Option<bool>) -> Option<bool> {
+        let control = self.controls.contains(&u32::from(STEREO_KEY));
+        stereo.filter(|_| self.practice.is_none() && !control)
+    }
+
+    /// Whether there is a race to stop for a player who is away (DeadRally's): from the end of the
+    /// intro until their car is wrecked or has finished, when the race comes to its box by itself.
+    fn driven(&self) -> bool {
+        let player = &self.cars[self.player];
+        !self.first_pass() && player.handling.damage > 0 && !player.finished
     }
 
     /// The pass drawn, then the race over (0x417283) its box.
@@ -2099,7 +2170,7 @@ impl Race {
         for car in &mut self.cars {
             guns::draw_sparks(&mut self.buffer, car, &self.sparks, view, left);
         }
-        self.power_ups.draw_notes(
+        let notes = self.power_ups.draw_notes(
             &mut self.buffer,
             &self.hud.small_font,
             self.pickup_money,
@@ -2109,6 +2180,12 @@ impl Race {
         );
         if let Some(practice) = &mut self.practice {
             practice.draw(&mut self.buffer, &self.hud, left, self.clock.between);
+        }
+        let at = (left, self.clock.between);
+        self.opening.draw(&mut self.buffer, &self.hud, at, &notes);
+        if let Some(lap_times) = &mut self.lap_times {
+            let at = (left, self.clock.between);
+            lap_times.draw(&mut self.buffer, &self.hud, at, &notes);
         }
         if self.clock.frame < 290 {
             let event = self
@@ -2427,8 +2504,9 @@ impl Race {
         self.buffer.hd.as_ref().and_then(|hd| hd.view())
     }
 
-    /// Where an HD race's track shows on its frame, `original` the original's, while the race moves.
-    pub(crate) fn track_view(&self, original: bool) -> Option<TrackView> {
+    /// Where an HD race's track shows on its frame, `original` the original's, while the race moves;
+    /// `stereo` what the host has set of that.
+    pub(crate) fn track_view(&self, original: bool, stereo: Option<bool>) -> Option<TrackView> {
         let hd = self.buffer.hd.as_ref();
         let hd = hd.filter(|_| matches!(self.stage, Stage::Loop { .. }))?;
         // A key of the player's own stays that.
@@ -2440,6 +2518,7 @@ impl Race {
             practice: self.practice.is_some(),
             retry: free(practice::RETRY_KEY),
             ghost: free(practice::GHOST_KEY).then(|| self.ghost_shows()),
+            stereo: self.stereo_key(stereo),
         })
     }
 

@@ -34,8 +34,21 @@ pub struct Config {
     pub panel: Option<RacePanel>,
     /// `keys`: whether HD races list the keys that change their picture.
     pub keys: Option<bool>,
+    /// `lap_times`: whether HD races show each lap's time and its gap to the best.
+    pub lap_times: Option<bool>,
     /// `autosave`: whether the game saves itself after each race; it does when it is not given.
     pub autosave: Option<bool>,
+    /// `quick_start`: whether one Escape leads past the intro and the logos to the main menu, and
+    /// the intro sounds at the player's volumes; so it is when it is not given.
+    pub quick_start: Option<bool>,
+    /// `pause_unfocused`: whether a race pauses and the game is silent while its window is without
+    /// the focus; so it is when it is not given.
+    pub pause_unfocused: Option<bool>,
+    /// `stereo`: whether a race's sounds come from where they are; they do when it is not given.
+    pub stereo: Option<bool>,
+    /// `smart_opponents`: whether the opponents drive DeadRally's own way (`-smartopponents`;
+    /// `-nosmartopponents` says no); they drive as the original's when it is not given.
+    pub smart_opponents: Option<bool>,
     /// Human-readable notes about keys that were ignored.
     pub warnings: Vec<String>,
 }
@@ -104,18 +117,21 @@ pub struct HdPicture {
     pub smooth_motion: bool,
     /// Whether races list the keys that change their picture.
     pub keys: bool,
+    /// Whether they show each lap's time as it ends.
+    pub lap_times: bool,
 }
 
 impl HdPicture {
     /// Each setting's key in the file, and its value there.
     #[must_use]
-    pub fn settings(&self) -> [(&'static str, String); 5] {
+    pub fn settings(&self) -> [(&'static str, String); 6] {
         [
             ("slick", self.slick.to_string()),
             ("panel", format!("\"{}\"", self.panel.name())),
             ("look_ahead", self.look_ahead.to_string()),
             ("smooth_motion", self.smooth_motion.to_string()),
             ("keys", self.keys.to_string()),
+            ("lap_times", self.lap_times.to_string()),
         ]
     }
 }
@@ -227,7 +243,8 @@ pub fn load_config(path: &Path) -> Result<Option<Config>, ConfigError> {
                 }
             },
             key @ ("window" | "smooth" | "nogl" | "vsync" | "wide" | "hd" | "smooth_motion"
-            | "slick" | "keys" | "autosave") => {
+            | "slick" | "keys" | "lap_times" | "autosave" | "quick_start"
+            | "pause_unfocused" | "stereo" | "smart_opponents") => {
                 // Such an option is no reason to refuse the file's `data_path`.
                 let Some(on) = value.as_bool() else {
                     config.warnings.push(format!(
@@ -245,7 +262,12 @@ pub fn load_config(path: &Path) -> Result<Option<Config>, ConfigError> {
                     "smooth_motion" => &mut config.smooth_motion,
                     "slick" => &mut config.slick,
                     "keys" => &mut config.keys,
+                    "lap_times" => &mut config.lap_times,
                     "autosave" => &mut config.autosave,
+                    "quick_start" => &mut config.quick_start,
+                    "pause_unfocused" => &mut config.pause_unfocused,
+                    "stereo" => &mut config.stereo,
+                    "smart_opponents" => &mut config.smart_opponents,
                     _ => &mut config.vsync,
                 };
                 *slot = Some(on);

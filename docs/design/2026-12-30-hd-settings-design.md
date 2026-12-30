@@ -19,13 +19,13 @@ A player finds what there is to choose without knowing the keys, sees what each 
 
 ## 3. Decisions taken while building
 
-1. **One place for the settings.** `HdPicture` holds the five, and the menu in the core has it. The keys set it from outside (`Game::set_hd_picture`), the page from inside, and the frontend asks for it after its ticks (`Game::hd_picture`). So the page, the list in a race, the race itself and the file cannot disagree.
-2. **The rows** (`crates/core/src/menu/picture.rs`): slick look, status bar, look ahead, smooth motion, list of keys. Smooth motion counts from the next race on, and there is none under way in Configure. Left out:
+1. **One place for the settings.** `HdPicture` holds them all, and the menu in the core has it. The keys set it from outside (`Game::set_hd_picture`), the page from inside, and the frontend asks for it after its ticks (`Game::hd_picture`). So the page, the list in a race, the race itself and the file cannot disagree.
+2. **The rows** (`crates/core/src/menu/picture.rs`): slick look, status bar, look ahead, smooth motion, list of keys, and since #61 the [lap times](2026-12-30-lap-times-design.md). Smooth motion and the lap times count from the next race on, and there is none under way in Configure. Left out:
     - *The whole screen (`wide`):* its key in the file also says how races without HD look, so setting it here would change those.
     - *The automatic save:* it is no part of the picture, and a player without HD has it too but would not find it here.
     - *Fullscreen:* Alt+Enter switches it, and the desktop can too, behind the page's back.
     - *Vsync:* what it does depends on the system's driver, and whether it causes the stutter of issue #13 is still open.
-3. **Configure's row** is the last but one, "HD Picture", and the menu grows downwards by one row. The other rows and the popups over them stay where they are. The page is as wide as Configure and ends where it does: a menu does not cover the shadows of the corners under it, so they have to be in the same places.
+3. **Configure's row** is the last but one, "HD Picture", and the menu grows downwards by one row. The other rows and the popups over them stay where they are. The page stands where Configure does (until #61, with a row less, it began a row lower): a menu does not cover the shadows of the corners under it, so they have to be in the same places.
 4. **Left goes back, Right and Enter go on,** round and round. F8 and F10 go round too.
 5. **Written when it has settled,** half a second after the last change, or as the game ends, also on an error. A held arrow therefore writes once. If the computer itself stops within that half second, the change is lost.
 6. **On the game's own thread.** Reading, changing and renaming the file took 0.3 to 1.2 ms in five writes during a race on the player's laptop, where a frame at 60 Hz has 16.7. There is no thread to wait for at the end.

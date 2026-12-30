@@ -4,15 +4,23 @@
 
 #[path = "menu_run/autosave.rs"]
 mod autosave;
+#[path = "menu_run/away.rs"]
+mod away;
 mod common;
 #[path = "menu_run/ghost.rs"]
 mod ghost;
+#[path = "menu_run/lap_times.rs"]
+mod lap_times;
+#[path = "menu_run/opponents.rs"]
+mod opponents;
 #[path = "menu_run/panel.rs"]
 mod panel;
 #[path = "menu_run/practice.rs"]
 mod practice;
 #[path = "menu_run/sharp.rs"]
 mod sharp;
+#[path = "menu_run/stereo.rs"]
+mod stereo;
 #[path = "menu_run/switch.rs"]
 mod switch;
 

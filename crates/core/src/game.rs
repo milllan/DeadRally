@@ -21,6 +21,9 @@ pub struct Game {
     wide_race: Option<u32>,
     /// Whether they are HD ones (see [`Game::set_hd_race`]).
     hd_race: bool,
+    /// Which opponents they have, when the player can choose (see
+    /// [`Game::set_smart_opponents`]), until there is a menu.
+    smart_opponents: Option<bool>,
     /// How those look, until there is a menu, whose page changes it (see [`Game::hd_picture`]).
     picture: HdPicture,
     /// Whether it shows the original's pictures (see [`Game::show_original`]).
@@ -39,6 +42,7 @@ pub(crate) const AT_THE_START: HdPicture = HdPicture {
     look_ahead: 0,
     smooth_motion: false,
     keys: false,
+    lap_times: false,
 };
 
 /// Where the track shows on a moving HD race's frame ([`Game::track_view`]).
@@ -55,6 +59,8 @@ pub struct TrackView {
     pub retry: bool,
     /// Whether that shows its ghost, when G hides it and brings it back.
     pub ghost: Option<bool>,
+    /// Whether the sounds come from where they are, when T turns that ([`Game::set_stereo`]).
+    pub stereo: Option<bool>,
 }
 
 #[derive(Debug)]
@@ -88,6 +94,7 @@ impl Game {
             scene: Scene::Startup(Box::new(Startup::new(assets, config, seed))),
             wide_race: None,
             hd_race: false,
+            smart_opponents: None,
             picture: AT_THE_START,
             original: false,
             car_pictures: CarPictures::default(),
@@ -107,12 +114,23 @@ impl Game {
 
     /// The game saves itself after each race of a game, into the slot
     /// [`deadrally_gamedata::save_game::AUTOSAVE_SLOT`] of its own, for
-    /// [`Game::take_saved_game`] to give out, and "Load Game" has a row for that save. `file` is
+    /// [`Game::take_saved_game`] to give out, "Load Game" has a row for that save, and while no
+    /// game is on the main menu has one above the others that goes on with it at once. `file` is
     /// the last one as the host found it, `None` for none. Off at the start, and always as the
     /// Windows version; for a game that has not reached its menu yet.
     pub fn save_itself(&mut self, file: Option<Vec<u8>>) {
         if let Scene::Startup(startup) = &mut self.scene {
             startup.autosave = Some(file);
+        }
+    }
+
+    /// The startup lets a player who is in a hurry go: one Escape in the intro, at a logo or at the
+    /// title leads to the main menu, where the original goes on to the next screen, as it still
+    /// does on any other key; and the intro sounds at the volumes in `dr.cfg` instead of full ones.
+    /// Off at the start, and always as the Windows version; for a game that has not started yet.
+    pub fn quick_start(&mut self) {
+        if let Scene::Startup(startup) = &mut self.scene {
+            startup.quick_start();
         }
     }
 
@@ -141,7 +159,7 @@ impl Game {
     /// version. For a game that has not reached its menu yet.
     pub fn as_the_windows_version(&mut self) {
         if let Scene::Startup(startup) = &mut self.scene {
-            startup.windows_version = true;
+            startup.as_the_windows_version();
         }
     }
 
@@ -165,6 +183,29 @@ impl Game {
         if let Scene::Menu(menu) = &mut self.scene {
             menu.set_hd_race(on);
         }
+    }
+
+    /// The opponents of the races that start from now on drive DeadRally's own way when `on`,
+    /// better than the original's, or as the original's; and the Start Racing menu has a row that
+    /// says which and changes it. As at the start, before the first call, and always as the Windows
+    /// version, they are the original's and there is no such row. The Adversary drives as ever, and
+    /// so does everyone in a race under way.
+    pub fn set_smart_opponents(&mut self, on: bool) {
+        self.smart_opponents = Some(on);
+        if let Scene::Menu(menu) = &mut self.scene {
+            menu.set_smart_opponents(Some(on));
+        }
+    }
+
+    /// Whether they do now. The player may have changed it, so a host that keeps it asks after each
+    /// tick.
+    #[must_use]
+    pub fn smart_opponents(&self) -> bool {
+        let smart = match &self.scene {
+            Scene::Menu(menu) => menu.smart_opponents,
+            _ => self.smart_opponents,
+        };
+        smart == Some(true)
     }
 
     /// Shows the startup's screens and the menus at twice the original's size and sharp, made from
@@ -233,8 +274,9 @@ impl Game {
     }
 
     /// All of [`Game::set_slick`], [`Game::set_panel`], [`Game::set_look_ahead`] and
-    /// [`Game::set_smooth_race`] at once, and whether the page in Configure says that races list
-    /// the keys, which is the host's to do.
+    /// [`Game::set_smooth_race`] at once; whether the races of the campaign that start from now on
+    /// show each lap's time as it ends and the gap to the player's best; and whether the page in
+    /// Configure says that races list the keys, which is the host's to do.
     pub fn set_hd_picture(&mut self, picture: HdPicture) {
         self.picture = picture;
         if let Scene::Menu(menu) = &mut self.scene {
@@ -253,6 +295,30 @@ impl Game {
             Scene::Menu(menu) => menu.show_original(on),
             _ => {}
         }
+    }
+
+    /// The sounds of a race that belong to another car or to a place on the track come from its side
+    /// of the player's car from now on when `on`, or all from the middle, as the original's; and T
+    /// turns that in a race, unless it is one of the player's controls. As at the start, before the
+    /// first call, they are the original's and T does nothing. Only what is heard changes.
+    pub fn set_stereo(&mut self, on: bool) {
+        match &mut self.scene {
+            Scene::Startup(startup) => startup.sound.stereo = Some(on),
+            Scene::Menu(menu) => menu.sound.stereo = Some(on),
+            _ => {}
+        }
+    }
+
+    /// Whether they do now. The player may have turned it, so a host that keeps it asks after each
+    /// tick.
+    #[must_use]
+    pub fn stereo(&self) -> bool {
+        let stereo = match &self.scene {
+            Scene::Startup(startup) => startup.sound.stereo,
+            Scene::Menu(menu) => menu.sound.stereo,
+            _ => None,
+        };
+        stereo == Some(true)
     }
 
     /// Draws a race that shows the movement between its ticks as it is `fraction` of a tick
@@ -313,6 +379,7 @@ impl Game {
             scene: Scene::Test(Box::new(TestScene::new())),
             wide_race: None,
             hd_race: false,
+            smart_opponents: None,
             picture: AT_THE_START,
             original: false,
             car_pictures: CarPictures::default(),
@@ -343,6 +410,7 @@ impl Game {
             let mut menu = startup.into_menu();
             menu.wide_race = self.wide_race;
             menu.set_hd_race(self.hd_race);
+            menu.set_smart_opponents(self.smart_opponents);
             menu.set_practice_best(std::mem::take(&mut self.practice_best));
             menu.set_picture(self.picture);
             menu.original = self.original;

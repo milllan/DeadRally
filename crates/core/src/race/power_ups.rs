@@ -13,6 +13,7 @@ use super::buffer::{Buffer, HEIGHT};
 use super::driving::Car;
 use super::hd::{Hd, Sheet};
 use super::raster::ftol;
+use super::told::Area;
 
 /// The places, the ones power-ups come and go at, and a power-up's picture: 16x16, drawn
 /// centred on its place.
@@ -381,7 +382,8 @@ impl PowerUps {
     }
 
     /// `sub_410050`: the notes of what was picked up float up from their places, `$` and the
-    /// money for money (`money`, what one is worth in this race), the repair in percent.
+    /// money for money (`money`, what one is worth in this race), the repair in percent. Where they
+    /// are written.
     pub(crate) fn draw_notes(
         &mut self,
         buffer: &mut Buffer,
@@ -390,7 +392,8 @@ impl PowerUps {
         (camera_x, camera_y): (i32, i32),
         left: i32,
         between: i32,
-    ) {
+    ) -> Vec<Area> {
+        let mut shown_at = Vec::new();
         let layout = buffer.layout();
         let (width, height) = (layout.width as i32, HEIGHT as i32);
         for spot in &mut self.places[..NOTED_AT] {
@@ -419,8 +422,17 @@ impl PowerUps {
                     buffer.draw(glyph, 6, 6, layout.at(column, row) + 6 * i64::from(index));
                 }
             }
+            if shown {
+                shown_at.push(Area {
+                    left: column,
+                    top: row,
+                    right: column + 6 * note.len() as i32,
+                    foot: row + 6,
+                });
+            }
             spot.shown -= between;
         }
+        shown_at
     }
 }
 

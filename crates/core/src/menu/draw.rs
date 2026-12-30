@@ -50,6 +50,18 @@ pub(crate) const MAIN_MENU: MenuTable = MenuTable {
     active: [true, false, true, true, true, true, false, false, false],
 };
 
+/// DeadRally's main menu while the automatic save can be gone on with: a row for that above the
+/// others, which stay where they are. It begins as high as a menu can, where the shop puts the
+/// background back from.
+pub(crate) const CONTINUE_MENU: MenuTable = MenuTable {
+    text: 10,
+    rows: MAIN_MENU.rows + 1,
+    y: MAIN_MENU.y - MAIN_MENU.row_height,
+    height: MAIN_MENU.height + MAIN_MENU.row_height,
+    active: [true, true, false, true, true, true, true, false, false],
+    ..MAIN_MENU
+};
+
 /// The start submenu at the first start: rows 0, 3 and 5 active.
 pub(crate) const START_MENU: MenuTable = MenuTable {
     text: 1,
@@ -116,19 +128,19 @@ pub(crate) const SLOTS_MENU: MenuTable = MenuTable {
     active: [true, true, true, true, true, true, true, true, false],
 };
 
-/// DeadRally's page of the HD picture, from Configure: five settings and previous menu. It stands
-/// a row lower than Configure, as wide, and ends where that does, so that the lower corners, whose
-/// shadows a menu over them does not cover, are in the same places.
+/// DeadRally's page of the HD picture, from Configure: six settings and previous menu. It stands
+/// where Configure does with its row for the page, so that the corners, whose shadows a menu over
+/// them does not cover, are in the same places.
 pub(crate) const PICTURE_MENU: MenuTable = MenuTable {
     text: 9,
-    rows: 6,
+    rows: 7,
     x: 95,
-    y: 174,
+    y: 146,
     row_height: 28,
     width: 485,
-    height: 192,
+    height: 220,
     selected: 0,
-    active: [true, true, true, true, true, true, false, false, false],
+    active: [true, true, true, true, true, true, true, false, false],
 };
 
 /// How a menu is drawn: unfocused (mode 0) or focused (mode 1).
@@ -157,7 +169,8 @@ pub(crate) struct Graphics {
     /// DeadRally's font for the snapshots' names, the circuits' strips' own letters.
     pub(crate) snapshot: Font,
     /// `dr.exe`'s menu text table: `menus[m][r]` is row `r` of menu `m`. The original rewrites
-    /// some rows as settings change. After its menus comes DeadRally's own, [`PICTURE_MENU`].
+    /// some rows as settings change. After its menus come DeadRally's own, [`PICTURE_MENU`] and
+    /// [`CONTINUE_MENU`].
     menus: Vec<Vec<Vec<u8>>>,
     /// The volume popups' slider and its knob.
     pub(crate) slider: Image,
@@ -168,7 +181,7 @@ impl Graphics {
     pub(crate) fn new(assets: &MenuAssets) -> Graphics {
         let texts = &assets.texts;
         let mut menus = texts.menus.clone();
-        menus.resize(PICTURE_MENU.text + 1, vec![Vec::new(); PICTURE_MENU.rows]);
+        menus.resize(CONTINUE_MENU.text + 1, vec![Vec::new(); CONTINUE_MENU.rows]);
         Graphics {
             background: assets.background.clone(),
             panel_line: assets.panel_line.clone(),

@@ -47,8 +47,9 @@ pub(super) struct Shared {
     pub(super) hit: [i32; 2],
 }
 
-/// What a shot asks the race to play: channel, effect, volume.
-pub(super) type Sound = (usize, u8, u32);
+/// What a shot asks the race to play: channel, effect, volume, and how far across the track it is
+/// heard from: the car that fires, or who falls.
+pub(super) type Sound = (usize, u8, u32, i32);
 
 /// `sub_40E180` for the car in place `shooter`; `ground` the track's mask and size,
 /// `pedestrians` their corners and states (only in the single player race), `player` the
@@ -92,10 +93,10 @@ pub(super) fn fire(
     let muzzle = [ftol((f(x) - 4.0) + i(mx)), ftol((f(y) - 4.0) + i(my))];
     if shooter == player {
         let effect = (rand.next() % 2 + 19) as u8;
-        sounds.push((9, effect, 0x9000));
+        sounds.push((9, effect, 0x9000, ftol(f(x))));
     } else if let Some(volume) = loudness(cars, shooter, player, 0x9000) {
         let effect = (rand.next() % 2 + 19) as u8;
-        sounds.push((10, effect, volume));
+        sounds.push((10, effect, volume, ftol(f(x))));
     }
     let r = (f(angle) + 180.0) * RADIANS;
     let sx = nearest(sin(r) * 256.0) + rand.next() % 6 - 3;
@@ -160,7 +161,8 @@ pub(super) fn fire(
                 loudness(cars, shooter, player, 0x1_0000)
             };
             if let Some(volume) = volume {
-                sounds.push((3, (rand.next() % 3 + 7) as u8, volume));
+                let effect = (rand.next() % 3 + 7) as u8;
+                sounds.push((3, effect, volume, shooter_x + bx + mx));
             }
         }
         step += STEP;

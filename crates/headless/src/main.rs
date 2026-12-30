@@ -7,7 +7,8 @@
 //! against screenshots of the original (scripts/reference-run.sh). `render-audio` writes what
 //! the game plays as a WAV, and `compare-audio` checks it against a recording of the original
 //! (spec M1b sections 4.4 and 5). `bench` measures how long a race's ticks take, or the
-//! menus' (`--menus`), and `motion` how evenly an HD race's track moves on a screen.
+//! menus' (`--menus`), and `motion` how evenly an HD race's track moves on a screen. `races` runs
+//! races nobody plays and tells how the opponents drive ([`races`]).
 
 mod audio_compare;
 mod bench;
@@ -43,13 +44,14 @@ const USAGE: &str = "usage:
   deadrally-headless run --ticks N
   deadrally-headless check-data [--data PATH]
   deadrally-headless dump-assets [--data PATH] [--out DIR]
-  deadrally-headless render [--data PATH] --tick T [--key-at T[:KEY[+N]]]... [--smooth] [--cfg DR.CFG] [--deadrally] [--wide WIDTHxHEIGHT] [--hd [--hd-pictures DIR] [--look-ahead N] [--slick] [--panel original|sharp|new] [--original]] --out FILE.png
-  deadrally-headless trace [--data PATH] --tick T [--key-at T[:KEY[+N]]]... [--menus] [--cfg DR.CFG] [--wide WIDTHxHEIGHT] [--hd [--hd-pictures DIR] [--look-ahead N] [--slick] [--panel original|sharp|new]]
-  deadrally-headless bench [--data PATH] --ticks N [--key-at T[:KEY[+N]]]... [--save SLOT:FILE]... [--cfg DR.CFG] [--wide WIDTHxHEIGHT] [--hd [--hd-pictures DIR] [--look-ahead N] [--slick] [--panel original|sharp|new] [--hz N]] [--menus]
+  deadrally-headless render [--data PATH] --tick T [--key-at T[:KEY[+N]]]... [--smooth] [--cfg DR.CFG] [--deadrally] [--wide WIDTHxHEIGHT] [--hd [--hd-pictures DIR] [--look-ahead N] [--slick] [--panel original|sharp|new] [--original]] [--smart-opponents] --out FILE.png
+  deadrally-headless trace [--data PATH] --tick T [--key-at T[:KEY[+N]]]... [--menus] [--cfg DR.CFG] [--wide WIDTHxHEIGHT] [--hd [--hd-pictures DIR] [--look-ahead N] [--slick] [--panel original|sharp|new]] [--smart-opponents]
+  deadrally-headless bench [--data PATH] --ticks N [--key-at T[:KEY[+N]]]... [--save SLOT:FILE]... [--cfg DR.CFG] [--wide WIDTHxHEIGHT] [--hd [--hd-pictures DIR] [--look-ahead N] [--slick] [--panel original|sharp|new] [--hz N]] [--menus] [--smart-opponents]
   deadrally-headless motion [--data PATH] [--tick FROM] --ticks N [--hz N] [--key-at T[:KEY[+N]]]... [--save SLOT:FILE]... [--cfg DR.CFG] [--wide WIDTHxHEIGHT] [--look-ahead N]
+  deadrally-headless races [--data PATH] [--seeds N] [--circuit N] [--race N] [--rank N] [--difficulty N] [--player original|smart|good|simple] [--opponents original|smart] [--even] [--season ROUNDS] [--rows]
   deadrally-headless compare A.png B.png
   deadrally-headless find [--data PATH] [--key-at T[:KEY[+N]]]... [--sabotage-clock MS] [--no-ai] [--smooth] [--cfg DR.CFG] [--ticks N] SHOT.png...
-  deadrally-headless render-audio [--data PATH] --startup [--key-at T[:KEY[+N]]]... [--save SLOT:FILE]... [--no-ai] [--cfg DR.CFG] [--seconds S] --out FILE.wav
+  deadrally-headless render-audio [--data PATH] --startup [--key-at T[:KEY[+N]]]... [--save SLOT:FILE]... [--no-ai] [--stereo] [--cfg DR.CFG] [--seconds S] --out FILE.wav
   deadrally-headless render-audio [--data PATH] --music NAME [--seconds S] --out FILE.wav
   deadrally-headless render-audio [--data PATH] --effect BANK --number K --out FILE.wav
   deadrally-headless compare-audio ORIGINAL.wav OURS.wav [--min-overlap S]";
@@ -159,6 +161,7 @@ enum Command {
         seed: u32,
         saves: Vec<(usize, PathBuf)>,
         still: bool,
+        stereo: bool,
         cfg: Option<PathBuf>,
         seconds: Option<u64>,
         out: PathBuf,
@@ -260,7 +263,13 @@ fn main() -> ExitCode {
             menus,
         } => locate_data(data.as_deref())
             .and_then(|located| {
-                started(&located, (seed, &saves, clock, still), cfg.as_deref(), true)
+                let windows = !look.smart;
+                started(
+                    &located,
+                    (seed, &saves, clock, still),
+                    cfg.as_deref(),
+                    windows,
+                )
             })
             .and_then(|mut game| {
                 let start = std::time::Instant::now();
@@ -306,6 +315,7 @@ fn main() -> ExitCode {
             seed,
             saves,
             still,
+            stereo,
             cfg,
             seconds,
             out,
@@ -314,7 +324,7 @@ fn main() -> ExitCode {
             &source,
             &keys,
             (seed, &saves, None, still),
-            cfg.as_deref(),
+            (cfg.as_deref(), stereo),
             seconds,
             &out,
         )
@@ -415,6 +425,7 @@ fn parse(args: &[OsString]) -> Result<Command, String> {
     let mut menus = false;
     let mut cfg = None;
     let mut deadrally = false;
+    let mut stereo = false;
     let mut look = Look::default();
     let mut files = Vec::new();
     let mut hz = None;
@@ -432,10 +443,14 @@ fn parse(args: &[OsString]) -> Result<Command, String> {
             smooth = true;
         } else if matches!(command, "trace" | "bench") && name == "--menus" {
             menus = true;
+        } else if command == "render-audio" && name == "--stereo" {
+            stereo = true;
         } else if command == "render" && name == "--deadrally" {
             deadrally = true;
         } else if matches!(command, "render" | "trace" | "bench") && name == "--hd" {
             look.hd = true;
+        } else if matches!(command, "render" | "trace" | "bench") && name == "--smart-opponents" {
+            look.smart = true;
         } else if command == "render" && name == "--original" {
             look.original = true;
         } else if matches!(command, "render" | "trace" | "bench") && name == "--slick" {
@@ -623,6 +638,9 @@ fn parse(args: &[OsString]) -> Result<Command, String> {
             if source != AudioSource::Startup && still {
                 return Err("--no-ai only applies to --startup".into());
             }
+            if source != AudioSource::Startup && stereo {
+                return Err("--stereo only applies to --startup".into());
+            }
             if source != AudioSource::Startup && cfg.is_some() {
                 return Err("--cfg only applies to --startup".into());
             }
@@ -633,6 +651,7 @@ fn parse(args: &[OsString]) -> Result<Command, String> {
                 seed,
                 saves,
                 still,
+                stereo,
                 cfg,
                 seconds,
                 out: out.ok_or("render-audio needs --out FILE.wav")?,
@@ -793,6 +812,8 @@ struct Look {
     slick: bool,
     panel: Option<RacePanel>,
     original: bool,
+    /// The opponents drive DeadRally's own way: as its `-smartopponents` has it.
+    smart: bool,
 }
 
 /// The screen an HD race that is not a widescreen one is shown on: 4:3.
@@ -807,6 +828,9 @@ impl Look {
         game.set_look_ahead(self.ahead);
         game.set_slick(self.slick);
         game.set_panel(self.panel.unwrap_or(RacePanel::New));
+        if self.smart {
+            game.set_smart_opponents(true);
+        }
         if let Some(dir) = &self.pictures {
             // The game does without the folder; one named here is meant to be there.
             if !dir.is_dir() {
@@ -965,7 +989,7 @@ fn render(
     out: &Path,
 ) -> Result<(), String> {
     let located = locate_data(data)?;
-    let mut game = started(&located, start, cfg, !deadrally)?;
+    let mut game = started(&located, start, cfg, !deadrally && !look.smart)?;
     look.set(&mut game)?;
     play(&mut game, tick, keys, |_, _| {});
     game.show_original(look.original);
@@ -987,7 +1011,7 @@ fn trace(
     (menus, cfg, look): (bool, Option<&Path>, Look),
 ) -> Result<(), String> {
     let located = locate_data(data)?;
-    let mut game = started(&located, start, cfg, true)?;
+    let mut game = started(&located, start, cfg, !look.smart)?;
     look.set(&mut game)?;
     let mut last = None;
     play(&mut game, tick, keys, |done, game| {
@@ -1172,7 +1196,7 @@ fn render_audio(
     source: &AudioSource,
     keys: &[Press],
     start: Start,
-    cfg: Option<&Path>,
+    (cfg, stereo): (Option<&Path>, bool),
     seconds: Option<u64>,
     out: &Path,
 ) -> Result<(), String> {
@@ -1201,6 +1225,9 @@ fn render_audio(
                 }
             };
             let mut game = started(&located, start, cfg, true)?;
+            if stereo {
+                game.set_stereo(true);
+            }
             let mut audio = Vec::new();
             for done in 0..ticks {
                 press_due(&mut game, keys, done);
@@ -1471,6 +1498,7 @@ mod tests {
                     slick: false,
                     panel: None,
                     original: false,
+                    smart: false,
                 },
                 ..
             })
@@ -1581,6 +1609,7 @@ mod tests {
                 seed: 0,
                 saves: vec![],
                 still: true,
+                stereo: false,
                 cfg: None,
                 seconds: None,
                 out: PathBuf::from("a.wav")
@@ -1609,6 +1638,7 @@ mod tests {
                 seed: 0,
                 saves: vec![],
                 still: false,
+                stereo: false,
                 cfg: Some(PathBuf::from("quiet.cfg")),
                 seconds: None,
                 out: PathBuf::from("a.wav")

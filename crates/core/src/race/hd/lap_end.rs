@@ -1,9 +1,9 @@
-//! What a practice race tells over the HD race's track (DeadRally's,
-//! [`super::super::practice`]): at a lap's end its time, and under it the gap to the best, and
-//! within a lap the gap alone, in the middle of the view's top, wherever the status bar leaves off.
+//! What the player is told over the HD race's track (DeadRally's, [`super::super::told`]): at a
+//! lap's end its time, and under it the gap to the best, and within a practice's lap the gap alone,
+//! in the middle of the view's top, wherever the status bar leaves off.
 
-use super::super::practice::{LapEnd, Told, Tone, gap_text};
-use super::letters::{GAP, Ink, LAP, Size, WITHIN};
+use super::super::told::{Area, LapEnd, Told, Tone, gap_text};
+use super::letters::{GAP, Ink, LAP, SMALL, Size, WITHIN};
 use super::moment::Piece;
 use super::{Hd, TIMES};
 
@@ -27,12 +27,29 @@ fn ink(tone: Tone) -> Ink {
 }
 
 impl Hd {
-    /// What a practice tells for the race's next frame.
+    /// What the player is told for the race's next frame.
     pub(in crate::race) fn tell(&mut self, told: Told) {
         self.next.pieces.push(Piece::Told(told));
     }
 
-    pub(super) fn show_told(&mut self, told: Told) {
+    /// It, but not over a note of the original's on the track among the frame's `pieces`.
+    pub(super) fn show_told(&mut self, told: Told, pieces: &[Piece]) {
+        let area = told.area(LAP.cell, self.middle(), TIMES);
+        let mut notes = pieces.iter().filter_map(|piece| match piece {
+            Piece::Note(text, at) => {
+                let (left, top) = self.in_picture(*at);
+                Some(Area {
+                    left,
+                    top,
+                    right: left + SMALL.cell * text.len() as i32,
+                    foot: top + SMALL.cell,
+                })
+            }
+            _ => None,
+        });
+        if area.is_some_and(|area| notes.any(|note| area.meets(note))) {
+            return;
+        }
         match told {
             Told::Lap(ended) => self.show_lap_end(ended),
             Told::Within(gap) => {
@@ -42,6 +59,7 @@ impl Hd {
             Told::Ghost(on) => {
                 self.write_in_the_middle(Told::ghost(on), TIME_ROW, LAP, Ink::WHITE);
             }
+            Told::Smart => self.write_in_the_middle(Told::SMART, TIME_ROW, LAP, Ink::WHITE),
         }
     }
 
@@ -53,9 +71,15 @@ impl Hd {
         }
     }
 
+    fn middle(&self) -> i32 {
+        (self.left + self.width as i32) / 2
+    }
+
     fn write_in_the_middle(&mut self, text: &str, row: i32, size: &Size, ink: Ink) {
-        let middle = (self.left + self.width as i32) / 2;
-        let at = (middle - size.cell * text.len() as i32 / 2, row * TIMES);
+        let at = (
+            self.middle() - size.cell * text.len() as i32 / 2,
+            row * TIMES,
+        );
         let picture = &mut self.picture;
         self.letters.write(picture, text.as_bytes(), at, size, ink);
     }
@@ -64,7 +88,6 @@ impl Hd {
 #[cfg(test)]
 mod tests {
     use super::super::super::intro::HUD;
-    use super::super::super::practice::tests::ended;
     use super::super::SCALE;
     use super::super::tests::{all_of, alone, bar, car, hd, shown};
     use super::*;
@@ -74,7 +97,8 @@ mod tests {
     fn inked(hd: &mut Hd, gap: Option<i32>, left: i32) -> Vec<(usize, usize, u8)> {
         all_of(hd, 99);
         hd.move_view((&[car((200.0, 150.0), 0.0)], 0), [0.0; 2], 0, left);
-        hd.tell(Told::Lap(ended([0, 24, 31], gap)));
+        let time = [0, 24, 31];
+        hd.tell(Told::Lap(LapEnd { time, gap }));
         if left == HUD as i32 {
             hd.status_bar(alone(), bar(&alone()));
         } else {
@@ -129,5 +153,36 @@ mod tests {
         assert!(inked.len() > 1_000);
         let foot = (GAP_ROW as usize - 1) * SCALE;
         assert!(inked.iter().all(|at| at.1 < foot));
+    }
+
+    /// A note of the original's on the track is not written over in this picture either, whose view
+    /// can have it elsewhere than the original's.
+    #[test]
+    fn it_makes_way_for_a_note_on_the_track() {
+        let shows = |note: (i32, i32)| {
+            let mut hd = hd(384);
+            all_of(&mut hd, 99);
+            hd.move_view((&[car((200.0, 150.0), 0.0)], 0), [0.0; 2], 0, 64);
+            hd.show(None);
+            let (x, y) = hd.view().expect("the race moves");
+            hd.move_view((&[car((200.0, 150.0), 0.0)], 0), [0.0; 2], 0, 64);
+            // The view's own columns, from the status bar on.
+            hd.note(b"$500".to_vec(), (x + note.0 * TIMES, y + note.1 * TIMES));
+            let time = [0, 24, 31];
+            hd.tell(Told::Lap(LapEnd {
+                time,
+                gap: Some(37),
+            }));
+            hd.show(None);
+            let red = |pixel: &&u8| (72..80).contains(*pixel);
+            hd.picture.pixels.iter().filter(red).count() > 1_000
+        };
+        // The view is 320 of the original's pixels wide, its middle at 160.
+        for at in [(150, 10), (100, 6), (195, 25)] {
+            assert!(!shows(at), "{at:?}");
+        }
+        for at in [(90, 10), (204, 10), (150, 30), (150, 100)] {
+            assert!(shows(at), "{at:?}");
+        }
     }
 }

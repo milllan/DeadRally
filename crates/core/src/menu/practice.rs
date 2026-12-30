@@ -70,25 +70,32 @@ impl Default for Practice {
 }
 
 impl Menu {
-    /// Gives the Start Racing menu the practice's row while there is one to choose, and takes it
-    /// away otherwise: the menu is then the original's.
+    /// Gives the Start Racing menu the practice's row while there is one to choose, and the
+    /// opponents' while the player can choose those, above its last row; and takes them away
+    /// otherwise: the menu is then the original's.
     pub(super) fn fit_start_menu(&mut self) {
-        let practice = self.hd_race && self.campaign.started && !self.campaign.windows_version;
+        let practice = self.has_practice();
+        let extra = usize::from(practice) + usize::from(self.chooses_opponents());
         let start = &mut self.submenus[Submenu::Start.table()];
-        let rows = START_MENU.rows + usize::from(practice);
-        if start.rows == rows {
-            return;
-        }
+        let rows = START_MENU.rows + extra;
         let last = self.graphics.row(start.text, start.rows - 1).to_vec();
-        let higher = if practice { start.row_height } else { 0 };
+        let higher = start.row_height * extra;
         start.rows = rows;
         start.y = START_MENU.y - higher;
         start.height = START_MENU.height + higher;
-        start.active[PRACTICE_ROW..=rows - 1].fill(true);
+        start.active[PRACTICE_ROW..rows].fill(true);
         start.selected = start.selected.min(rows - 1);
         let text = start.text;
-        self.graphics.set_row(text, PRACTICE_ROW, ROW_TEXT.to_vec());
         self.graphics.set_row(text, rows - 1, last);
+        if practice {
+            self.graphics.set_row(text, PRACTICE_ROW, ROW_TEXT.to_vec());
+        }
+        self.write_opponents();
+    }
+
+    /// Whether there is a practice to choose.
+    pub(super) fn has_practice(&self) -> bool {
+        self.has_hd_extras() && self.campaign.started
     }
 
     /// The best practice laps' file, when a lap has been kept since the last call.

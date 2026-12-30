@@ -269,6 +269,7 @@ impl Menu {
             session: self.campaign.race_session,
             smart: false,
             practice: None,
+            lap_times: None,
         }
     }
 
@@ -337,6 +338,8 @@ impl Menu {
         let record = self.campaign.player();
         let setup = Setup {
             spare_ramps: adversary.then_some(spare),
+            // The Adversary drives as ever.
+            smart: self.races_smart_ones() && !adversary,
             race,
             player,
             weapons: self.campaign.use_weapons,
@@ -354,6 +357,11 @@ impl Menu {
                 self.race_record(records, laps, car)
                     .1
                     .map(|part| part as i32)
+            }),
+            lap_times: (self.has_hd_extras() && self.picture.lap_times).then(|| {
+                let best = &self.campaign.personal_best;
+                let lap = best.lap(records, record.car.clamp(0, 5) as usize);
+                lap.unwrap_or_default().map(|part| part as i32)
             }),
             ..self.race_setup(circuit, laps)
         };
