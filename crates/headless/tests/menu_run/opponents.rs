@@ -69,10 +69,10 @@ fn with_the_original_s_chosen_the_race_is_the_original_s() {
             game.take_audio(&mut Vec::new());
             race.extend(game.race_trace());
         }
+        assert!(race.len() > 1_500, "{} ticks raced", race.len());
         race
     };
     let original = play(None, false);
-    assert!(original.len() > 1_500, "{} ticks raced", original.len());
     assert!(play(Some(false), false) == original);
     let smart = play(Some(true), false);
     assert!(smart != original);
