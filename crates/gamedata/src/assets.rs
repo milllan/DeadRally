@@ -143,6 +143,8 @@ pub struct MenuAssets {
     /// `STATBAS7` with the cars `SCENECAR` and the upgrade lamps `STATPOP4`, and the line under
     /// the player's entry `SIGNLINE`.
     pub sign_up_title: Image,
+    /// DeadRally's word on its practice there, lettered as the shop's title picture has its keys.
+    pub practice_hint: Image,
     pub side_panel: Image,
     pub side_cars: Vec<Image>,
     pub upgrade_lamps: Vec<Image>,
@@ -293,6 +295,8 @@ impl Assets {
             &menu_assets.background,
             &menu_assets.palette,
         );
+        menu_assets.practice_hint =
+            crate::practice_hint::practice_hint(&menu_assets.shop_title, &menu_assets.palette);
         menu_assets.arena_snapshot = arena_snapshot(
             &menu_assets.snapshots,
             &menu_assets.palette,
@@ -570,6 +574,7 @@ fn menu_assets(
         colour_knob: frames(menu, "SLIDCUR3.BPK")?.remove(0),
         price_digits: frames(menu, "F-SMA3F.BPK")?,
         sign_up_title: frames(menu, "ENTERTX2.BPK")?.remove(0),
+        practice_hint: Image::new(0, 0, Vec::new()),
         side_panel: frames(menu, "STATBAS7.BPK")?.remove(0),
         side_cars: frames(menu, "SCENECAR.BPK")?,
         upgrade_lamps: frames(menu, "STATPOP4.BPK")?,
