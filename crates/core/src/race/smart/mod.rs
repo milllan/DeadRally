@@ -8,26 +8,30 @@
 //! its [`driver`]'s.
 
 mod driver;
+mod lane;
 mod line;
+mod weapons;
 
 use crate::campaign::Rand;
 
 use self::driver::Driver;
+pub(super) use self::lane::Things;
+use self::lane::{LANE_CHANGE, SIGHT};
 use self::line::{Line, STEP, TALL, Vector, dot, facing, left_of, towards};
+use self::weapons::{MINE_WAIT, fires, followed};
 use super::ai::wobbles;
 use super::driving::{ACCELERATE, BRAKE, Car, FULL_BAR, Ground, LEFT, MINE, RIGHT, TURBO};
 use super::guns::GUN;
 
-/// How far an opponent sees: no further than the player's view shows.
-const SIGHT: f64 = 130.0;
 /// It steers for the line this far ahead, and so much further for each pixel a tick it goes.
 const AIM: f64 = 16.0;
 const AIM_FASTER: f64 = 9.0;
-/// The nearest point it steers for, and how much room its sides need on the way.
+/// The nearest of the points ahead it steers for, the one it takes where a wall is before them all,
+/// how much room its sides need on the way, and how far ahead a wall holds up its nose.
 const NEAREST: usize = 2;
-const NOSE: f64 = 24.0;
 const OUT: usize = 3;
 const WIDTH: [f64; 3] = [-8.0, 0.0, 8.0];
+const NOSE: f64 = 24.0;
 /// Further than this from the road's middle it looks for the road anew.
 const LOST: f64 = 80.0;
 /// Turned further off its way than this (the sine), it does not accelerate.
@@ -40,36 +44,11 @@ const USUAL: f64 = 0.78;
 const STRAIGHT: f64 = 150.0;
 /// A rocket hurts the car, so it is for healthy ones.
 const ROCKET_HEALTH: i32 = FULL_BAR / 2;
-/// The lanes beside its line it chooses from, and how fast it changes between them.
-const LANES: i32 = 4;
-const LANE: f64 = 9.0;
-const LANE_CHANGE: f64 = 0.9;
-/// What is in the way within this much to either side: a car, a mine; and what is reached.
-const CAR_WIDE: f64 = 24.0;
-const MINE_WIDE: f64 = 17.0;
-const PICKUP_WIDE: f64 = 9.0;
-/// A car it closes in on counts this many ticks before it gets there.
-const CLOSING: f64 = 70.0;
 /// No faster than this share of its engine it stands; and after so many ticks of that, or a fifth
 /// of them at a wall, it backs off for so many.
 const STANDING: f64 = 0.06;
 const HELD_UP: i32 = 10;
 const BACK: i32 = 22;
-/// The guns: how far they reach, how near the shot's line a car must be, and the walls looked for.
-const SHOT: f64 = 125.0;
-const SHOT_WIDE: f64 = 8.0;
-/// A mine for a car this near behind and in line; and the ticks before the next.
-const MINE_FROM: f64 = 30.0;
-const MINE_TO: f64 = 90.0;
-const MINE_WAIT: i32 = 250;
-
-/// What lies on the track that the players' screens show: the mines, and the pick-ups with their
-/// kinds (1 to 8).
-pub(super) struct Things {
-    pub(super) mines: Vec<(i32, i32)>,
-    pub(super) pickups: Vec<(i32, [i32; 2])>,
-}
-
 /// An opponent under way.
 #[derive(Clone, Debug)]
 struct Under {
@@ -115,14 +94,6 @@ pub(super) struct Smart {
     line: Line,
     /// By place on the grid.
     opponents: Vec<Under>,
-}
-
-/// Something on the track as an opponent sees it: how far ahead of it along the road, how far to
-/// the left of the road's middle, and how fast it goes along the road.
-struct Seen {
-    ahead: f64,
-    off: f64,
-    speed: f64,
 }
 
 /// Where the car is in the cars' measure, and which way it goes: its slide taken in.
@@ -193,121 +164,46 @@ impl Smart {
         most_steering: f32,
     ) {
         let f = f64::from;
-        let n = self.line.0.len();
-        let me = &mut self.opponents[slot];
         let car = &cars[slot];
         let most = f(most_steering) * f(car.handling.steering);
-        let (at, going) = motion(car);
-        let (near, far) = self.line.nearest(at, me.at + n - 6, 13);
-        me.at = if far > LOST * LOST || me.back == BACK {
-            // Off the road, or held up: perhaps it is not where it takes itself to be.
-            let open = |i: &usize| {
-                let (to, far) = towards(at, self.line.0[*i].at);
-                clear(ground, at, to, far, &[0.0])
-            };
-            let far = |i: &usize| towards(at, self.line.0[*i].at).1;
-            let seen = (0..n).filter(|i| far(i) < SIGHT && open(i));
-            seen.min_by(|a, b| far(a).total_cmp(&far(b)))
-                .unwrap_or(near)
-        } else {
-            near
-        };
         let speed = f(car.speed);
-        let engine = f(car.handling.engine);
-
-        // The lane.
+        let (at, going) = motion(car);
+        self.opponents[slot].at = self.whereabouts(slot, at, ground);
         let wanted = self.lane(cars, slot, things);
         let me = &mut self.opponents[slot];
         let change = LANE_CHANGE.min(0.3 * speed.abs());
         me.lane += (wanted.lane - me.lane).clamp(-change, change);
 
-        // The place it steers for, nearer where a wall juts out before it, and the turn that takes
-        // it there on an arc.
-        let reach = AIM + AIM_FASTER * speed.max(0.0);
-        let aim = |ahead: usize| {
-            let i = (me.at + ahead) % n;
-            let point = &self.line.0[i];
-            let off = (me.way[i] + me.lane).clamp(point.right, point.left);
-            towards(at, self.line.place(i, off))
-        };
-        let reach = (reach / STEP).round() as usize;
-        let (to, far) = (NEAREST..=reach)
-            .rev()
-            .map(aim)
-            .find(|&(to, far)| clear(ground, at, to, far, &WIDTH))
-            .unwrap_or_else(|| {
-                // Else out onto the road's middle.
-                let i = (me.at + OUT) % n;
-                let middle = (self.line.0[i].left + self.line.0[i].right) / 2.0;
-                towards(at, self.line.place(i, middle))
-            });
+        // The turn that takes it to where it steers for on an arc.
+        let (to, far) = self.aim(slot, at, speed, ground);
         let sine = dot(to, left_of(going));
-        let astray = dot(to, going) < 0.0 || sine.abs() > ASTRAY;
-        let turn = if astray {
+        let heading = Heading {
+            astray: dot(to, going) < 0.0 || sine.abs() > ASTRAY,
+            round: dot(to, going) < 0.0,
+        };
+        let turn = if heading.astray {
             most.copysign(sine)
         } else {
             (speed * 2.0 * sine / far.max(1.0) * 57.3).clamp(-most, most)
         };
+        let me = &mut self.opponents[slot];
         me.turning = (me.turning + turn).clamp(-1.5 * most, 1.5 * most);
         let mut keys = 0;
-        if me.turning.abs() >= most / 2.0 && (engine > 0.0 || speed > 0.5) {
+        if me.turning.abs() >= most / 2.0 && (car.handling.engine > 0.0 || speed > 0.5) {
             keys |= if me.turning > 0.0 { LEFT } else { RIGHT };
             me.turning -= most.copysign(me.turning);
         }
-
-        // The speed: the bend's, less inside of its line, and behind who it cannot pass.
-        let next = (me.at + 1 + (speed.max(0.0) / STEP) as usize) % n;
-        let mistake = me.driver.mistake(car.lap, next);
-        let allowed = me.fast[next].min(wanted.speed) * mistake;
-        if me.back > 0 {
-            me.back -= 1;
-            keys |= BRAKE;
-        } else if astray && speed > 0.3 * engine {
-            keys |= BRAKE;
-        } else if dot(to, going) < 0.0 {
-            // Turned round almost where it stands.
-            keys |= if speed < 0.2 * engine { ACCELERATE } else { 0 };
-        } else if speed > allowed * TOO_FAST {
-            keys |= BRAKE;
-        } else if speed < allowed.min(me.driver.pace * USUAL * engine) {
-            keys |= ACCELERATE;
-        }
-        // The turbo where the road ahead lets it run out.
-        let straight =
-            (0..(STRAIGHT / STEP) as usize).all(|k| me.fast[(next + k) % n] > 1.05 * engine);
-        let kept = if last_lap { 0 } else { me.driver.kept };
-        let sound = car.handling.rocket == 0 || car.handling.damage > ROCKET_HEALTH;
-        if keys & BRAKE == 0
-            && speed < allowed
-            && !astray
-            && straight
-            && allowed > 1.05 * engine
-            && sound
-            && car.handling.turbo > if me.turbo { kept } else { kept + FULL_BAR / 10 }
-        {
-            keys |= ACCELERATE | TURBO;
-        }
-        me.turbo = keys & TURBO != 0;
-        // Held up at a wall or a car: back, and round to the line again.
+        keys |= me.pedals(car, heading, wanted.speed, last_lap);
         let at_wall = car.stuck > 0 && !clear(ground, at, facing(car.angle), NOSE, &WIDTH);
-        if me.held_up < 0 {
-            // It has just been back: time to get going.
-            me.held_up += i32::from(me.back == 0);
-        } else if speed.abs() > STANDING * engine {
-            me.held_up = 0;
-        } else {
-            me.held_up += if at_wall { 5 } else { 1 };
-        }
-        if me.held_up > HELD_UP {
-            (me.held_up, me.back) = (-3 * HELD_UP, BACK);
-        }
+        me.come_free(car, at_wall);
+
+        // The effect pick-up turns it as it does the original's.
         if wobbles(car.effect, 560, 60) {
             keys |= LEFT;
         }
         if wobbles(car.effect, 530, 30) {
             keys |= RIGHT;
         }
-
         if car.handling.weapons && fires(cars, slot, ground) {
             keys |= GUN;
         }
@@ -322,116 +218,116 @@ impl Smart {
         car.keys[tick] = keys;
     }
 
-    /// What car `other` or a thing at `at` (in the picture) is to the opponent in place `slot`,
-    /// if it sees it.
-    fn see(&self, slot: usize, from: Vector, (x, y): (f64, f64), speed: Vector) -> Option<Seen> {
-        let at = [x, y * TALL];
-        let d = [at[0] - from[0], at[1] - from[1]];
-        if dot(d, d) > SIGHT * SIGHT {
-            return None;
-        }
+    /// The track's point the opponent in place `slot`, at `at`, is nearest to.
+    fn whereabouts(&self, slot: usize, at: Vector, ground: &Ground) -> usize {
         let n = self.line.0.len();
-        let behind = (SIGHT / STEP) as usize / 2;
-        let first = self.opponents[slot].at + n - behind;
-        let (i, _) = self.line.nearest(at, first, 3 * behind);
-        let point = &self.line.0[i];
-        let along = left_of(point.across).map(|d| -d);
-        let off = [at[0] - point.at[0], at[1] - point.at[1]];
-        let points = (i + n - first % n) % n;
-        Some(Seen {
-            ahead: (points as f64 - behind as f64) * STEP + dot(off, along),
-            off: dot(off, point.across),
-            speed: dot(speed, along),
-        })
+        let me = &self.opponents[slot];
+        let (near, far) = self.line.nearest(at, me.at + n - 6, 13);
+        if far <= LOST * LOST && me.back != BACK {
+            return near;
+        }
+        // Off the road, or held up: perhaps it is not where it takes itself to be, but on the other
+        // side of a wall.
+        let way = |i: &usize| towards(at, self.line.0[*i].at);
+        let open = |i: &usize| {
+            let (to, far) = way(i);
+            far < SIGHT && clear(ground, at, to, far, &[0.0])
+        };
+        let seen = (0..n).filter(open);
+        seen.min_by(|a, b| way(a).1.total_cmp(&way(b).1))
+            .unwrap_or(near)
     }
 
-    /// The lane it had best drive in, and how fast it can there.
-    fn lane(&self, cars: &[Car], slot: usize, things: &Things) -> Choice {
+    /// Where the opponent in place `slot`, at `at`, steers for: a place on its line ahead, the
+    /// further the faster it goes, but nearer where a wall juts out before it; and how far that is.
+    fn aim(&self, slot: usize, at: Vector, speed: f64, ground: &Ground) -> (Vector, f64) {
+        let n = self.line.0.len();
         let me = &self.opponents[slot];
-        let car = &cars[slot];
-        let (from, going) = motion(car);
-        let speed = f64::from(car.speed);
-        // Where its middle is from the point it is nearest to.
-        let here = &self.line.0[me.at];
-        let along = left_of(here.across).map(|d| -d);
-        let own = dot([from[0] - here.at[0], from[1] - here.at[1]], along);
-        let mine = speed * dot(going, along);
-        // Everything in sight: how far, how wide, and how bad.
-        let mut seen: Vec<(Seen, f64, f64, bool)> = Vec::new();
-        for (_, car) in cars.iter().enumerate().filter(|&(other, _)| other != slot) {
-            let (_, going) = motion(car);
-            let speed = going.map(|d| d * f64::from(car.speed));
-            let at = (f64::from(car.x), f64::from(car.y));
-            if let Some(mut seen_car) = self.see(slot, from, at, speed) {
-                seen_car.ahead -= own;
-                let closing = mine - seen_car.speed;
-                let gap = seen_car.ahead - 32.0;
-                let soon = if gap <= 0.0 {
-                    1.0
-                } else if closing > 0.05 {
-                    1.0 - gap / (closing * CLOSING)
-                } else {
-                    0.0
-                };
-                if seen_car.ahead > -30.0 && soon > 0.0 {
-                    seen.push((seen_car, CAR_WIDE, 40.0 + 60.0 * soon, true));
-                }
-            }
-        }
-        for &(x, y) in &things.mines {
-            if let Some(mut mine) = self.see(slot, from, (f64::from(x), f64::from(y)), [0.0; 2]) {
-                mine.ahead -= own;
-                if mine.ahead > 0.0 {
-                    seen.push((mine, MINE_WIDE, 80.0, false));
-                }
-            }
-        }
-        for &(kind, [x, y]) in &things.pickups {
-            let worth = me.driver.worth(kind, car);
-            if worth != 0.0
-                && let Some(mut thing) =
-                    self.see(slot, from, (f64::from(x), f64::from(y)), [0.0; 2])
-            {
-                thing.ahead -= own;
-                if thing.ahead > 0.0 {
-                    let wide = if worth > 0.0 { PICKUP_WIDE } else { MINE_WIDE };
-                    seen.push((thing, wide, -worth, false));
-                }
-            }
-        }
-        let mut best = Choice {
-            lane: me.driver.lane,
-            speed: f64::MAX,
+        let on_line = |ahead: usize| {
+            let i = (me.at + ahead) % n;
+            let point = &self.line.0[i];
+            let off = (me.way[i] + me.lane).clamp(point.right, point.left);
+            towards(at, self.line.place(i, off))
         };
-        let mut least = f64::MAX;
-        for lane in -LANES..=LANES {
-            let lane = f64::from(lane) * LANE + me.driver.lane;
-            let mut cost = 0.25 * (lane - me.lane).abs() + 0.35 * (lane - me.driver.lane).abs();
-            let mut fast = f64::MAX;
-            for (seen, wide, bad, is_car) in &seen {
-                let i = self.line.along(me.at, seen.ahead);
-                let point = &self.line.0[i];
-                let off = (me.way[i] + lane).clamp(point.right, point.left);
-                let apart = (off - seen.off).abs();
-                if apart < *wide {
-                    cost += bad * (1.0 - 0.5 * apart / wide);
-                    if *is_car && seen.ahead > 0.0 && seen.ahead < 45.0 && apart < 16.0 {
-                        fast = fast.min(seen.speed.max(1.0));
-                    }
-                }
-            }
-            if cost < least {
-                least = cost;
-                best = Choice { lane, speed: fast };
-            }
-        }
-        best
+        let reach = (AIM + AIM_FASTER * speed.max(0.0)) / STEP;
+        let mut places = (NEAREST..=reach.round() as usize).rev().map(on_line);
+        let open = places.find(|&(to, far)| clear(ground, at, to, far, &WIDTH));
+        open.unwrap_or_else(|| {
+            // Else out onto the road's middle.
+            let i = (me.at + OUT) % n;
+            let middle = (self.line.0[i].left + self.line.0[i].right) / 2.0;
+            towards(at, self.line.place(i, middle))
+        })
     }
 }
 
-struct Choice {
-    lane: f64,
-    speed: f64,
+/// Whether an opponent is turned too far off its way to accelerate, and whether it is turned round.
+#[derive(Clone, Copy)]
+struct Heading {
+    astray: bool,
+    round: bool,
+}
+
+impl Under {
+    /// The accelerator, the brake and the turbo: as fast as the bends ahead allow, and no faster
+    /// than `most` behind a car it cannot pass.
+    fn pedals(&mut self, car: &Car, heading: Heading, most: f64, last_lap: bool) -> u32 {
+        let n = self.fast.len();
+        let speed = f64::from(car.speed);
+        let engine = f64::from(car.handling.engine);
+        let next = (self.at + 1 + (speed.max(0.0) / STEP) as usize) % n;
+        let mistake = self.driver.mistake(car.lap, next);
+        let allowed = self.fast[next].min(most) * mistake;
+        let turbo = std::mem::take(&mut self.turbo);
+        if self.back > 0 {
+            self.back -= 1;
+            return BRAKE;
+        }
+        if heading.astray && speed > 0.3 * engine {
+            return BRAKE;
+        }
+        if heading.round {
+            // Turned round almost where it stands.
+            return if speed < 0.2 * engine { ACCELERATE } else { 0 };
+        }
+        if speed > allowed * TOO_FAST {
+            return BRAKE;
+        }
+        // The turbo where the road ahead lets it run out.
+        let above = |speed: f64| speed > 1.05 * engine;
+        let mut ahead = (0..(STRAIGHT / STEP) as usize).map(|k| self.fast[(next + k) % n]);
+        let kept = if last_lap { 0 } else { self.driver.kept };
+        let kept = if turbo { kept } else { kept + FULL_BAR / 10 };
+        let healthy = car.handling.rocket == 0 || car.handling.damage > ROCKET_HEALTH;
+        self.turbo = speed < allowed
+            && !heading.astray
+            && above(allowed)
+            && healthy
+            && car.handling.turbo > kept
+            && ahead.all(above);
+        if self.turbo {
+            ACCELERATE | TURBO
+        } else if speed < allowed.min(self.driver.pace * USUAL * engine) {
+            ACCELERATE
+        } else {
+            0
+        }
+    }
+
+    /// Held up at a wall or a car it goes back for a while, and round to its line again.
+    fn come_free(&mut self, car: &Car, at_wall: bool) {
+        if self.held_up < 0 {
+            // It has just been back: time to get going.
+            self.held_up += i32::from(self.back == 0);
+        } else if f64::from(car.speed).abs() > STANDING * f64::from(car.handling.engine) {
+            self.held_up = 0;
+        } else {
+            self.held_up += if at_wall { 5 } else { 1 };
+        }
+        if self.held_up > HELD_UP {
+            (self.held_up, self.back) = (-3 * HELD_UP, BACK);
+        }
+    }
 }
 
 /// Whether no wall is in the way from `at` as far as `far` along `to`, at each of `sides` of it.
@@ -444,120 +340,4 @@ fn clear(ground: &Ground, at: Vector, to: Vector, far: f64, sides: &[f64]) -> bo
             ground.open(place[0], place[1] / TALL)
         })
     })
-}
-
-/// Whether a shot of the car in place `slot` would hit a car that still races, with no wall
-/// before it.
-fn fires(cars: &[Car], slot: usize, ground: &Ground) -> bool {
-    let car = &cars[slot];
-    let (at, _) = motion(car);
-    let ahead = facing(car.angle);
-    cars.iter().enumerate().any(|(other, target)| {
-        if other == slot || target.finished || target.handling.damage <= 0 {
-            return false;
-        }
-        let to = motion(target).0;
-        let d = [to[0] - at[0], to[1] - at[1]];
-        let far = dot(d, ahead);
-        if !(15.0..SHOT).contains(&far) || dot(d, left_of(ahead)).abs() > SHOT_WIDE {
-            return false;
-        }
-        clear(ground, at, ahead, far - STEP, &[0.0])
-    })
-}
-
-/// Whether a car that still races is close behind the one in place `slot`, comes nearer and would
-/// drive over what it drops.
-fn followed(cars: &[Car], slot: usize) -> bool {
-    let car = &cars[slot];
-    let (at, _) = motion(car);
-    let back = facing(car.angle).map(|d| -d);
-    cars.iter().enumerate().any(|(other, behind)| {
-        let (to, going) = motion(behind);
-        let d = [to[0] - at[0], to[1] - at[1]];
-        other != slot
-            && !behind.finished
-            && behind.handling.damage > 0
-            && (MINE_FROM..MINE_TO).contains(&dot(d, back))
-            && dot(d, left_of(back)).abs() < 12.0
-            && dot(going, back) < -0.8
-            && behind.speed >= car.speed
-    })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::race::driving::Handling;
-    use deadrally_gamedata::handling::Guns;
-
-    const WIDTH: i32 = 400;
-
-    /// A car at (`x`, `y`) facing up the picture.
-    fn car(slot: usize, (x, y): (f32, f32)) -> Car {
-        let handling = Handling {
-            car: 0,
-            engine: 2.5,
-            engine_backup: 2.5,
-            tires: 0.5,
-            size: 9.0,
-            steering: 2.5,
-            damage: FULL_BAR,
-            armour: 300,
-            rocket: 0,
-            weapons_bar: FULL_BAR,
-            turbo: FULL_BAR,
-            rocket_used: false,
-            mines: 8,
-            money: 0,
-            weapons: true,
-            guns: Guns::default(),
-        };
-        let mut car = Car::new((x, y, 0), slot, handling, 0);
-        car.speed = 2.0;
-        car
-    }
-
-    fn ground(mask: &[u8]) -> Ground<'_> {
-        Ground {
-            mask,
-            width: WIDTH,
-            height: WIDTH,
-        }
-    }
-
-    /// Ammunition is for what a shot reaches: the original's opponents also fire past a car, into
-    /// a wall and at wrecks.
-    #[test]
-    fn it_fires_only_at_what_it_would_hit() {
-        let open = vec![15; (WIDTH * WIDTH) as usize];
-        let fires_at = |place, mask: &[u8]| {
-            let cars = [car(0, (200.0, 300.0)), car(1, place)];
-            fires(&cars, 0, &ground(mask))
-        };
-        assert!(fires_at((202.0, 230.0), &open));
-        assert!(!fires_at((220.0, 230.0), &open), "beside the shot");
-        assert!(!fires_at((200.0, 180.0), &open), "out of reach");
-        assert!(!fires_at((200.0, 360.0), &open), "behind");
-        let mut wall = open.clone();
-        wall[(260 * WIDTH) as usize..(270 * WIDTH) as usize].fill(0);
-        assert!(!fires_at((202.0, 230.0), &wall), "a wall between");
-        let mut cars = [car(0, (200.0, 300.0)), car(1, (202.0, 230.0))];
-        cars[1].handling.damage = 0;
-        assert!(!fires(&cars, 0, &ground(&open)), "a wreck");
-    }
-
-    /// A mine is for who is about to drive over it.
-    #[test]
-    fn a_mine_is_for_a_car_that_follows_close() {
-        let followed_by = |place, speed| {
-            let mut cars = [car(0, (200.0, 200.0)), car(1, place)];
-            cars[1].speed = speed;
-            followed(&cars, 0)
-        };
-        assert!(followed_by((203.0, 250.0), 2.2));
-        assert!(!followed_by((203.0, 250.0), 1.0), "falling back");
-        assert!(!followed_by((230.0, 250.0), 2.2), "on another line");
-        assert!(!followed_by((203.0, 330.0), 2.2), "far behind");
-    }
 }
