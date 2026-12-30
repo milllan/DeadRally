@@ -57,7 +57,7 @@ struct Channel {
     delayed: Option<(u8, Cell)>,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Music {
     orders: Vec<u8>,
     patterns: Vec<s3m::Pattern>,

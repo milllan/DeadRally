@@ -1311,6 +1311,84 @@ fn a_loaded_game_can_practise_and_the_page_leads_there_and_back() {
     assert!(game.take_practice_best().is_none(), "no lap driven");
 }
 
+/// A new game with its welcome read, on the sign-up; `prepare` is told the game before.
+fn on_the_sign_up(prepare: impl FnOnce(&mut Game)) -> Game {
+    let mut game = Game::new(assets(), common::config());
+    prepare(&mut game);
+    run(&mut game, MENU_SHOWN);
+    for key in [Key::Enter, Key::Enter, Key::A, Key::Enter, Key::Enter] {
+        step(&mut game, key);
+    }
+    press(&mut game, Key::Enter);
+    run(&mut game, 88);
+    step(&mut game, Key::Enter);
+    game
+}
+
+#[test]
+fn the_sign_up_has_a_practice_only_with_hd_and_comes_back_from_it() {
+    // The word stands where the shop has its keys'. Without a race's data, as here, P leads
+    // through black straight back; the drivers have signed up no further meanwhile. The way with
+    // a race, tick by tick, is the headless tests' `warm_up`.
+    let word = |game: &Game| pixel(game, (600, 103)) == common::PRACTICE_HINT;
+    let plain = on_the_sign_up(|_| {});
+    let windows = on_the_sign_up(|game| {
+        game.set_hd_race(true);
+        game.as_the_windows_version();
+    });
+    for mut game in [plain, windows] {
+        assert!(!word(&game));
+        let waits = game.menu_waits().unwrap().0;
+        step(&mut game, Key::P);
+        run(&mut game, 60);
+        assert_eq!(game.menu_waits().unwrap().0, waits + 64, "P is no key");
+    }
+    let mut game = on_the_sign_up(|game| game.set_hd_race(true));
+    assert!(word(&game));
+    step(&mut game, Key::P);
+    let (waits, campaign) = (game.menu_waits(), game.campaign_trace());
+    run(&mut game, 38);
+    assert!(
+        game.frame()
+            .palette
+            .as_flattened()
+            .iter()
+            .all(|&part| part == 0)
+    );
+    assert_eq!(
+        (game.menu_waits(), game.campaign_trace()),
+        (waits, campaign)
+    );
+    run(&mut game, 60);
+    assert!(word(&game) && game.menu_waits() > waits, "it goes on");
+}
+
+#[test]
+fn up_and_down_on_the_practice_s_page_change_the_car() {
+    // The player's own Vagabond first, then the six as sold, the Vagabond again the first of
+    // them; Right keeps the car.
+    let mut game = Game::new(assets(), common::config());
+    game.set_hd_race(true);
+    run(&mut game, MENU_SHOWN);
+    through_a_new_game(&mut game);
+    for _ in 0..2 {
+        step(&mut game, Key::Up);
+    }
+    step(&mut game, Key::Enter);
+    run(&mut game, 120);
+    let car = |game: &Game| i32::from(pixel(game, (100, 250)) - common::SIGN_UP - 2);
+    assert_eq!(car(&game), 0);
+    let mut seen = Vec::new();
+    for _ in 0..7 {
+        step(&mut game, Key::Down);
+        seen.push(car(&game));
+    }
+    assert_eq!(seen, [0, 1, 2, 3, 4, 5, 0]);
+    step(&mut game, Key::Up);
+    step(&mut game, Key::Right);
+    assert_eq!(car(&game), 5);
+}
+
 #[test]
 fn an_empty_slot_loads_nothing() {
     // Choosing an empty slot only sounds; the slots stay.

@@ -1,6 +1,6 @@
 //! The practice of an HD game, driven round Rock Zone by a driver of a few lines.
 
-use deadrally_gamedata::practice::PracticeBest;
+use deadrally_gamedata::practice::{AS_SOLD, PracticeBest};
 
 use super::*;
 
@@ -404,4 +404,55 @@ fn every_circuit_and_the_arena_can_be_practised() {
         run(&mut game, 2);
     }
     assert_eq!(grids.len(), 19, "each its own");
+}
+
+/// A borrowed car is the car as it is sold, whatever the player has done to theirs, and its laps
+/// are its own: the player's best lap and its ghost stay, though both cars are the same model. The
+/// campaign knows nothing of it, and the page has the last laps of each.
+#[test]
+#[ignore = "needs game data (DEADRALLY_DATA)"]
+fn a_borrowed_car_drives_as_it_is_sold_and_keeps_its_own_laps() {
+    let mut game = game_on(|_| {});
+    let before = game.campaign_trace();
+    let page = |game: &mut Game| super::warm_up::picture(&game.frame());
+    // A lap from the page with the car on it, its top speed, and the file.
+    let drive = |game: &mut Game| {
+        start(game);
+        let mut driver = Driver::default();
+        let mut speed = 0.0f32;
+        driver.lap(game, |car| speed = speed.max(car.speed));
+        let file = game.take_practice_best().expect("a first lap");
+        driver.let_go(game);
+        // Half a lap more, given up: none.
+        run(game, 100);
+        press(game, Key::Backspace);
+        run(game, 100);
+        hold(game, Key::Escape, true);
+        game.tick();
+        hold(game, Key::Escape, false);
+        run(game, 40);
+        (speed, PracticeBest::parse(&file).expect("a whole file"))
+    };
+    to_the_page(&mut game, PAGE);
+    let (own_speed, own) = drive(&mut game);
+    let lap = own.lap(CIRCUIT, 1);
+    assert!(lap.is_some() && own.drive(CIRCUIT, 1).is_some());
+    assert_eq!(own.lap(CIRCUIT, AS_SOLD + 1), None);
+    // Down past the Vagabond to the Dervish, which the player's own is too.
+    for _ in 0..2 {
+        press(&mut game, Key::Down);
+        run(&mut game, 20);
+    }
+    let without_laps = page(&mut game);
+    let (sold_speed, both) = drive(&mut game);
+    assert!(sold_speed < own_speed, "{sold_speed} and {own_speed}");
+    assert_eq!(both.lap(CIRCUIT, 1), lap);
+    assert_eq!(both.drive(CIRCUIT, 1), own.drive(CIRCUIT, 1));
+    assert!(both.lap(CIRCUIT, AS_SOLD + 1).is_some());
+    assert!(both.drive(CIRCUIT, AS_SOLD + 1).is_some());
+    assert_ne!(page(&mut game), without_laps, "its last lap");
+    press(&mut game, Key::Escape);
+    run(&mut game, 300);
+    assert!(game.campaign_trace() == before, "another game");
+    assert!(game.take_saved_game().is_none() && game.take_config().is_none());
 }

@@ -32,7 +32,7 @@ impl MenuPictures {
         self.whole([&menu.face_frame, &menu.car_box, &menu.side_panel]);
         self.whole(menu.face_arrows.iter().chain(&menu.car_names));
         self.whole(menu.price_digits.iter().chain(&menu.faces));
-        self.clear([&menu.sign_up_title, &menu.sign_line]);
+        self.clear([&menu.sign_up_title, &menu.practice_hint, &menu.sign_line]);
         self.whole(menu.side_cars.iter().chain(&menu.upgrade_lamps));
         // The shop and the market.
         self.clear([&menu.shop_title, &menu.market_title]);

@@ -1,7 +1,7 @@
 //! DeadRally's personal best (docs/design/2026-10-13-personal-best-design.md): the player's
 //! best lap and best whole races of the game on every circuit with every car, after the
 //! statistics of the Start Racing menu, a page for each circuit and the Arena. The practice
-//! ([`super::practice`]) chooses its circuit on the same pages.
+//! ([`super::practice_page`]) chooses its circuit and its car on the same pages.
 
 use deadrally_gamedata::dr_cfg::{ARENA, ARENA_LAPS, RACE_LAPS};
 use deadrally_gamedata::image::Image;
@@ -63,6 +63,16 @@ pub(super) enum Pages {
     Practice,
 }
 
+/// The pages' arrows: Left and Right beside the snapshot, and on the practice's Up and Down beside
+/// the car.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Arrow {
+    Left,
+    Right,
+    Up,
+    Down,
+}
+
 impl Menu {
     /// The screen of page `index` of `pages`: the menus' background with the title and the
     /// page, the whole screen down to its bottom.
@@ -74,33 +84,38 @@ impl Menu {
     }
 
     /// A key on page `index`: Left and Right step through the circuits and the Arena, the
-    /// page drawn afresh; the page it shows, or the key when Enter, keypad Enter, Space or
-    /// Escape leave.
+    /// page drawn afresh, and on the practice's Up and Down through the cars; the page it shows,
+    /// or the key when Enter, keypad Enter, Space or Escape leave.
     pub(super) fn page_key(&mut self, index: usize, pages: Pages) -> Result<usize, u8> {
-        if let Some((right, waits)) = self.lit_arrow {
-            self.lit_arrow = Some((right, waits + 1));
+        if let Some((arrow, waits)) = self.lit_arrow {
+            self.lit_arrow = Some((arrow, waits + 1));
             if waits + 1 >= ARROW_WAITS {
                 let mut screen = std::mem::take(&mut self.screen);
-                self.draw_arrow(&mut screen, right, false);
+                self.draw_arrow(&mut screen, arrow, false);
                 self.screen = screen;
                 self.shown = self.screen.clone();
                 self.lit_arrow = None;
             }
         }
         let count = self.assets.menu.texts.hall_of_fame.circuit_order.len() + 1;
-        let (index, right) = match self.keys.take() {
-            keys::LEFT | keys::PAD_LEFT => ((index + count - 1) % count, false),
-            keys::RIGHT | keys::PAD_RIGHT => ((index + 1) % count, true),
+        let (index, arrow) = match self.keys.take() {
+            keys::LEFT | keys::PAD_LEFT => ((index + count - 1) % count, Arrow::Left),
+            keys::RIGHT | keys::PAD_RIGHT => ((index + 1) % count, Arrow::Right),
+            keys::UP | keys::PAD_UP if pages == Pages::Practice => (index, Arrow::Up),
+            keys::DOWN | keys::PAD_DOWN if pages == Pages::Practice => (index, Arrow::Down),
             key @ (keys::ENTER | keys::SPACE | keys::ESCAPE | 0x9C) => return Err(key),
             _ => return Ok(index),
         };
+        if let Arrow::Up | Arrow::Down = arrow {
+            self.step_ride(arrow == Arrow::Down);
+        }
         self.sound(STEP_SOUND);
         let mut screen = std::mem::take(&mut self.screen);
         self.draw_page(&mut screen, index, pages);
-        self.draw_arrow(&mut screen, right, true);
+        self.draw_arrow(&mut screen, arrow, true);
         self.screen = screen;
         self.shown = self.screen.clone();
-        self.lit_arrow = Some((right, 0));
+        self.lit_arrow = Some((arrow, 0));
         Ok(index)
     }
 
@@ -123,9 +138,13 @@ impl Menu {
         font.draw(canvas, title, at(320 - half, TITLE_Y));
     }
 
-    /// The left or `right` arrow beside the snapshot, `lit` or dark (`TRARR1`'s frames: the
-    /// left and right dark, then lit).
-    fn draw_arrow(&self, canvas: &mut Canvas, right: bool, lit: bool) {
+    /// `arrow` beside the snapshot, `lit` or dark (`TRARR1`'s frames: the left and right dark,
+    /// then lit), or beside the practice's car.
+    fn draw_arrow(&self, canvas: &mut Canvas, arrow: Arrow, lit: bool) {
+        if let Arrow::Up | Arrow::Down = arrow {
+            return self.draw_car_arrows(canvas, lit.then_some(arrow));
+        }
+        let right = arrow == Arrow::Right;
         let (x, y) = SNAPSHOT;
         let frame = usize::from(right) + 2 * usize::from(lit);
         let at_x = if right { x + 128 } else { x - 16 };
@@ -169,8 +188,8 @@ impl Menu {
             .draw(canvas, name, at(320 - width / 2, BAR_TOP + 4));
         let (x, y) = SNAPSHOT;
         self.draw_snapshot(canvas, circuit, (x, y));
-        self.draw_arrow(canvas, false, false);
-        self.draw_arrow(canvas, true, false);
+        self.draw_arrow(canvas, Arrow::Left, false);
+        self.draw_arrow(canvas, Arrow::Right, false);
         self.border(canvas, x - 25, y - 10, 178, 117);
         let laps: Vec<Option<i32>> = if circuit == ARENA {
             vec![None, Some(ARENA_LAPS)]
@@ -228,7 +247,7 @@ pub(super) fn time_text(time: Option<[u32; 3]>) -> Vec<u8> {
 }
 
 /// `image`'s `width` x `height` from (`x`, `y`).
-fn crop(image: &Image, x: usize, y: usize, width: usize, height: usize) -> Image {
+pub(super) fn crop(image: &Image, x: usize, y: usize, width: usize, height: usize) -> Image {
     let stride = image.width as usize;
     let pixels = (y..y + height)
         .flat_map(|row| image.pixels[row * stride + x..row * stride + x + width].to_vec())

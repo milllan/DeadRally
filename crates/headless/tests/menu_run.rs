@@ -23,6 +23,8 @@ mod sharp;
 mod stereo;
 #[path = "menu_run/switch.rs"]
 mod switch;
+#[path = "menu_run/warm_up.rs"]
+mod warm_up;
 
 use std::fmt::Write as _;
 

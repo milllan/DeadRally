@@ -46,6 +46,8 @@ pub const LICENCE: u8 = 203;
 pub const FACE: u8 = 76;
 pub const TURNING: u8 = 231;
 pub const SIGN_UP: u8 = 239;
+/// DeadRally's word on the practice there.
+pub const PRACTICE_HINT: u8 = 119;
 /// The shop's pictures from 53 on.
 pub const SHOP: u8 = 53;
 /// The drug dealer's and the hitman's pictures in their offers.
@@ -363,6 +365,7 @@ pub fn menu_assets() -> MenuAssets {
                 .collect(),
         },
         sign_up_title: solid(640, 32, SIGN_UP),
+        practice_hint: solid(80, 7, PRACTICE_HINT),
         side_panel: solid(96, 224, SIGN_UP + 1),
         side_cars: (0..6).map(|k| solid(96, 64, SIGN_UP + 2 + k)).collect(),
         upgrade_lamps: (0..6).map(|k| solid(20, 10, SIGN_UP + 8 + k)).collect(),

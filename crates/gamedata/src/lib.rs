@@ -23,6 +23,7 @@ mod locate;
 mod lzw;
 pub mod machine;
 pub mod practice;
+mod practice_hint;
 pub mod race;
 pub mod s3m;
 pub mod save_game;

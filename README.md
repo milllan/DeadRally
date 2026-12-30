@@ -185,15 +185,17 @@ The new cars in these pictures are 3D models made for this fork and rendered in 
 
 ### Practice
 
-With `-hd` and a game on, "Practice" in the Start Racing menu lets you drive any of the 18 circuits or the Arena alone. Left and Right choose the circuit, Enter drives and Esc goes back.
+With `-hd` and a game on, "Practice" in the Start Racing menu lets you drive any of the 18 circuits or the Arena alone. Left and Right choose the circuit, Up and Down the car, Enter drives and Esc goes back.
 
-- **Your own car** with its upgrades, repaired. There are no opponents, weapons, pick-ups or damage, the turbo is full again at the start of each lap, and the laps do not end.
+- **The car:** first your own with its upgrades, repaired; then the six as they are sold, without upgrades, so that you can drive one before you buy it. A borrowed car has a best lap and a ghost of its own, apart from your own car's, even if it is the same model.
+- There are no opponents, weapons, pick-ups or damage, the turbo is full again at the start of each lap, and the laps do not end.
 - **The ghost:** your best practice lap on that circuit with that car drives along as a see-through, pale blue car. It starts as your lap starts and is where that lap was after as long. Nothing can touch it. A better lap is the ghost from the next lap on, and it is kept for the next time you play. **G** hides it and brings it back, unless one of your controls is G.
 - **The gap:** at the end of each lap its time shows at the top of the track, and under it how far it is off your best before it: green when faster, red when slower. A quarter, half and three quarters of the way round, the gap at that place shows there for a moment, smaller.
-- **What the gaps are to:** always the ghost's lap, also while it is hidden. Until there is a ghost, the gap at the line is to your personal best of this game or your best practice lap, whichever is faster, and there is none within the lap. A best practice lap from before there were ghosts has none until you beat it.
+- **What the gaps are to:** always the ghost's lap, also while it is hidden. Until there is a ghost, the gap at the line is to your personal best of this game (with your own car) or your best practice lap, whichever is faster, and there is none within the lap. A best practice lap from before there were ghosts has none until you beat it.
 - The first lap after a start begins standing and the others flying, and the ghost is your best lap of either kind. So the first lap is usually behind it.
 - **Backspace starts again** at once, in the race or in its intro: the car is back on the grid, and the green light comes 0.84 seconds later. If you have put one of your controls on Backspace, it stays that control.
-- **Esc** goes back to the choice of the circuit without asking.
+- **Esc** goes back to the choice of the circuit without asking. There your last five laps on that circuit with that car show, the latest first and the best of them marked, until you close the game. A lap you gave up is not among them.
+- **From the sign-up:** P drives the circuit under the cursor at once, in your own car, and Esc comes back to the sign-up as you left it: the same drivers, the same moment, the same music. Once you have signed up, P still works while the screen shows who drives.
 - Nothing of your game changes: no money, damage, records or personal best. The best practice laps are kept in a file of their own, for all your games together.
 
 ### Stereo
@@ -239,6 +241,7 @@ These are the original's keys:
   - Esc asks whether to abandon the race; Y does.
 - **In a [practice](#practice)** (DeadRally's): Backspace starts again, G hides the ghost and brings it back, and Esc leaves at once; the other keys are the race's.
 - **With `-hd`** (DeadRally's): F9 or F11 switches between HD and the original's picture, F7 the slick look, F8 the status bar and F10 the look ahead, and F6 hides the list of them, see [the keys to compare](#the-keys-to-compare). [A page in Configure](#the-page-in-configure) sets them too.
+- **On the sign-up** with `-hd` (DeadRally's): P opens the [practice](#practice) of the circuit under the cursor.
 - **In the shop:** F2 saves the game to the quicksave slot and F3 loads it.
 - **In the shop** (DeadRally's): R on Repair repairs everything, or as much as your money is enough for, at the price of the single steps. The text there says what all of it costs. Enter repairs ten points, as in the original.
 - **See Current Statistics** (DeadRally's): any key but Esc goes on to your personal best, where Left and Right change the circuit and Enter goes back.

@@ -1,7 +1,11 @@
 //! The menus of an HD game beside the original's on the same keys: the same game at every tick,
-//! and the same picture, only sharper.
+//! and the same picture, only sharper, but for the word on the practice that the sign-up has in an
+//! HD game alone.
 
 use deadrally_gamedata::car_pictures::{MENU_HEIGHT, MENU_SHEETS, MENU_WIDTH};
+use deadrally_gamedata::image::Image;
+
+use std::sync::OnceLock;
 
 use super::*;
 
@@ -13,6 +17,29 @@ const COMPARED_EVERY: u64 = 37;
 /// may be missing, left over, or in another colour.
 const SQUARE: usize = 8;
 const NEAR: i32 = 12;
+
+/// Where the word on the practice ends and its first line, on the sign-up.
+const WORD: (usize, usize) = (636, 100);
+
+/// The original's `pixels`, 640 a row, with the word on them as an HD game's sign-up has it.
+pub(super) fn with_the_word(pixels: &[u8]) -> Vec<u8> {
+    static HINT: OnceLock<Image> = OnceLock::new();
+    let hint = HINT.get_or_init(|| {
+        let assets = Assets::load(&located().validation).unwrap_or_else(|error| panic!("{error}"));
+        assets.menu.practice_hint
+    });
+    let mut pixels = pixels.to_vec();
+    let width = hint.width as usize;
+    for (at, &pixel) in hint
+        .pixels
+        .iter()
+        .enumerate()
+        .filter(|(_, pixel)| **pixel != 0)
+    {
+        pixels[(WORD.1 + at / width) * 640 + WORD.0 - width + at % width] = pixel;
+    }
+    pixels
+}
 
 /// A frame's colours in red, green and blue, each the sum of `times` times `times` pixels.
 fn colours(frame: &Frame<'_>, times: usize) -> Vec<[i32; 3]> {
@@ -28,22 +55,33 @@ fn colours(frame: &Frame<'_>, times: usize) -> Vec<[i32; 3]> {
     colours
 }
 
-/// Checks that `sharp` reads as `plain`, 640x480, does.
+/// Checks that `sharp` reads as `plain`, 640x480, does, with the word on it or without.
 pub(super) fn check_reads_the_same(plain: &Frame<'_>, sharp: &Frame<'_>, tick: u64) {
     assert_eq!((sharp.width, sharp.height), (1280, 960), "tick {tick}");
     assert_eq!((sharp.palette, sharp.aspect), (plain.palette, plain.aspect));
-    let (plain, sharp) = (colours(plain, 1), colours(sharp, 2));
+    let word = with_the_word(plain.pixels);
+    let word = Frame {
+        pixels: &word,
+        ..*plain
+    };
+    let (plains, sharp) = (
+        [plain, &word].map(|plain| colours(plain, 1)),
+        colours(sharp, 2),
+    );
     for (top, left) in (0..480 / SQUARE).flat_map(|y| (0..640 / SQUARE).map(move |x| (y, x))) {
-        let mut off = [0; 3];
-        for at in 0..SQUARE * SQUARE {
-            let at = (top * SQUARE + at / SQUARE) * 640 + left * SQUARE + at % SQUARE;
-            for (k, off) in off.iter_mut().enumerate() {
-                *off += sharp[at][k] - 4 * plain[at][k];
+        let off = plains.each_ref().map(|plain| {
+            let mut off = [0; 3];
+            for at in 0..SQUARE * SQUARE {
+                let at = (top * SQUARE + at / SQUARE) * 640 + left * SQUARE + at % SQUARE;
+                for (k, off) in off.iter_mut().enumerate() {
+                    *off += sharp[at][k] - 4 * plain[at][k];
+                }
             }
-        }
-        let off = off.map(|off| off / 4 / (SQUARE * SQUARE) as i32);
+            off.map(|off| off / 4 / (SQUARE * SQUARE) as i32)
+        });
         assert!(
-            off.iter().all(|off| off.abs() <= NEAR),
+            off.iter()
+                .any(|off| off.iter().all(|off| off.abs() <= NEAR)),
             "tick {tick}: {off:?} at ({}, {})",
             left * SQUARE,
             top * SQUARE
