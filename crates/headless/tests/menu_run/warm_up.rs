@@ -98,16 +98,19 @@ fn practise_and_compare(keys: &[(u64, Key)], at: u64, ticks: u64) -> u64 {
         run(&mut practising, 40);
         hold(&mut practising, key, false);
     }
-    // Keys on the way out are the practice's, and one that is still held is nobody's.
+    // Keys on the way out are the practice's, and one that is still held is nobody's, the Escape
+    // that left it above all: the sign-up would read it as its own.
     hold(&mut practising, Key::Escape, true);
     practising.tick();
     assert_eq!(seen(&practising), None, "left at once");
-    hold(&mut practising, Key::Escape, false);
     run(&mut practising, BACK - 1);
     hold(&mut practising, Key::Up, false);
     practising.take_audio(&mut Vec::new());
     practising.tick();
     for done in read..ticks {
+        if done == read + 100 {
+            hold(&mut practising, Key::Escape, false);
+        }
         if done > read {
             press(&mut practising, (keys, &[]), done);
             practising.tick();

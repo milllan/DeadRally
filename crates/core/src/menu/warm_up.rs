@@ -69,6 +69,8 @@ impl Menu {
     pub(super) fn sign_up_again(&mut self) -> Option<State> {
         let waiting = self.practice.waiting.take()?;
         self.keys.take();
+        // The Escape that left it may still be held.
+        self.keys.end_escape();
         let stereo = self.sound.stereo;
         self.sound = waiting.sound;
         self.sound.stereo = stereo;

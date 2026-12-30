@@ -178,6 +178,7 @@ impl Menu {
                     return sign_up;
                 } else {
                     self.keys.take();
+                    self.keys.end_escape();
                     Step::Choose
                 }
             }
