@@ -22,7 +22,7 @@ Who knows the game well beats the original's opponents by driving alone. With th
 3. **Its driving** (`mod.rs`): it steers for a place on its line ahead, the further the faster it goes, by tapping the key as often as the bend needs instead of holding it: a held key makes the car slide. How fast it may be at each point follows from how sharply the car turns, worked backwards through what the brakes can do. A wall before that place brings it nearer. Held up, it goes back for 22 ticks; the original's lets go of the throttle for 100.
 4. **What is in the way** (`lane.rs`) is one rule: of nine lanes beside its line it takes the cheapest, cars it closes in on, mines and the mushroom counting against a lane, and a repair, ammunition or turbo it lacks for it.
 5. **Shots and mines** (`weapons.rs`): it shoots when a shot would hit a car still racing, with no wall between, and drops a mine for a car close behind that follows in its track and comes nearer. Whose car it is makes no difference: they race each other as much as the player.
-6. **Not all alike** (`driver.rs`): one number, from the place in the ranking (its square, so that only the first few are really good) and the game's difficulty, says how fast it takes bends, how near it keeps to the best line, how much turbo it keeps back, and how often it takes a stretch too fast. Which stretches those are is drawn once a race; what is a driver's own (a lane it likes, how bold it is in bends, how it saves its turbo) comes from its name and stays.
+6. **Not all alike** (`driver.rs`): one number, from the place in the ranking (its square, so that only the first few are really good) and the game's difficulty (an easy game's drive about as fast as the original's), says how fast it takes bends, how near it keeps to the best line, how much turbo it keeps back, and how often it takes a stretch too fast. Which stretches those are is drawn once a race; what is a driver's own (a lane it likes, how bold it is in bends, how it saves its turbo) comes from its name and stays.
 7. **`balance` falls away as a whole,** not only for who leads. The original gives an opponent behind the player 7 to 32 % more engine. With drivers this good that was the one thing that kept a good player from winning, and it is a trick that can be noticed. Races stay as close without it (section 4). So with this on nobody's engine changes in a race.
 8. **The choice stands in Start Racing** and not in Configure: it is about the race, not the picture; Configure's page "HD Picture" exists only with HD, and is full.
 9. **In the core the row is there only once the host offers the choice** (`Game::set_smart_opponents`), as with the stereo. So the menus' runs against the original stay as they are.
@@ -31,7 +31,42 @@ Who knows the game well beats the original's opponents by driving alone. With th
 
 `deadrally-headless races` runs races nobody plays (`crates/core/src/race/trials.rs`): the real race with the field the game's own sign-up gives a player of a rank, every car driven by the game. The same options give the same races. `--even` leaves out the original's `balance`, to compare the driving alone; `--player good` or `simple` puts a very good or a plain driver into the player's car; `--season N` plays whole campaigns with repairs, upgrades and new cars.
 
-RESULTS
+324 races of the original's opponents against 324 of the smart ones, the same fields: six seeds, 18 circuits, the easy race from rank 20, the medium from 10 and the hard from 3, all three difficulties, `--even`:
+
+| | original | smart |
+|---|---|---|
+| a lap, s | 19.19 | 18.34 |
+| at walls, % of the time | 0.23 | 0.07 |
+| held up, % | 0.75 | 0.34 |
+| at other cars, % | 1.16 | 0.24 |
+| wrecked, % of the cars | 6.8 | 3.6 |
+| damage at the end, % | 48 | 30 |
+| behind the first at the end, s | 10.3 | 11.0 |
+| shots a car, and hits among them | 331, 56 % | 175, 82 % |
+| turbo, % of the time | 5.4 | 6.9 |
+| from left to right at once, in 1000 ticks | 98 | 20 |
+
+They are faster on each of the 18 circuits, by 0.5 to 12 % over all three difficulties and by 3.0 to 13.6 % in medium and hard games. In an easy game they lap as fast as the original's: made faster there, the campaigns below stalled in the middle of the ranking.
+
+**For the player**, over 324 races each, the original's opponents with their `balance`, the mean place of a very good driver (`good`) and of a plain one (`simple`):
+
+| | good, original | good, smart | simple, original | simple, smart |
+|---|---|---|---|---|
+| easy race from rank 20 | 3.10 | 2.85 | 3.36 | 3.44 |
+| medium race from rank 10 | 2.19 | 2.60 | 2.88 | 2.94 |
+| hard race from rank 3 | 1.73 | 1.94 | 2.70 | 2.49 |
+
+**Whole campaigns** of at most 140 races, the very good driver from the last place with the first car, repairing and buying by simple rules, four of each difficulty:
+
+| | original | smart |
+|---|---|---|
+| easy game | leads in three of four, after 57, 71 and 75 races; broke at rank 5 or better in the fourth | leads in two, after 63 and 103 races; the other two among the first five |
+| medium game | leads in none; among the first ten in three | leads in none; among the first ten in two |
+| hard game | broke after 8 to 18 races | broke after 8 to 11 races |
+
+So an easy campaign can be won, more slowly than against the original's. That driver wins a medium or a hard one against neither, so for those this only says that the two are about as hard for it. It has no mines or spikes, takes no loans and never loads a saved game, all of which a player does.
+
+**Time:** a tick of a race takes as long as before (median 0.45 ms, no difference that can be measured), and a race loads about 30 ms later, for the line.
 
 ## 5. Tests
 

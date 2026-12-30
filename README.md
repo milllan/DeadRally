@@ -206,7 +206,7 @@ In a race you hear where the others are: a shot, a horn, a mine or its blast, a 
 
 - **They drive better:** a line through the bends and braking for them, the turbo on straights with some kept back, round cars, mines and wrecks in time, and quickly off a wall. They shoot only when it hits, drop a mine for who is close behind, and fetch a repair or ammunition when they need it.
 - **They do not cheat:** the same cars, engines, armour, turbo, ammunition and mines, and nobody's engine changes in a race. The original slows down who leads you and speeds up who is behind you; here nobody is.
-- **Each is different.** How good one is follows from the place in the ranking and the game's difficulty: the last ones are a little better than before, the first ones are hard to beat. Each has a way of driving that stays from race to race.
+- **Each is different.** How good one is follows from the place in the ranking and the game's difficulty: the first ones are hard to beat, the last ones and those of an easy game are not much faster than the original's. Each has a way of driving that stays from race to race.
 - They race each other as much as you. Money, damage and points are worked out as before, and the Adversary drives as ever.
 
 ### Leaving the window
