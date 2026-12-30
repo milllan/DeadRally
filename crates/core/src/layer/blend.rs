@@ -180,6 +180,7 @@ mod tests {
                 palette,
                 aspect: (4, 3),
                 layer: Some(layer),
+                film: None,
             };
             let mut rgba = vec![0; pixels.len() * 4];
             frame.write_rgba(&mut rgba);

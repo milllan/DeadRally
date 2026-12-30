@@ -305,6 +305,7 @@ mod tests {
                         palette: &palette.0,
                         aspect: (4, 3),
                         layer: hd.layer(),
+                        film: None,
                     };
                     let mut rgba = vec![0; pixels.len() * 4];
                     frame.write_rgba(&mut rgba);

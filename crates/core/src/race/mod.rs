@@ -2543,6 +2543,7 @@ impl Race {
                 VIEW_HEIGHT as u32 * PIXEL_ASPECT.1,
             ),
             layer: hd.and_then(Hd::layer),
+            film: None,
         })
     }
 

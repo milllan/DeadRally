@@ -2,7 +2,6 @@
 //! animation, the title in and out, the best ten with the winner put in
 //! (`showHallOfFameEndGame_430FA0`), then the game over and the main menu again.
 
-use crate::animation::Player;
 use crate::audio::FULL_VOLUME;
 use crate::canvas::at;
 
@@ -31,7 +30,7 @@ impl Menu {
     /// `ENDANI-E.CMF`'s effects.
     pub(super) fn the_end(&mut self) -> State {
         self.sound.stop();
-        self.film = Some(Player::new(&self.assets.letterbox));
+        self.film = Some(self.new_film());
         self.sound
             .play_music(&self.assets.intro_music, 0, FULL_VOLUME);
         self.sound.load_effects(&self.assets.end_effects);

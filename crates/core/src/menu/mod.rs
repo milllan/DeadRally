@@ -45,6 +45,7 @@ use self::draw::{
     PICTURE_MENU, POPUP_FILL, Panel, SLOTS_MENU, START_MENU,
 };
 use self::palette::MenuPalette;
+use crate::animation::Player;
 use crate::audio::Sound;
 use crate::campaign::{Campaign, NAME_BYTES};
 use crate::canvas::{Canvas, HEIGHT, WIDTH, at};
@@ -425,7 +426,7 @@ pub(crate) struct Menu {
     /// Whether these results first made the player the leader (0x463DF8), and the animation
     /// playing.
     newly_leading: bool,
-    film: Option<crate::animation::Player>,
+    film: Option<Player>,
     /// The player's `dr.cfg`, and whether the original would write it now.
     config: DrCfg,
     save: bool,
@@ -628,6 +629,15 @@ impl Menu {
         }
     }
 
+    /// An animation from its start.
+    fn new_film(&self) -> Player {
+        let mut film = Player::new(&self.assets.letterbox);
+        if let Some(pictures) = self.shown.pictures() {
+            film.sharpen(pictures.letterbox());
+        }
+        film
+    }
+
     pub(crate) fn input(&mut self, event: crate::InputEvent) {
         self.keys.event(event);
     }
@@ -705,7 +715,7 @@ impl Menu {
 
     pub(crate) fn frame(&self) -> Frame<'_> {
         if let (State::Film { .. }, Some(film)) = (&self.state, &self.film) {
-            return film.frame();
+            return film.frame(self.original);
         }
         // The race's screen is its own from its first tick: until then the preview stands.
         if let Some(race) = self.race.as_ref().filter(|_| self.racing())
@@ -724,6 +734,7 @@ impl Menu {
             palette: &self.palette.shown().0,
             aspect: (4, 3),
             layer: None,
+            film: None,
         }
     }
 

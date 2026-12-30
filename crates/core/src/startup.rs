@@ -155,6 +155,7 @@ impl Startup {
     /// the pictures for that.
     pub(crate) fn sharpen(&mut self, own: &MenuCars) -> Arc<MenuPictures> {
         let pictures = Arc::new(MenuPictures::new(&self.assets, own));
+        self.intro.sharpen(pictures.letterbox());
         self.sharp = Some(Arc::clone(&pictures));
         pictures
     }
@@ -360,7 +361,7 @@ impl Startup {
 
     pub(crate) fn frame(&self) -> Frame<'_> {
         if self.stage == Stage::Intro {
-            return self.intro.frame();
+            return self.intro.frame(self.original);
         }
         let (times, pixels) = match self.shown_sharp.as_ref().filter(|_| !self.original) {
             Some(sharp) => (TIMES as u32, &sharp.pixels[..]),
@@ -373,6 +374,7 @@ impl Startup {
             palette: &self.palette.0,
             aspect: (4, 3),
             layer: None,
+            film: None,
         }
     }
 

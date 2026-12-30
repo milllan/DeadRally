@@ -6,7 +6,8 @@ use crate::layer::{Layer, look_up};
 pub struct Frame<'a> {
     pub width: u32,
     pub height: u32,
-    /// Indexed pixels, row-major and tightly packed: `pixels.len() == width * height`.
+    /// Indexed pixels, row-major and tightly packed: `pixels.len() == width * height`, but for a
+    /// sharp `film`'s, which are the original's.
     pub pixels: &'a [u8],
     /// 256 RGB entries with 6-bit components (0..=63), as on VGA hardware.
     pub palette: &'a [[u8; 3]; 256],
@@ -15,6 +16,10 @@ pub struct Frame<'a> {
     pub aspect: (u32, u32),
     /// True colours over the pixels, as many, where the picture has any: an HD race's only.
     pub layer: Option<&'a Layer>,
+    /// `width * height` pixels in red, green, blue and alpha that show in the place of the others:
+    /// a film's frame made sharp, which has more colours than a palette. They follow from
+    /// `pixels` and `palette`, so frames that have those alike are alike.
+    pub film: Option<&'a [[u8; 4]]>,
 }
 
 impl Frame<'_> {
@@ -27,11 +32,15 @@ impl Frame<'_> {
     pub fn write_rgba(&self, out: &mut [u8]) {
         assert_eq!(
             out.len(),
-            self.pixels.len() * 4,
+            self.width as usize * self.height as usize * 4,
             "RGBA buffer has the wrong size"
         );
-        let lut = colours(self.palette);
         let out = out.as_chunks_mut::<4>().0;
+        if let Some(film) = self.film {
+            out.copy_from_slice(film);
+            return;
+        }
+        let lut = colours(self.palette);
         let ahead = self.layer.and_then(|layer| layer.ahead(self.palette));
         let (left, ahead) = ahead.unwrap_or((0, &[]));
         let width = (self.width as usize).max(1);
@@ -165,6 +174,7 @@ mod tests {
             palette,
             aspect: (4, 3),
             layer: None,
+            film: None,
         }
     }
 

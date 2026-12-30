@@ -5,6 +5,8 @@
 mod common;
 #[path = "startup/quick.rs"]
 mod quick;
+#[path = "startup/sharp.rs"]
+mod sharp;
 
 use deadrally_core::{AUDIO_CHANNELS, AUDIO_FRAMES_PER_TICK, Game, InputEvent, Key, PadButton};
 use deadrally_gamedata::assets::{Assets, Picture};

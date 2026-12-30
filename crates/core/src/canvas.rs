@@ -51,6 +51,11 @@ impl Canvas {
         self.large = Some(Large::of(&shown, Arc::clone(pictures)));
     }
 
+    /// The pictures the larger one is drawn from, if it is kept.
+    pub(crate) fn pictures(&self) -> Option<&MenuPictures> {
+        self.large.as_ref().map(Large::pictures)
+    }
+
     /// The larger picture, if it is kept.
     pub(crate) fn large(&self) -> Option<&[u8]> {
         self.large.as_ref().map(Large::pixels)

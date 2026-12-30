@@ -9,7 +9,7 @@ use super::*;
 fn picture(game: &mut Game, between: f64) -> Vec<u8> {
     game.draw_between(between);
     let frame = game.frame();
-    let mut rgba = vec![0; frame.pixels.len() * 4];
+    let mut rgba = vec![0; (frame.width * frame.height * 4) as usize];
     frame.write_rgba(&mut rgba);
     rgba
 }
