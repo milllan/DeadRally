@@ -79,10 +79,19 @@ impl Menu {
 
     /// A slot chosen to load from: its game, or the empty slot's sound and the slots again.
     pub(super) fn load_slot(&mut self, slot: usize) -> State {
-        let game = self.slot_files[slot].as_deref().map(SaveGame::decode);
-        let Some(game) = game.filter(playable) else {
+        if !self.load(slot) {
             self.sound(EMPTY_SOUND);
             return self.submenu_pass(Submenu::Load);
+        }
+        let loaded = self.assets.menu.texts.campaign.game_loaded.clone();
+        self.confirm(&loaded, Confirmed::Loaded)
+    }
+
+    /// The game in `slot` is on from now on; false when there is none.
+    pub(super) fn load(&mut self, slot: usize) -> bool {
+        let game = self.slot_files[slot].as_deref().map(SaveGame::decode);
+        let Some(game) = game.filter(playable) else {
+            return false;
         };
         let texts = &self.assets.menu.texts.campaign;
         let (shop, racing) = (
@@ -102,13 +111,13 @@ impl Menu {
         campaign.welcome = false;
         campaign.started = true;
         self.fit_start_menu();
+        self.fit_main_menu();
         let file = self.slot_files[slot].clone().unwrap_or_default();
         self.take_game(&game, &file);
         if slot == save_game::AUTOSAVE_SLOT {
             self.take_left_out(&file);
         }
-        let loaded = self.assets.menu.texts.campaign.game_loaded.clone();
-        self.confirm(&loaded, Confirmed::Loaded)
+        true
     }
 
     /// A slot chosen to save into: the slots dimmed, the prompt, the name entry with the

@@ -322,6 +322,16 @@ impl Keys {
         }
     }
 
+    /// Whether an Escape is there to be read, or the gamepad's button for it is down; a key is
+    /// then cleared, and any other key stays.
+    pub(crate) fn take_escape(&mut self) -> bool {
+        if self.remembered == ESCAPE {
+            self.remembered = 0;
+            return true;
+        }
+        self.pad_on && self.pad_code() == ESCAPE
+    }
+
     /// The joystick's code, later checks winning as in the original: buttons over the stick,
     /// the vertical axis over the horizontal one.
     fn pad_code(&self) -> u8 {
