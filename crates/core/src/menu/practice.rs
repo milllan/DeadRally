@@ -1,15 +1,17 @@
 //! DeadRally's practice (docs/design/2026-12-28-practice-design.md), from the Start Racing menu
-//! of an HD game that is on: a page for each circuit and the Arena, as the personal best's, and
-//! from it a race alone ([`crate::race`]) that leads back to it. The campaign knows nothing of
+//! of an HD game that is on: a page for each circuit and the Arena, as the personal best's
+//! ([`super::practice_page`]), and from it a race alone ([`crate::race`]) that leads back to it; or
+//! from the sign-up ([`super::warm_up`]) and back there. The campaign knows nothing of
 //! it: the race has its own random numbers and switches, and leaves only its best laps.
 
 use deadrally_gamedata::practice::PracticeBest;
 
 use super::personal_best::Pages;
+use super::practice_page::{LastLaps, Ride};
 use super::results::{FADE_IN_STEPS, OUT_STEPS};
+use super::warm_up::Waiting;
 use super::{CHOOSE_SOUND, Menu, START_MENU, State, Submenu};
 use crate::campaign::Rand;
-use crate::canvas::{Canvas, at};
 use crate::keys;
 use crate::race::{Driver, Outcome, PracticeStart, Race, Session, Setup};
 
@@ -18,12 +20,7 @@ const ROW_TEXT: &[u8] = b"Practice";
 pub(super) const PRACTICE_ROW: usize = START_MENU.rows - 1;
 /// The level the player's car is set up for (0x4330A5).
 const PLAYER_LEVEL: usize = 3;
-/// The boxes beside the snapshot, the car's on its left and the best practice lap's on its
-/// right: their columns, their headings' row and what stands under it, 24 lines down.
-const BOXES: [(usize, usize); 2] = [(40, 160), (440, 160)];
-const BOXES_Y: usize = 214;
-const UNDER: usize = 28;
-/// The page comes back after a race in so many waits, 4 % each.
+/// The page, or the sign-up, comes back after a race in so many waits, 4 % each.
 const BACK_STEPS: u32 = 25;
 
 /// The practice's waits: the menu out and a page in, the choice, the page out to the menu or to
@@ -41,9 +38,11 @@ pub(super) enum Step {
 
 #[derive(Clone, Debug)]
 pub(super) struct Practice {
-    /// The page shown last.
-    page: usize,
-    /// The best laps, and whether the host should write them.
+    /// The page shown last, or the sign-up's circuit's, and the car.
+    pub(super) page: usize,
+    pub(super) ride: Ride,
+    /// The last laps, the best ones, and whether the host should write those.
+    pub(super) last: LastLaps,
     pub(super) best: PracticeBest,
     changed: bool,
     /// The race's random numbers, and what the last practice left of its switches.
@@ -53,18 +52,23 @@ pub(super) struct Practice {
     ghost: bool,
     /// The menus' music's order as the race started.
     music_order: usize,
+    /// The sign-up the practice was opened from, if it was.
+    pub(super) waiting: Option<Waiting>,
 }
 
 impl Default for Practice {
     fn default() -> Practice {
         Practice {
             page: 0,
+            ride: Ride::default(),
+            last: LastLaps::default(),
             best: PracticeBest::default(),
             changed: false,
             rand: Rand::new(0),
             session: None,
             ghost: true,
             music_order: 0,
+            waiting: None,
         }
     }
 }
@@ -169,11 +173,19 @@ impl Menu {
             },
             Step::Race { ticks } => self.practice_race(ticks),
             Step::Back { step } => {
-                self.palette.fade(4 * i64::from(step + 1));
+                let percent = 4 * i64::from(step + 1);
+                if self.practice.waiting.is_some() {
+                    self.fade_sign_up(percent);
+                } else {
+                    self.palette.fade(percent);
+                }
                 if step + 1 < BACK_STEPS {
                     Step::Back { step: step + 1 }
+                } else if let Some(sign_up) = self.sign_up_again() {
+                    return sign_up;
                 } else {
                     self.keys.take();
+                    self.keys.end_escape();
                     Step::Choose
                 }
             }
@@ -191,35 +203,19 @@ impl Menu {
         self.compose_palette();
     }
 
-    /// What a practice page of `circuit` has beside the snapshot: the player's car, and its best
-    /// practice lap.
-    pub(super) fn draw_practice_boxes(&self, canvas: &mut Canvas, circuit: usize) {
-        let car = self.player_car();
-        let name = self.assets.menu.texts.hall_of_fame.cars[car].to_ascii_uppercase();
-        let lap = super::personal_best::time_text(self.practice.best.lap(circuit, car));
-        let boxes = [(&b"YOUR CAR:"[..], name), (b"PRACTICE LAP:", lap)];
-        let medium = &self.graphics.medium;
-        for ((x, width), (heading, text)) in BOXES.into_iter().zip(boxes) {
-            self.draw_heading(canvas, heading, (x, BOXES_Y, width));
-            let half = medium.width(&text) / 2;
-            medium.draw(canvas, &text, at(x + width / 2 - half, BOXES_Y + UNDER));
-        }
-    }
-
-    fn player_car(&self) -> usize {
-        self.campaign.player().car.clamp(0, 5) as usize
-    }
-
     /// The race on the page's circuit, the music's place in the menus kept; without its data (as
     /// in the tests) the page again.
     fn start_practice(&mut self) -> Step {
         self.practice.music_order = self.sound.music_order();
         let circuit = self.page_circuit(self.practice.page);
         let record = self.campaign.player();
-        let car = self.player_car();
-        let lap = self.practice.best.lap(circuit, car);
+        let (car, own) = self.practice_car();
+        let kept = self.practice_laps_car();
+        let lap = self.practice.best.lap(circuit, kept);
+        // The game's was driven in the player's own car.
         let personal = self.campaign.personal_best.lap(circuit, car);
-        let best = [personal, lap].into_iter().flatten().min();
+        let best = [personal.filter(|_| own), lap].into_iter().flatten().min();
+        let upgrade = |level: i32| if own { level } else { 0 };
         let time = |lap: Option<[u32; 3]>| lap.unwrap_or_default().map(|part| part as i32);
         let driver = Driver {
             colour: self.assets.menu.copper.0[record.colour.clamp(0, 255) as usize],
@@ -227,9 +223,9 @@ impl Menu {
             car,
             level: PLAYER_LEVEL,
             rank: record.rank,
-            engine: record.engine,
-            tires: record.tires,
-            armour: record.armour,
+            engine: upgrade(record.engine),
+            tires: upgrade(record.tires),
+            armour: upgrade(record.armour),
             damage: 0,
             rocket: 0,
             mines: 0,
@@ -239,7 +235,7 @@ impl Menu {
             practice: Some(PracticeStart {
                 best: time(best),
                 lap: time(lap),
-                drive: self.practice.best.drive(circuit, car).cloned(),
+                drive: self.practice.best.drive(circuit, kept).cloned(),
                 ghost: self.practice.ghost,
             }),
             session: self.practice.session.unwrap_or(self.campaign.race_session),
@@ -271,9 +267,10 @@ impl Menu {
         if outcome == Outcome::Racing {
             if !laps.is_empty() {
                 let circuit = self.page_circuit(self.practice.page);
-                let car = self.player_car();
+                let car = self.practice_laps_car();
                 for lap in laps {
                     let time = lap.time.map(|part| part as u32);
+                    self.practice.last.add(circuit, car, time);
                     let best = &mut self.practice.best;
                     self.practice.changed |= best.keep_lap(circuit, car, time, lap.drive);
                 }
@@ -286,8 +283,12 @@ impl Menu {
         self.practice_over()
     }
 
-    /// The menus' sound back where it was, and the page coming in.
+    /// The menus' sound back where it was, and the page coming in, or the sign-up.
     fn practice_over(&mut self) -> Step {
+        if self.practice.waiting.is_some() {
+            self.show_sign_up_again();
+            return Step::Back { step: 0 };
+        }
         self.menu_sound_back(self.practice.music_order);
         self.show_practice_page();
         self.palette.fade(0);

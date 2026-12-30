@@ -2,7 +2,7 @@
 //! without HD and an HD one that is never switched, on the same keys; and its look ahead stepped
 //! (F10); and one switched between the slick look and the usual one (F7).
 
-use super::sharp::{game, press, test_game};
+use super::sharp::{game, press, test_game, with_the_word};
 use super::*;
 
 /// The ticks each picture shows before the other: a prime, so that the switches fall anywhere
@@ -80,7 +80,15 @@ fn check(
         };
         let shape = |frame: &Frame<'_>| (frame.width, frame.height, frame.aspect);
         assert_eq!(shape(&shown), shape(&meant), "tick {done}");
-        assert!(shown.pixels == meant.pixels, "the pixels at tick {done}");
+        // The game without HD has no word on the practice; in a wipe some of it is there.
+        let same = shown.pixels == meant.pixels
+            || original && {
+                let word = with_the_word(meant.pixels);
+                let either = meant.pixels.iter().zip(&word);
+                let mut shown = shown.pixels.iter().zip(either);
+                shown.all(|(shown, (meant, word))| shown == meant || shown == word)
+            };
+        assert!(same, "the pixels at tick {done}");
         assert!(shown.palette == meant.palette, "the palette at tick {done}");
         assert!(shown.layer == meant.layer, "the layer at tick {done}");
     }

@@ -34,7 +34,7 @@ pub(crate) const DEFAULT_MUSIC_VOLUME: u32 = 0x8000;
 
 /// Everything audible: one piece of music and one bank of effects at a time, as in the
 /// original.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Sound {
     music: Option<Music>,
     /// Voices of music that newer music replaced, fading out.

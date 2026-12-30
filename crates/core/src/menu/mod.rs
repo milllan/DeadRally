@@ -20,6 +20,7 @@ pub(crate) mod palette;
 mod personal_best;
 mod picture;
 mod practice;
+mod practice_page;
 mod preview;
 mod records;
 pub(crate) mod results;
@@ -27,6 +28,7 @@ mod shop;
 mod sign_up;
 mod slots;
 pub(crate) mod sponsors;
+mod warm_up;
 
 use std::collections::VecDeque;
 use std::sync::Arc;
@@ -415,8 +417,8 @@ pub(crate) struct Menu {
     press_blink: u32,
     /// How much better than the player's best before it that race was.
     gains: new_best::Gains,
-    /// The personal best's arrow lit by Left or Right: whether the right one, and its waits.
-    lit_arrow: Option<(bool, u32)>,
+    /// The personal best's or the practice's arrow lit by its key, and its waits.
+    lit_arrow: Option<(personal_best::Arrow, u32)>,
     /// What the results follow: a race (`postRaceMain(0)`), or no race (1).
     results_from: results::ResultsFrom,
     /// Whether these results first made the player the leader (0x463DF8), and the animation

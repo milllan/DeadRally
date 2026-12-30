@@ -1,7 +1,7 @@
 # Practice: design
 
 - **Date:** 2026-12-28
-- **Status:** built for issue #21; the plan is the owner's, the decisions of section 3 were taken while building it. The ghost and the gaps within the lap (section 4) came with issue #50, 2026-12-30.
+- **Status:** built for issue #21; the plan is the owner's, the decisions of section 3 were taken while building it. The ghost and the gaps within the lap (section 4) came with issue #50, any car, the way from the sign-up and the last laps (section 5) with issue #67, both 2026-12-30.
 - **Scope:** beyond the original, after the [HD menus](2026-12-28-hd-menus-design.md): any circuit alone, lap after lap, with a quick retry, a ghost of the best lap and the gap to it. Only with `-hd`.
 
 ## 1. Goal
@@ -26,9 +26,9 @@ A player can practise a circuit without a race of the campaign: see at each lap'
 5. **The gap is taken from the times as they show,** to the hundredth, so that the lap's time and the best before it differ by just the gap. No gap shows as "0.00" in white.
 6. **Both pictures.** The gap is drawn into the original's picture and into the HD one, by the same rule of where it goes. In the original's it is lettered in its small font and its big digits, whose missing signs are drawn in their style; in the HD one in DeadRally's letters for them ([HD races](2026-12-26-hd-races-design.md)). Both have a dark line round each letter, wider in the HD one, so that they read on a white roof as on dark rock. Green and red are the turbo bar's, which every track has. It is no part of the status bar: it is centred between the bar, wherever it is, and the view's right side.
 7. **The status bar** shows the lap without "of", nothing in the place's box, and an empty panel where the other drivers' boards are. Past 99 the count of laps stays.
-8. **The page** has the player's car and its best practice lap in two boxes beside the snapshot, and opens on the circuit practised last.
+8. **The page** has the car and its practice laps beside the snapshot (see 5.5), and opens on the circuit practised last.
 9. **Leaving is fast:** no view tilting away, and the page comes in in 25 ticks. The way in keeps the race's intro and its whole countdown, while the track's HD picture is still being made.
-10. **The file** is `practice.dat` beside `dr.cfg`: a tag and 19 times 6 laps in hundredths, for all games together (and since #50 their drives, see 4.5). It is written whole beside its place and then renamed, as saved games are, when a lap is kept. One that is broken counts as empty, with a warning at the start; none at all is how every player begins, and is not worth one. It is read only when races are HD.
+10. **The file** is `practice.dat` beside `dr.cfg`: a tag and 19 times 6 laps in hundredths, for all games together (and since #50 their drives, see 4.5, and since #67 the borrowed cars', see 5.2). It is written whole beside its place and then renamed, as saved games are, when a lap is kept. One that is broken counts as empty, with a warning at the start; none at all is how every player begins, and is not worth one. It is read only when races are HD.
 11. **As the Windows version** there is no practice, as there is no personal best.
 
 ## 4. The ghost and the gaps within the lap (issue #50)
@@ -45,23 +45,39 @@ A player can practise a circuit without a race of the campaign: see at each lap'
 8. **G** hides it and brings it back, unless it is one of the player's controls, and the next practice of this start keeps that. "GHOST OFF" or "GHOST ON" shows for as long as a gap where nothing else does, since the ghost may be out of sight.
 9. **Nothing of the race knows of it.** The race hands its car's place to the recorder and gets nothing back; the ghost is no car.
 
-## 5. Costs
+## 5. Any car, the sign-up and the last laps (issue #67)
+
+1. **Seven cars.** The player's own with its upgrades is the first, then the six by their price, each with no upgrades, as the shop sells it, and in the player's colour. A borrowed Dervish is another car than the player's own Dervish, also when that has no upgrades yet.
+2. **A borrowed car's laps are its own,** best and ghost: car `c` as sold is car `6 + c` of the file, and nothing else knows of the difference. The other ways were worse: one best for both cars would put the ghost of an upgraded car before one without, or the other way round; and not keeping a borrowed car's laps would take its ghost away with each start. The own car's best stays by model, as before, though its upgrades change.
+    - **The file** has a new tag, `DRPS`, and twelve cars where there were six. `DRPD` and `DRPL` files are read as they are, all their laps the own cars'. Full, with laps of 25 seconds, it has 1.2 MB; a player who borrows nothing has 570 bytes more than before.
+    - **The gap** in a borrowed car is never to the game's personal best, which was driven in the player's own.
+3. **From the sign-up P drives at once,** without the page: the circuit is chosen there already, and the race asks for the player's own car. The page then opens on that circuit and that car the next time. "P - PRACTICE" stands where the shop has "F2 - QUICK SAVE", in that picture's own letters; the P, the R and the T it lacks are drawn in its style (`crates/gamedata/src/practice_hint.rs`).
+4. **The sign-up waits as it is** (`crates/core/src/menu/warm_up.rs`). Its state, its palette with what moves in it, all of its sound, and the menu's clock, which gives the sabotage its `rand()`, are put aside as P is read and put back 25 ticks after Escape. The campaign and the screen need not be, since a practice does not touch them. So the sign-up goes on with the very tick it would have had. The way back is silent, because its music goes on from the note it stopped at.
+    - **As the screen wipes in,** P is let go of, as every key is there. In a warning or the welcome it does what any other key does.
+    - **Once the player is in,** no key is read while the other places fill; P pressed then opens the practice as soon as they have, and it also does during the four seconds the screen still stands. Any other key goes on to the race, as before. When the sabotage or an offer comes instead, P is no key.
+5. **The page** shows the car as the shop does, with its name's strip and its picture, so the sharp one and the player's own pictures come by themselves; the strip beside it has the licence's up and down arrows. The heading says "YOUR CAR:" or "CAR AS SOLD:". On the right "BEST" is the best practice lap, and under it "LAST" the last five, the latest first, "<" beside the best of them. All six lines fit between the headings with times of any length the page can write.
+6. **The last laps** are in memory only, by circuit and car, those driven from the sign-up too. A lap given up with Backspace or Escape is none.
+
+## 6. Costs
 
 - **Backspace** takes 0.6 ms of the tick it is seen in (a tick has 14), since nothing is loaded. The car shows on the grid with that tick and may drive 60 ticks after the key: 0.84 seconds.
 - **The ghost** makes a frame it is in 0.03 to 0.04 ms longer: p50 0.95 ms against 0.92 on one circuit and 0.88 against 0.85 on another, p95 1.17 against 1.13 and 1.09 against 1.05 (585 and 387 frames at 16:10, with the colours, the ghost shown and hidden in turns, the fastest of six for each, on the server). The ticks take as long as with it hidden.
 - **A better lap's file** takes about 1.1 ms to make and write with all 114 drives in it, 0.6 MB, and 0.8 ms to read at the start (server, the fastest of 20).
 - **A race of the campaign** costs what it did: ticks, frames and colours are within the spread from run to run of the build before.
 
-## 6. Tests
+## 7. Tests
 
 - **The campaign:** before and after a practice with laps, a retry and the race's switches turned, everything of the game under way and `dr.cfg` are the same, `rand()` included, and nothing is saved.
 - **The race:** alone, no damage, full turbo with each lap, no end, no call but the start's; the pause and the help still work.
 - **The retry:** the car and the clocks are as at the start until the cars may drive, and with the same keys the car is then as fast at each tick (the wheels' spin turns it by chance); how long it takes; not with Backspace as a control.
 - **The gap:** its sign, its colour, how long it shows, both pictures, never over the status bar, with the bar away.
 - **The menu:** the row only with HD and a game on; the other rows still do what they did.
-- **The file:** read back as written; broken or missing it is empty; the first files are still read.
+- **The file:** read back as written; broken or missing it is empty; the files of both kinds before are still read, with every lap and ghost in its place.
 - **The ghost:** where it is at each tick, its start and its end; a drive is as long as its time; three places on every circuit; under the car, beside the status bar and evenly between ticks; in the original's picture the ground shows through.
 - **The ghost changes nothing:** three laps with it shown and three with it hidden are the same at every tick, state, `rand()` and sound.
 - **Every gap is to the ghost's lap,** with a faster personal best too, and a time without a drive has no ghost until it is beaten.
 - **The next start** shows the ghost of the file, and a hidden one stays hidden in the next practice.
+- **From the sign-up:** beside a run without it, every tick after a practice has the same picture, sharp and the original's, the same sound, campaign, `rand()` and palette: while drivers sign up and on to the sabotage; and with the player in, on into the race. Without HD and as the Windows version P does nothing.
+- **A borrowed car** is slower than the player's own of the same model, and leaves its best lap, its ghost and the campaign alone.
+- **The last laps:** five, by circuit and car, the best marked.
 - **By eye:** the ghost on all 19 circuits in both pictures; the row, the page, the bar and the gap on light and dark circuits.

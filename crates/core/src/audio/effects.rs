@@ -17,7 +17,7 @@ pub(crate) const FULL: u32 = 0x1_0000;
 /// The original's lowest playback rate.
 const MIN_HZ: u32 = 100;
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 struct Sound {
     data: Arc<[i16]>,
     looping: Loop,
@@ -26,7 +26,7 @@ struct Sound {
     panning: i64,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Effects {
     sounds: Vec<Option<Sound>>,
     channels: [Option<Voice>; CHANNELS],

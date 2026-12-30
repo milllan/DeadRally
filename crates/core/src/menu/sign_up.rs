@@ -142,6 +142,7 @@ impl Menu {
                 .popup(canvas, 22 + COLUMN * race, 256, 148, 105, Focus::Focused);
         }
         canvas.draw(&menu.sign_up_title, at(0, 80), true);
+        self.draw_practice_hint(canvas);
         self.draw_side_panel(canvas);
     }
 
@@ -346,6 +347,10 @@ impl Menu {
                 self.shown = self.screen.clone();
                 self.after_choice()
             }
+            keys::P if self.has_hd_extras() => match self.after_choice() {
+                choosing @ State::SignUp { .. } => self.warm_up(choosing),
+                full => full,
+            },
             _ => self.after_choice(),
         }
     }
@@ -667,12 +672,18 @@ impl Menu {
         self.open_preview()
     }
 
-    /// A wait after the sign-up: a key or the 280th wait ends it.
+    /// A wait after the sign-up: a key or the 280th wait ends it; but P is DeadRally's practice
+    /// first, where there is one.
     pub(super) fn linger_tick(&mut self, waits: u32) -> State {
         self.palette.after_wait();
         let waits = waits + 1;
-        if self.keys.take() == 0 && waits < LINGER_WAITS {
-            return State::Linger { waits };
+        let key = self.keys.take();
+        if waits < LINGER_WAITS {
+            match key {
+                0 => return State::Linger { waits },
+                keys::P if self.has_hd_extras() => return self.warm_up(State::Linger { waits }),
+                _ => {}
+            }
         }
         self.open_preview()
     }
