@@ -9,7 +9,7 @@ use std::rc::Rc;
 use super::super::driving::{Car, RADIANS, direction_of};
 use super::super::hud::{Instruments, Shown};
 use super::super::marks::Stain;
-use super::super::practice::Told;
+use super::super::told::Told;
 use super::slick::Extra;
 use super::stains::Step;
 use super::status_bar::Moving;
@@ -78,7 +78,7 @@ pub(super) enum Piece {
     Note(Vec<u8>, (i32, i32)),
     /// A practice race's ghost, and how much of it shows.
     Ghost(f32),
-    /// What a practice race tells at the top of the view.
+    /// What the player is told at the top of the view.
     Told(Told),
     /// What the boards show, and the original's own pixels of them.
     StatusBar(Shown, Rc<[u8]>),

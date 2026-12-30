@@ -16,7 +16,7 @@
 //! which needs no game data; `--data <dir>` names the game data directory (else
 //! `DEADRALLY_DATA`, else `data_path` in the config file, else the folder the player chooses
 //! in the system's dialog, which the config file then keeps). The config file can also keep
-//! `window`, `smooth`, `nogl`, `vsync`, `wide`, `hd`, `smooth_motion`, `look_ahead`, `slick`, `panel`, `keys`, `autosave` and
+//! `window`, `smooth`, `nogl`, `vsync`, `wide`, `hd`, `smooth_motion`, `look_ahead`, `slick`, `panel`, `keys`, `lap_times`, `autosave` and
 //! `quick_start`. Alt+Enter toggles
 //! fullscreen, F12 toggles the smoothing, closing the window quits. With `-hd`, F9 and F11 switch
 //! between the original's picture and the HD one, F7 switches the slick look on and off, F8 steps
@@ -83,8 +83,10 @@ struct Options {
     /// None when the player did not say.
     look_ahead: Option<u8>,
     slick: Option<bool>,
-    /// Whether races list the keys that change their picture: only the config file says.
+    /// Whether races list the keys that change their picture, and whether they show the lap times:
+    /// only the config file says.
     keys: bool,
+    lap_times: bool,
     panel: Option<RacePanel>,
     vsync: bool,
     test_scene: bool,
@@ -102,6 +104,7 @@ fn parse_options(args: impl IntoIterator<Item = OsString>) -> Result<Options, St
         look_ahead: None,
         slick: None,
         keys: true,
+        lap_times: true,
         panel: None,
         vsync: true,
         test_scene: false,
@@ -171,6 +174,7 @@ impl Options {
             look_ahead: self.look_ahead.or(config.look_ahead),
             slick: self.slick.or(config.slick),
             keys: config.keys.unwrap_or(true),
+            lap_times: config.lap_times.unwrap_or(true),
             panel: self.panel.or(config.panel),
             vsync: self.vsync && config.vsync.unwrap_or(true),
             ..self
@@ -197,6 +201,7 @@ impl Options {
             look_ahead: self.look_ahead.unwrap_or(LOOK_AHEAD_USUAL),
             smooth_motion: self.smooth_motion,
             keys: self.keys,
+            lap_times: self.lap_times,
         }
     }
 
@@ -957,6 +962,7 @@ mod tests {
         let look = |list: &[&str], config: &Config| {
             let now = parse(list).unwrap().with_config(config).picture();
             assert_eq!(now.keys, config.keys != Some(false));
+            assert_eq!(now.lap_times, config.lap_times != Some(false));
             (now.slick, now.look_ahead, now.panel.name())
         };
         let (none, mut kept) = (Config::default(), Config::default());
@@ -965,6 +971,7 @@ mod tests {
         assert_eq!(look(&list, &none), (false, 0, "original"));
         (kept.slick, kept.look_ahead) = (Some(false), Some(1));
         (kept.panel, kept.keys) = (Some(RacePanel::New), Some(false));
+        kept.lap_times = Some(false);
         assert_eq!(look(&["-hd"], &kept), (false, 1, "new"));
         let list = ["-hd", "-slick", "-lookahead", "-panel=sharp"];
         assert_eq!(look(&list, &kept), (true, 2, "sharp"));

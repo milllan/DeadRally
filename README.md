@@ -71,6 +71,7 @@ look_ahead = true    # or false, or 1 to 3
 slick = true
 panel = "sharp"      # or "original" or "new"
 keys = true          # the list of keys in HD races
+lap_times = true     # each lap's time and gap in HD races
 autosave = true      # false: the game does not save itself after each race
 quick_start = true   # false: Esc skips one screen of the start, and the intro plays at full volume
 ```
@@ -94,6 +95,7 @@ With `-hd` (or `hd = true` in `config.toml`) races are drawn at 4 times the orig
 - **[The slick look](#the-slick-look):** fire, shots and blasts that light the ground, and light and shade on rocks and roofs.
 - **A view that looks further ahead** of your car at speed, most of all driving up and down.
 - **The original's status bar, made sharp:** the same picture, letters, colours and steps, without the blocky edges.
+- **[Lap times](#lap-times):** each lap ends with its time and the gap to your best.
 - **Damage that shows** on the cars: scorched paint from 40 % on, a little more at 60 and at 80 %.
 - **Sharp menus,** logos, title and credits, at twice the original's size: the same letters, frames, faces, cars and backgrounds in the same places and colours, made while the intro runs. The animations stay as they are. With [your own car pictures](#your-own-car-pictures) the cars in them are yours.
 
@@ -115,7 +117,7 @@ A race lists them along the foot of the track, each with what it is now; the one
 
 #### The page in Configure
 
-With `-hd` "Configure" in the main menu has one more row, "HD Picture". Its page shows what is set now: the slick look, the status bar, the look ahead, the smooth motion and the list of keys. Left and Right change a row at once, Enter steps it on, and Esc goes back. F6 to F11 work there too.
+With `-hd` "Configure" in the main menu has one more row, "HD Picture". Its page shows what is set now: the slick look, the status bar, the look ahead, the smooth motion, the list of keys and the lap times. Left and Right change a row at once, Enter steps it on, and Esc goes back. F6 to F11 work there too.
 
 DeadRally writes what you set, on the page or with the keys, into `config.toml`, half a second later or as the game ends. It changes only that setting's line: your other settings and your comments stay as they are. What you give on the command line holds for that start and is not written, unless you then change that setting in the game. If the file cannot be read or written, your change holds until you quit.
 
@@ -131,6 +133,13 @@ On [the page in Configure](#the-page-in-configure), in `config.toml` for every s
 | The smooth movement | `smooth_motion = false` | `-nosmoothmotion` |
 | The whole screen | `wide = false` | `-nowide` |
 | The list of keys | `keys = false` | |
+| The lap times | `lap_times = false` | |
+
+#### Lap times
+
+As you end a lap of a race, its time and the gap to your best show at the top of the track for three seconds, green when you were faster and red when slower. Your best is your personal best lap in this game on that circuit with that car, then the best of the race under way once that is better. [Practice](#practice) laps do not count.
+
+After the race "Your statistics" says "NEW BEST" and by how much under the best lap and the race's time when they beat your personal best. A first time says nothing: there was nothing to beat.
 
 #### The slick look
 

@@ -210,7 +210,7 @@ impl Hd {
                 self.letters.write(picture, text, at, SMALL, Ink::WHITE);
             }
             Piece::Ghost(shows) => self.show_ghost(*shows, between),
-            Piece::Told(told) => self.show_told(*told),
+            Piece::Told(told) => self.show_told(*told, &between.shown.pieces),
             Piece::StatusBar(shown, original) => {
                 let moving = between.moving(&shown.instruments);
                 self.show_status_bar((shown, moving), original);

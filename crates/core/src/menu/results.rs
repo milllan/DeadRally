@@ -72,6 +72,9 @@ const STATISTICS_ROWS_Y: [usize; 13] = [
     115, 138, 161, 184, 207, 270, 293, 316, 339, 362, 385, 408, 431,
 ];
 const RACE_HEADING_Y: usize = 247;
+const FIRST_RACE_ROW: usize = 5;
+const RACE_TIME_ROW: usize = 10;
+const BEST_LAP_ROW: usize = 11;
 /// DeadRally's rows of the records the player holds, 23 lines apart as the others.
 const LAP_RECORDS: &[u8] = b"Lap records";
 const RACE_RECORDS: &[u8] = b"Race records";
@@ -85,7 +88,7 @@ fn clock([minutes, seconds, hundredths]: [i32; 3]) -> String {
 
 /// A time in hundredths, as the records are compared; the original's sums wrap on a
 /// hand-made `dr.cfg` (0x42520A).
-fn clock_total([minutes, seconds, hundredths]: [i32; 3]) -> i32 {
+pub(super) fn clock_total([minutes, seconds, hundredths]: [i32; 3]) -> i32 {
     minutes
         .wrapping_mul(60)
         .wrapping_add(seconds)
@@ -744,25 +747,6 @@ impl Menu {
         self.keep_personal_best();
     }
 
-    /// DeadRally's personal best of the game: the race's best lap and, driven to its end, the
-    /// race's time, each kept when it is the player's first or better, whatever the records.
-    fn keep_personal_best(&mut self) {
-        let race = self.campaign.entered_race.unwrap_or(0);
-        let circuit = self.records_circuit(race);
-        let car = self.campaign.player().car.clamp(0, 5) as usize;
-        let (lap, time) = (self.outcome.best_lap, self.outcome.race_time);
-        let best = &mut self.campaign.personal_best;
-        best.keep_lap(circuit, car, lap.map(|part| part as u32));
-        if self.outcome.whole {
-            best.keep_race(
-                circuit,
-                self.outcome.laps,
-                car,
-                time.map(|part| part as u32),
-            );
-        }
-    }
-
     /// `drawStadistics` (0x4245D0): the player's statistics in small A beside the standings,
     /// and after a race (the player's place known) the race's with the record of the player's
     /// car on its circuit, which the Windows version keeps here.
@@ -818,20 +802,30 @@ impl Menu {
                 [&texts.hall_of_fame.circuits[circuit][..], kind].concat()
             };
             let font = &self.graphics.small[0];
-            font.draw(canvas, &heading, at(STATISTICS_LABEL_X, RACE_HEADING_Y));
+            let y = RACE_HEADING_Y - self.gains.rows_up()[0];
+            font.draw(canvas, &heading, at(STATISTICS_LABEL_X, y));
             // 0x425956: the place is told once.
             self.books.place = 0;
         }
         let texts = &self.assets.menu.texts.campaign;
         let font = &self.graphics.small[0];
+        let up = self.gains.rows_up();
         for (row, value) in rows.iter().enumerate() {
-            let y = STATISTICS_ROWS_Y[row];
+            let y = match row {
+                FIRST_RACE_ROW..=RACE_TIME_ROW => STATISTICS_ROWS_Y[row] - up[0],
+                BEST_LAP_ROW => STATISTICS_ROWS_Y[row] - up[1],
+                _ => STATISTICS_ROWS_Y[row],
+            };
             font.draw(
                 canvas,
                 &texts.statistics_rows[row],
                 at(STATISTICS_LABEL_X, y),
             );
             font.draw(canvas, value, at(STATISTICS_VALUE_X, y));
+        }
+        if race_part {
+            let [time, lap] = [RACE_TIME_ROW, BEST_LAP_ROW].map(|row| STATISTICS_ROWS_Y[row]);
+            self.draw_new_bests(canvas, [time - up[0], lap - up[1]]);
         }
         if !race_part && !self.campaign.windows_version {
             // DeadRally's: the records the player holds, under their money, where the

@@ -13,10 +13,10 @@ use crate::keys::Keys;
 use super::buffer::Buffer;
 use super::driving::{Car, FULL_BAR};
 use super::ghost::{self, Ghost};
-use super::hd::{GAP_ROW, TIME_ROW, WITHIN_ROW};
 use super::hud::HudImages;
-use super::laps::{LAP_SHOWN, Laps, Time, hundredths, time};
+use super::laps::{LAP_SHOWN, Laps, Time, time};
 use super::pedestrians::Pedestrians;
+use super::told::{LapEnd, Teller, Told, gap};
 use super::{
     CHANNELS, Clock, ENGINE_CHANNEL, ENGINE_PITCH, ENGINE_SOUND, FULL, FULL_MASK, Lead, Race, Stage,
 };
@@ -68,194 +68,10 @@ pub(super) struct Practice {
     /// The lap under way, and the circuit's zones.
     drive: ghost::Lap,
     zones: i32,
-    /// What the player was told last, and the ticks it still shows.
-    told: Option<Told>,
-    shown: i32,
+    /// What the player is told.
+    teller: Teller,
     /// The laps driven that have not been asked for yet.
     laps: Vec<Driven>,
-}
-
-/// What a practice tells the player at the top of the view.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Told {
-    Lap(LapEnd),
-    /// The gap to the ghost's lap within the lap, in hundredths.
-    Within(i32),
-    /// Whether the ghost shows from now on.
-    Ghost(bool),
-}
-
-impl Told {
-    pub(super) fn ghost(on: bool) -> &'static str {
-        if on { "GHOST ON" } else { "GHOST OFF" }
-    }
-}
-
-/// What shows of a lap as it ends: its time, and how many hundredths it is off the best before
-/// it, if there was one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct LapEnd {
-    time: Time,
-    gap: Option<i32>,
-}
-
-/// The colours of a gap.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Tone {
-    Faster,
-    Slower,
-    Same,
-}
-
-impl LapEnd {
-    pub(super) fn time(self) -> String {
-        let [minutes, seconds, hundredths] = self.time;
-        format!("LAP {minutes}:{seconds:02}.{hundredths:02}")
-    }
-
-    pub(super) fn gap(self) -> Option<(String, Tone)> {
-        self.gap.map(gap_text)
-    }
-}
-
-/// A gap as it is written, and its colour.
-pub(super) fn gap_text(gap: i32) -> (String, Tone) {
-    let (sign, tone) = match gap {
-        ..0 => ("-", Tone::Faster),
-        0 => ("", Tone::Same),
-        1.. => ("+", Tone::Slower),
-    };
-    let gap = gap.abs();
-    (format!("{sign}{}.{:02}", gap / 100, gap % 100), tone)
-}
-
-/// How far a lap of `time` is off one of `best`, none without one. A damaged file's best can be
-/// any number.
-fn gap(time: Time, best: Time) -> Option<i32> {
-    (best != [0; 3]).then(|| hundredths(time).saturating_sub(hundredths(best)))
-}
-
-/// The signs the big digits lack, in their style: 8 columns a row, each an entry of the greys, `e`
-/// (14) the lightest; 0 is clear.
-const MINUS: [&[u8; 8]; 10] = [
-    b"00000000",
-    b"00000000",
-    b"00000000",
-    b"00000000",
-    b"0cccc600",
-    b"0bbbb600",
-    b"05555500",
-    b"00000000",
-    b"00000000",
-    b"00000000",
-];
-const PLUS: [&[u8; 8]; 10] = [
-    b"00000000",
-    b"00000000",
-    b"00dd6000",
-    b"00dd6000",
-    b"dddddd60",
-    b"cccccc60",
-    b"55bb6550",
-    b"00bb6000",
-    b"00555000",
-    b"00000000",
-];
-const POINT: [&[u8; 8]; 10] = [
-    b"00000000",
-    b"00000000",
-    b"00000000",
-    b"00000000",
-    b"00000000",
-    b"00000000",
-    b"00000000",
-    b"00bb6000",
-    b"00aa6000",
-    b"00555000",
-];
-/// How light each of the greys from 5 to 14 is in the ramps of green and red, which have 8.
-const LIGHT: [u8; 10] = [0, 1, 1, 2, 3, 4, 4, 5, 5, 5];
-
-impl LapEnd {
-    /// Its time in the small font and its gap in the big digits, in the middle of the original's
-    /// view from column `left`.
-    fn draw(self, buffer: &mut Buffer, images: &HudImages, left: i32) {
-        const BIG: (usize, usize) = (8, 10);
-        let layout = buffer.layout();
-        let middle = (left + layout.width as i32) / 2;
-        write_small(buffer, images, (&self.time(), Tone::Same), (left, TIME_ROW));
-        let Some((gap, tone)) = self.gap() else {
-            return;
-        };
-        let first = middle - (BIG.0 * gap.len() / 2) as i32;
-        for (x, letter) in (first..).step_by(BIG.0).zip(gap.bytes()) {
-            let glyph: Vec<u8> = match letter {
-                b'-' => sign(&MINUS),
-                b'+' => sign(&PLUS),
-                b'.' => sign(&POINT),
-                digit => {
-                    let start = BIG.0 * BIG.1 * usize::from(digit - b'0');
-                    let glyph = images.big_digits.get(start..start + BIG.0 * BIG.1);
-                    glyph.unwrap_or(&[]).to_vec()
-                }
-            };
-            outlined(buffer, &coloured(&glyph, tone), BIG, layout.at(x, GAP_ROW));
-        }
-    }
-}
-
-/// A letter's greys in the colour of `tone`.
-fn coloured(glyph: &[u8], tone: Tone) -> Vec<u8> {
-    let first = match tone {
-        Tone::Faster => Some(64),
-        Tone::Slower => Some(72),
-        Tone::Same => None,
-    };
-    let coloured = glyph.iter().map(|&grey| match (first, grey) {
-        (Some(first), 5..=14) => first + LIGHT[usize::from(grey - 5)],
-        _ => grey,
-    });
-    coloured.collect()
-}
-
-/// `text` in the small font, in the middle of the original's view from column `left`.
-fn write_small(
-    buffer: &mut Buffer,
-    images: &HudImages,
-    (text, tone): (&str, Tone),
-    (left, row): (i32, i32),
-) {
-    const SMALL: (usize, usize) = (6, 6);
-    let layout = buffer.layout();
-    let glyphs = text.bytes().map(|letter| {
-        let start = SMALL.0 * SMALL.1 * usize::from(letter - b' ');
-        images.small_font.get(start..start + SMALL.0 * SMALL.1)
-    });
-    let first = (left + layout.width as i32) / 2 - (SMALL.0 * text.len() / 2) as i32;
-    for (x, glyph) in (first..).step_by(SMALL.0).zip(glyphs) {
-        let glyph = coloured(glyph.unwrap_or(&[]), tone);
-        outlined(buffer, &glyph, SMALL, layout.at(x, row));
-    }
-}
-
-/// A letter at `at` with a dark line round it, so that it reads on a light track too.
-fn outlined(buffer: &mut Buffer, glyph: &[u8], (width, height): (usize, usize), at: i64) {
-    const DARK: u8 = 4;
-    let under: Vec<u8> = glyph
-        .iter()
-        .map(|&pixel| if pixel == 0 { 0 } else { DARK })
-        .collect();
-    let row = buffer.layout().stride as i64;
-    for beside in [-1, 1, -row, row] {
-        buffer.draw(&under, width, height, at + beside);
-    }
-    buffer.draw(glyph, width, height, at);
-}
-
-fn sign(rows: &[&[u8; 8]; 10]) -> Vec<u8> {
-    let pixels = rows.iter().flat_map(|row| row.iter());
-    let entry = |&digit: &u8| char::from(digit).to_digit(16).unwrap_or(0) as u8;
-    pixels.map(entry).collect()
 }
 
 impl Practice {
@@ -278,8 +94,7 @@ impl Practice {
             look: ghost::Look::new(palette),
             drive: ghost::Lap::default(),
             zones,
-            told: None,
-            shown: 0,
+            teller: Teller::default(),
             laps: Vec::new(),
         }
     }
@@ -289,21 +104,17 @@ impl Practice {
         self.look.shades
     }
 
-    fn tell(&mut self, told: Told, shown: i32) {
-        (self.told, self.shown) = (Some(told), shown);
-    }
-
     /// Hides the ghost or brings it back, and says so where nothing else shows.
     fn turn_ghost(&mut self) {
         self.ghost_shows = !self.ghost_shows;
-        if self.shown <= 0 || matches!(self.told, Some(Told::Ghost(_))) {
-            self.tell(Told::Ghost(self.ghost_shows), GAP_SHOWN);
+        if matches!(self.teller.telling(), None | Some(Told::Ghost(_))) {
+            self.teller.tell(Told::Ghost(self.ghost_shows), GAP_SHOWN);
         }
     }
 
     /// The lap under way is given up, and what was told of it.
     fn start_again(&mut self) {
-        (self.told, self.shown) = (None, 0);
+        self.teller = Teller::default();
         self.drive = ghost::Lap::default();
     }
 
@@ -321,7 +132,7 @@ impl Practice {
             && let Some(ghost) = &self.ghost
             && let Some(gap) = gap(time(laps.lap_clock), time(ghost.marks[mark].into()))
         {
-            self.tell(Told::Within(gap), GAP_SHOWN);
+            self.teller.tell(Told::Within(gap), GAP_SHOWN);
         }
     }
 
@@ -332,13 +143,9 @@ impl Practice {
         let drive = self.drive.finish();
         let time = time(ticks);
         let against = self.ghost.as_ref().map_or(self.best, |ghost| ghost.time);
-        let gap_to = |best| gap(time, best);
-        let ended = LapEnd {
-            time,
-            gap: gap_to(against),
-        };
-        self.tell(Told::Lap(ended), LAP_SHOWN);
-        let better = |best| gap_to(best).is_none_or(|gap| gap < 0);
+        let ended = LapEnd::new(time, against);
+        self.teller.tell(Told::Lap(ended), LAP_SHOWN);
+        let better = |best| LapEnd::new(time, best).is_best();
         if better(self.best) {
             self.best = time;
         }
@@ -374,8 +181,8 @@ impl Practice {
         }
     }
 
-    /// What the player was told last over the track's view, which starts at column `left`, and
-    /// `between` ticks fewer left of it.
+    /// What the player is told over the track's view, which starts at column `left`, `between` ticks
+    /// after the last frame.
     pub(super) fn draw(
         &mut self,
         buffer: &mut Buffer,
@@ -383,24 +190,7 @@ impl Practice {
         left: i32,
         between: i32,
     ) {
-        let Some(told) = self.told.filter(|_| self.shown > 0) else {
-            return;
-        };
-        if let Some(hd) = &mut buffer.hd {
-            hd.tell(told);
-        }
-        match told {
-            Told::Lap(ended) => ended.draw(buffer, images, left),
-            Told::Within(gap) => {
-                let (gap, tone) = gap_text(gap);
-                write_small(buffer, images, (&gap, tone), (left, WITHIN_ROW));
-            }
-            Told::Ghost(on) => {
-                let text = (Told::ghost(on), Tone::Same);
-                write_small(buffer, images, text, (left, TIME_ROW));
-            }
-        }
-        self.shown -= between;
+        self.teller.draw(buffer, images, (left, between), &[]);
     }
 }
 
@@ -476,15 +266,11 @@ impl Race {
 }
 
 #[cfg(test)]
-pub(super) mod tests {
+mod tests {
     use super::super::buffer::Layout;
-    use super::super::hd;
+    use super::super::hd::{self, GAP_ROW, WITHIN_ROW};
+    use super::super::told::Tone;
     use super::*;
-
-    /// A lap's end as the HD picture's tests want it.
-    pub(in crate::race) fn ended(time: Time, gap: Option<i32>) -> LapEnd {
-        LapEnd { time, gap }
-    }
 
     /// A practice on a circuit of 20 zones, `best` the only lap known.
     fn practice(best: Time) -> Practice {
@@ -506,7 +292,7 @@ pub(super) mod tests {
             ..Laps::default()
         };
         practice.check(lap, car, &laps);
-        match practice.told {
+        match practice.teller.telling() {
             Some(Told::Lap(ended)) => ended,
             told => panic!("{told:?} at a lap's end"),
         }
@@ -583,13 +369,13 @@ pub(super) mod tests {
         let mut gaps = Vec::new();
         for tick in 1..ticks {
             car.zone = 20 * tick / ticks;
-            practice.told = None;
+            practice.teller = Teller::default();
             let laps = Laps {
                 lap_clock: tick,
                 ..Laps::default()
             };
             practice.check(lap, &mut car, &laps);
-            gaps.extend(practice.told.map(|told| match told {
+            gaps.extend(practice.teller.telling().map(|told| match told {
                 Told::Within(gap) => gap,
                 told => panic!("{told:?} within a lap"),
             }));
@@ -675,12 +461,12 @@ pub(super) mod tests {
     #[test]
     fn the_ghost_s_key_answers_after_a_retry() {
         let mut practice = practice([0; 3]);
-        practice.tell(Told::Within(17), GAP_SHOWN);
+        practice.teller.tell(Told::Within(17), GAP_SHOWN);
         practice.turn_ghost();
-        assert_eq!(practice.told, Some(Told::Within(17)));
+        assert_eq!(practice.teller.telling(), Some(Told::Within(17)));
         practice.start_again();
         practice.turn_ghost();
-        assert_eq!(practice.told, Some(Told::Ghost(true)));
+        assert_eq!(practice.teller.telling(), Some(Told::Ghost(true)));
     }
 
     /// Within the lap the gap shows for a second and a half, small and in the same colours.
@@ -688,7 +474,7 @@ pub(super) mod tests {
     fn a_gap_within_the_lap_is_small_and_short() {
         for (gap, ramp) in [(-52, 64..72), (52, 72..80)] {
             let mut practice = practice([0; 3]);
-            practice.tell(Told::Within(gap), GAP_SHOWN);
+            practice.teller.tell(Told::Within(gap), GAP_SHOWN);
             let shown = (0..200).take_while(|_| {
                 let mut buffer = Buffer::new(Layout::ORIGINAL);
                 practice.draw(&mut buffer, &images(), 64, 1);
