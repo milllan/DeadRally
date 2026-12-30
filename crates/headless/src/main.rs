@@ -464,12 +464,12 @@ fn parse(args: &[OsString]) -> Result<Command, String> {
                     let text = value.to_string_lossy();
                     let (slot, path) = text
                         .split_once(':')
-                        .ok_or("--save takes SLOT:FILE, a slot 0 to 7")?;
+                        .ok_or("--save takes SLOT:FILE, a slot 0 to 8")?;
                     let slot = slot
                         .parse::<usize>()
                         .ok()
-                        .filter(|&slot| slot < save_game::SLOTS)
-                        .ok_or("--save: the slot is 0 to 7")?;
+                        .filter(|&slot| slot <= save_game::AUTOSAVE_SLOT)
+                        .ok_or("--save: the slot is 0 to 7, or 8 for the automatic save")?;
                     saves.push((slot, PathBuf::from(path)));
                 }
                 "--seed" => {
@@ -817,9 +817,9 @@ fn screen_size(text: &str) -> Result<(u32, u32), String> {
         .ok_or(format!("--wide takes WIDTHxHEIGHT, as 1920x1080: {text}"))
 }
 
-/// The saved games given with `--save`, slot by slot.
+/// The saved games given with `--save`, slot by slot, the automatic one last.
 fn read_saves(saves: &[(usize, PathBuf)]) -> Result<Vec<Option<Vec<u8>>>, String> {
-    let mut slots = vec![None; save_game::SLOTS];
+    let mut slots = vec![None; save_game::AUTOSAVE_SLOT + 1];
     for (slot, path) in saves {
         slots[*slot] =
             Some(std::fs::read(path).map_err(|error| format!("{}: {error}", path.display()))?);
@@ -919,7 +919,14 @@ fn started(
     if windows {
         game.as_the_windows_version();
     }
-    game.set_saved_games(read_saves(saves)?);
+    let mut slots = read_saves(saves)?;
+    if let Some(file) = slots.pop().flatten() {
+        if windows {
+            return Err("--save 8:FILE, DeadRally's automatic save, goes with --deadrally".into());
+        }
+        game.save_itself(Some(file));
+    }
+    game.set_saved_games(slots);
     if let Some(ms) = clock {
         game.fix_sabotage_clock(ms);
     }

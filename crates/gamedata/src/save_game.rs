@@ -10,6 +10,9 @@ pub const SAVE_BYTES: usize = 0x883;
 /// Slots 0 to 7; the last is the quicksave.
 pub const SLOTS: usize = 8;
 pub const QUICKSAVE_SLOT: usize = 7;
+/// DeadRally's automatic save, `DR.SG8` (docs/design/2026-12-30-autosave-design.md): beside the
+/// eight slots, not one of them.
+pub const AUTOSAVE_SLOT: usize = SLOTS;
 /// The name the player gave the saved game, up to 15 bytes.
 pub const NAME_BYTES: usize = 15;
 /// The twenty drivers' records, 108 bytes each, as the original keeps them.
@@ -37,6 +40,12 @@ pub fn load_slots(
                 .or_else(|| std::fs::read(game_dir.join(&name)).ok())
         })
         .collect()
+}
+
+/// The automatic save's file in DeadRally's own folder; `None` when there is none or it cannot be
+/// read.
+pub fn load_autosave(own_dir: &std::path::Path) -> Option<Vec<u8>> {
+    std::fs::read(own_dir.join(file_name(AUTOSAVE_SLOT))).ok()
 }
 
 /// Writes slot `slot` into DeadRally's own folder, never the game's.
@@ -329,10 +338,18 @@ mod tests {
         assert_eq!(std::fs::read(game.join("DR.SG1")).unwrap(), b"original 1");
         write_slot(&own, 1, b"ours again").unwrap();
         assert_eq!(std::fs::read(own.join("DR.SG1")).unwrap(), b"ours again");
-        assert!(
-            !own.join("DR.SG1.partial").exists(),
-            "nothing half-written is left"
-        );
+        // The automatic save is DeadRally's own: never the game folder's, nor one of the eight.
+        std::fs::write(game.join("DR.SG8"), b"not ours").unwrap();
+        assert_eq!(load_autosave(&own), None);
+        write_slot(&own, AUTOSAVE_SLOT, b"by itself").unwrap();
+        assert_eq!(load_autosave(&own).as_deref(), Some(&b"by itself"[..]));
+        assert_eq!(load_slots(Some(&own), &game).len(), SLOTS);
+        for slot in [1, AUTOSAVE_SLOT] {
+            assert!(
+                !own.join(format!("DR.SG{slot}.partial")).exists(),
+                "nothing half-written is left"
+            );
+        }
         std::fs::remove_dir_all(&root).unwrap();
     }
 

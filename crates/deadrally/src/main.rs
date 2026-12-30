@@ -15,7 +15,7 @@
 //! which needs no game data; `--data <dir>` names the game data directory (else
 //! `DEADRALLY_DATA`, else `data_path` in the config file, else the folder the player chooses
 //! in the system's dialog, which the config file then keeps). The config file can also keep
-//! `window`, `smooth`, `nogl`, `vsync`, `wide`, `hd`, `smooth_motion`, `look_ahead` and `slick`. Alt+Enter toggles
+//! `window`, `smooth`, `nogl`, `vsync`, `wide`, `hd`, `smooth_motion`, `look_ahead`, `slick` and `autosave`. Alt+Enter toggles
 //! fullscreen, F12 toggles the smoothing, closing the window quits. With `-hd`, F11 switches
 //! between the original's picture and the HD one, F10 steps the look ahead, and F9 switches the
 //! slick look on and off; none of it is kept.
@@ -438,6 +438,11 @@ fn run() -> Result<(), Box<dyn Error>> {
         }
         game.set_car_pictures(pictures);
     }
+    if config.autosave.unwrap_or(true)
+        && let Some(dir) = dr_cfg_path.as_deref().and_then(Path::parent)
+    {
+        game.save_itself(save_game::load_autosave(dir));
+    }
     // The practice is part of HD races.
     let practice_path = dr_cfg_path
         .as_deref()
@@ -684,7 +689,7 @@ fn run() -> Result<(), Box<dyn Error>> {
         {
             eprintln!("warning: cannot write {}: {error}", path.display());
         }
-        if let Some((slot, bytes)) = game.take_saved_game() {
+        while let Some((slot, bytes)) = game.take_saved_game() {
             match dr_cfg_path.as_deref().and_then(Path::parent) {
                 Some(dir) => {
                     if let Err(error) = save_game::write_slot(dir, slot, &bytes) {
