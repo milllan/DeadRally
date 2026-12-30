@@ -158,20 +158,21 @@ fn widescreen_and_hd_races_can_be_switched_on_in_the_file() {
 }
 
 #[test]
-fn the_automatic_save_and_the_quick_start_can_be_turned_off_in_the_file() {
+fn the_automatic_save_the_quick_start_and_the_quick_screens_can_be_turned_off_in_the_file() {
     // On unless the player asks: a file without the key leaves it unset.
     let dir = tempdir().unwrap();
     let path = dir.path().join("config.toml");
-    for (text, autosave, quick_start) in [
-        ("hd = true\n", None, None),
-        ("autosave = false\n", Some(false), None),
-        ("quick_start = false\n", None, Some(false)),
+    for (text, autosave, quick_start, quick_screens) in [
+        ("hd = true\n", None, None, None),
+        ("autosave = false\n", Some(false), None, None),
+        ("quick_start = false\n", None, Some(false), None),
+        ("quick_screens = false\n", None, None, Some(false)),
     ] {
         fs::write(&path, text).unwrap();
         let config = load_config(&path).unwrap().unwrap();
         assert_eq!(
-            (config.autosave, config.quick_start),
-            (autosave, quick_start)
+            (config.autosave, config.quick_start, config.quick_screens),
+            (autosave, quick_start, quick_screens)
         );
         assert!(config.warnings.is_empty(), "{:?}", config.warnings);
     }

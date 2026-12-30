@@ -215,6 +215,11 @@ impl Hd {
         self.next = next;
     }
 
+    /// Whether the track and the pictures on it are made.
+    pub(in crate::race) fn is_made(&self) -> bool {
+        self.making.is_none()
+    }
+
     /// A little more of the track and the pictures on it made, each tick of the race, and then of
     /// what the slick look is painted with.
     pub(in crate::race) fn make_some(&mut self) {

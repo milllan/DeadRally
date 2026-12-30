@@ -141,6 +141,8 @@ struct Repeat {
 
 /// What the gamepad's buttons are in the menus.
 const BUTTON_CODES: [u8; 4] = [ENTER, ESCAPE, ENTER, ESCAPE];
+/// The keys that go on where the original waits (DeadRally's quick screens).
+const GO_ON: [u8; 3] = [ENTER, SPACE, ESCAPE];
 
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Keys {
@@ -162,8 +164,12 @@ pub(crate) struct Keys {
     calibrating: bool,
     /// `keysRead` (0x45E0C0): the keys held down, by scancode.
     held: [u64; 4],
-    /// Whether the gamepad's Escape does nothing until its button is let go ([`Keys::end_escape`]).
-    pad_escape_ended: bool,
+    /// The gamepad's buttons that do nothing in the menus until they are let go
+    /// ([`Keys::end_escape`], [`Keys::end_go_on`]).
+    ended_buttons: [bool; 4],
+    /// Whether one of [`GO_ON`] or a button has gone down since [`Keys::take_go_on`]: pressed, not
+    /// held or repeated.
+    go_on: bool,
     /// Whether the player is away ([`InputEvent::Away`]).
     away: bool,
 }
@@ -175,6 +181,7 @@ impl Keys {
         match event {
             InputEvent::Key { key, pressed: true } => {
                 self.remembered = scancode(key);
+                self.go_on |= GO_ON.contains(&scancode(key));
                 self.set_held(scancode(key), true);
                 if repeats(key) {
                     self.repeat = Some(Repeat {
@@ -194,11 +201,13 @@ impl Keys {
                 }
             }
             InputEvent::PadButton { button, pressed } => {
-                self.buttons[PadButton::ALL
+                let button = PadButton::ALL
                     .iter()
                     .position(|&b| b == button)
-                    .expect("every button is listed")] = pressed;
-                self.pad_escape_ended &= self.pad_escape_down();
+                    .expect("every button is listed");
+                self.buttons[button] = pressed;
+                self.ended_buttons[button] &= pressed;
+                self.go_on |= pressed && self.pad_on;
             }
             InputEvent::PadAxis { axis, value } => {
                 self.stick[usize::from(axis == PadAxis::StickY)] = i32::from(value) / 256;
@@ -354,12 +363,28 @@ impl Keys {
             self.remembered = 0;
         }
         self.repeat = self.repeat.filter(|repeat| repeat.key != Key::Escape);
-        self.pad_escape_ended = self.pad_escape_down();
+        for (button, code) in BUTTON_CODES.into_iter().enumerate() {
+            self.ended_buttons[button] |= self.buttons[button] && code == ESCAPE;
+        }
     }
 
-    fn pad_escape_down(&self) -> bool {
-        let mut buttons = self.buttons.iter().zip(BUTTON_CODES);
-        buttons.any(|(&down, code)| down && code == ESCAPE)
+    /// Whether a key that goes on, or a button, has gone down since the last call.
+    pub(crate) fn take_go_on(&mut self) -> bool {
+        std::mem::take(&mut self.go_on)
+    }
+
+    /// Those keys and buttons have done what they were pressed for, as [`Keys::end_escape`]. The
+    /// Escape is not held any more either, which would pause a race; the others may be the
+    /// player's controls there.
+    pub(crate) fn end_go_on(&mut self) {
+        if GO_ON.contains(&self.remembered) {
+            self.remembered = 0;
+        }
+        self.repeat = self
+            .repeat
+            .filter(|repeat| !GO_ON.contains(&scancode(repeat.key)));
+        self.ended_buttons = self.buttons;
+        self.release(ESCAPE);
     }
 
     /// The joystick's code, later checks winning as in the original: buttons over the stick,
@@ -382,8 +407,9 @@ impl Keys {
         if y > STICK_THRESHOLD {
             code = PAD_DOWN;
         }
-        for (pressed, button_code) in self.buttons.iter().zip(BUTTON_CODES) {
-            if *pressed && !(self.pad_escape_ended && button_code == ESCAPE) {
+        let buttons = self.buttons.iter().zip(self.ended_buttons);
+        for ((pressed, ended), button_code) in buttons.zip(BUTTON_CODES) {
+            if *pressed && !ended {
                 code = button_code;
             }
         }

@@ -208,6 +208,34 @@ impl Music {
         }
     }
 
+    /// The song goes on by `frames` that nobody hears.
+    pub(crate) fn skip(&mut self, frames: usize) {
+        let mut left = u32::try_from(frames).unwrap_or(u32::MAX);
+        while left > 0 {
+            if self.frames_left == 0 {
+                if !self.orders.is_empty() {
+                    self.process_tick();
+                }
+                self.start_tick_timer();
+            }
+            let count = left.min(self.frames_left);
+            for channel in &mut self.channels {
+                if let Some(voice) = &mut channel.voice {
+                    voice.skip(count);
+                    if voice.finished() {
+                        channel.voice = None;
+                    }
+                }
+            }
+            for voice in &mut self.fading {
+                voice.skip(count);
+            }
+            self.fading.retain(|voice| !voice.finished());
+            left -= count;
+            self.frames_left -= count;
+        }
+    }
+
     /// The next tick's length: FMOD's whole number of 44.1 kHz samples, converted to our rate
     /// exactly by carrying the remainder.
     fn start_tick_timer(&mut self) {
@@ -985,6 +1013,33 @@ mod tests {
         music.set_order(1);
         assert_eq!(music.position(), (1, 0, 0));
         assert_eq!(music.order(), 1);
+    }
+
+    #[test]
+    fn a_song_nobody_heard_a_part_of_is_where_it_would_be() {
+        // The game keeps the order a song was left at, and the quick screens must not change it;
+        // nor may what was not heard sound later: the song goes on as if it had been.
+        let rows = [
+            (0, 0, cell(C4, 1, None, 'T', 141)),
+            (1, 1, cell(C4 + 3, 1, None, ' ', 0)),
+            (2, 0, cell(C4 + 5, 1, None, ' ', 0)),
+        ];
+        for looped in [Some((0, 100)), None] {
+            let mut module = module(&rows, 3, 125);
+            module.samples[0].data = (0..100).map(|i| 100 * i).collect();
+            module.samples[0].looped = looped;
+            let start = || Music::new(&module, UNITY, 0);
+            let (mut heard, mut skipped) = (start(), start());
+            for frames in [50, 622, 7 * 672, 90_000, 500_001] {
+                play(&mut heard, frames);
+                skipped.skip(frames);
+                assert_eq!(heard.position(), skipped.position());
+                assert_eq!(heard.tempo, skipped.tempo);
+                assert_eq!(play(&mut heard, 700), play(&mut skipped, 700));
+            }
+            assert_eq!(heard.tempo, 141);
+            assert_ne!(heard.position().0, 0, "another order");
+        }
     }
 
     #[test]

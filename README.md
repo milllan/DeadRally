@@ -23,6 +23,7 @@ This is a fork of [victortrnka/DeadRally](https://github.com/victortrnka/DeadRal
 - **[A page in Configure](#the-page-in-configure)** with `-hd`: how the races look, set in the game and kept for the next start.
 - **[Practice](#practice)** with `-hd`: any circuit alone, a quick retry, a ghost of your best lap, and the gap to it.
 - **[Stereo](#stereo)**, with HD and without: shots, horns, blasts and screams come from where they are. On by itself.
+- **[Quick screens](#quick-screens)**: a key ends the waits between the races. On by itself.
 - **[A pause when you leave the window](#leaving-the-window)**: the race waits and the sound stops. On by itself.
 
 These are not in the releases yet: [build this fork from source](#building-from-source) to try them.
@@ -78,6 +79,7 @@ lap_times = true     # each lap's time and gap in HD races
 shake = true         # false: blasts and crashes do not jolt the view of HD races
 autosave = true      # false: the game does not save itself after each race
 quick_start = true   # false: Esc skips one screen of the start, and the intro plays at full volume
+quick_screens = true # false: the waits between the races take as long as in the original
 stereo = true        # false: all of a race's sounds from the middle, as in the original
 pause_unfocused = true   # false: the race and the sound go on when you leave the window
 ```
@@ -218,6 +220,10 @@ After each race the game saves itself, as you come back to the shop, and nothing
 - **One Esc** in the intro, at a logo or at the title leads straight to the main menu. Any other key goes one screen on, as in the original.
 - **The intro** plays at the volumes set in Configure. The original always plays it at full volume. `quick_start = false` in `config.toml` brings back that and the original's Esc.
 
+### Quick screens
+
+Between the shop and a race, and on the way back, the original makes you wait: fades, the full sign-up, "Prepare to race", the race's intro, more than 16 seconds a round. Enter, Space, Esc or a gamepad's button goes on at once there. One press ends one wait, and never a page you have not read. The race's countdown and its lights stay, and in HD the intro lasts until the track's picture is ready, a second or so. The game is the same with a key and without: the same drivers, races and money. `quick_screens = false` in `config.toml` turns it off.
+
 ### Where DeadRally keeps its files
 
 DeadRally keeps `config.toml` in its own folder. Next to it are `dr.cfg`, with the volumes, the keys and the Hall of Fame, the saved games `DR.SG0` to `DR.SG7`, [the automatic save](#the-automatic-save) `DR.SG8`, `practice.dat` with your best [practice](#practice) laps and how you drove them (4 KB or so for each circuit and car), and the folder `hd` if you make one for [your own car pictures](#your-own-car-pictures).
@@ -239,6 +245,7 @@ These are the original's keys:
   - T switches the [stereo](#stereo) (DeadRally's).
   - TAB hides the status bar; F2 and F3 switch the music and the effects; F4 and F5 the scene's pictures and the shadows.
   - Esc asks whether to abandon the race; Y does.
+- **Between the races** (DeadRally's): Enter, Space or Esc ends a wait at once, see [quick screens](#quick-screens).
 - **In a [practice](#practice)** (DeadRally's): Backspace starts again, G hides the ghost and brings it back, and Esc leaves at once; the other keys are the race's.
 - **With `-hd`** (DeadRally's): F9 or F11 switches between HD and the original's picture, F7 the slick look, F8 the status bar and F10 the look ahead, and F6 hides the list of them, see [the keys to compare](#the-keys-to-compare). [A page in Configure](#the-page-in-configure) sets them too.
 - **On the sign-up** with `-hd` (DeadRally's): P opens the [practice](#practice) of the circuit under the cursor.

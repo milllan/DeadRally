@@ -21,6 +21,8 @@ pub struct Game {
     wide_race: Option<u32>,
     /// Whether they are HD ones (see [`Game::set_hd_race`]).
     hd_race: bool,
+    /// Whether a key goes on where the original waits (see [`Game::set_quick_screens`]).
+    quick_screens: bool,
     /// How those look, until there is a menu, whose page changes it (see [`Game::hd_picture`]).
     picture: HdPicture,
     /// Whether it shows the original's pictures (see [`Game::show_original`]).
@@ -92,6 +94,7 @@ impl Game {
             scene: Scene::Startup(Box::new(Startup::new(assets, config, seed))),
             wide_race: None,
             hd_race: false,
+            quick_screens: false,
             picture: AT_THE_START,
             original: false,
             car_pictures: CarPictures::default(),
@@ -128,6 +131,19 @@ impl Game {
     pub fn quick_start(&mut self) {
         if let Scene::Startup(startup) = &mut self.scene {
             startup.quick_start();
+        }
+    }
+
+    /// Enter, Space, Escape or a gamepad's button goes on at once, from now on when `on`, where the
+    /// original waits between the shop and a race and back: it ends a wait and takes a fade to its
+    /// end in a few ticks. One press ends one of them, and none a page there is to read. The game
+    /// itself stays the same, its random numbers and the clock the sabotage uses too: the ticks
+    /// passed over are gone through all the same, several in one [`Game::tick`]. Off at the start,
+    /// and always as the Windows version.
+    pub fn set_quick_screens(&mut self, on: bool) {
+        self.quick_screens = on;
+        if let Scene::Menu(menu) = &mut self.scene {
+            menu.quick_screens = on;
         }
     }
 
@@ -363,6 +379,7 @@ impl Game {
             scene: Scene::Test(Box::new(TestScene::new())),
             wide_race: None,
             hd_race: false,
+            quick_screens: false,
             picture: AT_THE_START,
             original: false,
             car_pictures: CarPictures::default(),
@@ -393,6 +410,7 @@ impl Game {
             let mut menu = startup.into_menu();
             menu.wide_race = self.wide_race;
             menu.set_hd_race(self.hd_race);
+            menu.quick_screens = self.quick_screens;
             menu.set_practice_best(std::mem::take(&mut self.practice_best));
             menu.set_picture(self.picture);
             menu.original = self.original;
@@ -438,6 +456,17 @@ impl Game {
     pub fn menu_waits(&self) -> Option<(u32, usize, i64)> {
         match &self.scene {
             Scene::Menu(scene) => Some(scene.menu_waits()),
+            _ => None,
+        }
+    }
+
+    /// In the menus and the races, the ticks since the menus took over as the original would count
+    /// them: more than there were calls of [`Game::tick`] once a key has cut a wait short
+    /// ([`Game::set_quick_screens`]).
+    #[must_use]
+    pub fn ticks_gone_by(&self) -> Option<u32> {
+        match &self.scene {
+            Scene::Menu(scene) => Some(scene.ticks_gone_by()),
             _ => None,
         }
     }
