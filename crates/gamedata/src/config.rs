@@ -39,6 +39,8 @@ pub struct Config {
     /// `pause_unfocused`: whether a race pauses and the game is silent while its window is without
     /// the focus; so it is when it is not given.
     pub pause_unfocused: Option<bool>,
+    /// `stereo`: whether a race's sounds come from where they are; they do when it is not given.
+    pub stereo: Option<bool>,
     /// Human-readable notes about keys that were ignored.
     pub warnings: Vec<String>,
 }
@@ -230,7 +232,7 @@ pub fn load_config(path: &Path) -> Result<Option<Config>, ConfigError> {
                 }
             },
             key @ ("window" | "smooth" | "nogl" | "vsync" | "wide" | "hd" | "smooth_motion"
-            | "slick" | "keys" | "autosave" | "pause_unfocused") => {
+            | "slick" | "keys" | "autosave" | "pause_unfocused" | "stereo") => {
                 // Such an option is no reason to refuse the file's `data_path`.
                 let Some(on) = value.as_bool() else {
                     config.warnings.push(format!(
@@ -250,6 +252,7 @@ pub fn load_config(path: &Path) -> Result<Option<Config>, ConfigError> {
                     "keys" => &mut config.keys,
                     "autosave" => &mut config.autosave,
                     "pause_unfocused" => &mut config.pause_unfocused,
+                    "stereo" => &mut config.stereo,
                     _ => &mut config.vsync,
                 };
                 *slot = Some(on);

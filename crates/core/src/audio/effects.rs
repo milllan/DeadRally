@@ -70,8 +70,16 @@ impl Effects {
     }
 
     /// Plays effect `effect` (1-based) on `channel` (1-based) at `volume` and `pitch`, where
-    /// [`FULL`] is full volume and normal pitch. A sound still playing there fades out.
-    pub(crate) fn trigger(&mut self, channel: usize, effect: u8, volume: u32, pitch: u32) {
+    /// [`FULL`] is full volume and normal pitch, from `side` ([`to_side`]; 0 where the original
+    /// has it). A sound still playing there fades out.
+    pub(crate) fn trigger(
+        &mut self,
+        channel: usize,
+        effect: u8,
+        volume: u32,
+        pitch: u32,
+        side: i64,
+    ) {
         let slot = channel - 1;
         if let Some(mut old) = self.channels[slot].take() {
             old.release();
@@ -84,7 +92,7 @@ impl Effects {
             return;
         };
         let mut voice = Voice::new(Arc::clone(&sound.data), sound.looping, 0);
-        tune(&mut voice, sound, volume, pitch);
+        tune(&mut voice, sound, volume, pitch, side);
         self.channels[slot] = Some(voice);
         self.started[slot] = index;
     }
@@ -104,14 +112,15 @@ impl Effects {
     }
 
     /// Sets the volume and pitch of the effect playing on `channel` (1-based), as the race
-    /// does for the engine every tick (`sub_43C1B0`); nothing when the channel is silent.
+    /// does for the engine every tick (`sub_43C1B0`), in the middle; nothing when the channel is
+    /// silent.
     pub(crate) fn set(&mut self, channel: usize, volume: u32, pitch: u32) {
         let slot = channel - 1;
         if let (Some(voice), Some(Some(sound))) = (
             self.channels[slot].as_mut(),
             self.sounds.get(self.started[slot]),
         ) {
-            tune(voice, sound, volume, pitch);
+            tune(voice, sound, volume, pitch, 0);
         }
     }
 
@@ -155,10 +164,10 @@ impl Effects {
 /// A voice's frequency and volume for `sound` at `volume` and `pitch`: the volume byte
 /// (volume * 64 >> 16) + 16 sets the channel volume 0..=64; the final volume is 64 * volume *
 /// 255 / (64 * 64) / 2 of 255 (fadeout and global volume full).
-fn tune(voice: &mut Voice, sound: &Sound, volume: u32, pitch: u32) {
+fn tune(voice: &mut Voice, sound: &Sound, volume: u32, pitch: u32, side: i64) {
     let channel_volume = i64::from((volume.min(FULL) * 64) >> 16);
     let final_volume = channel_volume * 255 / 128;
-    let (left, right) = pan(final_volume, sound.panning);
+    let (left, right) = to_side(pan(final_volume, sound.panning), side);
     voice.set_frequency(frequency(sound, pitch));
     voice.set_volume(left, right);
 }
@@ -182,6 +191,17 @@ fn pan(volume: i64, panning: i64) -> (i64, i64) {
     let left = volume * panning / 255;
     let right = volume * (255 - panning) / 255;
     (left * UNITY / 255, right * UNITY / 255)
+}
+
+/// `gains` (left, right) of a sound that comes from `side`, -[`UNITY`] all the way left to
+/// [`UNITY`] all the way right (DeadRally's): what one ear loses the other gains in energy, so that
+/// a sound is as loud from anywhere; at 0 they are as they were.
+fn to_side((left, right): (i64, i64), side: i64) -> (i64, i64) {
+    let share = |part: i64| (part.max(0) * UNITY).isqrt();
+    (
+        (left * share(UNITY - side)) >> 16,
+        (right * share(UNITY + side)) >> 16,
+    )
 }
 
 #[cfg(test)]
@@ -243,14 +263,30 @@ mod tests {
         assert_eq!(right, 63 * UNITY / 255);
     }
 
+    /// A shot from the right is louder there and as loud in all, and the middle is the original's
+    /// to the bit: a gain off by one there would change every sound of a race.
+    #[test]
+    fn a_sound_from_a_side_keeps_its_energy() {
+        let middle = pan(127, 128);
+        assert_eq!(to_side(middle, 0), middle);
+        let energy = |(left, right): (i64, i64)| (left * left + right * right) as f64;
+        for side in [UNITY / 5, UNITY / 2, UNITY * 2 / 3] {
+            let right = to_side(middle, side);
+            assert!(right.0 < middle.0 && middle.1 < right.1, "{right:?}");
+            assert_eq!(to_side(middle, -side), (right.1, right.0));
+            let change = energy(right) / energy(middle);
+            assert!((change - 1.0).abs() < 0.001, "{change} at {side}");
+        }
+    }
+
     #[test]
     fn a_triggered_effect_plays_and_an_empty_one_is_silent() {
         let mut effects = Effects::new(&bank(0, 128));
-        effects.trigger(3, 2, FULL, FULL);
+        effects.trigger(3, 2, FULL, FULL, 0);
         let mut out = vec![0i64; 400];
         effects.mix_into(&mut out);
         assert!(out[398] > 0, "{}", out[398]);
-        effects.trigger(3, 1, FULL, FULL);
+        effects.trigger(3, 1, FULL, FULL, 0);
         let mut later = vec![0i64; 2 * 1000];
         effects.mix_into(&mut later);
         assert_eq!(
@@ -264,11 +300,11 @@ mod tests {
         // minifmod moves the old voice to a spare channel and ramps it out while the new one
         // ramps in; a hard cut would click.
         let mut effects = Effects::new(&bank(0, 128));
-        effects.trigger(1, 2, FULL, FULL);
+        effects.trigger(1, 2, FULL, FULL, 0);
         let mut before = vec![0i64; 2 * 400];
         effects.mix_into(&mut before);
         let level = before[2 * 399];
-        effects.trigger(1, 2, FULL, FULL);
+        effects.trigger(1, 2, FULL, FULL, 0);
         let mut after = vec![0i64; 2 * 20];
         effects.mix_into(&mut after);
         // Ten frames in, the old voice has lost what the new one has gained.
@@ -284,9 +320,9 @@ mod tests {
         // The HAF tables and the game's calls name effects by number; one the bank lacks must
         // play nothing rather than crash.
         let mut effects = Effects::new(&bank(0, 128));
-        effects.trigger(1, 0, FULL, FULL);
-        effects.trigger(2, 3, FULL, FULL);
-        effects.trigger(3, 255, FULL, FULL);
+        effects.trigger(1, 0, FULL, FULL, 0);
+        effects.trigger(2, 3, FULL, FULL, 0);
+        effects.trigger(3, 255, FULL, FULL, 0);
         let mut out = vec![0i64; 2 * 1000];
         effects.mix_into(&mut out);
         assert!(out.iter().all(|&sample| sample == 0));
@@ -296,8 +332,8 @@ mod tests {
     fn stopping_all_channels_silences_everything() {
         // The intro's end stops channels 1-6; a sound that kept playing would bleed into the logos.
         let mut effects = Effects::new(&bank(0, 128));
-        effects.trigger(1, 2, FULL, FULL);
-        effects.trigger(6, 2, FULL, FULL);
+        effects.trigger(1, 2, FULL, FULL, 0);
+        effects.trigger(6, 2, FULL, FULL, 0);
         effects.stop_all();
         let mut out = vec![0i64; 2 * 1000];
         effects.mix_into(&mut out);

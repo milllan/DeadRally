@@ -48,6 +48,9 @@ pub(crate) struct Sound {
     mask: u32,
     music_volume: u32,
     effects_volume: u32,
+    /// Whether a race's sounds come from where they are (DeadRally's); none where nobody has said,
+    /// which is as the original's, all from the middle.
+    pub(crate) stereo: Option<bool>,
 }
 
 impl Default for Sound {
@@ -61,6 +64,7 @@ impl Default for Sound {
             mask: FULL_MASK,
             music_volume: FULL_VOLUME,
             effects_volume: FULL_VOLUME,
+            stereo: None,
         }
     }
 }
@@ -141,8 +145,22 @@ impl Sound {
     /// Plays effect `effect` on `channel` at `volume` and `pitch` (16.16, 0x10000 full and
     /// normal), as `loadMenuSoundEffect` (0x43C380) does.
     pub(crate) fn trigger_at(&mut self, channel: usize, effect: u8, volume: u32, pitch: u32) {
+        self.trigger_from(0, channel, effect, volume, pitch);
+    }
+
+    /// [`Sound::trigger_at`] for a sound from `side` of the middle, -[`UNITY`] all the way left to
+    /// [`UNITY`] all the way right, which only a game in stereo plays there.
+    pub(crate) fn trigger_from(
+        &mut self,
+        side: i64,
+        channel: usize,
+        effect: u8,
+        volume: u32,
+        pitch: u32,
+    ) {
+        let side = if self.stereo == Some(true) { side } else { 0 };
         if let Some(effects) = &mut self.effects {
-            effects.trigger(channel, effect, volume, pitch);
+            effects.trigger(channel, effect, volume, pitch, side);
         }
     }
 

@@ -15,6 +15,8 @@ mod panel;
 mod practice;
 #[path = "menu_run/sharp.rs"]
 mod sharp;
+#[path = "menu_run/stereo.rs"]
+mod stereo;
 #[path = "menu_run/switch.rs"]
 mod switch;
 

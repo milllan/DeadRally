@@ -55,6 +55,8 @@ pub struct TrackView {
     pub retry: bool,
     /// Whether that shows its ghost, when G hides it and brings it back.
     pub ghost: Option<bool>,
+    /// Whether the sounds come from where they are, when T turns that ([`Game::set_stereo`]).
+    pub stereo: Option<bool>,
 }
 
 #[derive(Debug)]
@@ -253,6 +255,30 @@ impl Game {
             Scene::Menu(menu) => menu.show_original(on),
             _ => {}
         }
+    }
+
+    /// The sounds of a race that belong to another car or to a place on the track come from its side
+    /// of the player's car from now on when `on`, or all from the middle, as the original's; and T
+    /// turns that in a race, unless it is one of the player's controls. As at the start, before the
+    /// first call, they are the original's and T does nothing. Only what is heard changes.
+    pub fn set_stereo(&mut self, on: bool) {
+        match &mut self.scene {
+            Scene::Startup(startup) => startup.sound.stereo = Some(on),
+            Scene::Menu(menu) => menu.sound.stereo = Some(on),
+            _ => {}
+        }
+    }
+
+    /// Whether they do now. The player may have turned it, so a host that keeps it asks after each
+    /// tick.
+    #[must_use]
+    pub fn stereo(&self) -> bool {
+        let stereo = match &self.scene {
+            Scene::Startup(startup) => startup.sound.stereo,
+            Scene::Menu(menu) => menu.sound.stereo,
+            _ => None,
+        };
+        stereo == Some(true)
     }
 
     /// Draws a race that shows the movement between its ticks as it is `fraction` of a tick
