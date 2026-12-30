@@ -1,5 +1,7 @@
 //! A picture of the original's as [`super::brush`] enlarges it.
 
+use std::ops::Range;
+
 use super::Source;
 use super::sharper::BORDER;
 
@@ -15,6 +17,19 @@ pub(crate) struct Original {
 }
 
 impl Original {
+    /// All the pixels that count for those at `columns` of `rows`, row by row: up to [`BORDER`]
+    /// from them each way.
+    pub(crate) fn around(
+        &self,
+        columns: Range<usize>,
+        rows: Range<usize>,
+    ) -> impl Iterator<Item = &[u16]> {
+        let columns = columns.start..columns.end + 2 * BORDER;
+        let from = self.pixels.chunks(self.width).skip(rows.start);
+        from.take(rows.len() + 2 * BORDER)
+            .map(move |row| &row[columns.clone()])
+    }
+
     /// `source`, which has at least one pixel. A clear one has the entry of one next to it, whose
     /// colour does not run out then, and [`CLEAR`] more.
     pub(crate) fn of(source: Source) -> Original {

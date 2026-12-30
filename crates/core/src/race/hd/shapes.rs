@@ -85,7 +85,7 @@ pub(super) fn mixed(entries: [u8; 4], mut shares: [f32; 4]) -> (u8, Pixel) {
 }
 
 /// `entry` over `under`, `by` of the pixel; the one there is more of is the one under.
-fn two(under: u8, entry: u8, by: f32) -> (u8, Pixel) {
+pub(super) fn two(under: u8, entry: u8, by: f32) -> (u8, Pixel) {
     let hides = (by * 255.0 + 0.5) as u8;
     let (under, over, hides) = if hides < 128 {
         (under, entry, hides)

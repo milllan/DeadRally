@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use deadrally_gamedata::RacePanel;
 use deadrally_gamedata::assets::Assets;
 use deadrally_gamedata::car_pictures::CarPictures;
 use deadrally_gamedata::dr_cfg::DrCfg;
@@ -26,6 +27,8 @@ pub struct Game {
     look_ahead: u8,
     /// Whether they show the slick look (see [`Game::set_slick`]).
     slick: bool,
+    /// Which panel they show (see [`Game::set_panel`]).
+    panel: RacePanel,
     /// Whether it shows the original's pictures (see [`Game::show_original`]).
     original: bool,
     /// The player's own car pictures, until the menu takes them (see
@@ -33,6 +36,22 @@ pub struct Game {
     car_pictures: CarPictures,
     /// The best practice laps, until the menu takes them (see [`Game::set_practice_best`]).
     practice_best: PracticeBest,
+}
+
+/// Where the track shows on a moving HD race's frame ([`Game::track_view`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TrackView {
+    /// The first of its columns, right of the status bar as far as that is in; and where they
+    /// end, the frame's width. In the HD picture's pixels, whichever picture shows.
+    pub left: u32,
+    pub columns: u32,
+    /// Whether it is in the original's 640x480 window, with black above and below it.
+    pub in_window: bool,
+    /// Whether it is a practice, and Backspace starts that again.
+    pub practice: bool,
+    pub retry: bool,
+    /// Whether that shows its ghost, when G hides it and brings it back.
+    pub ghost: Option<bool>,
 }
 
 #[derive(Debug)]
@@ -69,6 +88,7 @@ impl Game {
             smooth_race: false,
             look_ahead: 0,
             slick: false,
+            panel: RacePanel::New,
             original: false,
             car_pictures: CarPictures::default(),
             practice_best: PracticeBest::default(),
@@ -192,6 +212,16 @@ impl Game {
         }
     }
 
+    /// HD races show this panel at their left from now on, and the small board that goes with it:
+    /// the original's own, that made sharp, or the one drawn anew, as at the start. In a race under
+    /// way it comes at once. Only the picture changes.
+    pub fn set_panel(&mut self, panel: RacePanel) {
+        self.panel = panel;
+        if let Scene::Menu(menu) = &mut self.scene {
+            menu.set_race_panel(panel);
+        }
+    }
+
     /// A game whose races and menus are HD shows the original's pictures in their place from now
     /// on, at once and as a game without HD would have them, or the HD ones again; off at the
     /// start. Only what [`Game::frame`] gives out changes, and a race's movement between ticks
@@ -266,6 +296,7 @@ impl Game {
             smooth_race: false,
             look_ahead: 0,
             slick: false,
+            panel: RacePanel::New,
             original: false,
             car_pictures: CarPictures::default(),
             practice_best: PracticeBest::default(),
@@ -299,6 +330,7 @@ impl Game {
             menu.smooth_race = self.smooth_race;
             menu.look_ahead = self.look_ahead;
             menu.slick = self.slick;
+            menu.race_panel = self.panel;
             menu.original = self.original;
             menu.car_pictures = std::mem::take(&mut self.car_pictures);
             self.scene = Scene::Menu(Box::new(menu));
@@ -311,6 +343,16 @@ impl Game {
     pub fn race_trace(&self) -> Option<String> {
         match &self.scene {
             Scene::Menu(scene) => scene.race_trace(),
+            _ => None,
+        }
+    }
+
+    /// Where the track shows on the frame [`Game::frame`] gives out while an HD race moves: not in
+    /// its intro, a pause, the help or its end. For what a frontend lays over it.
+    #[must_use]
+    pub fn track_view(&self) -> Option<TrackView> {
+        match &self.scene {
+            Scene::Menu(menu) => menu.track_view(),
             _ => None,
         }
     }

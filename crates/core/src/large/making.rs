@@ -2,12 +2,7 @@
 
 use super::shades::{Found, Look};
 use super::{FOUR, Made, TIMES, WHOLE};
-use crate::sharp::{self, Blend, Original, Source, next_along, part};
-
-/// How much of the way back to its own colour a pixel is drawn that has another one after the
-/// blending along a line, where it does not stand out from both its neighbours on the line. All the
-/// way, slopes would have their steps again.
-const BACK: f32 = 0.2;
+use crate::sharp::{self, Blend, Original, Source, near_their_own, part};
 
 /// Makes pictures, and keeps from one to the next the entries it has found for colours.
 #[derive(Debug, Default)]
@@ -67,18 +62,7 @@ impl Maker {
         blend: &Blend<FOUR, N>,
         clear: bool,
     ) -> ([u8; FOUR], [u8; FOUR]) {
-        let own = look.brush.colour(blend.pixels[4]);
-        let beside = next_along(blend.line)
-            .map(|next| [4 - next, 4 + next].map(|at| look.brush.colour(blend.pixels[at])));
-        let mut colours = *blend.colours;
-        for (k, places) in colours.iter_mut().enumerate() {
-            let off = own[k] - places.iter().sum::<f32>() / FOUR as f32;
-            let back = beside.map_or(off, |beside| {
-                let out = both(own[k] - beside[0][k], own[k] - beside[1][k]);
-                off * BACK + both(off, out) * (1.0 - BACK)
-            });
-            *places = places.map(|colour| colour + back);
-        }
+        let colours = near_their_own(&look.brush, blend);
         let there = colours.get(3).map_or([WHOLE; FOUR], |there| {
             there.map(|there| (part(there).clamp(0.0, 1.0) * f32::from(WHOLE) + 0.5) as u8)
         });
@@ -99,19 +83,6 @@ fn put(pixels: &mut [u8], width: usize, (x, y): (usize, usize), four: &[u8; FOUR
     let at = (y * width + x) * TIMES;
     for (row, from) in four.as_chunks::<TIMES>().0.iter().enumerate() {
         pixels[at + row * width..][..TIMES].copy_from_slice(from);
-    }
-}
-
-/// What two differences have in common: the lesser if they go the same way. Of a pixel's from its
-/// two neighbours on a line it is how far the pixel stands out from it: a tick on a frame, a dot of
-/// a dithered shade, which the blending would lose. A step in a slope is like one of the two.
-fn both(a: f32, b: f32) -> f32 {
-    if a * b <= 0.0 {
-        0.0
-    } else if a.abs() < b.abs() {
-        a
-    } else {
-        b
     }
 }
 

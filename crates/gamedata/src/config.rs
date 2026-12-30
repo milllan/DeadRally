@@ -30,6 +30,10 @@ pub struct Config {
     pub look_ahead: Option<u8>,
     /// `slick`: whether HD races start in the slick look (`-slick`).
     pub slick: Option<bool>,
+    /// `panel`: which status bar HD races show (`-panel=`).
+    pub panel: Option<RacePanel>,
+    /// `keys`: whether HD races list the keys that change their picture.
+    pub keys: Option<bool>,
     /// `autosave`: whether the game saves itself after each race; it does when it is not given.
     pub autosave: Option<bool>,
     /// Human-readable notes about keys that were ignored.
@@ -39,6 +43,49 @@ pub struct Config {
 /// How far ahead HD races look when the player does not say, and at most.
 pub const LOOK_AHEAD_USUAL: u8 = 2;
 pub const LOOK_AHEAD_MOST: u8 = 3;
+
+/// The status bar at the left of HD races, and the small board that stands in for it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RacePanel {
+    /// The original's own pixels.
+    Original,
+    /// The original's made sharp.
+    Sharp,
+    /// DeadRally's, drawn anew in the original's places.
+    New,
+}
+
+impl RacePanel {
+    pub const ALL: [RacePanel; 3] = [RacePanel::Original, RacePanel::Sharp, RacePanel::New];
+
+    /// What the player calls it.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            RacePanel::Original => "original",
+            RacePanel::Sharp => "sharp",
+            RacePanel::New => "new",
+        }
+    }
+
+    /// The one the player calls `name`.
+    #[must_use]
+    pub fn named(name: &str) -> Option<RacePanel> {
+        RacePanel::ALL
+            .into_iter()
+            .find(|panel| panel.name() == name)
+    }
+
+    /// The one after it, round and round.
+    #[must_use]
+    pub fn next(self) -> RacePanel {
+        match self {
+            RacePanel::Original => RacePanel::Sharp,
+            RacePanel::Sharp => RacePanel::New,
+            RacePanel::New => RacePanel::Original,
+        }
+    }
+}
 
 #[derive(Debug)]
 pub enum ConfigError {
@@ -147,7 +194,7 @@ pub fn load_config(path: &Path) -> Result<Option<Config>, ConfigError> {
                 }
             },
             key @ ("window" | "smooth" | "nogl" | "vsync" | "wide" | "hd" | "smooth_motion"
-            | "slick" | "autosave") => {
+            | "slick" | "keys" | "autosave") => {
                 // Such an option is no reason to refuse the file's `data_path`.
                 let Some(on) = value.as_bool() else {
                     config.warnings.push(format!(
@@ -164,6 +211,7 @@ pub fn load_config(path: &Path) -> Result<Option<Config>, ConfigError> {
                     "hd" => &mut config.hd,
                     "smooth_motion" => &mut config.smooth_motion,
                     "slick" => &mut config.slick,
+                    "keys" => &mut config.keys,
                     "autosave" => &mut config.autosave,
                     _ => &mut config.vsync,
                 };
@@ -180,6 +228,15 @@ pub fn load_config(path: &Path) -> Result<Option<Config>, ConfigError> {
                 if config.look_ahead.is_none() {
                     config.warnings.push(format!(
                         "`look_ahead` in {} must be true, false or 0 to {LOOK_AHEAD_MOST} (ignored)",
+                        path.display()
+                    ));
+                }
+            }
+            "panel" => {
+                config.panel = value.as_str().and_then(RacePanel::named);
+                if config.panel.is_none() {
+                    config.warnings.push(format!(
+                        "`panel` in {} must be \"original\", \"sharp\" or \"new\" (ignored)",
                         path.display()
                     ));
                 }

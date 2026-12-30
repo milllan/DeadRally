@@ -16,6 +16,7 @@
 
 mod ahead;
 mod areas;
+mod bar_ahead;
 mod between;
 mod blank;
 mod boards;
@@ -35,6 +36,7 @@ mod letters;
 mod lines;
 mod making;
 mod moment;
+mod original_boards;
 mod painter;
 mod panels;
 mod parts;
@@ -44,6 +46,7 @@ mod raster;
 mod scene;
 mod screens;
 mod shapes;
+mod sharp_board;
 mod slick;
 mod small_board;
 mod stains;
@@ -52,6 +55,7 @@ mod status_bar;
 use std::ops::Range;
 use std::rc::Rc;
 
+use deadrally_gamedata::RacePanel;
 use deadrally_gamedata::image::{Image, Palette};
 use deadrally_gamedata::race::{Scene, Shadows};
 
@@ -74,6 +78,7 @@ use self::enlarge::Enlarger;
 use self::letters::Letters;
 use self::making::{Making, StuckOn};
 use self::moment::{Moment, Paint, Piece, Place, View};
+use self::original_boards::OriginalBoards;
 use self::picture::Picture;
 use self::raster::Point;
 pub(super) use self::raster::Table;
@@ -83,6 +88,7 @@ use self::stains::Step;
 use self::status_bar::StatusBar;
 
 pub(super) use self::lap_end::{GAP_ROW, TIME_ROW, WITHIN_ROW};
+pub(crate) use self::letters::NoteLetters;
 pub(super) use self::moment::{Arm, At};
 use self::screens::Screen;
 pub(super) use self::screens::Waves;
@@ -250,6 +256,11 @@ pub(crate) struct Hd {
     bar_stays: bool,
     changed: Vec<Range<usize>>,
     small_board: SmallBoard,
+    /// Which panel shows: those two, or the original's own boards.
+    panel: RacePanel,
+    original_boards: OriginalBoards,
+    /// How many of the bars it will show have been made ahead.
+    bars_ahead: usize,
     /// What shows the picture painted now, and what did as the help came over it.
     screen: Screen,
     behind: Screen,
@@ -315,6 +326,9 @@ impl Hd {
             bar_stays: false,
             changed: Vec::new(),
             small_board: SmallBoard::default(),
+            panel: RacePanel::New,
+            original_boards: OriginalBoards::new(palette),
+            bars_ahead: 0,
             screen: Screen::default(),
             behind: Screen::default(),
             tiles: Vec::new(),
@@ -344,6 +358,17 @@ impl Hd {
         } else {
             &self.shown
         }
+    }
+
+    /// The first column of the track's view in the picture shown, `original` the original's, while
+    /// the race moves.
+    pub(super) fn view_left(&self, original: bool) -> Option<i32> {
+        let left = if original {
+            self.last.view.left * TIMES
+        } else {
+            self.left
+        };
+        self.moving.then_some(left)
     }
 
     /// Where the view's corner is on the track for the picture painted last, in its pixels, while
@@ -675,7 +700,20 @@ pub(super) mod tests {
         hd.move_view((&cars, 0), [0.0; 2], 0, 64);
         draw(hd);
         hd.car(&cars[0], &[]);
-        hd.status_bar(shown());
+        hd.status_bar(shown(), bar(&shown()));
+    }
+
+    /// What the original's bar might look like that shows this: another where anything else shows.
+    pub(super) fn bar(shown: &Shown) -> Vec<u8> {
+        let speed = shown.instruments.speed;
+        let of_board = |y: usize| shown.boards.get(y / 50).map_or(0, |board| board.medal);
+        let pixel = |x: usize, y: usize| match (x + y * y / 7) % 9 {
+            0 => 60,
+            1 if x < speed => 8,
+            _ => 20 + (of_board(y) + x / 16 + y / 9) as u8 % 30,
+        };
+        let places = (0..HUD * ORIGINAL_HEIGHT).map(|at| (at % HUD, at / HUD));
+        places.map(|(x, y)| pixel(x, y)).collect()
     }
 
     /// A practice's bar: the player's board alone, without an end or a place.
@@ -848,7 +886,7 @@ pub(super) mod tests {
         hd.move_view((&[car((200.0, 150.0), 0.0)], 0), [0.0; 2], 0, 0);
         let mut empty = shown().instruments;
         empty.turbo = 0;
-        hd.small_board(empty);
+        hd.small_board(empty, vec![4; HUD * 32]);
         hd.show(None);
         for (at, &pixel) in hd.picture.pixels.iter().enumerate() {
             let board = at % hd.width < HUD * SCALE && at / hd.width < 32 * SCALE;

@@ -7,12 +7,13 @@ mod angles;
 mod brush;
 mod edges;
 mod original;
+mod own;
 mod sharper;
 
-pub(crate) use self::angles::next_along;
 pub(crate) use self::brush::{Blend, Brush, Found, part};
 pub(crate) use self::original::Original;
-pub(crate) use self::sharper::{Colour, Places, greater, lesser};
+pub(crate) use self::own::near_their_own;
+pub(crate) use self::sharper::{BORDER, Colour, Places, greater, lesser};
 
 /// How many places across a pixel all is worked out for: the most a picture is enlarged.
 const FINEST: usize = 4;

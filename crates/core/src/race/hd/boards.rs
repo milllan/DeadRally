@@ -1,15 +1,39 @@
 //! The HD race's boards in its picture: the status bar and the small board.
 
+use deadrally_gamedata::RacePanel;
 use deadrally_gamedata::image::Palette;
 
-use super::super::hud::{Instruments, Shown};
+use super::super::buffer::{Buffer, HEIGHT as ORIGINAL_HEIGHT};
+use super::super::hud::{Instruments, SMALL_ROWS, Shown};
 use super::super::intro::HUD;
 use super::moment::Piece;
 use super::status_bar::Moving;
-use super::{Hd, SCALE, TIMES};
+use super::{HEIGHT, Hd, SCALE, TIMES};
 
 /// The status bar's columns.
 const BAR: usize = HUD * SCALE;
+
+impl Buffer {
+    /// The status bar just drawn, `left` columns of it in, for the HD race's next frame.
+    pub(in crate::race) fn show_status_bar(&mut self, shown: Shown, left: i32) {
+        if self.hd.is_some() {
+            let original = self.top_part(left - HUD as i32, (HUD, ORIGINAL_HEIGHT));
+            if let Some(hd) = &mut self.hd {
+                hd.status_bar(shown, original);
+            }
+        }
+    }
+
+    /// The same for the small board.
+    pub(in crate::race) fn show_small_board(&mut self, shown: Instruments) {
+        if self.hd.is_some() {
+            let original = self.top_part(0, (HUD, SMALL_ROWS));
+            if let Some(hd) = &mut self.hd {
+                hd.small_board(shown, original);
+            }
+        }
+    }
+}
 
 impl Hd {
     /// Takes the six pictures of the player's car on the status bar, the original's.
@@ -22,12 +46,19 @@ impl Hd {
     /// long as a few ticks.
     pub(in crate::race) fn draw_boards(&mut self) {
         for piece in &self.next.pieces {
-            if let Piece::StatusBar(shown) = piece {
-                let moving = Moving::of(&shown.instruments);
-                self.status_bar.draw(&mut self.letters, shown, moving);
-                let letters = &mut self.letters;
-                self.small_board.draw(letters, &shown.instruments, moving);
+            let Piece::StatusBar(shown, original) = piece else {
+                continue;
+            };
+            if self.panel != RacePanel::New {
+                self.original_boards.bar(original, self.panel);
+                let small = &original[..HUD * SMALL_ROWS];
+                self.original_boards.small(small, self.panel);
+                continue;
             }
+            let moving = Moving::of(&shown.instruments);
+            self.status_bar.draw(&mut self.letters, shown, moving);
+            let letters = &mut self.letters;
+            self.small_board.draw(letters, &shown.instruments, moving);
         }
     }
 
@@ -43,21 +74,52 @@ impl Hd {
         }
     }
 
-    /// The status bar for the race's next frame, showing what the original's does.
-    pub(in crate::race) fn status_bar(&mut self, shown: Shown) {
-        self.next.pieces.push(Piece::StatusBar(shown));
+    /// The race with this panel from now on, at once: wherever it stands, as with
+    /// [`Hd::set_slick`].
+    pub(in crate::race) fn set_panel(&mut self, panel: RacePanel) {
+        if self.panel != panel {
+            self.panel = panel;
+            self.original_boards.forget();
+            self.bar_stays = false;
+            self.changed.clear();
+            self.changed.push(0..HEIGHT);
+            self.paint_again();
+        }
+    }
+
+    /// The status bar for the race's next frame, showing what the original's does, whose pixels are
+    /// `original`.
+    pub(super) fn status_bar(&mut self, shown: Shown, original: Vec<u8>) {
+        let piece = Piece::StatusBar(shown, original.into());
+        self.next.pieces.push(piece);
     }
 
     /// The small board over the track for the race's next frame, showing what the original's
     /// does.
-    pub(in crate::race) fn small_board(&mut self, shown: Instruments) {
-        self.next.pieces.push(Piece::SmallBoard(shown));
+    pub(super) fn small_board(&mut self, shown: Instruments, original: Vec<u8>) {
+        let piece = Piece::SmallBoard(shown, original.into());
+        self.next.pieces.push(piece);
+    }
+
+    pub(super) fn show_small_board(
+        &mut self,
+        (shown, moving): (&Instruments, Moving),
+        original: &[u8],
+    ) {
+        let board = match self.panel {
+            RacePanel::New => self.small_board.draw(&mut self.letters, shown, moving),
+            panel => self.original_boards.small(original, panel),
+        };
+        self.picture.paint_picture(board, (0, 0));
     }
 
     /// The status bar as far as it is in. All in, it stays from picture to picture, and only the
     /// rows that have changed are painted.
-    pub(super) fn show_status_bar(&mut self, shown: &Shown, moving: Moving) {
-        let (bar, changed) = self.status_bar.draw(&mut self.letters, shown, moving);
+    pub(super) fn show_status_bar(&mut self, (shown, moving): (&Shown, Moving), original: &[u8]) {
+        let (bar, changed) = match self.panel {
+            RacePanel::New => self.status_bar.draw(&mut self.letters, shown, moving),
+            panel => self.original_boards.bar(original, panel),
+        };
         if self.picture.left == BAR {
             for rows in &changed {
                 let part = (bar, (0, rows.start), (BAR, rows.len()));
@@ -82,7 +144,7 @@ mod tests {
     use super::super::super::marks::{Stain, Wheel};
     use super::super::super::scene::Setup;
 
-    use super::super::tests::{car, frame, shown, smooth_or_not};
+    use super::super::tests::{bar, car, frame, shown, smooth_or_not};
     use super::super::{CAR, FRAMES, Sheet};
     use super::*;
 
@@ -130,7 +192,14 @@ mod tests {
     /// one, or the colours of a palette gone by.
     #[test]
     fn a_bar_that_stays_is_the_bar_painted_anew() {
+        for panel in RacePanel::ALL {
+            check_the_bar_that_stays(panel);
+        }
+    }
+
+    fn check_the_bar_that_stays(panel: RacePanel) {
         let mut stays = smooth_or_not(384, true);
+        stays.set_panel(panel);
         stick_a_sign(&mut stays, (36, 130));
         while stays.making.is_some() {
             stays.make_some();
@@ -215,7 +284,8 @@ mod tests {
                 now.instruments.damage = i32::from(tick) / 2;
                 now.boards[2].medal = usize::from(tick) / 3;
                 hd.next.pieces.pop();
-                hd.status_bar(now);
+                let original = bar(&now);
+                hd.status_bar(now, original);
                 [0.0, 0.3, 0.8].map(|fraction| {
                     hd.draw_between(fraction);
                     hd.work_ahead(&palette);
@@ -236,8 +306,11 @@ mod tests {
             });
             anew.bar_stays = false;
             anew.picture.layer = crate::layer::Layer::split_at(1536, 800, BAR);
+            // Nor is anything left of another panel.
+            anew.set_panel(panel.next());
+            anew.set_panel(panel);
             let [a, b] = &mut rgba;
-            assert!(a == b, "tick {tick}");
+            assert!(a == b, "{panel:?}, tick {tick}");
         }
         assert!(stays.bar_stays && stays.picture.layer.ahead(&palette.0).is_some());
     }

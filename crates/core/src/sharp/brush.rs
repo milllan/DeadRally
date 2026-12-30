@@ -1,6 +1,7 @@
 //! A picture of the original's enlarged square by square, each square as it is in the whole.
 
 use super::angles::{Kernels, Line};
+use super::edges::Order;
 use super::original::{CLEAR, Original};
 use super::sharper::{BORDER, Colour, Places, Sharper};
 
@@ -14,6 +15,7 @@ pub(crate) struct Brush<const S: usize, const P: usize> {
     kernels: Kernels<P>,
     /// The entries' colours, there and clear.
     colours: Vec<Colour>,
+    order: Order,
 }
 
 /// What a pixel of the original's becomes.
@@ -58,9 +60,11 @@ impl<const S: usize, const P: usize> Brush<S, P> {
     fn of(there: impl Iterator<Item = Colour>, clear: impl Iterator<Item = Colour>) -> Brush<S, P> {
         let there = there.map(|[red, green, blue, _]| [red, green, blue, THERE]);
         let clear = clear.map(|[red, green, blue, _]| [red, green, blue, 0.0]);
+        let colours: Vec<Colour> = there.chain(clear).collect();
         Brush {
             kernels: Kernels::new(),
-            colours: there.chain(clear).collect(),
+            order: Order::of(&colours),
+            colours,
         }
     }
 
@@ -87,7 +91,11 @@ impl<const S: usize, const P: usize> Brush<S, P> {
             .flat_map(|line| &line[left..left + width])
             .copied()
             .collect();
-        let mut sharper = Sharper::<S, P>::new(&self.kernels, (&pixels, width), &self.colours);
+        let mut sharper = Sharper::<S, P>::new(
+            &self.kernels,
+            (&pixels, width),
+            (&self.colours, &self.order),
+        );
         let mut count = 0;
         for y in 0..rows {
             sharper.row(y + BORDER);

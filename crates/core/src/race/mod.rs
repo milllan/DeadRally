@@ -33,6 +33,7 @@ mod scene;
 mod semaphore;
 mod waver;
 
+use deadrally_gamedata::RacePanel;
 use deadrally_gamedata::car_pictures::CarPictures;
 use deadrally_gamedata::image::Palette;
 use deadrally_gamedata::race::{RaceArchives, RaceError, Track};
@@ -41,15 +42,16 @@ use deadrally_gamedata::sound;
 use deadrally_gamedata::text::HelpTexts;
 use deadrally_gamedata::xm::Bank;
 
-use crate::Frame;
 use crate::audio::Sound;
 use crate::campaign::Rand;
 use crate::keys::Keys;
 use crate::trig::{cos, sin};
+use crate::{Frame, TrackView};
 
 use self::buffer::{Buffer, Layout};
 use self::driving::Car;
 use self::hd::Hd;
+pub(crate) use self::hd::NoteLetters;
 use self::practice::Practice;
 pub(crate) use self::practice::Start as PracticeStart;
 use self::raster::ftol;
@@ -399,6 +401,8 @@ pub(crate) struct Setup {
     pub(crate) look_ahead: u8,
     /// Whether an HD race starts in the slick look ([`Race::set_slick`]).
     pub(crate) slick: bool,
+    /// Which panel an HD race starts with ([`Race::set_panel`]).
+    pub(crate) panel: RacePanel,
     /// What the last race left in the original's globals.
     pub(crate) session: Session,
     /// The best laps so far when this is DeadRally's practice race: the player alone, without
@@ -632,6 +636,7 @@ impl Race {
             smooth,
             look_ahead,
             slick,
+            panel,
             session,
             practice,
         } = setup;
@@ -678,6 +683,7 @@ impl Race {
             let mut hd = Hd::new(layout.width, &track.image, still, &palette, smooth);
             hd.look_ahead(look_ahead);
             hd.set_slick(slick);
+            hd.set_panel(panel);
             buffer.hd = Some(Box::new(hd));
         }
         let obstacles = hud::decoded(
@@ -1278,6 +1284,9 @@ impl Race {
         self.clock.tick();
         if let Some(hd) = &mut self.buffer.hd {
             hd.make_some();
+        }
+        if self.clock.frame < START_FRAME {
+            self.buffer.make_bars_ahead(&self.hud);
         }
         if self.practice.is_some() && matches!(self.stage, Stage::Loop { .. } | Stage::Intro { .. })
         {
@@ -2106,9 +2115,7 @@ impl Race {
             &gauge,
             self.practice.is_none().then_some(self.laps),
         );
-        if let Some(hd) = &mut self.buffer.hd {
-            hd.status_bar(shown);
-        }
+        self.buffer.show_status_bar(shown, left);
         self.damage_calls(sound);
         if !self.weapons {
             self.laps_state.count_down(self.clock.between);
@@ -2144,9 +2151,7 @@ impl Race {
         let gauge = self.gauge();
         let damage = self.cars[self.player].handling.damage;
         let shown = hud::draw_small(&mut self.buffer, &self.hud, &gauge, damage);
-        if let Some(hd) = &mut self.buffer.hd {
-            hd.small_board(shown);
-        }
+        self.buffer.show_small_board(shown);
         self.damage_calls(sound);
         if !self.weapons {
             self.laps_state.count_down(self.clock.between);
@@ -2354,10 +2359,33 @@ impl Race {
         }
     }
 
+    /// An HD race shows this panel from now on.
+    pub(crate) fn set_panel(&mut self, panel: RacePanel) {
+        if let Some(hd) = &mut self.buffer.hd {
+            hd.set_panel(panel);
+        }
+    }
+
     /// Where an HD race's picture has the view's corner on the track, in its own pixels, while
     /// the race moves.
     pub(crate) fn hd_view(&self) -> Option<(i32, i32)> {
         self.buffer.hd.as_ref().and_then(|hd| hd.view())
+    }
+
+    /// Where an HD race's track shows on its frame, `original` the original's, while the race moves.
+    pub(crate) fn track_view(&self, original: bool) -> Option<TrackView> {
+        let hd = self.buffer.hd.as_ref();
+        let hd = hd.filter(|_| matches!(self.stage, Stage::Loop { .. }))?;
+        // A key of the player's own stays that.
+        let free = |key: u8| self.practice.is_some() && !self.controls.contains(&u32::from(key));
+        Some(TrackView {
+            left: hd.view_left(original)? as u32,
+            columns: (self.buffer.layout().width * hd::SCALE) as u32,
+            in_window: original && !self.wide,
+            practice: self.practice.is_some(),
+            retry: free(practice::RETRY_KEY),
+            ghost: free(practice::GHOST_KEY).then(|| self.ghost_shows()),
+        })
     }
 
     /// The original's screen doubled into the 640x480 window from row 40; black for a

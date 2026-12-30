@@ -1,0 +1,222 @@
+//! The keys that change how an HD game looks while it runs: F7 the slick look, F8 the panel,
+//! F10 the look ahead, F9 and F11 the original's picture; and F6, which hides the list of them.
+//! None of it is kept, and each is answered with what it is now.
+
+use deadrally_core::{Game, TrackView};
+use deadrally_gamedata::{LOOK_AHEAD_MOST, RacePanel};
+use sdl3::keyboard::Scancode;
+
+/// How the game looks now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Switches {
+    pub slick: bool,
+    pub panel: RacePanel,
+    pub look_ahead: u8,
+    /// Whether the original's picture shows in the place of all that.
+    pub original: bool,
+    /// Whether races list the keys.
+    pub keys: bool,
+}
+
+fn on(on: bool) -> &'static str {
+    if on { "ON" } else { "OFF" }
+}
+
+impl Switches {
+    /// Whether `key` is one of them; with HD on they do not reach the game.
+    pub fn has(key: Scancode) -> bool {
+        use Scancode::{F6, F7, F8, F9, F10, F11};
+        matches!(key, F6 | F7 | F8 | F9 | F10 | F11)
+    }
+
+    /// Shows `game` so.
+    pub fn set(&self, game: &mut Game) {
+        game.set_slick(self.slick);
+        game.set_panel(self.panel);
+        game.set_look_ahead(self.look_ahead);
+        game.show_original(self.original);
+    }
+
+    /// `key` pressed: what it changes in `game`, and the lines that say so.
+    pub fn press(&mut self, key: Scancode, game: &mut Game) -> Vec<String> {
+        let mut lines = match key {
+            Scancode::F6 => {
+                self.keys = !self.keys;
+                return vec![format!("LIST OF KEYS {}", on(self.keys))];
+            }
+            Scancode::F7 => {
+                self.slick = !self.slick;
+                game.set_slick(self.slick);
+                vec![format!("SLICK LOOK {}", on(self.slick))]
+            }
+            Scancode::F8 => {
+                self.panel = self.panel.next();
+                game.set_panel(self.panel);
+                vec![format!("PANEL: {}", self.panel_name())]
+            }
+            Scancode::F10 => {
+                self.look_ahead = (self.look_ahead + 1) % (LOOK_AHEAD_MOST + 1);
+                game.set_look_ahead(self.look_ahead);
+                vec![match self.look_ahead {
+                    0 => "LOOK AHEAD OFF".to_owned(),
+                    strength => format!("LOOK AHEAD {strength} OF {LOOK_AHEAD_MOST}"),
+                }]
+            }
+            _ => {
+                self.original = !self.original;
+                game.show_original(self.original);
+                return vec![format!("{} PICTURE", self.picture())];
+            }
+        };
+        if self.original {
+            lines.push("SHOWS IN HD".to_owned());
+        }
+        lines
+    }
+
+    fn panel_name(&self) -> String {
+        self.panel.name().to_uppercase()
+    }
+
+    fn picture(&self) -> &'static str {
+        if self.original { "ORIGINAL" } else { "HD" }
+    }
+
+    /// The keys that do something in the race on `track`, and what each is now, the one pressed
+    /// last `lit`; F12 where it does: `smooth` whether the frame is smoothed.
+    pub fn list(
+        &self,
+        track: TrackView,
+        lit: Option<Scancode>,
+        smooth: Option<bool>,
+    ) -> Vec<(String, bool)> {
+        let ahead = match self.look_ahead {
+            0 => "OFF".to_owned(),
+            strength => strength.to_string(),
+        };
+        // What F7 to F10 change does not show in the original's picture.
+        let in_hd = if self.original { "IN HD: " } else { "" };
+        let mut list = vec![
+            (Some(Scancode::F6), "F6 HIDE".to_owned()),
+            (
+                Some(Scancode::F7),
+                format!("{in_hd}F7 SLICK {}", on(self.slick)),
+            ),
+            (
+                Some(Scancode::F8),
+                format!("F8 PANEL {}", self.panel_name()),
+            ),
+            (Some(Scancode::F10), format!("F10 AHEAD {ahead}")),
+            (
+                Some(Scancode::F11),
+                format!("F11 PICTURE {}", self.picture()),
+            ),
+        ];
+        if let Some(smooth) = smooth {
+            list.push((Some(Scancode::F12), format!("F12 SMOOTH {}", on(smooth))));
+        }
+        if track.retry {
+            list.push((None, "BACKSPACE RETRY".to_owned()));
+        }
+        if let Some(shows) = track.ghost {
+            list.push((None, format!("G GHOST {}", on(shows))));
+        }
+        if track.practice {
+            list.push((None, "ESC LEAVE".to_owned()));
+        }
+        // F9 is F11's other key.
+        let lit = lit.map(|key| {
+            if key == Scancode::F9 {
+                Scancode::F11
+            } else {
+                key
+            }
+        });
+        let list = list.into_iter();
+        list.map(|(key, text)| (text, key.is_some() && key == lit))
+            .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const START: Switches = Switches {
+        slick: true,
+        panel: RacePanel::Sharp,
+        look_ahead: 2,
+        original: false,
+        keys: true,
+    };
+
+    /// Each key goes round through all it has and says each time what it is now, also while the
+    /// original's picture hides it; F9 gives the original's look as F11 does, since a desktop may
+    /// keep either for itself.
+    #[test]
+    fn each_key_steps_its_own_switch_and_says_so() {
+        let mut game = Game::test_scene();
+        let mut now = START;
+        let mut press = |now: &mut Switches, key, lines: &[&str]| {
+            assert!(Switches::has(key));
+            assert_eq!(now.press(key, &mut game), lines, "{key:?}");
+        };
+        press(&mut now, Scancode::F7, &["SLICK LOOK OFF"]);
+        for text in ["PANEL: NEW", "PANEL: ORIGINAL", "PANEL: SHARP"] {
+            press(&mut now, Scancode::F8, &[text]);
+        }
+        for text in ["LOOK AHEAD 3 OF 3", "LOOK AHEAD OFF", "LOOK AHEAD 1 OF 3"] {
+            press(&mut now, Scancode::F10, &[text]);
+        }
+        press(&mut now, Scancode::F9, &["ORIGINAL PICTURE"]);
+        press(&mut now, Scancode::F7, &["SLICK LOOK ON", "SHOWS IN HD"]);
+        let ahead = ["LOOK AHEAD 2 OF 3", "SHOWS IN HD"];
+        press(&mut now, Scancode::F10, &ahead);
+        press(&mut now, Scancode::F11, &["HD PICTURE"]);
+        press(&mut now, Scancode::F6, &["LIST OF KEYS OFF"]);
+        press(&mut now, Scancode::F6, &["LIST OF KEYS ON"]);
+        assert_eq!(now, START);
+        assert!(!Switches::has(Scancode::F12) && !Switches::has(Scancode::F5));
+    }
+
+    /// The list names the keys that do something now and what each is, and lights the one just
+    /// pressed; a practice's own keys only in a practice.
+    #[test]
+    fn the_list_says_what_each_key_is_now() {
+        let race = TrackView {
+            left: 256,
+            columns: 1536,
+            in_window: false,
+            practice: false,
+            retry: false,
+            ghost: None,
+        };
+        let text = |list: Vec<(String, bool)>| {
+            let items = list.into_iter().map(|(text, lit)| {
+                let ends = if lit { ["<", ">"] } else { [""; 2] };
+                format!("{}{text}{}", ends[0], ends[1])
+            });
+            items.collect::<Vec<_>>().join("  ")
+        };
+        assert_eq!(
+            text(START.list(race, Some(Scancode::F8), None)),
+            "F6 HIDE  F7 SLICK ON  <F8 PANEL SHARP>  F10 AHEAD 2  F11 PICTURE HD"
+        );
+        let original = Switches {
+            original: true,
+            look_ahead: 0,
+            ..START
+        };
+        let practice = TrackView {
+            practice: true,
+            retry: true,
+            ghost: Some(true),
+            ..race
+        };
+        assert_eq!(
+            text(original.list(practice, Some(Scancode::F9), Some(false))),
+            "F6 HIDE  IN HD: F7 SLICK ON  F8 PANEL SHARP  F10 AHEAD OFF  <F11 PICTURE ORIGINAL>  \
+             F12 SMOOTH OFF  BACKSPACE RETRY  G GHOST ON  ESC LEAVE"
+        );
+    }
+}

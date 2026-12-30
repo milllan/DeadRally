@@ -66,7 +66,7 @@ mod tests {
     use super::super::super::intro::HUD;
     use super::super::super::practice::tests::ended;
     use super::super::SCALE;
-    use super::super::tests::{all_of, alone, car, hd, shown};
+    use super::super::tests::{all_of, alone, bar, car, hd, shown};
     use super::*;
 
     /// A frame with the end of a lap `gap` off the best, the bar `left` columns in; where of the
@@ -76,9 +76,9 @@ mod tests {
         hd.move_view((&[car((200.0, 150.0), 0.0)], 0), [0.0; 2], 0, left);
         hd.tell(Told::Lap(ended([0, 24, 31], gap)));
         if left == HUD as i32 {
-            hd.status_bar(alone());
+            hd.status_bar(alone(), bar(&alone()));
         } else {
-            hd.small_board(shown().instruments);
+            hd.small_board(shown().instruments, vec![4; 64 * 32]);
         }
         hd.show(None);
         let width = hd.width;

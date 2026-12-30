@@ -37,6 +37,7 @@ const DAMAGE_PICTURES: usize = 8064;
 /// The small boards (64 x 32) by the player's place on the grid, those without weapons four
 /// places on (0x402C9F).
 const SMALL_BOARD: usize = 2048;
+pub(super) const SMALL_ROWS: usize = 32;
 /// The other drivers' boards: 64 across, 32 rows each from the address of their first
 /// (row 104 of the HUD, 0xD020), the last ending 96 rows on.
 const BOARD_WIDTH: usize = 64;
@@ -532,7 +533,7 @@ pub(crate) fn draw_small(
     let layout = buffer.layout();
     let at = |offset: i64| layout.original(offset);
     let instruments = Instruments::of(player, damage_bar);
-    buffer.draw(&images.small_board, 64, 32, layout.at(0, 0));
+    buffer.draw(&images.small_board, 64, SMALL_ROWS, layout.at(0, 0));
     turbo_bar(buffer, instruments.turbo, at(0xE64));
     let places = [at(0x2664), at(0x1A60), at(0x207B)];
     under_turbo(buffer, images, instruments.under_turbo, places);

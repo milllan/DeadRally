@@ -2,7 +2,7 @@
 
 use std::fs;
 
-use deadrally_gamedata::{ConfigError, config_path, load_config, save_data_path};
+use deadrally_gamedata::{ConfigError, RacePanel, config_path, load_config, save_data_path};
 use tempfile::tempdir;
 
 #[test]
@@ -184,5 +184,28 @@ fn how_far_races_look_ahead_is_kept_in_the_file() {
         fs::write(&path, format!("look_ahead = {wrong}\n")).unwrap();
         let config = load_config(&path).unwrap().unwrap();
         assert_eq!((config.look_ahead, config.warnings.len()), (None, 1));
+    }
+}
+
+#[test]
+fn the_panel_and_the_list_of_keys_are_kept_in_the_file() {
+    // Who likes one panel best, or knows the keys, says so once; a wrong name is named and does not
+    // stop the game.
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("config.toml");
+    for panel in RacePanel::ALL {
+        fs::write(
+            &path,
+            format!("panel = \"{}\"\nkeys = false\n", panel.name()),
+        )
+        .unwrap();
+        let config = load_config(&path).unwrap().unwrap();
+        assert_eq!((config.panel, config.keys), (Some(panel), Some(false)));
+        assert!(config.warnings.is_empty(), "{:?}", config.warnings);
+    }
+    for wrong in ["\"old\"", "true", "1"] {
+        fs::write(&path, format!("panel = {wrong}\n")).unwrap();
+        let config = load_config(&path).unwrap().unwrap();
+        assert_eq!((config.panel, config.warnings.len()), (None, 1), "{wrong}");
     }
 }

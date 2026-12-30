@@ -62,6 +62,11 @@ pub(super) const WITHIN: &Size = &Size {
     edge: 26.0,
     ..size(30, (4.2, 2.7), (2.1, 2.7), (16.0, 34.0, 0.1))
 };
+/// What a key has changed ([`crate::host::Note`]).
+const NOTE: &Size = &Size {
+    edge: 26.0,
+    ..size(25, (2.6, 1.9), (2.15, 1.7), (10.0, 23.0, 0.0))
+};
 /// "DEATH RALLY" on the pause's box.
 pub(super) const LOGO: &Size = &size(100, (12.0, 9.0), (7.4, 7.2), (62.0, 70.0, 0.24));
 
@@ -266,6 +271,38 @@ impl Letters {
                 }
             }
         }
+    }
+}
+
+/// The letters of what is laid over a frame, not painted into it, each drawn when it first shows.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct NoteLetters {
+    drawn: BTreeMap<u8, Drawn>,
+}
+
+impl NoteLetters {
+    /// `text` in one line: its width, and for each pixel how much of it is a letter, and how much
+    /// the dark edge under them.
+    pub(crate) fn line(&mut self, text: &[u8]) -> (usize, Vec<(f32, f32)>) {
+        let width = NOTE.cell as usize * text.len() + 2 * MARGIN as usize;
+        let mut pixels: Vec<(f32, f32)> = Vec::new();
+        for (left, &letter) in (0..).step_by(NOTE.cell as usize).zip(text) {
+            let cell = self.drawn.entry(letter);
+            let cell = cell.or_insert_with(|| drawn(letter, NOTE));
+            pixels.resize(cell.pixels.len() / cell.width * width, (0.0, 0.0));
+            let rows = pixels.chunks_mut(width).zip(cell.pixels.chunks(cell.width));
+            for (row, line) in rows {
+                for (pixel, &(letter, edge)) in row[left..].iter_mut().zip(line) {
+                    *pixel = (pixel.0.max(letter), pixel.1.max(edge));
+                }
+            }
+        }
+        (width, pixels)
+    }
+
+    /// The column of a line its letter `number` starts at.
+    pub(crate) fn column(number: usize) -> usize {
+        NOTE.cell as usize * number + MARGIN as usize
     }
 }
 

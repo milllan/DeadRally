@@ -32,7 +32,7 @@ mod validate;
 pub mod xm;
 
 pub use config::{
-    Config, ConfigError, LOOK_AHEAD_MOST, LOOK_AHEAD_USUAL, config_path, load_config,
+    Config, ConfigError, LOOK_AHEAD_MOST, LOOK_AHEAD_USUAL, RacePanel, config_path, load_config,
     save_data_path,
 };
 pub use known_versions::{KNOWN_VERSIONS, KnownFile, KnownVersion, REQUIRED_FILES};

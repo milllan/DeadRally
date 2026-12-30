@@ -2,6 +2,11 @@
 //! letterbox and report in exactly the same way. Nothing here reads a clock: the frontend
 //! measures time and passes it in.
 
+mod key_list;
+mod note;
+
+pub use self::key_list::KeyList;
+pub use self::note::{Note, NotePicture};
 use crate::{AUDIO_CHANNELS, AUDIO_FRAMES_PER_TICK, AUDIO_SAMPLE_RATE, Frame, Layer, TICK_NANOS};
 
 /// The most ticks a frontend runs before presenting a frame. After a stall (a dragged window,

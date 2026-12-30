@@ -113,9 +113,14 @@ impl Hd {
                 self.picture.layer.forget_under();
                 self.shown.layer.forget_under();
             }
-            self.paint_between(self.painted_at);
-            self.show_as(self.screen);
+            self.paint_again();
         }
+    }
+
+    /// The picture painted anew as something else shows on it, and shown as it was.
+    pub(super) fn paint_again(&mut self) {
+        self.paint_between(self.painted_at);
+        self.show_as(self.screen);
     }
 
     /// The frame the race drew last shown, for the screens made of it: the race stands.
@@ -206,14 +211,13 @@ impl Hd {
             }
             Piece::Ghost(shows) => self.show_ghost(*shows, between),
             Piece::Told(told) => self.show_told(*told),
-            Piece::StatusBar(shown) => {
+            Piece::StatusBar(shown, original) => {
                 let moving = between.moving(&shown.instruments);
-                self.show_status_bar(shown, moving);
+                self.show_status_bar((shown, moving), original);
             }
-            Piece::SmallBoard(shown) => {
+            Piece::SmallBoard(shown, original) => {
                 let moving = between.moving(shown);
-                let board = self.small_board.draw(&mut self.letters, shown, moving);
-                self.picture.paint_picture(board, (0, 0));
+                self.show_small_board((shown, moving), original);
             }
             Piece::Extra(_) => {}
         }
