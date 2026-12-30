@@ -31,7 +31,7 @@ pub fn present(frame: &Frame<'_>, smooth: bool) -> Result<Rgb, String> {
 /// its aspect, black round it; frames as wide as the menus' or wider are filtered.
 pub fn on_screen(frame: &Frame<'_>, screen: (u32, u32)) -> Rgb {
     let view = letterbox(screen.0, screen.1, frame.aspect);
-    let mut rgba = vec![0; frame.pixels.len() * 4];
+    let mut rgba = vec![0; frame.width as usize * frame.height as usize * 4];
     frame.write_rgba(&mut rgba);
     let mut pixels = vec![0; (screen.0 * screen.1 * 3) as usize];
     for y in 0..view.height {
@@ -97,6 +97,7 @@ mod tests {
             palette: &palette,
             aspect: (384 * 5, 200 * 6),
             layer: None,
+            film: None,
         };
         let shown = on_screen(&frame, (960, 600));
         assert!(shown.pixels.chunks(3).all(|rgb| rgb == [4, 8, 12]));
@@ -119,6 +120,7 @@ mod tests {
             palette: &palette,
             aspect: (4, 3),
             layer: None,
+            film: None,
         };
         let shown = on_screen(&frame, (2560, 1920));
         let row: Vec<u8> = shown.pixels[..18].chunks(3).map(|rgb| rgb[0]).collect();
@@ -138,6 +140,7 @@ mod tests {
             palette: &palette,
             aspect: (4, 3),
             layer: None,
+            film: None,
         };
         let window = present(&frame, false).unwrap();
         assert_eq!(window.pixels.len(), 640 * 480 * 3);

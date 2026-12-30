@@ -6659,7 +6659,7 @@ fn check_boards_show_the_same(
                 return Vec::new();
             }
             let frame = game.frame();
-            let mut rgba = vec![0; frame.pixels.len() * 4];
+            let mut rgba = vec![0; (frame.width * frame.height * 4) as usize];
             frame.write_rgba(&mut rgba);
             // The original's window has each pixel twice each way from row 40; HD has it 4 times.
             let (width, times, top) = match frame.width {

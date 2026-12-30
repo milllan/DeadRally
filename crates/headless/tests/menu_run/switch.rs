@@ -23,7 +23,7 @@ pub(super) fn own_cars() -> CarPictures {
 
 /// What the player sees of a frame.
 pub(super) fn colours(frame: &Frame<'_>) -> Vec<u8> {
-    let mut rgba = vec![0; frame.pixels.len() * 4];
+    let mut rgba = vec![0; (frame.width * frame.height * 4) as usize];
     frame.write_rgba(&mut rgba);
     rgba
 }

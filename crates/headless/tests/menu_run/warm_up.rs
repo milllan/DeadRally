@@ -21,7 +21,7 @@ struct Moment {
 
 /// A frame as the player sees it, in a word.
 pub(super) fn picture(frame: &Frame<'_>) -> String {
-    let mut rgba = vec![0; frame.pixels.len() * 4];
+    let mut rgba = vec![0; (frame.width * frame.height * 4) as usize];
     frame.write_rgba(&mut rgba);
     hex(Sha256::new_with_prefix(&rgba))
 }

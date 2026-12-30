@@ -53,7 +53,7 @@ The 2009 version's command-line options work as they did, and DeadRally adds a f
 | `-nogl` | the original's software picture: 640x480, the race doubled, shown at a whole scale |
 | `-wide` | DeadRally's: races as wide as the screen, see [Widescreen races](#widescreen-races); HD races are so without it |
 | `-nowide` | DeadRally's: HD races in the original's 4:3 shape |
-| `-hd` | DeadRally's: races drawn at 4 times the original's size, as wide as the screen, and sharp menus, see [HD races](#hd-races) |
+| `-hd` | DeadRally's: races drawn at 4 times the original's size, as wide as the screen, and sharp menus and films, see [HD races](#hd-races) |
 | `-nosmoothmotion` | DeadRally's: HD races show only the original's 71 steps a second, not the movement between them |
 | `-lookahead=N` | DeadRally's: how much further than the original's the view of HD races looks ahead of your car at speed: `=1` a little, `=2` as without this option, `=3` much, `=0` not at all; F10 steps through them at any time |
 | `-noslick` | DeadRally's: HD races start without [the slick look](#the-slick-look); F7 switches it at any time |
@@ -109,7 +109,8 @@ With `-hd` (or `hd = true` in `config.toml`) races are drawn at 4 times the orig
 - **[Lap times](#lap-times):** each lap ends with its time and the gap to your best.
 - **A jolt of the view,** three of the original's pixels at the most and over in the sixth part of a second, as a mine goes off near your car, as you crash hard into a wall or a car, and as you are wrecked. The status bar and all there is to read stand still.
 - **Damage that shows** on the cars: scorched paint from 40 % on, a little more at 60 and at 80 %.
-- **Sharp menus,** logos, title and credits, at twice the original's size: the same letters, frames, faces, cars and backgrounds in the same places and colours, made while the intro runs. The animations stay as they are. With [your own car pictures](#your-own-car-pictures) the cars in them are yours.
+- **Sharp menus,** logos, title and credits, at twice the original's size: the same letters, frames, faces, cars and backgrounds in the same places and colours, made while the intro runs. With [your own car pictures](#your-own-car-pictures) the cars in them are yours.
+- **Sharp films:** the intro, the Adversary's animation and the end, at 4 times the original's size, frame by frame at the same moments: straight edges and smooth shades, and the road's grain as it was.
 
 The race itself stays the same: the same driving, opponents, damage and money. The picture is always filtered when it is scaled to the screen, so `-smooth` and F12 do not change it. With `-nogl` HD does nothing: that picture is the original's 640x480 window.
 
@@ -126,6 +127,10 @@ These work at any moment, in a pause, behind the help and in the menus too, and 
 | **F6** | hides the list of these keys, and brings it back |
 
 A race lists them along the foot of the track, each with what it is now, and T for the [stereo](#stereo); the one you press lights up. In a practice it has Backspace, G and Esc too. Elsewhere, or with the list hidden, a short note at the bottom right says it. Only the picture changes. What you set with F6, F7, F8 and F10 is kept for the next start; F9 and F11 are not, so a start always shows HD. With HD on these keys cannot drive the car; without it they are keys like any other.
+
+#### Saving a picture
+
+With `-hd` **Insert**, or the key left of 1, saves what is on the screen, in a race, a menu or a film: a PNG named by the date and the time, in the folder `DeadRally` of your pictures folder. It has the HD picture's size, 1280x960 or as wide as the race is, without the notes and the list of keys; after F11 it is the original's picture. The game goes on meanwhile, and a note says "PICTURE SAVED", or "PICTURE NOT SAVED" when the folder cannot be written to.
 
 #### The page in Configure
 
@@ -260,6 +265,7 @@ These are the original's keys:
 - **Between the races** (DeadRally's): Enter, Space or Esc ends a wait at once, see [quick screens](#quick-screens).
 - **In a [practice](#practice)** (DeadRally's): Backspace starts again, G hides the ghost and brings it back, and Esc leaves at once; the other keys are the race's.
 - **With `-hd`** (DeadRally's): F9 or F11 switches between HD and the original's picture, F7 the slick look, F8 the status bar and F10 the look ahead, and F6 hides the list of them, see [the keys to compare](#the-keys-to-compare). [A page in Configure](#the-page-in-configure) sets them too.
+- **Saving a picture** with `-hd` (DeadRally's): Insert, or the key left of 1, see [saving a picture](#saving-a-picture).
 - **On the sign-up** with `-hd` (DeadRally's): P opens the [practice](#practice) of the circuit under the cursor.
 - **In the shop:** F2 saves the game to the quicksave slot and F3 loads it.
 - **In the shop** (DeadRally's): R on Repair repairs everything, or as much as your money is enough for, at the price of the single steps. The text there says what all of it costs. Enter repairs ten points, as in the original.

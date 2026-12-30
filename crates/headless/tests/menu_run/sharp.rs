@@ -89,6 +89,37 @@ pub(super) fn check_reads_the_same(plain: &Frame<'_>, sharp: &Frame<'_>, tick: u
     }
 }
 
+/// Checks that a film's `sharp` frame is of the same moment as the `plain` one, 320x200, and that
+/// every square of it has the same colours.
+fn check_film(plain: &Frame<'_>, sharp: &Frame<'_>, tick: u64) {
+    assert!(plain.pixels == sharp.pixels && plain.palette == sharp.palette);
+    assert_eq!((sharp.width, sharp.height), (1280, 800), "tick {tick}");
+    let mean = |frame: &Frame<'_>, (left, top): (usize, usize)| {
+        let mut rgba = vec![0; (frame.width * frame.height * 4) as usize];
+        frame.write_rgba(&mut rgba);
+        let side = SQUARE * frame.width as usize / 320;
+        let rows = rgba.chunks(frame.width as usize * 4).skip(top * side);
+        let rows = rows
+            .take(side)
+            .map(|row| &row[left * side * 4..][..side * 4]);
+        let mut sum = [0; 4];
+        for pixel in rows.flat_map(|row| row.as_chunks::<4>().0) {
+            for (sum, part) in sum.iter_mut().zip(pixel) {
+                *sum += i32::from(*part);
+            }
+        }
+        sum.map(|sum| sum / (side * side) as i32)
+    };
+    // Some squares of each frame, others in the next.
+    for k in 0..12 {
+        let at = (tick as usize + k * 83) % (40 * 25);
+        let at = (at % 40, at / 40);
+        let (plain, sharp) = (mean(plain, at), mean(sharp, at));
+        let near = plain.iter().zip(&sharp).all(|(a, b)| (a - b).abs() <= NEAR);
+        assert!(near, "tick {tick}: {plain:?} {sharp:?} at {at:?}");
+    }
+}
+
 /// A game with the original's menus, or with the sharp ones and the player's `own` cars in them.
 pub(super) fn game(save: Option<&Vec<u8>>, hd: Option<CarPictures>) -> Game {
     let assets = Assets::load(&located().validation).unwrap_or_else(|error| panic!("{error}"));
@@ -159,7 +190,7 @@ pub(super) fn check_games(games: [Game; 2], keys: &[(u64, Key)], held: &[Held], 
             check_reads_the_same(&plain, &sharp, tick);
             compared += 1;
         } else {
-            assert!(plain.pixels == sharp.pixels, "an animation at tick {tick}");
+            check_film(&plain, &sharp, tick);
         }
     });
     assert!(compared > 30, "the run has menus");
@@ -248,6 +279,39 @@ fn the_sharp_preview_and_results_are_the_original_s() {
     let assets = Assets::load(&located().validation).unwrap_or_else(|error| panic!("{error}"));
     let save = armed_save(&assets.menu.texts, 99, [1, 0, 0]);
     check(Some(save), &RESULTS_KEYS, &RESULTS_HELD, 7_160);
+}
+
+#[test]
+#[ignore = "needs game data (DEADRALLY_DATA)"]
+fn the_sharp_films_are_the_original_s() {
+    // The Adversary's animation, which the results' way out starts, and the way back from it; and
+    // the end's in the intro's place, since a whole Arena race is long.
+    let assets = Assets::load(&located().validation).unwrap_or_else(|error| panic!("{error}"));
+    let save = leader_turn_save(&assets.menu.texts);
+    let keys: Vec<(u64, Key)> = RACE_START_KEYS
+        .iter()
+        .chain(&LEADER_TURN_KEYS)
+        .copied()
+        .collect();
+    let held = leader_turn_held(
+        "leader-turn.keys",
+        include_str!("../leader-turn.keys"),
+        12_823,
+    );
+    check(Some(save), &keys, &held, 16_830);
+    let games = [false, true].map(|hd| {
+        let mut assets =
+            Assets::load(&located().validation).unwrap_or_else(|error| panic!("{error}"));
+        std::mem::swap(&mut assets.intro, &mut assets.end_animation);
+        let config = assets.menu.default_config.clone();
+        let mut game = Game::with_seed(assets, config, SEED);
+        game.set_hd_race(hd);
+        if hd {
+            assert!(game.sharpen_menus().is_some());
+        }
+        game
+    });
+    check_games(games, &[], &[], 3_000);
 }
 
 /// Where the menus show cars, in the original's pixels: left, top, width, height, and there the

@@ -89,6 +89,10 @@ impl Large {
         &self.pixels
     }
 
+    pub(crate) fn pictures(&self) -> &MenuPictures {
+        &self.pictures
+    }
+
     /// The pixels and what is under them, to draw on.
     fn both(&mut self) -> [&mut [u8]; 2] {
         [&mut self.pixels, &mut self.under].map(Arc::make_mut)

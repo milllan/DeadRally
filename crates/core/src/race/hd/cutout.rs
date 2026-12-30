@@ -172,6 +172,7 @@ mod tests {
                 palette: &palette,
                 aspect: (4, 3),
                 layer: Some(&wall.layer),
+                film: None,
             };
             let mut rgba = vec![0; 40 * 8 * 4];
             frame.write_rgba(&mut rgba);

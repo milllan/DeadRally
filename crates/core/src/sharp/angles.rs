@@ -49,7 +49,7 @@ fn eased(value: f32, from: f32, to: f32) -> f32 {
 }
 
 /// The lines at the pixels of a picture whose pixels are `colour`, rows of `width`; `ends` the
-/// darkest and the brightest colour next to each.
+/// darkest and the brightest colour next to each; `faint` see [`super::sharper::Manner`].
 ///
 /// How the colours change across and down, multiplied by each other and summed over the pixels
 /// near (a structure tensor), says how much the changes all go one way, and which.
@@ -57,6 +57,7 @@ pub(super) fn lines<'a>(
     (width, height): (usize, usize),
     colour: impl Fn(usize) -> &'a Colour,
     ends: impl Fn(usize) -> [&'a Colour; 2],
+    faint: Option<[f32; 2]>,
 ) -> Vec<Line> {
     /// Two pixels' mean, then five by how near they are.
     const NEAR: [f32; 6] = [0.031_25, 0.156_25, 0.312_5, 0.312_5, 0.156_25, 0.031_25];
@@ -112,7 +113,10 @@ pub(super) fn lines<'a>(
                 let at = middle * width + x;
                 let [dark, bright] = ends(at);
                 let range: f32 = difference(bright, dark).iter().map(|by| by * by).sum();
-                let there = eased(alike, NO_LINE, LINE) * eased(range / all, BESIDE, AT);
+                let mut there = eased(alike, NO_LINE, LINE) * eased(range / all, BESIDE, AT);
+                if let Some([from, to]) = faint {
+                    there *= eased(range, from, to);
+                }
                 found[at] = [there, x_way, y_way, 0.0];
             }
         }

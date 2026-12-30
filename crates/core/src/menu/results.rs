@@ -306,7 +306,7 @@ impl Menu {
         if self.newly_leading {
             // 0x42BB6F: the Adversary's animation, its music and effects.
             self.sound.stop();
-            self.film = Some(crate::animation::Player::new(&self.assets.letterbox));
+            self.film = Some(self.new_film());
             self.sound
                 .play_music(&self.assets.intro_music, 0, crate::audio::FULL_VOLUME);
             self.sound.load_effects(&self.assets.adversary_effects);

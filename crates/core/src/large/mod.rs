@@ -27,6 +27,7 @@ use deadrally_gamedata::image::{Image, Palette};
 use self::making::Maker;
 use self::mixing::Mixed;
 use self::shades::Look;
+use crate::animation::Letterbox;
 use crate::sharp::Source;
 
 /// How many times as wide and as high as the original's the pictures are.
@@ -90,12 +91,15 @@ pub struct MenuPictures {
     others: Mutex<BTreeMap<Key, Made>>,
     /// What shows where a soft edge lies over something.
     mixed: Mixed,
+    /// What the films show in, for [`crate::animation`].
+    letterbox: Option<Letterbox>,
 }
 
 impl MenuPictures {
     /// The pictures in `assets`, none of them made but the cars the player has `own` ones for.
     pub(crate) fn new(assets: &Assets, own: &MenuCars) -> MenuPictures {
         let mut pictures = MenuPictures::none(&assets.menu.palette);
+        pictures.letterbox = Some(Letterbox::new(&assets.letterbox));
         pictures.list(assets);
         pictures.show_own_cars(&assets.menu, own);
         pictures
@@ -110,7 +114,12 @@ impl MenuPictures {
             next: AtomicUsize::new(0),
             others: Mutex::default(),
             mixed: Mixed::new(),
+            letterbox: None,
         }
+    }
+
+    pub(crate) fn letterbox(&self) -> Option<&Letterbox> {
+        self.letterbox.as_ref()
     }
 
     /// `image` in `look`, unless it is there already.

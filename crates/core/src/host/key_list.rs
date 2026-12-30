@@ -28,6 +28,15 @@ pub struct KeyList {
 }
 
 impl KeyList {
+    /// How many letters fit along the foot of the `track` without the line getting smaller.
+    #[must_use]
+    pub fn room(track: TrackView) -> usize {
+        let columns = track.columns.saturating_sub(track.left + 2 * BESIDE) * FINER;
+        (1..)
+            .take_while(|&letters| NoteLetters::column(letters) < columns as usize)
+            .count()
+    }
+
     /// The list of these `items`, the lit ones bright: another number for each, and its picture.
     pub fn picture(&mut self, items: &[(String, bool)]) -> (u64, &NotePicture) {
         if self.items != items {

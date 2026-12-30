@@ -642,6 +642,7 @@ mod tests {
             palette,
             aspect: (4, 3),
             layer: None,
+            film: None,
         };
         let mut shown = ShownFrame::default();
         let black = palette;

@@ -3,7 +3,7 @@
 use super::angles::{Kernels, Line};
 use super::edges::Order;
 use super::original::{CLEAR, Original};
-use super::sharper::{BORDER, Colour, Places, Sharper};
+use super::sharper::{BORDER, Colour, Manner, Places, Sharper};
 
 /// How much a pixel that is there counts beside its colour, in a picture with clear ones.
 const THERE: f32 = 40.0;
@@ -16,6 +16,7 @@ pub(crate) struct Brush<const S: usize, const P: usize> {
     /// The entries' colours, there and clear.
     colours: Vec<Colour>,
     order: Order,
+    manner: Manner,
 }
 
 /// What a pixel of the original's becomes.
@@ -42,6 +43,16 @@ pub(crate) fn part(there: f32) -> f32 {
     there / THERE
 }
 
+/// The colours of a palette's entries where they are `there`, then where they are `clear`.
+fn with_clear(
+    there: impl Iterator<Item = Colour>,
+    clear: impl Iterator<Item = Colour>,
+) -> Vec<Colour> {
+    let there = there.map(|[red, green, blue, _]| [red, green, blue, THERE]);
+    let clear = clear.map(|[red, green, blue, _]| [red, green, blue, 0.0]);
+    there.chain(clear).collect()
+}
+
 impl<const S: usize, const P: usize> Brush<S, P> {
     /// For pictures in a palette whose entries' colours are `colours`; a clear pixel has its
     /// neighbour's colour.
@@ -57,14 +68,27 @@ impl<const S: usize, const P: usize> Brush<S, P> {
         Brush::of(colours, black)
     }
 
+    /// For a film's frames: each has a palette of its own, which [`Brush::take`] changes to.
+    pub(crate) fn for_a_film() -> Brush<S, P> {
+        Brush {
+            manner: Manner::RENDERED,
+            ..Brush::new([].into_iter())
+        }
+    }
+
+    /// The pictures from now on are in a palette with these `colours`.
+    pub(crate) fn take(&mut self, colours: impl Iterator<Item = Colour> + Clone) {
+        self.colours = with_clear(colours.clone(), colours);
+        self.order = Order::of(&self.colours);
+    }
+
     fn of(there: impl Iterator<Item = Colour>, clear: impl Iterator<Item = Colour>) -> Brush<S, P> {
-        let there = there.map(|[red, green, blue, _]| [red, green, blue, THERE]);
-        let clear = clear.map(|[red, green, blue, _]| [red, green, blue, 0.0]);
-        let colours: Vec<Colour> = there.chain(clear).collect();
+        let colours = with_clear(there, clear);
         Brush {
             kernels: Kernels::new(),
             order: Order::of(&colours),
             colours,
+            manner: Manner::PAINTED,
         }
     }
 
@@ -95,6 +119,7 @@ impl<const S: usize, const P: usize> Brush<S, P> {
             &self.kernels,
             (&pixels, width),
             (&self.colours, &self.order),
+            self.manner,
         );
         let mut count = 0;
         for y in 0..rows {

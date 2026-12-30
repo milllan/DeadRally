@@ -87,7 +87,7 @@ pub fn run(game: &mut Game, ticks: u64, keys: &[Press], hz: Option<u64>) -> Stri
 
 /// Plays `ticks` ticks with `keys` and reports those of the screens before and after the races:
 /// how long each takes with turning its frame into colours, where that has changed, and the ones
-/// that take longest. `pictures` are the sharp ones of an HD game. As in the frontend threads make
+/// that take longest; and the same of a film's. `pictures` are the sharp ones of an HD game. As in the frontend threads make
 /// them ahead, and every tick starts at its time: so they are as far, and the processor is as awake.
 pub fn menus(
     game: &mut Game,
@@ -102,6 +102,7 @@ pub fn menus(
         std::thread::spawn(move || pictures.make_all());
     }
     let (mut in_menus, mut colours, mut both) = (Vec::new(), Vec::new(), Vec::new());
+    let mut films = Vec::new();
     let mut size = (0, 0);
     let (mut rgba, mut samples) = (Vec::new(), Vec::new());
     let mut shown = ShownFrame::default();
@@ -116,17 +117,21 @@ pub fn menus(
         samples.clear();
         game.take_audio(&mut samples);
         let frame = game.frame();
-        // The animations are the original's 320x200, and a race has its own times.
-        if game.race_trace().is_some() || frame.height < 480 {
+        // A race has its own times.
+        if game.race_trace().is_some() {
             continue;
         }
-        size = (frame.width, frame.height);
-        rgba.resize(frame.pixels.len() * 4, 0);
+        rgba.resize(frame.width as usize * frame.height as usize * 4, 0);
         let start = Instant::now();
         if shown.change(&frame) {
             frame.write_rgba(&mut rgba);
         }
         let to_colours = start.elapsed();
+        if frame.film.is_some() || frame.height < 480 {
+            films.push(tick + to_colours);
+            continue;
+        }
+        size = (frame.width, frame.height);
         in_menus.push(tick);
         colours.push(to_colours);
         both.push((tick + to_colours, done));
@@ -144,6 +149,10 @@ pub fn menus(
         ("both", &mut together),
     ] {
         write_times(&mut report, name, times);
+    }
+    if !films.is_empty() {
+        let name = format!("films, {} ticks, both", films.len());
+        write_times(&mut report, &name, &mut films);
     }
     both.sort_unstable();
     let longest = both.iter().rev().take(LONGEST);

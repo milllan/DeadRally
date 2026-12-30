@@ -1,11 +1,16 @@
 //! The keys that change how an HD game looks while it runs: F7 the slick look, F8 the panel,
 //! F10 the look ahead, F9 and F11 the original's picture; and F6, which hides the list of them.
 //! Each is answered with what it is now. All but the original's picture are kept ([`crate::keeper`]),
-//! and a page in Configure changes them too. A race's own T, the stereo, is on that list as well.
+//! and a page in Configure changes them too. A race's own T, the stereo, is on that list as well,
+//! and where there is room Insert, which saves a picture ([`crate::snapshots`]).
 
+use deadrally_core::host::KeyList;
 use deadrally_core::{Game, TrackView};
 use deadrally_gamedata::{HdPicture, LOOK_AHEAD_MOST};
 use sdl3::keyboard::Scancode;
+
+/// What the list says of the key that saves a picture.
+const SAVES: &str = "INS PHOTO";
 
 /// How the game looks now.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -116,6 +121,10 @@ impl Switches {
         if track.practice {
             list.push((None, "ESC LEAVE".to_owned()));
         }
+        let letters: usize = list.iter().map(|(_, text)| text.len() + 2).sum();
+        if letters + SAVES.len() <= KeyList::room(track) {
+            list.push((Some(Scancode::Insert), SAVES.to_owned()));
+        }
         // F9 is F11's other key.
         let lit = lit.map(|key| {
             if key == Scancode::F9 {
@@ -201,8 +210,14 @@ mod tests {
         assert_eq!(
             text(START.list(race, Some(Scancode::F8), None)),
             "F6 HIDE  F7 SLICK ON  <F8 PANEL SHARP>  F10 AHEAD 2  F11 PICTURE HD  \
-             T STEREO ON"
+             T STEREO ON  INS PHOTO"
         );
+        // On a 4:3 screen it would make the whole list smaller.
+        let narrow = TrackView {
+            columns: 1280,
+            ..race
+        };
+        assert!(!text(START.list(narrow, None, None)).contains("INS"));
         let original = Switches {
             original: true,
             picture: HdPicture {
