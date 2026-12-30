@@ -563,6 +563,13 @@ pub(crate) enum Outcome {
     Over,
 }
 
+/// A part of a race that goes by without the player.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Passage {
+    Intro,
+    End,
+}
+
 /// What follows the pause once its box has flown apart (from 0x4176F8).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum AfterPause {
@@ -590,6 +597,8 @@ fn after_pause(answer: pause::Answer, first: bool) -> AfterPause {
 
 /// Escape's scancode, which pauses the race.
 const ESCAPE: u8 = 0x01;
+/// How many ticks' share of the HD picture a tick makes when the player waits for it.
+const MADE_WHEN_WAITED_FOR: u32 = 4;
 /// The channels the pauses, the help and the race's end silence (1 to 14).
 const CHANNELS: usize = 14;
 /// The race's end: past these ticks of its counter, and its call.
@@ -1320,14 +1329,50 @@ impl Race {
         }
     }
 
+    /// Which of the race's ways in and out runs, that the player only watches; none while there is
+    /// a race or a box to read. With the intro goes the race's first frame, and with the end the
+    /// box before it from when it is answered.
+    pub(crate) fn passage(&self) -> Option<Passage> {
+        match &self.stage {
+            Stage::Loop { first: true } | Stage::Intro { .. } => Some(Passage::Intro),
+            Stage::Pause {
+                pause,
+                ending: true,
+                ..
+            } if pause.leaving() => Some(Passage::End),
+            Stage::Ended(_) | Stage::Outro { .. } => Some(Passage::End),
+            _ => None,
+        }
+    }
+
+    /// The timer's ticks so far, for how many a [`Race::tick`] took.
+    pub(crate) fn timer(&self) -> u32 {
+        self.clock.timer
+    }
+
     /// From this wait to the next: the frame drawn onto the screen and, on the first, the
-    /// intro; or the intro's next step, and once it is over the loop's next frame.
-    pub(crate) fn tick(&mut self, sound: &mut Sound, keys: &mut Keys, rand: &mut Rand) -> Outcome {
+    /// intro; or the intro's next step, and once it is over the loop's next frame. In a
+    /// [`Passage`] so many waits at once as `pace` says (1 as the original), as if each had been a
+    /// tick; but the intro goes no faster until the HD picture is made, which then takes less long.
+    pub(crate) fn tick(
+        &mut self,
+        pace: u32,
+        sound: &mut Sound,
+        keys: &mut Keys,
+        rand: &mut Rand,
+    ) -> Outcome {
         self.samples[self.sampled] = sample(keys, &self.controls, &self.pads);
         self.sampled = (self.sampled + 1) % 16;
         self.clock.tick();
+        let mut intro_pace = pace;
         if let Some(hd) = &mut self.buffer.hd {
-            hd.make_some();
+            let waited_for = pace > 1 && !hd.is_made();
+            for _ in 0..if waited_for { MADE_WHEN_WAITED_FOR } else { 1 } {
+                hd.make_some();
+            }
+            if waited_for {
+                intro_pace = 1;
+            }
         }
         if self.clock.frame < START_FRAME {
             self.buffer.make_bars_ahead(&self.hud);
@@ -1356,7 +1401,13 @@ impl Race {
                 }
             }
             Stage::Intro { intro, ending } => {
-                let going = intro.wait();
+                let mut going = intro.wait();
+                for _ in 1..intro_pace {
+                    if going {
+                        self.clock.tick();
+                        going = intro.wait();
+                    }
+                }
                 sound.set_mask(intro.volume() >> 8);
                 self.screen.copy_from_slice(intro.screen());
                 self.shown = intro.palette().clone();
@@ -1415,7 +1466,13 @@ impl Race {
             } => {
                 let (first, ending) = (*first, *ending);
                 let mut asked = Vec::new();
-                let step = pause.wait(|code| keys.held(code), rand, &mut asked);
+                let mut step = pause.wait(|code| keys.held(code), rand, &mut asked);
+                for _ in 1..pace {
+                    if step == pause::Step::Waiting {
+                        self.clock.tick();
+                        step = pause.wait(|code| keys.held(code), rand, &mut asked);
+                    }
+                }
                 self.screen.copy_from_slice(pause.screen());
                 if let Some(hd) = &mut self.buffer.hd {
                     hd.show_box(pause.tiles());
@@ -1534,7 +1591,13 @@ impl Race {
                 return Outcome::Racing;
             }
             Stage::Outro { outro, outcome } => {
-                let going = outro.wait();
+                let mut going = outro.wait();
+                for _ in 1..pace {
+                    if going {
+                        self.clock.tick();
+                        going = outro.wait();
+                    }
+                }
                 if let Some(volume) = outro.volume() {
                     sound.set_mask(volume >> 8);
                 }

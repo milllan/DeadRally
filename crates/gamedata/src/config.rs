@@ -41,6 +41,9 @@ pub struct Config {
     /// `quick_start`: whether one Escape leads past the intro and the logos to the main menu, and
     /// the intro sounds at the player's volumes; so it is when it is not given.
     pub quick_start: Option<bool>,
+    /// `quick_screens`: whether a key goes on at once where the original waits between the shop and
+    /// a race; it does when it is not given.
+    pub quick_screens: Option<bool>,
     /// `pause_unfocused`: whether a race pauses and the game is silent while its window is without
     /// the focus; so it is when it is not given.
     pub pause_unfocused: Option<bool>,
@@ -241,7 +244,7 @@ pub fn load_config(path: &Path) -> Result<Option<Config>, ConfigError> {
             },
             key @ ("window" | "smooth" | "nogl" | "vsync" | "wide" | "hd" | "smooth_motion"
             | "slick" | "keys" | "lap_times" | "autosave" | "quick_start"
-            | "pause_unfocused" | "stereo") => {
+            | "quick_screens" | "pause_unfocused" | "stereo") => {
                 // Such an option is no reason to refuse the file's `data_path`.
                 let Some(on) = value.as_bool() else {
                     config.warnings.push(format!(
@@ -262,6 +265,7 @@ pub fn load_config(path: &Path) -> Result<Option<Config>, ConfigError> {
                     "lap_times" => &mut config.lap_times,
                     "autosave" => &mut config.autosave,
                     "quick_start" => &mut config.quick_start,
+                    "quick_screens" => &mut config.quick_screens,
                     "pause_unfocused" => &mut config.pause_unfocused,
                     "stereo" => &mut config.stereo,
                     _ => &mut config.vsync,

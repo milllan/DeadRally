@@ -48,6 +48,9 @@ pub(crate) struct Sound {
     mask: u32,
     music_volume: u32,
     effects_volume: u32,
+    /// The frames nobody heard, of ticks that DeadRally's quick screens passed over: the music
+    /// plays on over that, and takes them up where it is asked for its order or given another.
+    unheard: usize,
     /// Whether a race's sounds come from where they are (DeadRally's); none where nobody has said,
     /// which is as the original's, all from the middle.
     pub(crate) stereo: Option<bool>,
@@ -64,6 +67,7 @@ impl Default for Sound {
             mask: FULL_MASK,
             music_volume: FULL_VOLUME,
             effects_volume: FULL_VOLUME,
+            unheard: 0,
             stereo: None,
         }
     }
@@ -77,6 +81,7 @@ impl Sound {
             self.fading.extend(old.into_fading());
         }
         self.music_volume = volume;
+        self.unheard = 0;
         self.music = Some(Music::new(module, self.music_gain(), first_order));
     }
 
@@ -109,13 +114,29 @@ impl Sound {
         self.apply_music_gain();
     }
 
-    /// The music's order (0 without music).
-    pub(crate) fn music_order(&self) -> usize {
+    /// `ticks` pass that nobody hears.
+    pub(crate) fn pass_over(&mut self, ticks: u32) {
+        self.unheard += ticks as usize * crate::AUDIO_FRAMES_PER_TICK;
+    }
+
+    /// The music is where it would be had all been heard. That is a jump in it, so only where it
+    /// is silent or goes elsewhere at once.
+    fn take_up_unheard(&mut self) {
+        let unheard = std::mem::take(&mut self.unheard);
+        if let Some(music) = &mut self.music {
+            music.skip(unheard);
+        }
+    }
+
+    /// The music's order (0 without music), which the game keeps as it leaves that music.
+    pub(crate) fn music_order(&mut self) -> usize {
+        self.take_up_unheard();
         self.music.as_ref().map_or(0, Music::order)
     }
 
     /// The music on to order `order` at its first row.
     pub(crate) fn set_music_order(&mut self, order: usize) {
+        self.take_up_unheard();
         if let Some(music) = &mut self.music {
             music.set_order(order);
         }

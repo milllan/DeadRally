@@ -116,9 +116,7 @@ impl Voice {
             let fraction = (self.position & 0xFFFF_FFFF) >> 16;
             let value = current + (((next - current) * fraction) >> 16);
             if self.ramp_frames > 0 {
-                self.ramp_left += (self.left - self.ramp_left) / self.ramp_frames;
-                self.ramp_right += (self.right - self.ramp_right) / self.ramp_frames;
-                self.ramp_frames -= 1;
+                self.ramp();
             } else {
                 (self.ramp_left, self.ramp_right) = (self.left, self.right);
             }
@@ -126,6 +124,41 @@ impl Voice {
             frame[1] += (value * self.ramp_right) >> 16;
             self.advance();
         }
+    }
+
+    /// The voice is where it would be after `frames` frames that nobody hears.
+    pub(crate) fn skip(&mut self, frames: u32) {
+        let frames = i64::from(frames);
+        if self.ramp_frames <= frames {
+            (self.ramp_left, self.ramp_right) = (self.left, self.right);
+            self.ramp_frames = 0;
+        } else {
+            for _ in 0..frames {
+                self.ramp();
+            }
+        }
+        match self.looping {
+            Loop::None => self.position += self.step * frames,
+            Loop::Forward { start, end } => {
+                self.position += self.step * frames;
+                let (start, end) = (i64::from(start) << 32, i64::from(end) << 32);
+                if end > start && self.position >= end {
+                    self.position = start + (self.position - start) % (end - start);
+                }
+            }
+            Loop::PingPong { .. } => {
+                for _ in 0..frames {
+                    self.advance();
+                }
+            }
+        }
+    }
+
+    /// A frame's step of the gains towards their target.
+    fn ramp(&mut self) {
+        self.ramp_left += (self.left - self.ramp_left) / self.ramp_frames;
+        self.ramp_right += (self.right - self.ramp_right) / self.ramp_frames;
+        self.ramp_frames -= 1;
     }
 
     fn advance(&mut self) {
