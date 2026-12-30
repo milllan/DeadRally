@@ -73,8 +73,14 @@ impl Slick {
         }
     }
 
-    /// A little more of what it is painted with made, each tick of a race that shows it.
-    pub(super) fn make_some(&self) {
-        self.shapes.make_one();
+    /// One more made of what it is painted with that shows as soon as the cars drive; whether
+    /// there was one left.
+    pub(super) fn make_soon(&self) -> bool {
+        self.shapes.make_one()
+    }
+
+    /// The same of its fires, which only a wreck shows.
+    pub(super) fn make_fire(&self) -> bool {
+        self.shapes.make_fire()
     }
 }

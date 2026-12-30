@@ -1,6 +1,7 @@
-//! What the original's status bar made sharp will show, made while the cars wait for the lights:
-//! each place's medal on each board, which roll several at once as cars pass each other, and the
-//! needle at each of its marks. The original's drawing draws them into a buffer of its own.
+//! What an HD race will show, made a little in each tick, and in which order. Of the original's
+//! status bar made sharp, while the cars wait for the lights: each place's medal on each board,
+//! which roll several at once as cars pass each other, and the needle at each of its marks. The
+//! original's drawing draws them into a buffer of its own.
 
 use deadrally_gamedata::RacePanel;
 
@@ -13,14 +14,15 @@ use super::moment::Piece;
 /// The pictures of the medals, rolling ones too; and the gauge's marks.
 const MEDALS: usize = 22;
 const MARKS: usize = 162;
-/// So many a tick: they take less than the track's squares did before them.
-const EACH_TICK: usize = 2;
+/// So many of each a tick: they take about as long as a tick's share of the track.
+const MEDALS_A_TICK: usize = 2;
+const MARKS_A_TICK: usize = 6;
 
 impl Hd {
-    /// The next bar to make ahead, the race's with another medal on one of its boards or the needle
-    /// elsewhere, once the track is made; none when there is none left.
-    fn next_ahead(&mut self) -> Option<(Shown, f32)> {
-        if self.panel != RacePanel::Sharp || self.making.is_some() {
+    /// The next bar to make ahead, the race's with another medal on one of its boards or, `marks`,
+    /// the needle elsewhere; none when there is none left.
+    fn next_ahead(&mut self, marks: bool) -> Option<(Shown, f32)> {
+        if self.panel != RacePanel::Sharp {
             return None;
         }
         let mut shown = self.next.pieces.iter().find_map(|piece| match piece {
@@ -31,7 +33,7 @@ impl Hd {
         let boards = shown.boards.len();
         // A practice has no places.
         let medals = shown.laps.map_or(0, |_| MEDALS * boards);
-        if step >= medals + MARKS {
+        if step >= if marks { medals + MARKS } else { medals } {
             return None;
         }
         self.bars_ahead += 1;
@@ -44,11 +46,35 @@ impl Hd {
 }
 
 impl Buffer {
-    /// Makes some more of what the sharp bar will show, with the original's `images`.
-    pub(in crate::race) fn make_bars_ahead(&mut self, images: &HudImages) {
-        for _ in 0..EACH_TICK {
-            let Some((shown, speed)) = self.hd.as_mut().and_then(|hd| hd.next_ahead()) else {
-                return;
+    /// A tick's share made of what the HD picture will show, if there is any left: of one thing
+    /// only, or the tick would take too long, and first of what shows first. The bars only while
+    /// the cars are `waiting` for the lights; they are drawn with the original's `images`.
+    pub(in crate::race) fn make_some(&mut self, images: &HudImages, waiting: bool) {
+        let Some(hd) = &mut self.hd else {
+            return;
+        };
+        if hd.make_near() || hd.slick && hd.slick_look.make_soon() {
+            return;
+        }
+        if waiting && self.make_bars(images, false) {
+            return;
+        }
+        let far = self.hd.as_mut().is_some_and(|hd| hd.make_far());
+        if far || waiting && self.make_bars(images, true) {
+            return;
+        }
+        if let Some(hd) = self.hd.as_ref().filter(|hd| hd.slick) {
+            hd.slick_look.make_fire();
+        }
+    }
+
+    /// Some more made of what the sharp bar will show, its medals or, `marks`, the needle; whether
+    /// there was any left.
+    fn make_bars(&mut self, images: &HudImages, marks: bool) -> bool {
+        for made in 0..if marks { MARKS_A_TICK } else { MEDALS_A_TICK } {
+            let next = self.hd.as_mut().and_then(|hd| hd.next_ahead(marks));
+            let Some((shown, speed)) = next else {
+                return made > 0;
             };
             let mines = match shown.instruments.under_turbo {
                 UnderTurbo::Weapons { mines, .. } => Some(mines),
@@ -79,5 +105,6 @@ impl Buffer {
                 hd.original_boards.make_ahead(&pixels);
             }
         }
+        true
     }
 }

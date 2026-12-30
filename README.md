@@ -234,7 +234,7 @@ After each race the game saves itself, as you come back to the shop, and nothing
 
 ### Quick screens
 
-Between the shop and a race, and on the way back, the original makes you wait: fades, the full sign-up, "Prepare to race", the race's intro, more than 16 seconds a round. Enter, Space, Esc or a gamepad's button goes on at once there. One press ends one wait, and never a page you have not read. The race's countdown and its lights stay, and in HD the intro lasts until the track's picture is ready, a second or so. The game is the same with a key and without: the same drivers, races and money. `quick_screens = false` in `config.toml` turns it off.
+Between the shop and a race, and on the way back, the original makes you wait: fades, the full sign-up, "Prepare to race", the race's intro, more than 16 seconds a round. Enter, Space, Esc or a gamepad's button goes on at once there. One press ends one wait, and never a page you have not read. The race's countdown and its lights stay, also in HD. The game is the same with a key and without: the same drivers, races and money. `quick_screens = false` in `config.toml` turns it off.
 
 ### Where DeadRally keeps its files
 

@@ -6,10 +6,9 @@ use super::*;
 
 /// How long a key that cuts something short is held: longer than SDL takes to repeat it.
 const HOLD: u64 = 60;
-/// What is cut short is over after so many ticks; an HD race's intro, whose picture is still being
-/// made, after so many.
+/// What is cut short is over after so many ticks, an HD race's intro too, whose track is still being
+/// made.
 const A_FEW: u64 = 20;
-const MAKING: u64 = 90;
 
 /// All there is to see and to go by at a tick, but the sound: that plays on over what is cut short.
 #[derive(Clone, Debug, PartialEq)]
@@ -151,7 +150,7 @@ fn a_round(hd: bool) {
         || begin(SEED, |texts| armed_save(texts, 99, [1, 0, 0]), hd),
         (&keys, &held),
         &cuts,
-        (6_500, if hd { MAKING } else { A_FEW }),
+        (6_500, A_FEW),
     );
 }
 

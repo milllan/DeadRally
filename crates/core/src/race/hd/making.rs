@@ -1,8 +1,11 @@
 //! When the HD race's track and the pictures stuck on its buildings are made ([`super::painter`]).
 //! All at once would take most of a race's load, so the load makes only what the first view shows.
-//! The rest comes a little in each tick: the cars stand for five seconds, while the view tilts up
-//! and the lights are red. What is shown or painted on before its turn is made then: every square
-//! is made once, and is the same whenever that is.
+//! The rest comes a little in each tick, what is nearest to the view first: the cars stand for five
+//! seconds, while the view tilts up and the lights are red, or for three when the player cuts that
+//! short, and what is left then goes on as they drive. What is shown or painted on before its turn
+//! is made then: every square is made once, and is the same whenever that is.
+
+use std::ops::RangeInclusive;
 
 use deadrally_gamedata::image::{Image, Palette};
 use deadrally_gamedata::race::SceneTexture;
@@ -11,7 +14,7 @@ use super::cutout::Cutout;
 use super::moment::Between;
 use super::painter::Painter;
 use super::picture::Picture;
-use super::{Hd, SCALE, Still};
+use super::{HEIGHT, Hd, SCALE, Still};
 use crate::sharp::{Original, Source};
 
 /// A square's side, in the original's pixels.
@@ -19,6 +22,9 @@ const SQUARE: usize = 32;
 /// How much a tick makes, while there is any left, in pixels of the original's that take time: less
 /// than a millisecond's work for a fast computer, and all of any track in 330 ticks.
 const A_TICK: usize = 2000;
+/// How far from the view, in squares, the track may show soon: a car takes a second or so there
+/// from the start.
+const SOON: usize = 4;
 
 /// A picture not all of whose squares are made.
 #[derive(Clone, Debug, PartialEq)]
@@ -52,6 +58,25 @@ impl Sketch {
             self.next += 1;
         }
         self.next == self.made.len()
+    }
+
+    /// The square not made that is the fewest squares off the columns `across` and the rows `down`,
+    /// and how many that is.
+    fn nearest(
+        &self,
+        across: &RangeInclusive<usize>,
+        down: &RangeInclusive<usize>,
+    ) -> Option<(usize, usize)> {
+        let off = |at: usize, of: &RangeInclusive<usize>| {
+            of.start().saturating_sub(at) + at.saturating_sub(*of.end())
+        };
+        let in_a_row = self.width.div_ceil(SQUARE);
+        let left = (0..self.made.len()).filter(|&which| !self.made[which]);
+        left.map(|which| {
+            let (column, row) = (which % in_a_row, which / in_a_row);
+            (off(column, across).max(off(row, down)), which)
+        })
+        .min()
     }
 
     /// Square `which` made by `paint`, if it is not: it gets where in the picture it is, and how
@@ -215,31 +240,42 @@ impl Hd {
         self.next = next;
     }
 
-    /// Whether the track and the pictures on it are made.
-    pub(in crate::race) fn is_made(&self) -> bool {
-        self.making.is_none()
+    /// A tick's share of the pictures on the track made, and of the track round the view, as far as
+    /// it may show soon; whether there was any left.
+    pub(super) fn make_near(&mut self) -> bool {
+        self.make_share(SOON)
     }
 
-    /// A little more of the track and the pictures on it made, each tick of the race, and then of
-    /// what the slick look is painted with.
-    pub(in crate::race) fn make_some(&mut self) {
+    /// The same of all of the track.
+    pub(super) fn make_far(&mut self) -> bool {
+        self.make_share(usize::MAX)
+    }
+
+    fn make_share(&mut self, squares: usize) -> bool {
+        const SIDE: usize = SQUARE * SCALE;
         let Some(making) = &mut self.making else {
-            if self.slick {
-                self.slick_look.make_some();
-            }
-            return;
+            return false;
         };
         let mut count = 0;
         // The pictures first: one of them that comes into view is made whole.
         for picture in &mut self.stuck_on {
             count += picture.make(&mut making.painter, A_TICK.saturating_sub(count));
         }
-        while count < A_TICK && !making.track.is_made() {
-            count += making.make_square(&mut self.ground, making.track.next);
+        // Then what is nearest to the view.
+        let (x, y) = (self.camera.0 as usize, self.camera.1 as usize);
+        let across = x / SIDE..=(x + self.width - self.left as usize - 1) / SIDE;
+        let down = y / SIDE..=(y + HEIGHT - 1) / SIDE;
+        while count < A_TICK {
+            let Some((far, which)) = making.track.nearest(&across, &down) else {
+                self.making = None;
+                break;
+            };
+            if far > squares {
+                break;
+            }
+            count += making.make_square(&mut self.ground, which);
         }
-        if count < A_TICK {
-            self.making = None;
-        }
+        count > 0
     }
 
     /// Picture `which` of those stuck on the scene made, if it is not.
@@ -253,8 +289,45 @@ impl Hd {
 #[cfg(test)]
 mod tests {
     use super::super::SCALE;
-    use super::super::tests::{car, frame, hd};
+    use super::super::tests::{car, frame, hd, on_track};
     use super::*;
+
+    /// Who cuts the intro short has the lights on green with half of the track still to be made. A
+    /// car that drives off any way at full speed must find what comes into its view made by then:
+    /// a row of squares made as it shows takes ten ticks' work in one, which is seen as a jerk.
+    #[test]
+    fn the_track_is_made_before_the_cars_get_there() {
+        // The ticks the lights leave for it, but for those of the boards and the slick look.
+        const WAIT: usize = 110;
+        const SPEED: f32 = 5.0;
+        let track = (900, 900);
+        let mut waited = on_track(track, 384, false);
+        let start = (450.0, 450.0);
+        frame(&mut waited, car(start, 0.0), |_| {});
+        waited.make_first();
+        for _ in 0..WAIT {
+            assert!(waited.make_near() || waited.make_far());
+        }
+        for way in [(0.0, -1.0), (0.0, 1.0), (-1.0, 0.0), (1.0, 0.0), (0.7, 0.7)] {
+            let mut hd = waited.clone();
+            for tick in 1..=50u8 {
+                let _ = hd.make_near() || hd.make_far();
+                let Some(making) = &hd.making else {
+                    break;
+                };
+                let made = making.track.made.clone();
+                let gone = f32::from(tick) * SPEED;
+                let at = (start.0 + way.0 * gone, start.1 + way.1 * gone);
+                frame(&mut hd, car(at, 0.0), |_| {});
+                hd.show(None);
+                let view = (hd.camera.0 as usize, hd.camera.1 as usize);
+                let size = (hd.width - hd.left as usize, HEIGHT);
+                let track = &hd.making.as_ref().unwrap().track;
+                let late = track.squares(view, size).filter(|&which| !made[which]);
+                assert_eq!(late.count(), 0, "{way:?} {tick}");
+            }
+        }
+    }
 
     /// A square of the track is the same whenever it is made: with the view on it, a mine painted
     /// into it, or in its turn. Were it not, the track would change under the cars, or show where
@@ -279,8 +352,7 @@ mod tests {
         };
         assert!((1..13 * 10).contains(&left(&hd)), "only the view");
         let mut ticks = 0;
-        while hd.making.is_some() {
-            hd.make_some();
+        while hd.make_far() {
             ticks += 1;
         }
         assert!((25..35).contains(&ticks), "a part each tick: {ticks}");
