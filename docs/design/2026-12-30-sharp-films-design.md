@@ -16,7 +16,7 @@
 4. **Four times the size,** 1280x800 as a race's picture; the menus' twice is as much for their 640x480. The letterbox's two bars are made in the same way, once at the start.
 5. **True colours** go out beside the original's frame (`Frame::film`), whose pixels and palette stay in it. So a frontend sees that a frame has changed as before, and F11 and F9 have the original's at hand at every moment.
 6. **When a frame is made:** while the one before it shows, its rows shared out over those ticks (`animation/sharp.rs`). What is not ready when it is due is made then, so each shows at the original's tick whatever happens, with its sound. The core starts no thread for it. The last frame, which never shows, is not made.
-7. **What it costs:** on the player's laptop, busy with other programs, a tick of the intro with its sound and colours took 5.0 ms in the middle, 7.6 at p95 and 9.0 at p99, of 14. The frames that show for 2 ticks are mostly letters on black and take half as long as the others. `bench --hd --menus` measures it.
+7. **What it costs:** on the player's laptop, busy with other programs, a tick of the intro with its sound and colours took 5.0 ms in the middle, 7.6 at p95 and 9.0 at p99, of 14. A run before it, minutes after the laptop's restart and as busy, had 5.6, 13.4 and 21.5, with 52 at worst: there a frame may show a tick late. Why it was so much slower was not found out. The frames that show for 2 ticks are mostly letters on black and take half as long as the others. `bench --hd --menus` measures it.
 
 ## 2. The picture's key
 
