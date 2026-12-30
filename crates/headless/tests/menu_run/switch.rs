@@ -30,21 +30,25 @@ fn colours(frame: &Frame<'_>) -> Vec<u8> {
 
 /// Plays a run in the three games at once. Whatever shows, the switched one is the same game at
 /// every tick, and what it shows is the whole frame of the game that shows nothing else. With
-/// `ahead` its look ahead steps too, so that only the original's picture can be compared. Gives
-/// how often it was switched in the menus and in a race.
+/// `ahead` its look ahead steps too, so that only the original's picture can be compared; with
+/// `still` the opponents stay where they are. Gives how often it was switched in the menus, in a
+/// race and while that wavered.
 fn check(
     save: Option<&Vec<u8>>,
     (keys, held): (&[(u64, Key)], &[Held]),
     ticks: u64,
-    (wide, ahead): (Option<u32>, bool),
-) -> [u32; 2] {
+    (wide, ahead, still): (Option<u32>, bool, bool),
+) -> [u32; 3] {
     let mut games = [None, Some(own_cars()), Some(own_cars())].map(|own| {
         let mut game = game(save, own);
         game.set_wide_race(wide);
         game.set_smooth_race(true);
+        if still {
+            game.keep_opponents_still();
+        }
         game
     });
-    let mut switches = [0; 2];
+    let mut switches = [0; 3];
     for done in 0..ticks {
         let original = done / SHOWN % 2 == 1;
         let states = games.each_mut().map(|game| {
@@ -60,6 +64,7 @@ fn check(
         if done % SHOWN == 0 {
             switched.show_original(original);
             switches[usize::from(states[0].2.is_some())] += 1;
+            switches[2] += u32::from(is_wavering(states[0].2.as_deref()));
         }
         if ahead && done % AHEAD == 0 {
             switched.set_look_ahead((done / AHEAD % 4) as u8);
@@ -92,13 +97,18 @@ fn a_switched_race_shows_the_original_s_and_the_hd_picture_whole() {
     let save = armed_save(&assets.menu.texts, 37, [4, 1, 1]);
     let held = every_key_held();
     for wide in [Some(424), None] {
-        let switches = check(Some(&save), (&RACE_START_KEYS, &held), 6_600, (wide, false));
+        let switches = check(
+            Some(&save),
+            (&RACE_START_KEYS, &held),
+            6_600,
+            (wide, false, false),
+        );
         assert!(switches[1] > 100, "{switches:?}");
     }
-    // The effect power-up's waves.
+    // The effect power-up's waves; driving, the opponents push the car off its way there.
     let run = (&RACE_START_KEYS[..], &EFFECT_HELD[..]);
-    let switches = check(test_game().as_ref(), run, 4_720, (Some(384), false));
-    assert!(switches[1] > 50, "{switches:?}");
+    let switches = check(test_game().as_ref(), run, 4_720, (Some(384), false, true));
+    assert!(switches[2] > 10, "{switches:?}");
 }
 
 #[test]
@@ -109,7 +119,7 @@ fn stepping_the_look_ahead_changes_neither_the_race_nor_the_original_s_picture()
     let assets = Assets::load(&located().validation).unwrap_or_else(|error| panic!("{error}"));
     let save = armed_save(&assets.menu.texts, 99, [1, 0, 0]);
     let run = (&RESULTS_KEYS[..], &RESULTS_HELD[..]);
-    let switches = check(Some(&save), run, 7_160, (Some(424), true));
+    let switches = check(Some(&save), run, 7_160, (Some(424), true, false));
     assert!(switches[1] > 50, "{switches:?}");
 }
 
@@ -118,10 +128,10 @@ fn stepping_the_look_ahead_changes_neither_the_race_nor_the_original_s_picture()
 fn switched_menus_show_the_original_s_and_the_sharp_ones_whole() {
     // The intro, the logos, the title, the main menu, the credits and the end; the shop with the
     // player's own cars, which the original's must not show.
-    let switches = check(None, (&KEYS, &[]), MAX_TICKS, (None, false));
+    let switches = check(None, (&KEYS, &[]), MAX_TICKS, (None, false, false));
     assert!(switches[0] > 300, "{switches:?}");
     let shop = (&PURCHASES_KEYS[..], &[][..]);
-    check(test_game().as_ref(), shop, 5_300, (None, false));
+    check(test_game().as_ref(), shop, 5_300, (None, false, false));
 }
 
 /// Whether the effect power-up lasts for the player, the trace's first car.

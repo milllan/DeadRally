@@ -45,7 +45,7 @@ impl Waves {
 /// `sub_404730`: the frame in `buffer` onto `screen` (of its size) wavering right of the HUD's
 /// `left` columns, the waves' `phase` (0x456AF4) moved on 3 first. The HD picture wavers by the
 /// same waves, its squares pulled by quarters of the original's pixels; between two ticks they
-/// stand.
+/// stand but for the status bar's edge, with which they slide.
 pub(crate) fn show(
     screen: &mut [u8],
     buffer: &mut Buffer,

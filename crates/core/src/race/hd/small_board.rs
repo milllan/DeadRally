@@ -63,7 +63,8 @@ impl SmallBoard {
         } else {
             panels::time_label(&mut picture, letters, 16);
         }
-        panels::damage_label(&mut picture, letters, (3, 26));
+        // Red here for every car.
+        panels::damage_label(&mut picture, letters, (3, 26), 76.0);
         picture
     }
 

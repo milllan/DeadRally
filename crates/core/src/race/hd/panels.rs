@@ -272,11 +272,16 @@ pub(super) fn name(picture: &mut Picture, letters: &mut Letters, name: &[u8], (x
     letters.write(picture, name, at(x, y), SMALL, Ink::WHITE);
 }
 
-/// "DAMAGE" from (`x`, `y`).
-pub(super) fn damage_label(picture: &mut Picture, letters: &mut Letters, (x, y): (i32, i32)) {
+/// "DAMAGE" from (`x`, `y`), in the ramp of `lit`, the original's entry for its brightest parts.
+pub(super) fn damage_label(
+    picture: &mut Picture,
+    letters: &mut Letters,
+    (x, y): (i32, i32),
+    lit: f32,
+) {
     let ink = Ink {
-        top: 77.0,
-        foot: 75.2,
+        top: lit + 1.0,
+        foot: lit - 0.8,
         edge: 1.0,
         by: 1.0,
     };

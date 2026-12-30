@@ -190,12 +190,18 @@ pub fn motion(game: &mut Game, (from, ticks): (u64, u64), keys: &[Press], hz: u6
     let mut last = None;
     let mut steps = [Vec::new(), Vec::new()];
     let mut report = String::from("frame tick fraction ticks between\n");
-    while done < ticks {
+    let mut samples = Vec::new();
+    'frames: loop {
         frames += 1;
         let now = frames * 1_000_000_000 / hz;
         for _ in 0..pacer.advance(now - last_nanos) {
+            if done == ticks {
+                break 'frames;
+            }
             press_due(game, keys, done);
             game.tick();
+            samples.clear();
+            game.take_audio(&mut samples);
             done += 1;
         }
         last_nanos = now;
@@ -288,6 +294,24 @@ mod tests {
             for pair in frames.windows(2) {
                 assert!((pair[1] - pair[0] - step).abs() < 1e-6, "{pair:?}");
             }
+        }
+    }
+
+    /// The movement is measured over the ticks asked for, also where a frame of the screen runs two
+    /// and only one is left, or two measures of one drive are of different ones; and a long
+    /// drive's sound is not kept.
+    #[test]
+    fn the_movement_s_run_is_the_ticks_asked_for_and_keeps_no_sound() {
+        for (ticks, hz) in [(6, 60), (3, 50), (100, 144)] {
+            let [mut measured, mut played] = [Game::test_scene(), Game::test_scene()];
+            motion(&mut measured, (0, ticks), &[], hz);
+            for _ in 0..ticks {
+                played.tick();
+            }
+            assert!(measured.frame().pixels == played.frame().pixels);
+            let mut kept = Vec::new();
+            measured.take_audio(&mut kept);
+            assert!(kept.is_empty(), "{} samples", kept.len());
         }
     }
 
