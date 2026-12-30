@@ -53,7 +53,8 @@ pub struct Trial {
     pub rank: usize,
     pub player: Pilot,
     pub opponents: Pilot,
-    /// Nobody's engine is changed for being ahead of the player or behind (`Race::balance`).
+    /// Nobody's engine is changed for being ahead of the player or behind (`Race::balance`), as it
+    /// never is with DeadRally's opponents.
     pub even: bool,
 }
 
@@ -252,7 +253,7 @@ fn drive(
     pilots[player] = trial.player;
     race.watch = Some(Box::new(Watch {
         pilots,
-        even: trial.even,
+        even: trial.even || trial.opponents == Pilot::Smart,
         shots: vec![0; cars],
         hits: vec![0; cars],
     }));

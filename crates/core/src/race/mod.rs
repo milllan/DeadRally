@@ -992,7 +992,9 @@ impl Race {
             self.after_tick(tick, sound, rand);
         }
         // 0x416AF7: not in the Adversary's race; and there is nobody to balance in a practice.
-        let even = self.watch.as_ref().is_some_and(|watch| watch.even);
+        // DeadRally's own opponents race on their own engines, ahead or behind.
+        let watch = self.watch.as_ref();
+        let even = watch.map_or(self.smart.is_some(), |watch| watch.even);
         if self.drivers[0].car != 6 && self.practice.is_none() && !even {
             self.balance();
         }
@@ -1000,13 +1002,11 @@ impl Race {
 
     /// `balanceIAEngineInRace` (0x40B920) once a pass: an opponent a zone or two behind the
     /// player gets more engine, one ahead less (not in the third race), by the game's
-    /// difficulty; every other car runs on its own engine. DeadRally's own opponents never lose
-    /// any for being ahead, and get less for being behind.
+    /// difficulty; every other car runs on its own engine.
     fn balance(&mut self) {
         let level = self.drivers[usize::from(self.player == 0)].level;
         let fraction = |index: usize| f64::from(self.balance.get(index).copied().unwrap_or(0.0));
         let zones = self.track.info.zones;
-        let smart = self.smart.is_some();
         let progress = |car: &Car| (car.lap & 0xFF) * zones + car.zone;
         let mine = progress(&self.cars[self.player]);
         let mut factors = Vec::with_capacity(self.cars.len());
@@ -1020,9 +1020,7 @@ impl Race {
                 if theirs <= mine - 2 {
                     factor = fraction(2 * level + 1) + 1.0;
                 }
-                if smart {
-                    factor = 1.0 + smart::CATCHING_UP * (factor - 1.0);
-                } else if self.race != 2 {
+                if self.race != 2 {
                     if theirs == mine + 1 {
                         factor = 1.0 - fraction(6 + 2 * level);
                     }

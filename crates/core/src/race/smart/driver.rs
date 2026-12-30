@@ -5,9 +5,9 @@ use super::line::{Line, STEP, Vector, dot, left_of, towards};
 use crate::race::driving::{Car, FULL_BAR};
 
 /// The share of a bend's speed that the last and the first of the ranking take.
-const CORNERS: [f64; 2] = [0.62, 0.95];
+const CORNERS: [f64; 2] = [0.58, 0.95];
 /// The share of its usual top speed one drives at on the straights.
-const PACE: [f64; 2] = [0.95, 1.0];
+const PACE: [f64; 2] = [0.99, 1.0];
 /// The share of the way from the road's middle to the best line.
 const LINE: [f64; 2] = [0.35, 1.0];
 /// How often in 100 stretches of a lap one makes a mistake, how long those are (in points), and
@@ -16,7 +16,7 @@ const MISTAKES: [f64; 2] = [12.0, 1.0];
 const STRETCH: usize = 16;
 const MISTAKE: f64 = 1.18;
 /// What the game's difficulty adds to the skill.
-const DIFFICULTY: [f64; 3] = [-0.15, 0.0, 0.1];
+const DIFFICULTY: [f64; 3] = [-0.25, -0.05, 0.1];
 /// The share of the turbo's bar they keep back until the last lap.
 const KEPT: [f64; 2] = [0.8, 0.2];
 /// How far beside the line a driver likes to keep, at most, and how much bolder one is.
