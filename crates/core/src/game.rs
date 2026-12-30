@@ -109,12 +109,23 @@ impl Game {
 
     /// The game saves itself after each race of a game, into the slot
     /// [`deadrally_gamedata::save_game::AUTOSAVE_SLOT`] of its own, for
-    /// [`Game::take_saved_game`] to give out, and "Load Game" has a row for that save. `file` is
+    /// [`Game::take_saved_game`] to give out, "Load Game" has a row for that save, and while no
+    /// game is on the main menu has one above the others that goes on with it at once. `file` is
     /// the last one as the host found it, `None` for none. Off at the start, and always as the
     /// Windows version; for a game that has not reached its menu yet.
     pub fn save_itself(&mut self, file: Option<Vec<u8>>) {
         if let Scene::Startup(startup) = &mut self.scene {
             startup.autosave = Some(file);
+        }
+    }
+
+    /// The startup lets a player who is in a hurry go: one Escape in the intro, at a logo or at the
+    /// title leads to the main menu, where the original goes on to the next screen, as it still
+    /// does on any other key; and the intro sounds at the volumes in `dr.cfg` instead of full ones.
+    /// Off at the start, and always as the Windows version; for a game that has not started yet.
+    pub fn quick_start(&mut self) {
+        if let Scene::Startup(startup) = &mut self.scene {
+            startup.quick_start();
         }
     }
 
@@ -143,7 +154,7 @@ impl Game {
     /// version. For a game that has not reached its menu yet.
     pub fn as_the_windows_version(&mut self) {
         if let Scene::Startup(startup) = &mut self.scene {
-            startup.windows_version = true;
+            startup.as_the_windows_version();
         }
     }
 

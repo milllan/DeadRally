@@ -28,6 +28,8 @@ const LOAD_KEYS: [(u64, Key); 7] = [
     (2033, Key::Enter),
     (2161, Key::Space),
 ];
+/// With an automatic save the main menu's highlight starts on the row for it: this comes first.
+const DOWN_FROM_IT: (u64, Key) = (1000, Key::Down);
 /// The slots shown with the last row chosen, and the shop after it.
 const SLOTS_SHOWN: u64 = 2_000;
 const LOADED: u64 = 2_400;
@@ -166,8 +168,9 @@ fn check(save: Vec<u8>, (keys, held): (&[(u64, Key)], &[Held]), end: u64, still:
     assert!(auto == by_hand, "not what a save by hand holds");
 
     let mut again = begin(AUTOSAVE_SLOT, Some(file.clone()), false);
+    let load = [&[DOWN_FROM_IT][..], &LOAD_KEYS].concat();
     for done in 0..LOADED {
-        tick(&mut again, (&LOAD_KEYS, &[]), done);
+        tick(&mut again, (&load, &[]), done);
     }
     let again = campaign(&again);
     assert!(again.keys().eq(mine.keys()));
@@ -277,7 +280,9 @@ fn the_ninth_row_shows_with_hd_too_and_leaves_nothing_behind() {
     keys.retain(|&(at, _)| at != LOAD_KEYS[4].0 + 300);
     let gone = |done: u64| (2_020..2_170).contains(&done) || done > LOADED + 300;
     for done in 0..LOADED + 400 {
-        for game in &mut games {
+        for (game, first) in games.iter_mut().zip([true, false, true, false]) {
+            let first: &[(u64, Key)] = if first { &[DOWN_FROM_IT] } else { &[] };
+            sharp::press(game, (first, &[]), done);
             sharp::press(game, (&keys, &[]), done);
             game.tick();
         }
@@ -289,8 +294,134 @@ fn the_ninth_row_shows_with_hd_too_and_leaves_nothing_behind() {
             check_reads_the_same(&plain, &hd, done);
         }
         if gone(done) {
-            assert!(plain.pixels == eight.pixels, "tick {done}");
-            assert!(hd.pixels == hd_eight.pixels, "tick {done}, HD");
+            let row = (done <= LOADED + 300).then_some(THE_ROW);
+            check_the_same_but(row, &plain, &eight, done);
+            check_the_same_but(row, &hd, &hd_eight, done);
         }
+    }
+}
+
+/// Where the main menu's row for the automatic save is, down to the row under it: left, right, top
+/// and bottom.
+const THE_ROW: [usize; 4] = [145, 494, 96, 146];
+
+/// Checks that two frames are the same picture, but in `place` if one is given.
+fn check_the_same_but(place: Option<[usize; 4]>, one: &Frame<'_>, other: &Frame<'_>, tick: u64) {
+    assert_eq!(one.width, other.width, "tick {tick}");
+    let width = one.width as usize;
+    let times = width / 640;
+    let [left, right, top, bottom] = place.unwrap_or_default().map(|edge| edge * times);
+    for (at, (one, other)) in one.pixels.iter().zip(other.pixels).enumerate() {
+        let (x, y) = (at % width, at / width);
+        let inside = (left..right).contains(&x) && (top..bottom).contains(&y);
+        assert!(inside || one == other, "tick {tick}: ({x}, {y}) of {width}");
+    }
+}
+
+/// Every screen the main menu leads to without a game on, and back: Configure and Define Keyboard,
+/// the Hall of Fame and the records, the credits, the slots, a new game's licence and sign-up.
+const TOUR: [(u64, Key); 29] = [
+    (130, Key::Space),
+    (1100, Key::Down),
+    (1140, Key::Enter),
+    (1200, Key::Down),
+    (1240, Key::Down),
+    (1280, Key::Enter),
+    (1340, Key::Escape),
+    (1400, Key::Escape),
+    (1460, Key::Down),
+    (1500, Key::Enter),
+    (1650, Key::Space),
+    (1800, Key::Escape),
+    (1940, Key::Down),
+    (1980, Key::Enter),
+    (2120, Key::Space),
+    (2240, Key::Space),
+    (2400, Key::Up),
+    (2430, Key::Up),
+    (2460, Key::Up),
+    (2500, Key::Enter),
+    (2560, Key::Down),
+    (2600, Key::Enter),
+    (2660, Key::Escape),
+    (2740, Key::Up),
+    (2780, Key::Enter),
+    (2840, Key::A),
+    (2880, Key::Enter),
+    (2940, Key::Enter),
+    (3000, Key::Enter),
+];
+/// When the menu is not to be seen: the best ten, the records, the two credits, the licence, the
+/// sign-up.
+const WITHOUT_THE_MENU: [std::ops::Range<u64>; 6] = [
+    1_550..1_640,
+    1_750..1_790,
+    2_070..2_110,
+    2_180..2_230,
+    2_790..2_940,
+    3_100..3_200,
+];
+/// The slots, whose menu has a row more.
+const SLOTS: std::ops::Range<u64> = 2_600..2_670;
+
+/// The main menu with the row that goes on with the automatic save reaches a row higher than the
+/// original's: all it leads to must be as without it, and nothing of it be left there, in the
+/// original's letters and in the sharp ones.
+#[test]
+#[ignore = "needs game data (DEADRALLY_DATA)"]
+fn the_row_that_goes_on_leaves_nothing_behind() {
+    let run = (&RACE_START_KEYS[..], &ABORT_HELD[..]);
+    let file = check(test_save(&texts()), run, 3_800, false);
+    let mut games = [(true, false), (false, false), (true, true), (false, true)]
+        .map(|(save, hd)| begin(AUTOSAVE_SLOT, save.then(|| file.clone()), hd));
+    for game in &mut games[..2] {
+        // Configure's row for the HD picture, in the original's letters.
+        game.set_hd_race(true);
+    }
+    for done in 0..3_200 {
+        for (game, save) in games.iter_mut().zip([true, false, true, false]) {
+            let first: &[(u64, Key)] = if save { &[DOWN_FROM_IT] } else { &[] };
+            sharp::press(game, (first, &[]), done);
+            sharp::press(game, (&TOUR, &[]), done);
+            game.tick();
+        }
+        // From the first menu drawn afresh on: a row the highlight has left is not quite as sharp.
+        if done < 1_150 || done % 13 != 0 {
+            continue;
+        }
+        let [plain, without, hd, hd_without] = games.each_ref().map(Game::frame);
+        check_reads_the_same(&plain, &hd, done);
+        if SLOTS.contains(&done) {
+            continue;
+        }
+        let gone = WITHOUT_THE_MENU.iter().any(|ticks| ticks.contains(&done));
+        let row = (!gone).then_some(THE_ROW);
+        check_the_same_but(row, &plain, &without, done);
+        check_the_same_but(row, &hd, &hd_without, done);
+    }
+    let [plain, without, ..] = games.each_ref().map(Game::campaign_trace);
+    assert!(plain == without, "another game");
+}
+
+/// Enter on that row, and the same save from "Load Game": the same shop, plain and sharp.
+#[test]
+#[ignore = "needs game data (DEADRALLY_DATA)"]
+fn going_on_at_once_shows_the_shop_of_the_game_loaded() {
+    let run = (&RACE_START_KEYS[..], &ABORT_HELD[..]);
+    let file = check(test_save(&texts()), run, 3_800, false);
+    let load = [&[DOWN_FROM_IT][..], &LOAD_KEYS].concat();
+    let at_once = [(130, Key::Space), (LOAD_KEYS[6].0, Key::Enter)];
+    for hd in [false, true] {
+        let mut games = [(); 2].map(|()| begin(AUTOSAVE_SLOT, Some(file.clone()), hd));
+        for done in 0..LOADED {
+            for (game, keys) in games.iter_mut().zip([&load[..], &at_once]) {
+                sharp::press(game, (keys, &[]), done);
+                game.tick();
+            }
+        }
+        let [loaded, at_once] = games.each_ref().map(Game::frame);
+        check_the_same_but(None, &loaded, &at_once, LOADED);
+        let [loaded, at_once] = games.each_ref().map(campaign);
+        assert_eq!(loaded, at_once);
     }
 }

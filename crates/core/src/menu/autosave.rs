@@ -1,13 +1,15 @@
 //! DeadRally's automatic save (docs/design/2026-12-30-autosave-design.md): after each race of a
 //! game, in the shop's first wait, the game goes into a slot of its own, which "Load Game" shows
 //! as a ninth row. Its file is a saved game's with what the original leaves out of one after it.
+//! While no game is on, the main menu has a row that goes on with it at once
+//! (docs/design/2026-12-30-quick-start-design.md).
 
 use deadrally_gamedata::save_game::{AUTOSAVE_SLOT, SLOTS, SaveGame};
 
-use super::draw::{MenuTable, SLOTS_MENU};
+use super::draw::{CONTINUE_MENU, MAIN_MENU, MenuTable, SLOTS_MENU};
 use super::slots::{playable, player_of};
-use super::{Menu, Submenu};
-use crate::campaign::{Campaign, LastCircuits};
+use super::{Menu, State, Submenu};
+use crate::campaign::{Campaign, Driver, LastCircuits};
 
 /// The name in the file, and before the driver's on the row.
 const NAME: &[u8] = b"Autosave";
@@ -22,8 +24,8 @@ const NINE_ROWS: MenuTable = MenuTable {
     ..SLOTS_MENU
 };
 
-/// The widest a row's text can be, up to where the highlight's box ends.
-const ROW_WIDTH: usize = 340;
+/// Before the driver's name on the main menu's row.
+const CONTINUE: &[u8] = b"Continue";
 
 /// What the file ends with: a tag, then what a saved game leaves out, a byte each.
 const TAG: &[u8; 4] = b"DRAS";
@@ -89,6 +91,9 @@ impl Menu {
         self.slot_files[AUTOSAVE_SLOT] = file.filter(|file| {
             self.saves_itself && left_out(file).is_some() && playable(&SaveGame::decode(file))
         });
+        self.fit_main_menu();
+        // The highlight starts there.
+        self.main.selected = 0;
     }
 
     /// In the first wait of the shop after a race's results, whichever way they led there: the
@@ -132,11 +137,56 @@ impl Menu {
             ..table
         };
         if let Some(driver) = file.and_then(|file| player_of(&SaveGame::decode(file))) {
-            let mut row = [NAME, b" ", driver.name()].concat();
-            while self.graphics.big_a.width(&row) > ROW_WIDTH {
-                row.pop();
-            }
-            self.graphics.set_row(table.text, AUTOSAVE_SLOT, row);
+            self.set_driver_row(&table, AUTOSAVE_SLOT, NAME, &driver);
         }
+    }
+
+    /// Row `row` of `menu` says `what` and the driver's name, cut where the highlight's box ends.
+    fn set_driver_row(&mut self, menu: &MenuTable, row: usize, what: &[u8], driver: &Driver) {
+        let widest = menu.width - 32 - 11;
+        let mut text = [what, b" ", driver.name()].concat();
+        while self.graphics.big_a.width(&text) > widest {
+            text.pop();
+        }
+        self.graphics.set_row(menu.text, row, text);
+    }
+
+    /// Whether the main menu's first row goes on with the automatic save.
+    pub(super) fn continues(&self) -> bool {
+        self.main.text == CONTINUE_MENU.text
+    }
+
+    /// Gives the main menu the row that goes on with the automatic save, while there is one and no
+    /// game is on, and takes it away otherwise: the menu is then the original's. The highlight
+    /// stays on the row it is on.
+    pub(super) fn fit_main_menu(&mut self) {
+        let row = self.main.selected;
+        let row = row.saturating_sub(usize::from(self.continues()));
+        let file = self.slot_files[AUTOSAVE_SLOT].as_deref();
+        let file = file.filter(|_| !self.campaign.started);
+        let Some(driver) = file.and_then(|file| player_of(&SaveGame::decode(file))) else {
+            self.main = MenuTable {
+                selected: row,
+                ..MAIN_MENU
+            };
+            return;
+        };
+        self.set_driver_row(&CONTINUE_MENU, 0, CONTINUE, &driver);
+        for row in 0..MAIN_MENU.rows {
+            let text = self.graphics.row(MAIN_MENU.text, row).to_vec();
+            self.graphics.set_row(CONTINUE_MENU.text, row + 1, text);
+        }
+        self.main = MenuTable {
+            selected: row + 1,
+            ..CONTINUE_MENU
+        };
+    }
+
+    /// The main menu's row: the automatic save's game, and its shop at once.
+    pub(super) fn continue_game(&mut self) -> State {
+        self.load(AUTOSAVE_SLOT);
+        // As at the end of the box that says so after any other load.
+        self.let_go_quick_keys();
+        self.enter_shop()
     }
 }
