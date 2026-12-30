@@ -16,6 +16,7 @@ mod licence;
 mod market;
 pub(crate) mod palette;
 mod personal_best;
+mod picture;
 mod practice;
 mod preview;
 mod records;
@@ -28,7 +29,7 @@ mod sponsors;
 use std::collections::VecDeque;
 use std::sync::Arc;
 
-use deadrally_gamedata::RacePanel;
+use deadrally_gamedata::HdPicture;
 use deadrally_gamedata::assets::Assets;
 use deadrally_gamedata::car_pictures::CarPictures;
 use deadrally_gamedata::dr_cfg::DrCfg;
@@ -36,7 +37,7 @@ use deadrally_gamedata::save_game::AUTOSAVE_SLOT;
 
 use self::draw::{
     CONFIGURE_MENU, CURSOR_FRAMES, Focus, Graphics, KEYBOARD_MENU, MAIN_MENU, MenuTable, PAD_MENU,
-    POPUP_FILL, Panel, SLOTS_MENU, START_MENU,
+    PICTURE_MENU, POPUP_FILL, Panel, SLOTS_MENU, START_MENU,
 };
 use self::palette::MenuPalette;
 use crate::audio::Sound;
@@ -372,6 +373,8 @@ enum Submenu {
     /// The saved games' slots (menu 5), to load from or to save into.
     Load,
     Save,
+    /// DeadRally's page of the HD picture, from Configure.
+    Picture,
 }
 
 impl Submenu {
@@ -379,6 +382,7 @@ impl Submenu {
     fn table(self) -> usize {
         match self {
             Submenu::Load | Submenu::Save => 4,
+            Submenu::Picture => 5,
             other => other as usize,
         }
     }
@@ -397,8 +401,9 @@ pub(crate) struct Menu {
     sound: Sound,
     audio: Vec<i16>,
     main: MenuTable,
-    /// Start, Configure, Define Keyboard, Define Gamepad and the slots, by [`Submenu::table`].
-    submenus: [MenuTable; 5],
+    /// Start, Configure, Define Keyboard, Define Gamepad, the slots and DeadRally's page of the
+    /// HD picture, by [`Submenu::table`].
+    submenus: [MenuTable; 6],
     panel: Panel,
     /// How the player's last race ended, what the results show of it, and the count of the
     /// results' blinking line (0x456BE4).
@@ -454,14 +459,8 @@ pub(crate) struct Menu {
     pub(crate) wide_race: Option<u32>,
     /// Whether they are HD ones (see [`crate::Game::set_hd_race`]).
     hd_race: bool,
-    /// Whether HD ones show the movement between ticks (see [`crate::Game::set_smooth_race`]).
-    pub(crate) smooth_race: bool,
-    /// How far ahead HD ones look (see [`crate::Game::set_look_ahead`]).
-    pub(crate) look_ahead: u8,
-    /// Whether HD ones show the slick look (see [`crate::Game::set_slick`]).
-    pub(crate) slick: bool,
-    /// Which panel HD ones show (see [`crate::Game::set_panel`]).
-    pub(crate) race_panel: RacePanel,
+    /// How HD ones look (see [`crate::Game::hd_picture`]).
+    pub(crate) picture: HdPicture,
     /// Whether an HD game shows the original's pictures (see [`crate::Game::show_original`]).
     pub(crate) original: bool,
     /// The player's own car pictures for those (see [`crate::Game::set_car_pictures`]).
@@ -516,6 +515,7 @@ impl Menu {
                 KEYBOARD_MENU,
                 PAD_MENU,
                 SLOTS_MENU,
+                PICTURE_MENU,
             ],
             panel,
             outcome: crate::books::Outcome::default(),
@@ -555,19 +555,18 @@ impl Menu {
             practice: practice::Practice::default(),
             wide_race: None,
             hd_race: false,
-            smooth_race: false,
-            look_ahead: 0,
-            slick: false,
-            race_panel: RacePanel::New,
+            picture: crate::game::AT_THE_START,
             original: false,
             car_pictures: CarPictures::default(),
         }
     }
 
-    /// Whether the races are HD ones, and with that whether there is a practice.
+    /// Whether the races are HD ones, and with that whether there is a practice and a page for
+    /// their picture.
     pub(crate) fn set_hd_race(&mut self, on: bool) {
         self.hd_race = on;
         self.fit_start_menu();
+        self.fit_configure_menu();
     }
 
     /// Everything of the game under way, for checking what must leave it alone.
@@ -611,31 +610,6 @@ impl Menu {
         // Until the race's first tick the preview stands in the window.
         if let Some(race) = self.race.as_ref().filter(|_| self.racing()) {
             race.present(self.shown.pixels_mut(), original);
-        }
-    }
-
-    /// How far ahead the HD races look, the one under way too ([`crate::Game::set_look_ahead`]).
-    pub(crate) fn set_look_ahead(&mut self, strength: u8) {
-        self.look_ahead = strength;
-        if let Some(race) = &mut self.race {
-            race.look_ahead(strength);
-        }
-    }
-
-    /// Whether the HD races show the slick look, the one under way too
-    /// ([`crate::Game::set_slick`]).
-    pub(crate) fn set_slick(&mut self, on: bool) {
-        self.slick = on;
-        if let Some(race) = &mut self.race {
-            race.set_slick(on);
-        }
-    }
-
-    /// Which panel the HD races show, the one under way too ([`crate::Game::set_panel`]).
-    pub(crate) fn set_race_panel(&mut self, panel: RacePanel) {
-        self.race_panel = panel;
-        if let Some(race) = &mut self.race {
-            race.set_panel(panel);
         }
     }
 

@@ -110,6 +110,11 @@ fn play(
 /// Plays a run with the original's menus and with the sharp ones at once.
 fn check(save: Option<Vec<u8>>, keys: &[(u64, Key)], held: &[Held], ticks: u64) {
     let games = [None, Some(CarPictures::default())].map(|hd| game(save.as_ref(), hd));
+    check_games(games, keys, held, ticks);
+}
+
+/// Plays a run with `games`' menus, the original's and the sharp ones, at once.
+fn check_games(games: [Game; 2], keys: &[(u64, Key)], held: &[Held], ticks: u64) {
     let mut compared = 0;
     play(games, (keys, held), ticks, |plain, sharp, tick| {
         if plain.width == 640 {
@@ -138,9 +143,50 @@ fn the_sharp_main_menu_is_the_original_s() {
 #[test]
 #[ignore = "needs game data (DEADRALLY_DATA)"]
 fn the_sharp_configure_and_hall_of_fame_are_the_original_s() {
-    // The volumes' knobs, the popups, the wipes there and back, the records' snapshots.
-    check(None, &CONFIGURE_KEYS, &[], 7_900);
+    // The volumes' knobs, the popups, the wipes there and back, the records' snapshots. As the
+    // Windows version, whose Configure has no row for the HD picture.
+    let games = [None, Some(CarPictures::default())].map(|hd| {
+        let mut game = game(None, hd);
+        game.as_the_windows_version();
+        game
+    });
+    check_games(games, &CONFIGURE_KEYS, &[], 7_900);
     check(None, &HALL_OF_FAME_KEYS, &[], 7_600);
+}
+
+/// Configure of an HD game down to its row for the HD picture, that page with each row changed, and
+/// the way back.
+const PICTURE_KEYS: [(u64, Key); 19] = [
+    (130, Key::Space),
+    (1728, Key::Down),
+    (1760, Key::Enter),
+    (1840, Key::Up),
+    (1880, Key::Up),
+    (1920, Key::Enter),
+    (2000, Key::Left),
+    (2080, Key::Down),
+    (2120, Key::Right),
+    (2200, Key::Enter),
+    (2280, Key::Down),
+    (2320, Key::Left),
+    (2400, Key::Down),
+    (2440, Key::Enter),
+    (2520, Key::Down),
+    (2560, Key::Right),
+    (2640, Key::Down),
+    (2680, Key::Enter),
+    (2760, Key::Escape),
+];
+
+#[test]
+#[ignore = "needs game data (DEADRALLY_DATA)"]
+fn the_sharp_page_for_the_hd_picture_reads_as_in_the_original_s_letters() {
+    // DeadRally's own row and page: every letter there must be one the game's fonts have, and
+    // nothing of the page may be left on the menus behind it.
+    let mut plain = game(None, None);
+    plain.set_hd_race(true);
+    let sharp = game(None, Some(CarPictures::default()));
+    check_games([plain, sharp], &PICTURE_KEYS, &[], 2_900);
 }
 
 #[test]

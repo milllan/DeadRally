@@ -11,6 +11,7 @@ pub mod car_pictures;
 pub mod catalog;
 pub mod cmf;
 mod config;
+mod config_file;
 pub mod dr_cfg;
 pub mod drive;
 pub mod exe;
@@ -32,9 +33,10 @@ mod validate;
 pub mod xm;
 
 pub use config::{
-    Config, ConfigError, LOOK_AHEAD_MOST, LOOK_AHEAD_USUAL, RacePanel, config_path, load_config,
-    save_data_path,
+    Config, ConfigError, HdPicture, LOOK_AHEAD_MOST, LOOK_AHEAD_USUAL, RacePanel, config_path,
+    load_config,
 };
+pub use config_file::{save_data_path, save_settings};
 pub use known_versions::{KNOWN_VERSIONS, KnownFile, KnownVersion, REQUIRED_FILES};
 pub use locate::{DATA_ENV_VAR, DataSource, LocateError, Located, STEAM_SUBDIR, locate};
 pub use lzw::LzwError;

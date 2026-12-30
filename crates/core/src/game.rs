@@ -1,10 +1,10 @@
 use std::sync::Arc;
 
-use deadrally_gamedata::RacePanel;
 use deadrally_gamedata::assets::Assets;
 use deadrally_gamedata::car_pictures::CarPictures;
 use deadrally_gamedata::dr_cfg::DrCfg;
 use deadrally_gamedata::practice::PracticeBest;
+use deadrally_gamedata::{HdPicture, RacePanel};
 
 use crate::large::MenuPictures;
 use crate::menu::Menu;
@@ -21,14 +21,8 @@ pub struct Game {
     wide_race: Option<u32>,
     /// Whether they are HD ones (see [`Game::set_hd_race`]).
     hd_race: bool,
-    /// Whether those show the movement between ticks (see [`Game::set_smooth_race`]).
-    smooth_race: bool,
-    /// How far ahead they look (see [`Game::set_look_ahead`]).
-    look_ahead: u8,
-    /// Whether they show the slick look (see [`Game::set_slick`]).
-    slick: bool,
-    /// Which panel they show (see [`Game::set_panel`]).
-    panel: RacePanel,
+    /// How those look, until there is a menu, whose page changes it (see [`Game::hd_picture`]).
+    picture: HdPicture,
     /// Whether it shows the original's pictures (see [`Game::show_original`]).
     original: bool,
     /// The player's own car pictures, until the menu takes them (see
@@ -37,6 +31,15 @@ pub struct Game {
     /// The best practice laps, until the menu takes them (see [`Game::set_practice_best`]).
     practice_best: PracticeBest,
 }
+
+/// How HD races look until the host says otherwise.
+pub(crate) const AT_THE_START: HdPicture = HdPicture {
+    slick: false,
+    panel: RacePanel::New,
+    look_ahead: 0,
+    smooth_motion: false,
+    keys: false,
+};
 
 /// Where the track shows on a moving HD race's frame ([`Game::track_view`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -85,10 +88,7 @@ impl Game {
             scene: Scene::Startup(Box::new(Startup::new(assets, config, seed))),
             wide_race: None,
             hd_race: false,
-            smooth_race: false,
-            look_ahead: 0,
-            slick: false,
-            panel: RacePanel::New,
+            picture: AT_THE_START,
             original: false,
             car_pictures: CarPictures::default(),
             practice_best: PracticeBest::default(),
@@ -185,20 +185,20 @@ impl Game {
     /// frontend then calls [`Game::draw_between`] before each [`Game::frame`]. Off at the start,
     /// when a frame shows the last tick, as the original does. Only the picture changes.
     pub fn set_smooth_race(&mut self, on: bool) {
-        self.smooth_race = on;
-        if let Scene::Menu(menu) = &mut self.scene {
-            menu.smooth_race = on;
-        }
+        self.set_hd_picture(HdPicture {
+            smooth_motion: on,
+            ..self.hd_picture()
+        });
     }
 
     /// The view of HD races looks further ahead of the player's car than the original's,
     /// `strength` 1 (a little) to 3 (much), or as far, 0, as at the start. In a race under way it
     /// goes there from where it is. Only the picture changes.
     pub fn set_look_ahead(&mut self, strength: u8) {
-        self.look_ahead = strength;
-        if let Scene::Menu(menu) = &mut self.scene {
-            menu.set_look_ahead(strength);
-        }
+        self.set_hd_picture(HdPicture {
+            look_ahead: strength,
+            ..self.hd_picture()
+        });
     }
 
     /// HD races show the slick look from now on when `on`: fire, shots and blasts that light the
@@ -206,19 +206,39 @@ impl Game {
     /// effects and flat colours. Off at the start. In a race under way it comes at once and at the
     /// same moment. Only the picture changes.
     pub fn set_slick(&mut self, on: bool) {
-        self.slick = on;
-        if let Scene::Menu(menu) = &mut self.scene {
-            menu.set_slick(on);
-        }
+        self.set_hd_picture(HdPicture {
+            slick: on,
+            ..self.hd_picture()
+        });
     }
 
     /// HD races show this panel at their left from now on, and the small board that goes with it:
     /// the original's own, that made sharp, or the one drawn anew, as at the start. In a race under
     /// way it comes at once. Only the picture changes.
     pub fn set_panel(&mut self, panel: RacePanel) {
-        self.panel = panel;
+        self.set_hd_picture(HdPicture {
+            panel,
+            ..self.hd_picture()
+        });
+    }
+
+    /// How HD races look now. The player changes it on the page an HD game has in Configure, so a
+    /// host that keeps it asks after each tick.
+    #[must_use]
+    pub fn hd_picture(&self) -> HdPicture {
+        match &self.scene {
+            Scene::Menu(menu) => menu.picture,
+            _ => self.picture,
+        }
+    }
+
+    /// All of [`Game::set_slick`], [`Game::set_panel`], [`Game::set_look_ahead`] and
+    /// [`Game::set_smooth_race`] at once, and whether the page in Configure says that races list
+    /// the keys, which is the host's to do.
+    pub fn set_hd_picture(&mut self, picture: HdPicture) {
+        self.picture = picture;
         if let Scene::Menu(menu) = &mut self.scene {
-            menu.set_race_panel(panel);
+            menu.set_picture(picture);
         }
     }
 
@@ -293,10 +313,7 @@ impl Game {
             scene: Scene::Test(Box::new(TestScene::new())),
             wide_race: None,
             hd_race: false,
-            smooth_race: false,
-            look_ahead: 0,
-            slick: false,
-            panel: RacePanel::New,
+            picture: AT_THE_START,
             original: false,
             car_pictures: CarPictures::default(),
             practice_best: PracticeBest::default(),
@@ -327,10 +344,7 @@ impl Game {
             menu.wide_race = self.wide_race;
             menu.set_hd_race(self.hd_race);
             menu.set_practice_best(std::mem::take(&mut self.practice_best));
-            menu.smooth_race = self.smooth_race;
-            menu.look_ahead = self.look_ahead;
-            menu.slick = self.slick;
-            menu.race_panel = self.panel;
+            menu.set_picture(self.picture);
             menu.original = self.original;
             menu.car_pictures = std::mem::take(&mut self.car_pictures);
             self.scene = Scene::Menu(Box::new(menu));

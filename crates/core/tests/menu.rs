@@ -5,6 +5,8 @@
 #[path = "menu/autosave.rs"]
 mod autosave;
 mod common;
+#[path = "menu/picture.rs"]
+mod picture;
 
 use common::{
     ARROW, BACKGROUND, BIG_A, BIG_B, BIG_D, CREDITS, CURSOR, END, FAME_TITLE, KNOB, MEDIUM,

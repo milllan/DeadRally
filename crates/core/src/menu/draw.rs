@@ -116,6 +116,21 @@ pub(crate) const SLOTS_MENU: MenuTable = MenuTable {
     active: [true, true, true, true, true, true, true, true, false],
 };
 
+/// DeadRally's page of the HD picture, from Configure: five settings and previous menu. It stands
+/// a row lower than Configure, as wide, and ends where that does, so that the lower corners, whose
+/// shadows a menu over them does not cover, are in the same places.
+pub(crate) const PICTURE_MENU: MenuTable = MenuTable {
+    text: 9,
+    rows: 6,
+    x: 95,
+    y: 174,
+    row_height: 28,
+    width: 485,
+    height: 192,
+    selected: 0,
+    active: [true, true, true, true, true, true, false, false, false],
+};
+
 /// How a menu is drawn: unfocused (mode 0) or focused (mode 1).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Focus {
@@ -142,7 +157,7 @@ pub(crate) struct Graphics {
     /// DeadRally's font for the snapshots' names, the circuits' strips' own letters.
     pub(crate) snapshot: Font,
     /// `dr.exe`'s menu text table: `menus[m][r]` is row `r` of menu `m`. The original rewrites
-    /// some rows as settings change.
+    /// some rows as settings change. After its menus comes DeadRally's own, [`PICTURE_MENU`].
     menus: Vec<Vec<Vec<u8>>>,
     /// The volume popups' slider and its knob.
     pub(crate) slider: Image,
@@ -152,6 +167,8 @@ pub(crate) struct Graphics {
 impl Graphics {
     pub(crate) fn new(assets: &MenuAssets) -> Graphics {
         let texts = &assets.texts;
+        let mut menus = texts.menus.clone();
+        menus.resize(PICTURE_MENU.text + 1, vec![Vec::new(); PICTURE_MENU.rows]);
         Graphics {
             background: assets.background.clone(),
             panel_line: assets.panel_line.clone(),
@@ -183,7 +200,7 @@ impl Graphics {
                     advances: assets.snapshot_advances.clone(),
                 },
             ),
-            menus: texts.menus.clone(),
+            menus,
             slider: assets.slider.clone(),
             knob: assets.knob.clone(),
         }
