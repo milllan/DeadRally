@@ -16,7 +16,8 @@
 //! which needs no game data; `--data <dir>` names the game data directory (else
 //! `DEADRALLY_DATA`, else `data_path` in the config file, else the folder the player chooses
 //! in the system's dialog, which the config file then keeps). The config file can also keep
-//! `window`, `smooth`, `nogl`, `vsync`, `wide`, `hd`, `smooth_motion`, `look_ahead`, `slick`, `panel`, `keys` and `autosave`. Alt+Enter toggles
+//! `window`, `smooth`, `nogl`, `vsync`, `wide`, `hd`, `smooth_motion`, `look_ahead`, `slick`, `panel`, `keys`, `autosave` and
+//! `pause_unfocused`. Alt+Enter toggles
 //! fullscreen, F12 toggles the smoothing, closing the window quits. With `-hd`, F9 and F11 switch
 //! between the original's picture and the HD one, F7 switches the slick look on and off, F8 steps
 //! the panel and F10 the look ahead ([`switches`]), and F6 hides the list of these keys that a race
@@ -39,7 +40,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use deadrally_core::host::{
-    AudioGate, FrameClock, Pacer, RunStats, ShownFrame, letterbox, race_columns, whole_scale,
+    AudioGate, Focus, FrameClock, Pacer, RunStats, ShownFrame, letterbox, race_columns, whole_scale,
 };
 use deadrally_core::{
     AUDIO_CHANNELS, AUDIO_SAMPLE_RATE, Game, InputEvent, PadAxis, WINDOW_HEIGHT, WINDOW_WIDTH,
@@ -54,7 +55,7 @@ use deadrally_gamedata::{dr_cfg, practice, save_game};
 use sdl3::Sdl;
 use sdl3::audio::{AudioFormat, AudioSpec};
 use sdl3::dialog::show_open_folder_dialog;
-use sdl3::event::Event;
+use sdl3::event::{Event, WindowEvent};
 use sdl3::gamepad::{Axis, Gamepad};
 use sdl3::keyboard::{Mod, Scancode};
 use sdl3::messagebox::{MessageBoxFlag, show_simple_message_box};
@@ -543,6 +544,8 @@ fn run() -> Result<(), Box<dyn Error>> {
 
     let mut pacer = Pacer::new();
     let mut gate = AudioGate::new();
+    let pause_unfocused = config.pause_unfocused.unwrap_or(true);
+    let mut focus = Focus::default();
     let mut stats = RunStats::new();
     let mut clock = FrameClock::new(refresh_rate(canvas.window()));
     let mut shown = ShownFrame::default();
@@ -676,7 +679,13 @@ fn run() -> Result<(), Box<dyn Error>> {
                         value,
                     });
                 }
-                Event::Window { .. } => {
+                Event::Window { win_event, .. } => {
+                    // The keys held come up by themselves: SDL lets them go with the focus.
+                    match win_event {
+                        WindowEvent::FocusLost => focus.set(!pause_unfocused),
+                        WindowEvent::FocusGained => focus.set(true),
+                        _ => {}
+                    }
                     // It may have been uncovered, or be on another screen.
                     redraw = true;
                     clock.set_refresh(refresh_rate(canvas.window()));
@@ -690,6 +699,9 @@ fn run() -> Result<(), Box<dyn Error>> {
 
         let ticks = pacer.advance(moment - last);
         last = moment;
+        game.input(InputEvent::Away {
+            away: focus.pass(ticks),
+        });
         if options.wide_races() {
             // The next race takes the shape the screen has as it starts.
             let (width, height) = canvas.output_size()?;
@@ -699,6 +711,7 @@ fn run() -> Result<(), Box<dyn Error>> {
             game.tick();
             samples.clear();
             game.take_audio(&mut samples);
+            focus.quieten(&mut samples);
             let queued_frames =
                 usize::try_from(stream.queued_bytes()?)? / (AUDIO_CHANNELS * BYTES_PER_SAMPLE);
             outgoing.clear();

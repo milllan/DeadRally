@@ -157,6 +157,8 @@ pub(crate) struct Keys {
     calibrating: bool,
     /// `keysRead` (0x45E0C0): the keys held down, by scancode.
     held: [u64; 4],
+    /// Whether the player is away ([`InputEvent::Away`]).
+    away: bool,
 }
 
 impl Keys {
@@ -194,6 +196,7 @@ impl Keys {
                 self.stick[usize::from(axis == PadAxis::StickY)] = i32::from(value) / 256;
             }
             InputEvent::PadConnected { connected } => self.pad_connected = connected,
+            InputEvent::Away { away } => self.away = away,
         }
     }
 
@@ -219,6 +222,10 @@ impl Keys {
     /// Whether the key with scancode `code` is held down.
     pub(crate) fn held(&self, code: u8) -> bool {
         self.held[usize::from(code / 64)] & (1 << (code % 64)) != 0
+    }
+
+    pub(crate) fn away(&self) -> bool {
+        self.away
     }
 
     pub(crate) fn set_pad_on(&mut self, on: bool) {

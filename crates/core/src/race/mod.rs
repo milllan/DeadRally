@@ -1535,7 +1535,7 @@ impl Race {
     /// away or back once a press, and a wrecked player always has it; F2 and F3 turn the music
     /// and the effects off or back to `dr.cfg`'s volumes, F4 and F5 the scene's pictures and
     /// the shadows, each once and the key let go; P pauses the game, and the pass is drawn
-    /// after it.
+    /// after it. So does the player leaving the window.
     fn keys_then_draw(&mut self, sound: &mut Sound, keys: &mut Keys, rand: &mut Rand) {
         let wrecked = self.cars[self.player].handling.damage <= 0;
         let [music, effects] = self.session.keys(keys, wrecked);
@@ -1546,11 +1546,18 @@ impl Race {
             sound.set_effects_volume(if on { self.volumes.1 } else { 0 });
         }
         self.ghost_key(keys);
-        if keys.held(PAUSE_KEY) {
+        if keys.held(PAUSE_KEY) || (keys.away() && self.driven()) {
             self.game_paused(sound, keys, rand);
             return;
         }
         self.draw_pass(sound, keys, rand);
+    }
+
+    /// Whether there is a race to stop for a player who is away (DeadRally's): from the end of the
+    /// intro until their car is wrecked or has finished, when the race comes to its box by itself.
+    fn driven(&self) -> bool {
+        let player = &self.cars[self.player];
+        !self.first_pass() && player.handling.damage > 0 && !player.finished
     }
 
     /// The pass drawn, then the race over (0x417283) its box.
