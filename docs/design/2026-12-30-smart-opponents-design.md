@@ -12,7 +12,7 @@ Who knows the game well beats the original's opponents by driving alone. With th
 
 1. **The choice:** a row of the Start Racing menu, "Opponents: Original" or "Opponents: Smart", with HD and without. Enter, Left and Right change it. It counts from the next race; one under way stays as it is. `smart_opponents` in `config.toml` keeps it, `-smartopponents` and `-nosmartopponents` choose for one start.
 2. **The race says so:** "SMART OPPONENTS" at the top of the view while the lights count down.
-3. **Off, everything is the original's,** tick by tick with `rand()`: `race/ai.rs` is untouched and draws the only random numbers.
+3. **Off, everything is the original's,** tick by tick with `rand()`: the driving in `race/ai.rs` is not changed, and nothing else draws a random number.
 4. **The Adversary** drives as ever, and the practice has no opponents.
 
 ## 3. Decisions taken while building
@@ -23,7 +23,7 @@ Who knows the game well beats the original's opponents by driving alone. With th
 4. **What is in the way** (`lane.rs`) is one rule: of nine lanes beside its line it takes the cheapest, cars it closes in on, mines and the mushroom counting against a lane, and a repair, ammunition or turbo it lacks for it.
 5. **Shots and mines** (`weapons.rs`): it shoots when a shot would hit a car still racing, with no wall between, and drops a mine for a car close behind that follows in its track and comes nearer. Whose car it is makes no difference: they race each other as much as the player.
 6. **Not all alike** (`driver.rs`): one number, from the place in the ranking (its square, so that only the first few are really good) and the game's difficulty (an easy game's drive about as fast as the original's), says how fast it takes bends, how near it keeps to the best line, how much turbo it keeps back, and how often it takes a stretch too fast. Which stretches those are is drawn once a race; what is a driver's own (a lane it likes, how bold it is in bends, how it saves its turbo) comes from its name and stays.
-7. **`balance` falls away as a whole,** not only for who leads. The original gives an opponent behind the player 7 to 32 % more engine. With drivers this good that was the one thing that kept a good player from winning, and it is a trick that can be noticed. Races stay as close without it (section 4). So with this on nobody's engine changes in a race.
+7. **`balance` falls away as a whole,** not only for who leads. The original gives an opponent behind the player 7 to 32 % more engine. That is a trick that can be noticed, and without it a good player does better from the last place, so the opponents may drive better instead. The field finishes about as close as the original's (section 4). So with this on nobody's engine changes in a race.
 8. **The choice stands in Start Racing** and not in Configure: it is about the race, not the picture; Configure's page "HD Picture" exists only with HD, and is full.
 9. **In the core the row is there only once the host offers the choice** (`Game::set_smart_opponents`), as with the stereo. So the menus' runs against the original stay as they are.
 
