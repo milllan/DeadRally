@@ -19,6 +19,7 @@ This is a fork of [victortrnka/DeadRally](https://github.com/victortrnka/DeadRal
 - **[A slick look](#the-slick-look)** in HD races: fire, jets, shots and blasts that light the ground, soft headlights, thin smoke, and light and shade on rocks and roofs. F7 switches it at any moment.
 - **The original's status bar made sharp** in HD races, and a view that looks further ahead of a fast car. Keys [compare all of it](#the-keys-to-compare) with the original's look at any moment.
 - **[Your own car pictures](#your-own-car-pictures)**: HD cars from a folder on your computer.
+- **[A page in Configure](#the-page-in-configure)** with `-hd`: how the races look, set in the game and kept for the next start.
 - **[Practice](#practice)** with `-hd`: any circuit alone, a quick retry, a ghost of your best lap, and the gap to it.
 
 These are not in the releases yet: [build this fork from source](#building-from-source) to try them.
@@ -109,11 +110,17 @@ These work at any moment, in a pause, behind the help and in the menus too, and 
 | **F10** | how far the view looks ahead: off, 1, 2 or 3 |
 | **F6** | hides the list of these keys, and brings it back |
 
-A race lists them along the foot of the track, each with what it is now; the one you press lights up. In a practice it has Backspace, G and Esc too. Elsewhere, or with the list hidden, a short note at the bottom right says it. Only the picture changes. None of it is kept: the next start has what you set in `config.toml`. With HD on these keys cannot drive the car; without it they are keys like any other.
+A race lists them along the foot of the track, each with what it is now; the one you press lights up. In a practice it has Backspace, G and Esc too. Elsewhere, or with the list hidden, a short note at the bottom right says it. Only the picture changes. What you set with F6, F7, F8 and F10 is kept for the next start; F9 and F11 are not, so a start always shows HD. With HD on these keys cannot drive the car; without it they are keys like any other.
+
+#### The page in Configure
+
+With `-hd` "Configure" in the main menu has one more row, "HD Picture". Its page shows what is set now: the slick look, the status bar, the look ahead, the smooth motion and the list of keys. Left and Right change a row at once, Enter steps it on, and Esc goes back. F6 to F11 work there too.
+
+DeadRally writes what you set, on the page or with the keys, into `config.toml`, half a second later or as the game ends. It changes only that setting's line: your other settings and your comments stay as they are. What you give on the command line holds for that start and is not written, unless you then change that setting in the game. If the file cannot be read or written, your change holds until you quit.
 
 #### To turn a part off
 
-In `config.toml` for every start, or on the command line for one:
+On [the page in Configure](#the-page-in-configure), in `config.toml` for every start, or on the command line for one. The whole screen is not on the page:
 
 | | In `config.toml` | On the command line |
 |---|---|---|
@@ -195,7 +202,7 @@ These are the original's keys:
   - TAB hides the status bar; F2 and F3 switch the music and the effects; F4 and F5 the scene's pictures and the shadows.
   - Esc asks whether to abandon the race; Y does.
 - **In a [practice](#practice)** (DeadRally's): Backspace starts again, G hides the ghost and brings it back, and Esc leaves at once; the other keys are the race's.
-- **With `-hd`** (DeadRally's): F9 or F11 switches between HD and the original's picture, F7 the slick look, F8 the status bar and F10 the look ahead, and F6 hides the list of them, see [the keys to compare](#the-keys-to-compare).
+- **With `-hd`** (DeadRally's): F9 or F11 switches between HD and the original's picture, F7 the slick look, F8 the status bar and F10 the look ahead, and F6 hides the list of them, see [the keys to compare](#the-keys-to-compare). [A page in Configure](#the-page-in-configure) sets them too.
 - **In the shop:** F2 saves the game to the quicksave slot and F3 loads it.
 - **See Current Statistics** (DeadRally's): any key but Esc goes on to your personal best, where Left and Right change the circuit and Enter goes back.
 - **In the Hall of Fame** (DeadRally's): Up and Down scroll the winners past the tenth. On the records, Left and Right change the circuit, and Up and Down step from the lap records to the race records of 4, 5 and 6 laps (the Arena's: 9).
