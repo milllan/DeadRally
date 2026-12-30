@@ -85,6 +85,17 @@ impl Game {
         }
     }
 
+    /// The game saves itself after each race of a game, into the slot
+    /// [`deadrally_gamedata::save_game::AUTOSAVE_SLOT`] of its own, for
+    /// [`Game::take_saved_game`] to give out, and "Load Game" has a row for that save. `file` is
+    /// the last one as the host found it, `None` for none. Off at the start, and always as the
+    /// Windows version; for a game that has not reached its menu yet.
+    pub fn save_itself(&mut self, file: Option<Vec<u8>>) {
+        if let Scene::Startup(startup) = &mut self.scene {
+            startup.autosave = Some(file);
+        }
+    }
+
     /// Fixes the clock the sabotage seeds `rand()` from at `ms` (`SDL_GetTicks()` at 0x42DEE1),
     /// as `scripts/reference-run.sh --sabotage-clock` fixes the original's, so a reference run
     /// can be repeated; for a game that has not reached its menu yet.
@@ -217,8 +228,8 @@ impl Game {
         }
     }
 
-    /// A game the player saved since the last call: its slot and the file to write, which
-    /// the host keeps out of the game folder.
+    /// The next game saved, by the player or by itself ([`Game::save_itself`]), that no call has
+    /// given out yet: its slot and the file to write, which the host keeps out of the game folder.
     pub fn take_saved_game(&mut self) -> Option<(usize, Vec<u8>)> {
         match &mut self.scene {
             Scene::Menu(menu) => menu.take_saved_game(),

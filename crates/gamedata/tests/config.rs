@@ -156,6 +156,19 @@ fn widescreen_and_hd_races_can_be_switched_on_in_the_file() {
 }
 
 #[test]
+fn the_automatic_save_can_be_turned_off_in_the_file() {
+    // On unless the player asks: a file without the key leaves it unset.
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("config.toml");
+    for (text, autosave) in [("hd = true\n", None), ("autosave = false\n", Some(false))] {
+        fs::write(&path, text).unwrap();
+        let config = load_config(&path).unwrap().unwrap();
+        assert_eq!(config.autosave, autosave);
+        assert!(config.warnings.is_empty(), "{:?}", config.warnings);
+    }
+}
+
+#[test]
 fn how_far_races_look_ahead_is_kept_in_the_file() {
     // `true` for whoever only wants it on, a number for whoever has tried them; a wrong one is
     // named and does not stop the game.

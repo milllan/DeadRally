@@ -160,6 +160,7 @@ impl Menu {
     /// `postRaceMain(0)` after a race, `postRaceMain(1)` after none: the standings and the easy
     /// race's page drawn under a black palette, then faded in.
     pub(super) fn open_results(&mut self) -> State {
+        self.autosave_due = self.saves_itself;
         let mut screen = std::mem::take(&mut self.screen);
         self.draw_results_frame(&mut screen);
         self.draw_standings(&mut screen);

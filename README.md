@@ -66,6 +66,7 @@ hd = true
 smooth_motion = true
 look_ahead = false   # or true, or 1 to 3
 slick = false
+autosave = true       # false: the game does not save itself after each race
 ```
 
 ### Widescreen races
@@ -134,9 +135,13 @@ With `-hd` and a game on, "Practice" in the Start Racing menu lets you drive any
 - **Esc** goes back to the choice of the circuit without asking.
 - Nothing of your game changes: no money, damage, records or personal best. The best practice laps are kept in a file of their own, for all your games together.
 
+### The automatic save
+
+After each race the game saves itself, as you come back to the shop, and nothing shows or sounds. "Load Game" then has a ninth row, "Autosave" with your driver's name. It is always the last race's, also one you left, were wrecked in or did not enter, and it never touches your own slots or the quicksave. A game that is over is not saved. `autosave = false` in `config.toml` turns it off and takes the row away.
+
 ### Where DeadRally keeps its files
 
-DeadRally keeps `config.toml` in its own folder. Next to it are `dr.cfg`, with the volumes, the keys and the Hall of Fame, the saved games `DR.SG0` to `DR.SG7`, `practice.dat` with your best [practice](#practice) laps and how you drove them (4 KB or so for each circuit and car), and the folder `hd` if you make one for [your own car pictures](#your-own-car-pictures).
+DeadRally keeps `config.toml` in its own folder. Next to it are `dr.cfg`, with the volumes, the keys and the Hall of Fame, the saved games `DR.SG0` to `DR.SG7`, [the automatic save](#the-automatic-save) `DR.SG8`, `practice.dat` with your best [practice](#practice) laps and how you drove them (4 KB or so for each circuit and car), and the folder `hd` if you make one for [your own car pictures](#your-own-car-pictures).
 
 | System | Folder |
 |---|---|
