@@ -31,6 +31,7 @@ mod practice;
 mod raster;
 mod scene;
 mod semaphore;
+pub mod trials;
 mod waver;
 
 use deadrally_gamedata::RacePanel;
@@ -78,6 +79,8 @@ pub(crate) struct Driver {
     /// The level the car is set up for: the game's difficulty (0 to 2, 0x456738) for an
     /// opponent, 3 for the player (0x4330A5).
     pub(crate) level: usize,
+    /// Their place in the drivers' ranking, 1 the first.
+    pub(crate) rank: i32,
     /// The engine, tires and armour upgrades.
     pub(crate) engine: i32,
     pub(crate) tires: i32,
@@ -295,6 +298,8 @@ pub(crate) struct Race {
     session: Session,
     /// What a practice race has beyond a race; none in a race.
     practice: Option<Practice>,
+    /// Who drives the cars when nobody plays the race ([`trials`]); none in a race.
+    watch: Option<Box<trials::Watch>>,
 }
 
 /// What the original keeps in its globals from race to race, never set back: the switches
@@ -868,6 +873,7 @@ impl Race {
             waves: waver::Waves::default(),
             session,
             practice,
+            watch: None,
         };
         let places: Vec<i32> = race
             .board_order()
@@ -971,7 +977,8 @@ impl Race {
             self.after_tick(tick, sound, rand);
         }
         // 0x416AF7: not in the Adversary's race; and there is nobody to balance in a practice.
-        if self.drivers[0].car != 6 && self.practice.is_none() {
+        let even = self.watch.as_ref().is_some_and(|watch| watch.even);
+        if self.drivers[0].car != 6 && self.practice.is_none() && !even {
             self.balance();
         }
     }
@@ -1029,7 +1036,8 @@ impl Race {
                 mines: &mines,
                 sprites: &self.sprites,
             };
-            for slot in (0..self.cars.len()).filter(|&slot| slot != self.player) {
+            let watched = self.watch.is_some();
+            for slot in (0..self.cars.len()).filter(|&slot| watched || slot != self.player) {
                 ai::steer(&mut self.cars, slot, tick, &guide, rand);
             }
         }
@@ -1117,6 +1125,7 @@ impl Race {
         );
         for slot in 0..self.cars.len() {
             let keys = self.cars[slot].keys[tick];
+            let before = trials::gun_state(&self.cars, slot);
             let shots = guns::fire(
                 &mut self.cars,
                 slot,
@@ -1130,6 +1139,9 @@ impl Race {
                 &self.gun_damage,
                 rand,
             );
+            if let Some(watch) = &mut self.watch {
+                watch.fired(slot, before, trials::gun_state(&self.cars, slot));
+            }
             for (channel, effect, volume) in shots {
                 let pitch = if channel == 3 {
                     SCREAM_PITCH
@@ -2830,6 +2842,7 @@ mod tests {
         Driver {
             name: b"R".to_vec(),
             car,
+            rank: 1,
             level: 3,
             engine: 0,
             tires: 0,

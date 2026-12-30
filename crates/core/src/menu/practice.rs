@@ -219,6 +219,7 @@ impl Menu {
             name: record.name().to_ascii_uppercase(),
             car,
             level: PLAYER_LEVEL,
+            rank: record.rank,
             engine: record.engine,
             tires: record.tires,
             armour: record.armour,

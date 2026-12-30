@@ -807,6 +807,7 @@ mod tests {
             name: b"X".to_vec(),
             car,
             level,
+            rank: 1,
             engine: 2,
             tires: 1,
             armour: 3,

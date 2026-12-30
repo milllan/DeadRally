@@ -310,6 +310,7 @@ impl Menu {
                     name: record.name().to_ascii_uppercase(),
                     car: record.car.clamp(0, 5) as usize,
                     level: if racer.driver == me { 3 } else { difficulty },
+                    rank: record.rank,
                     engine: record.engine,
                     tires: record.tires,
                     armour: record.armour,
