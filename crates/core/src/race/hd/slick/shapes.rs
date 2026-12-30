@@ -117,6 +117,11 @@ fn lamps() -> Stamp {
     lamps.within((0.4, 0.86))
 }
 
+/// The first of these that is not made.
+fn is_new(of: &[OnceCell<Stamp>]) -> Option<usize> {
+    of.iter().position(|one| one.get().is_none())
+}
+
 /// Every one of them, made when it first shows or, while the look is on, one in each tick before
 /// that: a race need not wait for them as it loads, and hardly a frame has one to make.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -140,9 +145,8 @@ impl Shapes {
         of[which].get_or_init(|| draw(self.noise.get_or_init(Noise::new), which))
     }
 
-    /// One more made that is not yet.
-    pub(super) fn make_one(&self) {
-        let is_new = |of: &[OnceCell<Stamp>]| of.iter().position(|one| one.get().is_none());
+    /// One more made that is not yet, but for the fires; whether there was one.
+    pub(super) fn make_one(&self) -> bool {
         if let Some(which) = is_new(&self.puffs) {
             self.puff(which);
         } else if let Some(which) = is_new(&self.jets) {
@@ -151,9 +155,19 @@ impl Shapes {
             self.flash(which);
         } else if let Some(which) = is_new(&self.balls) {
             self.ball(which);
-        } else if let Some(which) = is_new(&self.fires) {
-            self.fire(which);
+        } else {
+            return false;
         }
+        true
+    }
+
+    /// The same of the fires, each of which takes twice as long.
+    pub(super) fn make_fire(&self) -> bool {
+        let new = is_new(&self.fires);
+        new.inspect(|&which| {
+            self.fire(which);
+        })
+        .is_some()
     }
 
     /// The fire's picture `time` pictures after its first.
