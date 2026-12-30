@@ -9,18 +9,20 @@ use deadrally_gamedata::{HdPicture, save_settings};
 /// held down writes once.
 const SETTLED: u32 = 36;
 
-/// What is kept: how HD races look, and the stereo.
+/// What is kept: how HD races look, the stereo, and who the opponents are.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Kept {
     pub picture: HdPicture,
     pub stereo: bool,
+    pub smart_opponents: bool,
 }
 
 impl Kept {
     /// Each setting's key in the file, and its value there.
     fn settings(self) -> impl Iterator<Item = (&'static str, String)> {
         let stereo = ("stereo", self.stereo.to_string());
-        self.picture.settings().into_iter().chain([stereo])
+        let smart = ("smart_opponents", self.smart_opponents.to_string());
+        self.picture.settings().into_iter().chain([stereo, smart])
     }
 }
 
@@ -107,6 +109,7 @@ mod tests {
             shake: true,
         },
         stereo: true,
+        smart_opponents: false,
     };
 
     #[test]
@@ -132,12 +135,13 @@ mod tests {
             kept.picture.slick = slick;
             keeper.pass(1, kept);
         }
-        kept.stereo = false;
+        (kept.stereo, kept.smart_opponents) = (false, true);
         keeper.pass(1, kept);
         drop(keeper);
         let config = load_config(&path).unwrap().unwrap();
         assert_eq!(config.slick, Some(false), "kept as the game ends");
         assert_eq!(config.stereo, Some(false));
+        assert_eq!(config.smart_opponents, Some(true));
         assert_eq!((config.panel, config.keys), (Some(RacePanel::New), None));
     }
 

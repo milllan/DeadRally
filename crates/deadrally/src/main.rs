@@ -12,12 +12,14 @@
 //! those races are in the slick look unless `-noslick` is given (`-slick` says yes), look further
 //! ahead of the car, `-lookahead=1` to `=3` a little to much, `=0` as the original's, and have the
 //! original's status bar made sharp, `-panel=original` its own pixels, `-panel=new` another one;
+//! the opponents drive as the original's, or with `-smartopponents` DeadRally's own better way, which
+//! the Start Racing menu changes too;
 //! `-novsync` does not wait for the screen, but presents at its rate by the clock; `-testscene` runs the M0 test scene,
 //! which needs no game data; `--data <dir>` names the game data directory (else
 //! `DEADRALLY_DATA`, else `data_path` in the config file, else the folder the player chooses
 //! in the system's dialog, which the config file then keeps). The config file can also keep
 //! `window`, `smooth`, `nogl`, `vsync`, `wide`, `hd`, `smooth_motion`, `look_ahead`, `slick`, `panel`, `keys`, `lap_times`, `shake`, `autosave`,
-//! `quick_start`, `quick_screens`, `pause_unfocused` and `stereo`. Alt+Enter toggles
+//! `quick_start`, `quick_screens`, `pause_unfocused`, `stereo` and `smart_opponents`. Alt+Enter toggles
 //! fullscreen, F12 toggles the smoothing, closing the window quits. With `-hd`, F9 and F11 switch
 //! between the original's picture and the HD one, F7 switches the slick look on and off, F8 steps
 //! the panel and F10 the look ahead ([`switches`]), and F6 hides the list of these keys that a race
@@ -83,6 +85,7 @@ struct Options {
     /// None when the player did not say.
     look_ahead: Option<u8>,
     slick: Option<bool>,
+    smart_opponents: Option<bool>,
     /// Whether races list the keys that change their picture, and whether they show the lap times:
     /// only the config file says.
     keys: bool,
@@ -104,6 +107,7 @@ fn parse_options(args: impl IntoIterator<Item = OsString>) -> Result<Options, St
         smooth_motion: true,
         look_ahead: None,
         slick: None,
+        smart_opponents: None,
         keys: true,
         lap_times: true,
         shake: true,
@@ -132,6 +136,8 @@ fn parse_options(args: impl IntoIterator<Item = OsString>) -> Result<Options, St
             }
             Some("-slick") => options.slick = Some(true),
             Some("-noslick") => options.slick = Some(false),
+            Some("-smartopponents") => options.smart_opponents = Some(true),
+            Some("-nosmartopponents") => options.smart_opponents = Some(false),
             Some(arg) if arg.starts_with("-panel=") => {
                 options.panel = RacePanel::named(&arg["-panel=".len()..]);
                 if options.panel.is_none() {
@@ -150,8 +156,8 @@ fn parse_options(args: impl IntoIterator<Item = OsString>) -> Result<Options, St
             _ => {
                 return Err(format!(
                     "unknown option {}; known: -window, -smooth, -nogl, -wide, -nowide, \
-                     -hd, -nosmoothmotion, -lookahead, -slick, -noslick, -panel=<name>, -novsync, \
-                     -testscene, --data <dir>",
+                     -hd, -nosmoothmotion, -lookahead, -slick, -noslick, -panel=<name>, \
+                     -smartopponents, -nosmartopponents, -novsync, -testscene, --data <dir>",
                     arg.to_string_lossy()
                 ));
             }
@@ -175,6 +181,7 @@ impl Options {
             smooth_motion: self.smooth_motion && config.smooth_motion.unwrap_or(true),
             look_ahead: self.look_ahead.or(config.look_ahead),
             slick: self.slick.or(config.slick),
+            smart_opponents: self.smart_opponents.or(config.smart_opponents),
             keys: config.keys.unwrap_or(true),
             lap_times: config.lap_times.unwrap_or(true),
             shake: config.shake.unwrap_or(true),
@@ -480,10 +487,12 @@ fn run() -> Result<(), Box<dyn Error>> {
     };
     game.set_hd_picture(switches.picture);
     game.set_stereo(config.stereo.unwrap_or(true));
+    game.set_smart_opponents(options.smart_opponents.unwrap_or(false));
     let mut kept = Kept {
         picture: switches.picture,
         // The test scene has none, which is nothing the player has set.
         stereo: game.stereo(),
+        smart_opponents: game.smart_opponents(),
     };
     let mut keeper = Keeper::new(config_path(), kept);
     if let Some(dir) = options.car_pictures_dir(config_path().as_deref()) {
@@ -750,6 +759,7 @@ fn run() -> Result<(), Box<dyn Error>> {
             overlay.answer(Scancode::T, &[&line]);
         }
         kept.picture = switches.picture;
+        kept.smart_opponents = game.smart_opponents();
         keeper.pass(ticks, kept);
         if let (Some(bytes), Some(path)) = (game.take_config(), &dr_cfg_path)
             && let Err(error) = dr_cfg::save(path, &bytes)
@@ -866,6 +876,7 @@ fn run() -> Result<(), Box<dyn Error>> {
 
     // A key pressed right before the window closed.
     kept.picture = game.hd_picture();
+    kept.smart_opponents = game.smart_opponents();
     keeper.pass(0, kept);
     drop(keeper);
     let audio = gate.report(0);

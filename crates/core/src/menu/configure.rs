@@ -120,6 +120,12 @@ impl Menu {
             {
                 self.turn_setting(matches!(key, keys::RIGHT | keys::PAD_RIGHT))
             }
+            keys::LEFT | keys::PAD_LEFT | keys::RIGHT | keys::PAD_RIGHT
+                if menu == Submenu::Start
+                    && self.opponents_row() == Some(self.submenus[menu.table()].selected) =>
+            {
+                self.turn_opponents()
+            }
             _ if menu == Submenu::Picture => self.picture_pass(),
             _ => State::Submenu {
                 menu,
@@ -131,6 +137,7 @@ impl Menu {
     /// What a submenu's row does. A menu's "previous" row also sets its selection back to its
     /// first row; Escape keeps it.
     fn choose_in(&mut self, menu: Submenu, row: usize) -> State {
+        let opponents = self.opponents_row();
         let table = &mut self.submenus[menu.table()];
         match (menu, row) {
             (Submenu::Start, row) if row + 1 == table.rows => {
@@ -142,6 +149,7 @@ impl Menu {
             (Submenu::Start, 2) => self.open_statistics(),
             (Submenu::Start, 3) => self.open_slots(Submenu::Load),
             (Submenu::Start, 4) => self.open_slots(Submenu::Save),
+            (Submenu::Start, row) if opponents == Some(row) => self.change_opponents(),
             (Submenu::Start, PRACTICE_ROW) => self.open_practice(),
             (Submenu::Start, _) => self.submenu_pass(Submenu::Start),
             (Submenu::Load, slot) => self.load_slot(slot),

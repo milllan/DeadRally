@@ -59,6 +59,7 @@ impl Hd {
             Told::Ghost(on) => {
                 self.write_in_the_middle(Told::ghost(on), TIME_ROW, LAP, Ink::WHITE);
             }
+            Told::Smart => self.write_in_the_middle(Told::SMART, TIME_ROW, LAP, Ink::WHITE),
         }
     }
 

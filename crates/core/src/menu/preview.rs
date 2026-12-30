@@ -268,6 +268,7 @@ impl Menu {
             shake: self.picture.shake,
             panel: self.picture.panel,
             session: self.campaign.race_session,
+            smart: false,
             practice: None,
             lap_times: None,
         }
@@ -312,6 +313,7 @@ impl Menu {
                     name: record.name().to_ascii_uppercase(),
                     car: record.car.clamp(0, 5) as usize,
                     level: if racer.driver == me { 3 } else { difficulty },
+                    rank: record.rank,
                     engine: record.engine,
                     tires: record.tires,
                     armour: record.armour,
@@ -337,6 +339,8 @@ impl Menu {
         let record = self.campaign.player();
         let setup = Setup {
             spare_ramps: adversary.then_some(spare),
+            // The Adversary drives as ever.
+            smart: self.races_smart_ones() && !adversary,
             race,
             player,
             weapons: self.campaign.use_weapons,

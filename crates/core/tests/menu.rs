@@ -5,6 +5,8 @@
 #[path = "menu/autosave.rs"]
 mod autosave;
 mod common;
+#[path = "menu/opponents.rs"]
+mod opponents;
 #[path = "menu/picture.rs"]
 mod picture;
 #[path = "menu/quick.rs"]

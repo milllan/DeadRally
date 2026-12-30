@@ -198,6 +198,11 @@ impl Ground<'_> {
         self.at(index)
     }
 
+    /// Whether there is no wall at (`x`, `y`).
+    pub(super) fn open(&self, x: f64, y: f64) -> bool {
+        self.under(x, y) >= WALL
+    }
+
     /// `sub_43BFE0`: the first pixel, row by row, where the car's sprite (40x40) has more than
     /// colour 3 over a wall, its kind and where it is in the sprite; `None` when there is
     /// none. The original reads past the mask's ends unchecked; nothing out there counts here.
@@ -807,6 +812,7 @@ mod tests {
             name: b"X".to_vec(),
             car,
             level,
+            rank: 1,
             engine: 2,
             tires: 1,
             armour: 3,

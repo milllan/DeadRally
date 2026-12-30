@@ -24,6 +24,7 @@ This is a fork of [victortrnka/DeadRally](https://github.com/victortrnka/DeadRal
 - **[Practice](#practice)** with `-hd`: any circuit alone, a quick retry, a ghost of your best lap, and the gap to it.
 - **[Stereo](#stereo)**, with HD and without: shots, horns, blasts and screams come from where they are. On by itself.
 - **[Quick screens](#quick-screens)**: a key ends the waits between the races. On by itself.
+- **[Smart opponents](#smart-opponents)**, if you want a fight: they drive a line, brake for bends and shoot when it hits. Off by itself, with HD and without.
 - **[A pause when you leave the window](#leaving-the-window)**: the race waits and the sound stops. On by itself.
 
 These are not in the releases yet: [build this fork from source](#building-from-source) to try them.
@@ -57,10 +58,11 @@ The 2009 version's command-line options work as they did, and DeadRally adds a f
 | `-lookahead=N` | DeadRally's: how much further than the original's the view of HD races looks ahead of your car at speed: `=1` a little, `=2` as without this option, `=3` much, `=0` not at all; F10 steps through them at any time |
 | `-noslick` | DeadRally's: HD races start without [the slick look](#the-slick-look); F7 switches it at any time |
 | `-panel=NAME` | DeadRally's: the status bar of HD races: `sharp`, the original's made sharp, as without this option; `original`, the original's own pixels; `new`, another one drawn anew; F8 steps through them at any time |
+| `-smartopponents` | DeadRally's: [smart opponents](#smart-opponents) for this start; `-nosmartopponents` the original's |
 | `--data <dir>` | the game's folder, for this start only |
 | `-novsync` | does not wait for the screen's refresh, but shows frames at its rate by the clock; try it if the game stutters |
 
-To keep options for every start, write them into DeadRally's `config.toml`. As in the original, the command line can only switch an option on (or, with `-novsync` and `-nosmoothmotion`, vsync and the smooth motion off), so one written there stays for every start until it is taken out of the file. A few can be given either way and win over the file: `-wide` and `-nowide`, `-slick` and `-noslick`, `-lookahead=` with a number, and `-panel=`.
+To keep options for every start, write them into DeadRally's `config.toml`. As in the original, the command line can only switch an option on (or, with `-novsync` and `-nosmoothmotion`, vsync and the smooth motion off), so one written there stays for every start until it is taken out of the file. A few can be given either way and win over the file: `-wide` and `-nowide`, `-slick` and `-noslick`, `-lookahead=` with a number, `-panel=`, and `-smartopponents` and `-nosmartopponents`.
 
 ```toml
 data_path = "/home/me/games/DeathRally"
@@ -81,6 +83,7 @@ autosave = true      # false: the game does not save itself after each race
 quick_start = true   # false: Esc skips one screen of the start, and the intro plays at full volume
 quick_screens = true # false: the waits between the races take as long as in the original
 stereo = true        # false: all of a race's sounds from the middle, as in the original
+smart_opponents = false  # true: DeadRally's own opponents
 pause_unfocused = true   # false: the race and the sound go on when you leave the window
 ```
 
@@ -205,6 +208,15 @@ With `-hd` and a game on, "Practice" in the Start Racing menu lets you drive any
 In a race you hear where the others are: a shot, a horn, a mine or its blast, a pick-up or a scream comes from its side of your car, never more than two thirds of the way, and as loud as before. A crash of your own, your engine, shots and horn, the announcer and the music stay in the middle, and the race itself is the same.
 
 **T** in a race switches it off and on, so that you can compare; a note says what it is now, and HD races have it on the list of keys. If you have put one of your controls on T, it stays that control. What you set is kept for the next start, as `stereo` in `config.toml`.
+
+### Smart opponents
+
+"Start Racing" in the main menu has a row "Opponents": Original, as the game always was, or Smart. Enter, Left or Right changes it at any time, and it counts from the next race; what you set is kept for the next start. A race with smart opponents says so while the lights count down.
+
+- **They drive better:** a line through the bends and braking for them, the turbo on straights with some kept back, round cars, mines and wrecks in time, and quickly off a wall. They shoot only when it hits, drop a mine for who is close behind, and fetch a repair or ammunition when they need it.
+- **They do not cheat:** the same cars, engines, armour, turbo, ammunition and mines, and nobody's engine changes in a race. The original slows down who leads you and speeds up who is behind you; here nobody is.
+- **Each is different.** How good one is follows from the place in the ranking and the game's difficulty: the first ones are hard to beat, the last ones and those of an easy game are not much faster than the original's. Each has a way of driving that stays from race to race.
+- They race each other as much as you. Money, damage and points are worked out as before, and the Adversary drives as ever.
 
 ### Leaving the window
 

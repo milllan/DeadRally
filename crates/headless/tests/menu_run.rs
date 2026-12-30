@@ -11,6 +11,8 @@ mod common;
 mod ghost;
 #[path = "menu_run/lap_times.rs"]
 mod lap_times;
+#[path = "menu_run/opponents.rs"]
+mod opponents;
 #[path = "menu_run/panel.rs"]
 mod panel;
 #[path = "menu_run/practice.rs"]

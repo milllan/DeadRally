@@ -1,0 +1,294 @@
+//! `races`: runs many races without a picture, every car driven by the game
+//! ([`deadrally_core::trials`]), and tells how the opponents drive: a line for each circuit, or
+//! with `--rows` one for each car of each race, to be worked out elsewhere.
+
+use std::ffi::OsString;
+use std::path::PathBuf;
+use std::process::ExitCode;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use deadrally_core::trials::{self, Drive, Pilot, Trial};
+use deadrally_gamedata::assets::Assets;
+
+const CIRCUITS: usize = 18;
+/// The races run on each circuit with each seed: the easy one from the last place, the medium one
+/// from the middle and the hard one from near the top.
+const FIELDS: [(usize, usize); 3] = [(20, 0), (10, 1), (3, 2)];
+const SEEDS: u32 = 10;
+
+struct Races {
+    data: Option<PathBuf>,
+    circuit: Option<usize>,
+    seeds: u32,
+    rank: Option<usize>,
+    race: Option<usize>,
+    difficulty: Option<usize>,
+    player: Pilot,
+    opponents: Pilot,
+    even: bool,
+    rows: bool,
+    /// Whole campaigns of at most so many races in the place of single races.
+    season: Option<usize>,
+}
+
+fn parse(args: &[OsString]) -> Result<Races, String> {
+    let mut races = Races {
+        data: None,
+        circuit: None,
+        seeds: SEEDS,
+        rank: None,
+        race: None,
+        difficulty: None,
+        player: Pilot::Original,
+        opponents: Pilot::Original,
+        even: false,
+        rows: false,
+        season: None,
+    };
+    let mut args = args.iter().map(|arg| arg.to_string_lossy().into_owned());
+    while let Some(name) = args.next() {
+        if name == "--even" {
+            races.even = true;
+            continue;
+        }
+        if name == "--rows" {
+            races.rows = true;
+            continue;
+        }
+        let value = args.next().ok_or(format!("{name} needs a value"))?;
+        let within = |least: usize, most: usize| {
+            let number = value.parse().ok();
+            let number = number.filter(|number| (least..=most).contains(number));
+            number.ok_or(format!("{name}: {least} to {most}"))
+        };
+        match name.as_str() {
+            "--data" => races.data = Some(PathBuf::from(&value)),
+            "--circuit" => races.circuit = Some(within(1, CIRCUITS)? - 1),
+            "--seeds" => races.seeds = within(1, 10_000)? as u32,
+            "--rank" => races.rank = Some(within(2, 20)?),
+            "--race" => races.race = Some(within(1, 3)? - 1),
+            "--season" => races.season = Some(within(1, 1000)?),
+            "--difficulty" => races.difficulty = Some(within(0, 2)?),
+            "--player" => races.player = pilot(&value)?,
+            "--opponents" => races.opponents = pilot(&value)?,
+            _ => return Err(format!("races has no option {name}")),
+        }
+    }
+    Ok(races)
+}
+
+fn pilot(name: &str) -> Result<Pilot, String> {
+    match name {
+        "original" => Ok(Pilot::Original),
+        "smart" => Ok(Pilot::Smart),
+        "good" => Ok(Pilot::Good),
+        "simple" => Ok(Pilot::Simple),
+        _ => Err(format!("no driver is called {name}")),
+    }
+}
+
+impl Races {
+    fn trials(&self) -> Vec<Trial> {
+        let circuits = self
+            .circuit
+            .map_or(0..CIRCUITS, |circuit| circuit..circuit + 1);
+        let mut trials = Vec::new();
+        for circuit in circuits {
+            for seed in 1..=self.seeds {
+                for (rank, race) in FIELDS {
+                    let trial = Trial {
+                        circuit,
+                        seed,
+                        difficulty: self.difficulty.unwrap_or(seed as usize % 3),
+                        race: self.race.unwrap_or(race),
+                        rank: self.rank.unwrap_or(rank),
+                        player: self.player,
+                        opponents: self.opponents,
+                        even: self.even,
+                    };
+                    if trials.last() != Some(&trial) {
+                        trials.push(trial);
+                    }
+                }
+            }
+        }
+        trials
+    }
+}
+
+pub fn main(args: &[OsString]) -> Result<ExitCode, String> {
+    let races = parse(args)?;
+    let located = crate::locate_data(races.data.as_deref())?;
+    let assets = Assets::load(&located.validation).map_err(|error| error.to_string())?;
+    if let Some(rounds) = races.season {
+        seasons(&assets, &races, rounds);
+        return Ok(ExitCode::SUCCESS);
+    }
+    let trials = races.trials();
+    let results = run_all(&assets, &trials);
+    if races.rows {
+        println!(
+            "circuit,seed,difficulty,race,slot,player,rank,car,engine,place,laps,lap,best,behind,\
+             raced,walls,held,cars,damage,shots,hits,mines,turbo,twitches"
+        );
+        for (trial, drives) in trials.iter().zip(&results) {
+            for (slot, drive) in drives.iter().enumerate() {
+                println!("{}", row(trial, slot, drive));
+            }
+        }
+        return Ok(ExitCode::SUCCESS);
+    }
+    println!(
+        "circuit  lap s  best s  behind s  walls %  held up %  at cars %  wrecks %  damage %  \
+         shots  hits %  turbo %  twitches"
+    );
+    let mut all = Vec::new();
+    for circuit in 0..CIRCUITS {
+        let on = |trial: &Trial| trial.circuit == circuit;
+        let of = trials.iter().zip(&results).filter(|(trial, _)| on(trial));
+        let drives: Vec<&Drive> = of
+            .flat_map(|(_, drives)| drives)
+            .filter(|drive| !drive.player)
+            .collect();
+        if !drives.is_empty() {
+            println!("{:>7}  {}", circuit + 1, summary(&drives));
+            all.extend(drives);
+        }
+    }
+    println!("    all  {}", summary(&all));
+    Ok(ExitCode::SUCCESS)
+}
+
+/// Every trial's drives, in the trials' order, worked out on all processors allowed.
+fn run_all(assets: &Assets, trials: &[Trial]) -> Vec<Vec<Drive>> {
+    in_parallel(trials, |trial| trials::run(assets, trial, |_, _, _| {}))
+}
+
+/// Plays a campaign for each seed and tells how the player came up the ranking.
+fn seasons(assets: &Assets, races: &Races, most: usize) {
+    let starts: Vec<(u32, usize)> = (1..=races.seeds)
+        .map(|seed| (seed, races.difficulty.unwrap_or(seed as usize % 3)))
+        .collect();
+    let pilots = (races.player, races.opponents);
+    let played = in_parallel(&starts, |&start| {
+        trials::season(assets, start, pilots, most)
+    });
+    for ((seed, difficulty), rounds) in starts.iter().zip(played) {
+        let mut line = format!(
+            "seed {seed} difficulty {difficulty}: {} races",
+            rounds.len()
+        );
+        for rank in [15, 10, 5, 1] {
+            let there = rounds.iter().position(|round| round.rank <= rank);
+            let there = there.map_or("never".to_owned(), |at| format!("after {}", at + 1));
+            line += &format!(", rank {rank} {there}");
+        }
+        let last = rounds.last().map_or(20, |round| round.rank);
+        if rounds.len() < most && last > 1 {
+            line += ", then broke";
+        }
+        println!("{line}");
+        if races.rows {
+            for round in rounds {
+                println!("  {round:?}");
+            }
+        }
+    }
+}
+
+/// What `run` makes of each of `items`, in their order.
+fn in_parallel<T: Sync, R: Send + Clone + Default>(
+    items: &[T],
+    run: impl Fn(&T) -> R + Sync,
+) -> Vec<R> {
+    let next = AtomicUsize::new(0);
+    let threads = std::env::var("RACES_JOBS")
+        .ok()
+        .and_then(|n| n.parse().ok());
+    let threads: usize = threads
+        .unwrap_or_else(|| std::thread::available_parallelism().map_or(1, std::num::NonZero::get));
+    let mut results = vec![R::default(); items.len()];
+    let work = || {
+        let mut done = Vec::new();
+        while let Some(at) =
+            Some(next.fetch_add(1, Ordering::Relaxed)).filter(|&at| at < items.len())
+        {
+            done.push((at, run(&items[at])));
+        }
+        done
+    };
+    std::thread::scope(|scope| {
+        let workers: Vec<_> = (0..threads).map(|_| scope.spawn(work)).collect();
+        for worker in workers {
+            for (at, result) in worker.join().expect("a race does not panic") {
+                results[at] = result;
+            }
+        }
+    });
+    results
+}
+
+fn seconds(ticks: f64) -> f64 {
+    ticks * 0.014
+}
+
+fn row(trial: &Trial, slot: usize, drive: &Drive) -> String {
+    let laps = drive.laps.len() as f64;
+    let lap = seconds(f64::from(drive.laps.iter().sum::<u32>()) / laps);
+    let best = seconds(f64::from(drive.laps.iter().copied().min().unwrap_or(0)));
+    let behind = drive
+        .behind
+        .map(|behind| format!("{:.2}", seconds(behind.into())));
+    format!(
+        "{},{},{},{},{slot},{},{},{},{:.2},{},{laps},{lap:.3},{best:.3},{},{},{},{},{},{},{},{},{},{},{}",
+        trial.circuit + 1,
+        trial.seed,
+        trial.difficulty,
+        trial.race + 1,
+        u8::from(drive.player),
+        drive.rank,
+        drive.car,
+        drive.engine,
+        drive.place,
+        behind.unwrap_or_default(),
+        drive.raced,
+        drive.at_walls,
+        drive.held_up,
+        drive.at_cars,
+        drive.damage,
+        drive.shots,
+        drive.hits,
+        drive.mines,
+        drive.turbo,
+        drive.twitches,
+    )
+}
+
+/// The means of `drives`: times over all laps, shares of the ticks raced.
+fn summary(drives: &[&Drive]) -> String {
+    let count = drives.len() as f64;
+    let sum = |of: &dyn Fn(&Drive) -> f64| drives.iter().map(|drive| of(drive)).sum::<f64>();
+    let raced = sum(&|drive| drive.raced.into());
+    let share = |of: &dyn Fn(&Drive) -> f64| 100.0 * sum(of) / raced;
+    let laps = sum(&|drive| drive.laps.len() as f64);
+    let lap = seconds(sum(&|drive| drive.laps.iter().sum::<u32>().into()) / laps);
+    let with_laps = sum(&|drive| f64::from(u8::from(!drive.laps.is_empty())));
+    let best = sum(&|drive| drive.laps.iter().copied().min().unwrap_or(0).into()) / with_laps;
+    let home = sum(&|drive| f64::from(u8::from(drive.behind.is_some())));
+    let behind = sum(&|drive| drive.behind.unwrap_or(0).into()) / home;
+    let shots = sum(&|drive| drive.shots.into());
+    format!(
+        "{lap:>5.2}  {:>6.2}  {:>8.2}  {:>7.2}  {:>9.2}  {:>9.2}  {:>8.1}  {:>8.1}  {:>5.0}  {:>6.1}  {:>7.1}  {:>8.1}",
+        seconds(best),
+        seconds(behind),
+        share(&|drive| drive.at_walls.into()),
+        share(&|drive| drive.held_up.into()),
+        share(&|drive| drive.at_cars.into()),
+        100.0 * sum(&|drive| f64::from(u8::from(drive.damage >= 100))) / count,
+        sum(&|drive| drive.damage.into()) / count,
+        shots / count,
+        100.0 * sum(&|drive| drive.hits.into()) / shots.max(1.0),
+        share(&|drive| drive.turbo.into()),
+        1000.0 * sum(&|drive| drive.twitches.into()) / raced,
+    )
+}

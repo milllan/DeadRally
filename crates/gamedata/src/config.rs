@@ -51,6 +51,9 @@ pub struct Config {
     pub pause_unfocused: Option<bool>,
     /// `stereo`: whether a race's sounds come from where they are; they do when it is not given.
     pub stereo: Option<bool>,
+    /// `smart_opponents`: whether the opponents drive DeadRally's own way (`-smartopponents`;
+    /// `-nosmartopponents` says no); they drive as the original's when it is not given.
+    pub smart_opponents: Option<bool>,
     /// Human-readable notes about keys that were ignored.
     pub warnings: Vec<String>,
 }
@@ -249,7 +252,7 @@ pub fn load_config(path: &Path) -> Result<Option<Config>, ConfigError> {
             },
             key @ ("window" | "smooth" | "nogl" | "vsync" | "wide" | "hd" | "smooth_motion"
             | "slick" | "keys" | "lap_times" | "shake" | "autosave" | "quick_start"
-            | "quick_screens" | "pause_unfocused" | "stereo") => {
+            | "quick_screens" | "pause_unfocused" | "stereo" | "smart_opponents") => {
                 // Such an option is no reason to refuse the file's `data_path`.
                 let Some(on) = value.as_bool() else {
                     config.warnings.push(format!(
@@ -274,6 +277,7 @@ pub fn load_config(path: &Path) -> Result<Option<Config>, ConfigError> {
                     "quick_screens" => &mut config.quick_screens,
                     "pause_unfocused" => &mut config.pause_unfocused,
                     "stereo" => &mut config.stereo,
+                    "smart_opponents" => &mut config.smart_opponents,
                     _ => &mut config.vsync,
                 };
                 *slot = Some(on);

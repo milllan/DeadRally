@@ -5,7 +5,7 @@
 //! shop loads, a key, and the way back.
 
 use crate::books::WRECKED;
-use crate::campaign::quicksort;
+use crate::campaign::{Driver, quicksort};
 use crate::canvas::{Canvas, HEIGHT, WIDTH, at};
 use crate::keys;
 
@@ -33,7 +33,7 @@ const MARKER_X: usize = 217;
 const POINTS_TEXT_X: usize = 230;
 const POINTS_TEXT_DY: usize = 2;
 /// The points of a race's first three places, by race.
-const POINTS: [[i32; 3]; 3] = [[3, 2, 1], [5, 3, 1], [10, 7, 4]];
+pub(crate) const POINTS: [[i32; 3]; 3] = [[3, 2, 1], [5, 3, 1], [10, 7, 4]];
 /// `sub_424420` and `drawRightPositions` (0x425BD0): four places 85 lines apart from line 114;
 /// the place's box at 389, its number at 401 (the first) or 396, 7 lines down; the rank
 /// right-aligned to 420 52 lines down, the name at 495 57 lines down, the face at 422 3 lines
@@ -150,6 +150,16 @@ pub(super) enum ResultsFrom {
 pub(crate) enum Film {
     Adversary,
     End,
+}
+
+/// The places of a race the player was not in: `entrants` sorted by their cars, the best last, as
+/// the game leaves them, read backwards.
+pub(crate) fn unplayed(entrants: &mut [usize; PLACES], drivers: &[Driver]) -> [usize; PLACES] {
+    let car = |&driver: &usize| drivers[driver].car;
+    quicksort(entrants, 0, PLACES - 1, &car, &mut |_, _| {});
+    let mut places = *entrants;
+    places.reverse();
+    places
 }
 
 impl Menu {
@@ -622,16 +632,7 @@ impl Menu {
             }
             return places;
         }
-        quicksort(
-            entrants,
-            0,
-            PLACES - 1,
-            &|&driver: &usize| drivers[driver].car,
-            &mut |_, _| {},
-        );
-        let mut places = *entrants;
-        places.reverse();
-        places
+        unplayed(entrants, &drivers)
     }
 
     /// `sub_424420`: the four places' boxes and numbers.

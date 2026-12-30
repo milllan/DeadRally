@@ -7,11 +7,13 @@
 //! against screenshots of the original (scripts/reference-run.sh). `render-audio` writes what
 //! the game plays as a WAV, and `compare-audio` checks it against a recording of the original
 //! (spec M1b sections 4.4 and 5). `bench` measures how long a race's ticks take, or the
-//! menus' (`--menus`), and `motion` how evenly an HD race's track moves on a screen.
+//! menus' (`--menus`), and `motion` how evenly an HD race's track moves on a screen. `races` runs
+//! races nobody plays and tells how the opponents drive ([`races`]).
 
 mod audio_compare;
 mod bench;
 mod dump;
+mod races;
 mod rgb;
 mod wav;
 mod window;
@@ -42,10 +44,11 @@ const USAGE: &str = "usage:
   deadrally-headless run --ticks N
   deadrally-headless check-data [--data PATH]
   deadrally-headless dump-assets [--data PATH] [--out DIR]
-  deadrally-headless render [--data PATH] --tick T [--key-at T[:KEY[+N]]]... [--smooth] [--cfg DR.CFG] [--deadrally] [--wide WIDTHxHEIGHT] [--hd [--hd-pictures DIR] [--look-ahead N] [--slick] [--shake] [--panel original|sharp|new] [--original]] --out FILE.png
-  deadrally-headless trace [--data PATH] --tick T [--key-at T[:KEY[+N]]]... [--menus] [--cfg DR.CFG] [--wide WIDTHxHEIGHT] [--hd [--hd-pictures DIR] [--look-ahead N] [--slick] [--shake] [--panel original|sharp|new]]
-  deadrally-headless bench [--data PATH] --ticks N [--key-at T[:KEY[+N]]]... [--save SLOT:FILE]... [--cfg DR.CFG] [--wide WIDTHxHEIGHT] [--hd [--hd-pictures DIR] [--look-ahead N] [--slick] [--shake] [--panel original|sharp|new] [--hz N]] [--menus]
+  deadrally-headless render [--data PATH] --tick T [--key-at T[:KEY[+N]]]... [--smooth] [--cfg DR.CFG] [--deadrally] [--wide WIDTHxHEIGHT] [--hd [--hd-pictures DIR] [--look-ahead N] [--slick] [--shake] [--panel original|sharp|new] [--original]] [--smart-opponents] --out FILE.png
+  deadrally-headless trace [--data PATH] --tick T [--key-at T[:KEY[+N]]]... [--menus] [--cfg DR.CFG] [--wide WIDTHxHEIGHT] [--hd [--hd-pictures DIR] [--look-ahead N] [--slick] [--shake] [--panel original|sharp|new]] [--smart-opponents]
+  deadrally-headless bench [--data PATH] --ticks N [--key-at T[:KEY[+N]]]... [--save SLOT:FILE]... [--cfg DR.CFG] [--wide WIDTHxHEIGHT] [--hd [--hd-pictures DIR] [--look-ahead N] [--slick] [--shake] [--panel original|sharp|new] [--hz N]] [--menus] [--smart-opponents]
   deadrally-headless motion [--data PATH] [--tick FROM] --ticks N [--hz N] [--key-at T[:KEY[+N]]]... [--save SLOT:FILE]... [--cfg DR.CFG] [--wide WIDTHxHEIGHT] [--look-ahead N]
+  deadrally-headless races [--data PATH] [--seeds N] [--circuit N] [--race N] [--rank N] [--difficulty N] [--player original|smart|good|simple] [--opponents original|smart] [--even] [--season ROUNDS] [--rows]
   deadrally-headless compare A.png B.png
   deadrally-headless find [--data PATH] [--key-at T[:KEY[+N]]]... [--sabotage-clock MS] [--no-ai] [--smooth] [--cfg DR.CFG] [--ticks N] SHOT.png...
   deadrally-headless render-audio [--data PATH] --startup [--key-at T[:KEY[+N]]]... [--save SLOT:FILE]... [--no-ai] [--stereo] [--cfg DR.CFG] [--seconds S] --out FILE.wav
@@ -179,6 +182,12 @@ enum AudioSource {
 
 fn main() -> ExitCode {
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
+    if args.first().is_some_and(|command| command == "races") {
+        return races::main(&args[1..]).unwrap_or_else(|message| {
+            eprintln!("error: {message}");
+            ExitCode::FAILURE
+        });
+    }
     let command = match parse(&args) {
         Ok(command) => command,
         Err(message) => {
@@ -254,7 +263,13 @@ fn main() -> ExitCode {
             menus,
         } => locate_data(data.as_deref())
             .and_then(|located| {
-                started(&located, (seed, &saves, clock, still), cfg.as_deref(), true)
+                let windows = !look.smart;
+                started(
+                    &located,
+                    (seed, &saves, clock, still),
+                    cfg.as_deref(),
+                    windows,
+                )
             })
             .and_then(|mut game| {
                 let start = std::time::Instant::now();
@@ -434,6 +449,8 @@ fn parse(args: &[OsString]) -> Result<Command, String> {
             deadrally = true;
         } else if matches!(command, "render" | "trace" | "bench") && name == "--hd" {
             look.hd = true;
+        } else if matches!(command, "render" | "trace" | "bench") && name == "--smart-opponents" {
+            look.smart = true;
         } else if command == "render" && name == "--original" {
             look.original = true;
         } else if matches!(command, "render" | "trace" | "bench") && name == "--slick" {
@@ -801,6 +818,8 @@ struct Look {
     shake: bool,
     panel: Option<RacePanel>,
     original: bool,
+    /// The opponents drive DeadRally's own way: as its `-smartopponents` has it.
+    smart: bool,
 }
 
 /// The screen an HD race that is not a widescreen one is shown on: 4:3.
@@ -816,6 +835,9 @@ impl Look {
         game.set_slick(self.slick);
         game.set_shake(self.shake);
         game.set_panel(self.panel.unwrap_or(RacePanel::New));
+        if self.smart {
+            game.set_smart_opponents(true);
+        }
         if let Some(dir) = &self.pictures {
             // The game does without the folder; one named here is meant to be there.
             if !dir.is_dir() {
@@ -974,7 +996,7 @@ fn render(
     out: &Path,
 ) -> Result<(), String> {
     let located = locate_data(data)?;
-    let mut game = started(&located, start, cfg, !deadrally)?;
+    let mut game = started(&located, start, cfg, !deadrally && !look.smart)?;
     look.set(&mut game)?;
     play(&mut game, tick, keys, |_, _| {});
     game.show_original(look.original);
@@ -996,7 +1018,7 @@ fn trace(
     (menus, cfg, look): (bool, Option<&Path>, Look),
 ) -> Result<(), String> {
     let located = locate_data(data)?;
-    let mut game = started(&located, start, cfg, true)?;
+    let mut game = started(&located, start, cfg, !look.smart)?;
     look.set(&mut game)?;
     let mut last = None;
     play(&mut game, tick, keys, |done, game| {
@@ -1484,6 +1506,7 @@ mod tests {
                     shake: false,
                     panel: None,
                     original: false,
+                    smart: false,
                 },
                 ..
             })

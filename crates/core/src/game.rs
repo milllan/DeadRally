@@ -21,6 +21,9 @@ pub struct Game {
     wide_race: Option<u32>,
     /// Whether they are HD ones (see [`Game::set_hd_race`]).
     hd_race: bool,
+    /// Which opponents they have, when the player can choose (see
+    /// [`Game::set_smart_opponents`]), until there is a menu.
+    smart_opponents: Option<bool>,
     /// Whether a key goes on where the original waits (see [`Game::set_quick_screens`]).
     quick_screens: bool,
     /// How those look, until there is a menu, whose page changes it (see [`Game::hd_picture`]).
@@ -94,6 +97,7 @@ impl Game {
             scene: Scene::Startup(Box::new(Startup::new(assets, config, seed))),
             wide_race: None,
             hd_race: false,
+            smart_opponents: None,
             quick_screens: false,
             picture: AT_THE_START,
             original: false,
@@ -196,6 +200,29 @@ impl Game {
         if let Scene::Menu(menu) = &mut self.scene {
             menu.set_hd_race(on);
         }
+    }
+
+    /// The opponents of the races that start from now on drive DeadRally's own way when `on`,
+    /// better than the original's, or as the original's; and the Start Racing menu has a row that
+    /// says which and changes it. As at the start, before the first call, and always as the Windows
+    /// version, they are the original's and there is no such row. The Adversary drives as ever, and
+    /// so does everyone in a race under way.
+    pub fn set_smart_opponents(&mut self, on: bool) {
+        self.smart_opponents = Some(on);
+        if let Scene::Menu(menu) = &mut self.scene {
+            menu.set_smart_opponents(Some(on));
+        }
+    }
+
+    /// Whether they do now. The player may have changed it, so a host that keeps it asks after each
+    /// tick.
+    #[must_use]
+    pub fn smart_opponents(&self) -> bool {
+        let smart = match &self.scene {
+            Scene::Menu(menu) => menu.smart_opponents,
+            _ => self.smart_opponents,
+        };
+        smart == Some(true)
     }
 
     /// Shows the startup's screens and the menus at twice the original's size and sharp, made from
@@ -379,6 +406,7 @@ impl Game {
             scene: Scene::Test(Box::new(TestScene::new())),
             wide_race: None,
             hd_race: false,
+            smart_opponents: None,
             quick_screens: false,
             picture: AT_THE_START,
             original: false,
@@ -410,6 +438,7 @@ impl Game {
             let mut menu = startup.into_menu();
             menu.wide_race = self.wide_race;
             menu.set_hd_race(self.hd_race);
+            menu.set_smart_opponents(self.smart_opponents);
             menu.quick_screens = self.quick_screens;
             menu.set_practice_best(std::mem::take(&mut self.practice_best));
             menu.set_picture(self.picture);

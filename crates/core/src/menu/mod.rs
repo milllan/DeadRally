@@ -15,6 +15,7 @@ mod hall_of_fame;
 mod licence;
 mod market;
 mod new_best;
+mod opponents;
 pub(crate) mod palette;
 mod personal_best;
 mod picture;
@@ -23,11 +24,11 @@ mod practice_page;
 mod preview;
 mod quick;
 mod records;
-mod results;
-mod shop;
+pub(crate) mod results;
+pub(crate) mod shop;
 mod sign_up;
 mod slots;
-mod sponsors;
+pub(crate) mod sponsors;
 mod warm_up;
 
 use std::collections::VecDeque;
@@ -464,6 +465,8 @@ pub(crate) struct Menu {
     /// The columns of the widescreen races that start from now on, `None` for the original's
     /// (see [`crate::Game::set_wide_race`]).
     pub(crate) wide_race: Option<u32>,
+    /// Which opponents they have, when the player can choose ([`opponents`]).
+    pub(crate) smart_opponents: Option<bool>,
     /// Whether they are HD ones (see [`crate::Game::set_hd_race`]).
     hd_race: bool,
     /// How HD ones look (see [`crate::Game::hd_picture`]).
@@ -569,6 +572,7 @@ impl Menu {
             race: None,
             practice: practice::Practice::default(),
             wide_race: None,
+            smart_opponents: None,
             hd_race: false,
             picture: crate::game::AT_THE_START,
             original: false,

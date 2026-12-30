@@ -1,7 +1,7 @@
 //! What DeadRally tells the player at the top of the track's view, in the middle, in both pictures
 //! ([`super::hd`] has the other): at a lap's end its time and the gap to the best before it, in a
-//! practice ([`super::practice`]) and in a race ([`super::lap_times`]), and what else a practice
-//! says there.
+//! practice ([`super::practice`]) and in a race ([`super::lap_times`]), what else a practice says
+//! there, and at a race's start who its opponents are when they are not the original's.
 
 use super::buffer::Buffer;
 use super::hd::{GAP_ROW, TIME_ROW, WITHIN_ROW};
@@ -16,12 +16,16 @@ pub(super) enum Told {
     Within(i32),
     /// And whether the ghost shows from now on.
     Ghost(bool),
+    /// As a race starts, that DeadRally's own opponents drive in it.
+    Smart,
 }
 
 impl Told {
     pub(super) fn ghost(on: bool) -> &'static str {
         if on { "GHOST ON" } else { "GHOST OFF" }
     }
+
+    pub(super) const SMART: &'static str = "SMART OPPONENTS";
 }
 
 /// What shows of a lap as it ends: its time, and how many hundredths it is off the best before
@@ -285,6 +289,10 @@ impl Teller {
             }
             Told::Ghost(on) => {
                 let text = (Told::ghost(on), Tone::Same);
+                write_small(buffer, images, text, (left, TIME_ROW));
+            }
+            Told::Smart => {
+                let text = (Told::SMART, Tone::Same);
                 write_small(buffer, images, text, (left, TIME_ROW));
             }
         }

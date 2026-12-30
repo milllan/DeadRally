@@ -32,7 +32,9 @@ mod practice;
 mod raster;
 mod scene;
 mod semaphore;
+mod smart;
 mod told;
+pub mod trials;
 mod waver;
 
 use deadrally_gamedata::RacePanel;
@@ -82,6 +84,8 @@ pub(crate) struct Driver {
     /// The level the car is set up for: the game's difficulty (0 to 2, 0x456738) for an
     /// opponent, 3 for the player (0x4330A5).
     pub(crate) level: usize,
+    /// Their place in the drivers' ranking, 1 the first.
+    pub(crate) rank: i32,
     /// The engine, tires and armour upgrades.
     pub(crate) engine: i32,
     pub(crate) tires: i32,
@@ -299,6 +303,12 @@ pub(crate) struct Race {
     session: Session,
     /// What a practice race has beyond a race; none in a race.
     practice: Option<Practice>,
+    /// DeadRally's own driving of the opponents ([`smart`]); none with the original's.
+    smart: Option<smart::Smart>,
+    /// What the start says of it.
+    opening: told::Teller,
+    /// Who drives the cars when nobody plays the race ([`trials`]); none in a race.
+    watch: Option<Box<trials::Watch>>,
     /// DeadRally's lap times, in a race that shows them.
     lap_times: Option<LapTimes>,
 }
@@ -413,6 +423,8 @@ pub(crate) struct Setup {
     pub(crate) panel: RacePanel,
     /// What the last race left in the original's globals.
     pub(crate) session: Session,
+    /// Whether the opponents drive DeadRally's way ([`smart`]) and not the original's.
+    pub(crate) smart: bool,
     /// The best laps so far when this is DeadRally's practice race: the player alone, without
     /// damage or pick-ups, and without an end.
     pub(crate) practice: Option<PracticeStart>,
@@ -452,6 +464,8 @@ const WALL_SOUNDS: [u8; 3] = [10, 15, 16];
 const MAX_HURT: i32 = 10_000;
 /// The countdown's frames: the cars move from the next.
 const START_FRAME: i32 = 190;
+/// The ticks a race's start says who its opponents are: past the countdown.
+const OPENING_SHOWN: i32 = 280;
 /// A pedestrian's scream (`sub_410FA0`).
 const SCREAM_PITCH: u32 = 0x5_0000;
 /// A power-up picked up (`sub_410B90`), and the effect power-up's call.
@@ -667,6 +681,7 @@ impl Race {
             shake,
             panel,
             session,
+            smart,
             practice,
             lap_times,
         } = setup;
@@ -901,8 +916,14 @@ impl Race {
             waves: waver::Waves::default(),
             session,
             practice,
+            smart: None,
+            opening: told::Teller::default(),
+            watch: None,
             lap_times: lap_times.map(LapTimes::new),
         };
+        if smart {
+            race.set_smart(rand);
+        }
         let places: Vec<i32> = race
             .board_order()
             .iter()
@@ -910,6 +931,14 @@ impl Race {
             .collect();
         race.medals = hud::Medals::new(&places);
         Ok(race)
+    }
+
+    /// DeadRally's own driving for the opponents from the start on.
+    fn set_smart(&mut self, rand: &mut Rand) {
+        self.smart = smart::Smart::new(&self.track, &self.cars, &self.drivers, rand);
+        if self.smart.is_some() {
+            self.opening.tell(told::Told::Smart, OPENING_SHOWN);
+        }
     }
 
     /// The race's sound set up (0x416215: the menu's stopped, the track's music started at
@@ -1008,7 +1037,10 @@ impl Race {
             self.after_tick(tick, sound, rand);
         }
         // 0x416AF7: not in the Adversary's race; and there is nobody to balance in a practice.
-        if self.drivers[0].car != 6 && self.practice.is_none() {
+        // DeadRally's own opponents race on their own engines, ahead or behind.
+        let watch = self.watch.as_ref();
+        let even = watch.map_or(self.smart.is_some(), |watch| watch.even);
+        if self.drivers[0].car != 6 && self.practice.is_none() && !even {
             self.balance();
         }
     }
@@ -1066,8 +1098,35 @@ impl Race {
                 mines: &mines,
                 sprites: &self.sprites,
             };
-            for slot in (0..self.cars.len()).filter(|&slot| slot != self.player) {
-                ai::steer(&mut self.cars, slot, tick, &guide, rand);
+            let things = self.smart.as_ref().map(|_| smart::Things {
+                mines: mines.clone(),
+                pickups: self.power_ups.lying(),
+            });
+            let ground = driving::Ground {
+                mask: &self.track.mask.pixels,
+                width: self.track.info.width as i32,
+                height: self.track.info.height as i32,
+            };
+            for slot in 0..self.cars.len() {
+                let pilot = match &self.watch {
+                    Some(watch) => watch.pilots[slot],
+                    None if slot == self.player => continue,
+                    None => trials::Pilot::Smart,
+                };
+                let smart = self.smart.as_mut();
+                let smart = smart.filter(|_| pilot != trials::Pilot::Original);
+                if let (Some(smart), Some(things)) = (smart, &things) {
+                    if pilot == trials::Pilot::Simple {
+                        smart.plod(&mut self.cars[slot], slot, tick);
+                        continue;
+                    }
+                    let steering = guide.steering(&self.cars[slot]);
+                    let last_lap = self.cars[slot].lap >= self.laps;
+                    let seen = (things, &ground, last_lap);
+                    smart.steer(&mut self.cars, slot, tick, seen, steering);
+                } else {
+                    ai::steer(&mut self.cars, slot, tick, &guide, rand);
+                }
             }
         }
         for car in &mut self.cars {
@@ -1157,6 +1216,7 @@ impl Race {
         );
         for slot in 0..self.cars.len() {
             let keys = self.cars[slot].keys[tick];
+            let before = trials::gun_state(&self.cars, slot);
             let shots = guns::fire(
                 &mut self.cars,
                 slot,
@@ -1170,6 +1230,9 @@ impl Race {
                 &self.gun_damage,
                 rand,
             );
+            if let Some(watch) = &mut self.watch {
+                watch.fired(slot, before, trials::gun_state(&self.cars, slot));
+            }
             for (channel, effect, volume, x) in shots {
                 let pitch = if channel == 3 {
                     SCREAM_PITCH
@@ -2196,6 +2259,8 @@ impl Race {
         if let Some(practice) = &mut self.practice {
             practice.draw(&mut self.buffer, &self.hud, left, self.clock.between);
         }
+        let at = (left, self.clock.between);
+        self.opening.draw(&mut self.buffer, &self.hud, at, &notes);
         if let Some(lap_times) = &mut self.lap_times {
             let at = (left, self.clock.between);
             lap_times.draw(&mut self.buffer, &self.hud, at, &notes);
@@ -2984,6 +3049,7 @@ mod tests {
         Driver {
             name: b"R".to_vec(),
             car,
+            rank: 1,
             level: 3,
             engine: 0,
             tires: 0,

@@ -33,6 +33,7 @@ pub use game::{Game, TrackView};
 pub use input::{InputEvent, Key, PadAxis, PadButton};
 pub use large::MenuPictures;
 pub use layer::Layer;
+pub use race::trials;
 
 /// Length of one simulation tick: 14 ms, as in the Windows version, which counts time as
 /// `SDL_GetTicks() / 14` (about 71.43 ticks per second; DOS ran at 70 Hz).
