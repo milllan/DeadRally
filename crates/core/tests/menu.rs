@@ -2,6 +2,8 @@
 //! and hears while moving through it. Every picture of the fixture has a colour of its own
 //! (`common`), so a pixel tells which font, cursor frame or screen is drawn there.
 
+#[path = "menu/autosave.rs"]
+mod autosave;
 mod common;
 
 use common::{

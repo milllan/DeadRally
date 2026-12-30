@@ -89,6 +89,8 @@ pub(crate) struct Startup {
     seed: u32,
     /// The saved games' files, slot by slot.
     pub(crate) slot_files: Vec<Option<Vec<u8>>>,
+    /// When the game saves itself (see [`crate::Game::save_itself`]), its last automatic save.
+    pub(crate) autosave: Option<Option<Vec<u8>>>,
     /// The clock the sabotage reads, when fixed (see [`crate::Game::fix_sabotage_clock`]).
     pub(crate) sabotage_clock: Option<u32>,
     /// Whether the races keep the opponents still (see [`crate::Game::keep_opponents_still`]).
@@ -123,6 +125,7 @@ impl Startup {
             save: true,
             seed,
             slot_files: vec![None; deadrally_gamedata::save_game::SLOTS],
+            autosave: None,
             sabotage_clock: None,
             still_opponents: false,
             windows_version: false,
@@ -176,6 +179,9 @@ impl Startup {
         );
         if let Some(pictures) = &self.sharp {
             menu.sharpen(pictures);
+        }
+        if let Some(file) = self.autosave {
+            menu.save_itself(file);
         }
         menu
     }

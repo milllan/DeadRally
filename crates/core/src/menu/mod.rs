@@ -7,6 +7,7 @@
 //! code from it to the next one.
 
 mod adversary;
+mod autosave;
 mod configure;
 pub(crate) mod draw;
 mod ending;
@@ -24,12 +25,14 @@ mod sign_up;
 mod slots;
 mod sponsors;
 
+use std::collections::VecDeque;
 use std::sync::Arc;
 
 use deadrally_gamedata::RacePanel;
 use deadrally_gamedata::assets::Assets;
 use deadrally_gamedata::car_pictures::CarPictures;
 use deadrally_gamedata::dr_cfg::DrCfg;
+use deadrally_gamedata::save_game::AUTOSAVE_SLOT;
 
 use self::draw::{
     CONFIGURE_MENU, CURSOR_FRAMES, Focus, Graphics, KEYBOARD_MENU, MAIN_MENU, MenuTable, PAD_MENU,
@@ -429,11 +432,15 @@ pub(crate) struct Menu {
     blink: i32,
     car_toggle: bool,
     car_frame: usize,
-    /// The eight slots' saved games as the host read them, the slot being saved into, and a
-    /// saved game the host should write.
+    /// The eight slots' saved games as the host read them and DeadRally's automatic save, the
+    /// slot being saved into, and the saved games the host should write.
     slot_files: Vec<Option<Vec<u8>>>,
     save_slot: usize,
-    written_slot: Option<(usize, Vec<u8>)>,
+    written_slots: VecDeque<(usize, Vec<u8>)>,
+    /// Whether the game saves itself after each race ([`crate::Game::save_itself`]), and whether
+    /// the shop after one is still to come.
+    saves_itself: bool,
+    autosave_due: bool,
     shop: shop::Shop,
     /// Ticks since the menu took over, the clock the sabotage seeds `rand()` from.
     ticks: u32,
@@ -476,7 +483,7 @@ impl Menu {
         audio: Vec<i16>,
         title_shown: &deadrally_gamedata::image::Palette,
         (config, save): (DrCfg, bool),
-        (seed, slot_files, sabotage_clock, (still_opponents, windows_version)): Setup,
+        (seed, mut slot_files, sabotage_clock, (still_opponents, windows_version)): Setup,
     ) -> Menu {
         let menu_assets = &assets.menu;
         let colour = menu_assets.copper.0[PLAYER_COLOUR];
@@ -492,6 +499,7 @@ impl Menu {
         let panel = Panel::startup(&menu_assets.texts, windows_version);
         let mut shown = Canvas::default();
         shown.copy_all(&assets.title.image);
+        slot_files.resize(AUTOSAVE_SLOT + 1, None);
         Menu {
             graphics,
             screen: Canvas::default(),
@@ -537,7 +545,9 @@ impl Menu {
             car_frame: 0,
             slot_files,
             save_slot: 0,
-            written_slot: None,
+            written_slots: VecDeque::new(),
+            saves_itself: false,
+            autosave_due: false,
             shop: shop::Shop::default(),
             ticks: 0,
             saved_palette: deadrally_gamedata::image::Palette::BLACK,
@@ -1205,9 +1215,9 @@ impl Menu {
         self.open_shop()
     }
 
-    /// A saved game the host should write: its slot and its file.
+    /// The next saved game the host should write: its slot and its file.
     pub(crate) fn take_saved_game(&mut self) -> Option<(usize, Vec<u8>)> {
-        self.written_slot.take()
+        self.written_slots.pop_front()
     }
 
     /// The licence is done: the drivers set up, the menus renamed, then the sign-up.

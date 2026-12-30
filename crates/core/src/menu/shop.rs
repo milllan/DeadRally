@@ -339,6 +339,7 @@ impl Menu {
     /// key is read.
     pub(super) fn shop_tick(&mut self, second: bool) -> State {
         self.palette.after_wait();
+        self.save_after_race();
         if !second {
             return State::Shop { second: true };
         }

@@ -2,6 +2,8 @@
 //! `cargo test-data`; the test reads DEADRALLY_DATA and fails (never passes silently) when it is
 //! unset.
 
+#[path = "menu_run/autosave.rs"]
+mod autosave;
 mod common;
 #[path = "menu_run/panel.rs"]
 mod panel;
