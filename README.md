@@ -72,6 +72,7 @@ slick = true
 panel = "sharp"      # or "original" or "new"
 keys = true          # the list of keys in HD races
 autosave = true      # false: the game does not save itself after each race
+quick_start = true   # false: Esc skips one screen of the start, and the intro plays at full volume
 ```
 
 ### Widescreen races
@@ -181,6 +182,12 @@ With `-hd` and a game on, "Practice" in the Start Racing menu lets you drive any
 
 After each race the game saves itself, as you come back to the shop, and nothing shows or sounds. "Load Game" then has a ninth row, "Autosave" with your driver's name. It is always the last race's, also one you left, were wrecked in or did not enter, and it never touches your own slots or the quicksave. A game that is over is not saved. `autosave = false` in `config.toml` turns it off and takes the row away.
 
+### A quick start
+
+- **Go on at once:** while no game is on and there is an [automatic save](#the-automatic-save), the main menu has "Continue" with your driver's name at the top, already chosen. Enter, and you are in the shop of that game.
+- **One Esc** in the intro, at a logo or at the title leads straight to the main menu. Any other key goes one screen on, as in the original.
+- **The intro** plays at the volumes set in Configure. The original always plays it at full volume. `quick_start = false` in `config.toml` brings back that and the original's Esc.
+
 ### Where DeadRally keeps its files
 
 DeadRally keeps `config.toml` in its own folder. Next to it are `dr.cfg`, with the volumes, the keys and the Hall of Fame, the saved games `DR.SG0` to `DR.SG7`, [the automatic save](#the-automatic-save) `DR.SG8`, `practice.dat` with your best [practice](#practice) laps and how you drove them (4 KB or so for each circuit and car), and the folder `hd` if you make one for [your own car pictures](#your-own-car-pictures).
@@ -204,6 +211,7 @@ These are the original's keys:
 - **In a [practice](#practice)** (DeadRally's): Backspace starts again, G hides the ghost and brings it back, and Esc leaves at once; the other keys are the race's.
 - **With `-hd`** (DeadRally's): F9 or F11 switches between HD and the original's picture, F7 the slick look, F8 the status bar and F10 the look ahead, and F6 hides the list of them, see [the keys to compare](#the-keys-to-compare). [A page in Configure](#the-page-in-configure) sets them too.
 - **In the shop:** F2 saves the game to the quicksave slot and F3 loads it.
+- **In the shop** (DeadRally's): R on Repair repairs everything, or as much as your money is enough for, at the price of the single steps. The text there says what all of it costs. Enter repairs ten points, as in the original.
 - **See Current Statistics** (DeadRally's): any key but Esc goes on to your personal best, where Left and Right change the circuit and Enter goes back.
 - **In the Hall of Fame** (DeadRally's): Up and Down scroll the winners past the tenth. On the records, Left and Right change the circuit, and Up and Down step from the lap records to the race records of 4, 5 and 6 laps (the Arena's: 9).
 
