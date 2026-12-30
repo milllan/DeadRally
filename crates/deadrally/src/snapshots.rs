@@ -60,10 +60,13 @@ impl Snapshots {
 
     /// Saves `shown`, in its own time.
     pub fn take(&mut self, shown: Shown) {
-        let name = jiff::Zoned::now().strftime("%Y-%m-%d %H-%M-%S").to_string();
+        let now = jiff::Timestamp::now();
         let (folder, written) = (self.folder.clone(), self.written.0.clone());
         self.writing.retain(|thread| !thread.is_finished());
         self.writing.push(std::thread::spawn(move || {
+            // Which files tell the time zone is looked up the first time.
+            let now = now.to_zoned(jiff::tz::TimeZone::system());
+            let name = now.strftime("%Y-%m-%d %H-%M-%S").to_string();
             let saved = match folder {
                 Some(folder) => save(&folder, &name, &shown),
                 None => Err("no pictures folder".to_owned()),
