@@ -29,7 +29,7 @@ fn colours(frame: &Frame<'_>, times: usize) -> Vec<[i32; 3]> {
 }
 
 /// Checks that `sharp` reads as `plain`, 640x480, does.
-fn check_reads_the_same(plain: &Frame<'_>, sharp: &Frame<'_>, tick: u64) {
+pub(super) fn check_reads_the_same(plain: &Frame<'_>, sharp: &Frame<'_>, tick: u64) {
     assert_eq!((sharp.width, sharp.height), (1280, 960), "tick {tick}");
     assert_eq!((sharp.palette, sharp.aspect), (plain.palette, plain.aspect));
     let (plain, sharp) = (colours(plain, 1), colours(sharp, 2));
