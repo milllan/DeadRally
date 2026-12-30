@@ -1,4 +1,4 @@
-//! Keeps in `config.toml` what the player sets of the HD picture, with the keys or on the page in
+//! Keeps in `config.toml` what the player sets in the game, with the keys or on the page in
 //! Configure, for the next start: only a setting that has changed since this one.
 
 use std::path::PathBuf;
@@ -9,10 +9,25 @@ use deadrally_gamedata::{HdPicture, save_settings};
 /// held down writes once.
 const SETTLED: u32 = 36;
 
+/// What is kept: how HD races look, and the stereo.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Kept {
+    pub picture: HdPicture,
+    pub stereo: bool,
+}
+
+impl Kept {
+    /// Each setting's key in the file, and its value there.
+    fn settings(self) -> impl Iterator<Item = (&'static str, String)> {
+        let stereo = ("stereo", self.stereo.to_string());
+        self.picture.settings().into_iter().chain([stereo])
+    }
+}
+
 pub struct Keeper {
     path: Option<PathBuf>,
     /// The settings as they were last.
-    picture: HdPicture,
+    kept: Kept,
     /// Those to write, by their keys in the file, and the ticks since the last change.
     changed: Vec<(&'static str, String)>,
     since: u32,
@@ -20,29 +35,28 @@ pub struct Keeper {
 }
 
 impl Keeper {
-    /// Keeps them in the config file at `path`; `picture` is how the game starts, whoever said so.
-    pub fn new(path: Option<PathBuf>, picture: HdPicture) -> Keeper {
+    /// Keeps them in the config file at `path`; `kept` is how the game starts, whoever said so.
+    pub fn new(path: Option<PathBuf>, kept: Kept) -> Keeper {
         Keeper {
             path,
-            picture,
+            kept,
             changed: Vec::new(),
             since: 0,
             warned: false,
         }
     }
 
-    /// `ticks` have gone by, and the settings are `picture` now.
-    pub fn pass(&mut self, ticks: u32, picture: HdPicture) {
+    /// `ticks` have gone by, and the settings are `kept` now.
+    pub fn pass(&mut self, ticks: u32, kept: Kept) {
         self.since = self.since.saturating_add(ticks);
-        if picture != self.picture {
-            let before = self.picture.settings();
-            for (now, before) in picture.settings().into_iter().zip(before) {
+        if kept != self.kept {
+            for (now, before) in kept.settings().zip(self.kept.settings()) {
                 if now != before {
                     self.changed.retain(|(key, _)| *key != now.0);
                     self.changed.push(now);
                 }
             }
-            (self.picture, self.since) = (picture, 0);
+            (self.kept, self.since) = (kept, 0);
         }
         if self.since >= SETTLED {
             self.write();
@@ -64,7 +78,7 @@ impl Keeper {
         if let Some(failure) = failure
             && !std::mem::replace(&mut self.warned, true)
         {
-            eprintln!("warning: the picture's settings hold for this start only: {failure}");
+            eprintln!("warning: what you set in the game holds for this start only: {failure}");
         }
     }
 }
@@ -82,13 +96,16 @@ mod tests {
     use deadrally_gamedata::{RacePanel, load_config};
     use std::fs;
 
-    const START: HdPicture = HdPicture {
-        slick: false,
-        panel: RacePanel::Sharp,
-        look_ahead: 2,
-        smooth_motion: true,
-        keys: true,
-        lap_times: true,
+    const START: Kept = Kept {
+        picture: HdPicture {
+            slick: false,
+            panel: RacePanel::Sharp,
+            look_ahead: 2,
+            smooth_motion: true,
+            keys: true,
+            lap_times: true,
+        },
+        stereo: true,
     };
 
     #[test]
@@ -100,22 +117,26 @@ mod tests {
         fs::write(&path, "slick = true\n").unwrap();
         let mut keeper = Keeper::new(Some(path.clone()), START);
         keeper.pass(1_000, START);
-        let mut picture = START;
+        let mut kept = START;
         for _ in 0..4 {
-            picture.panel = picture.panel.next();
-            keeper.pass(SETTLED - 1, picture);
+            kept.picture.panel = kept.picture.panel.next();
+            keeper.pass(SETTLED - 1, kept);
         }
         assert_eq!(fs::read_to_string(&path).unwrap(), "slick = true\n");
-        keeper.pass(SETTLED, picture);
+        keeper.pass(SETTLED, kept);
         let text = "slick = true\npanel = \"new\"\n";
         assert_eq!(fs::read_to_string(&path).unwrap(), text);
         // There and back is a change too: the player has had it so last.
         for slick in [true, false] {
-            keeper.pass(1, HdPicture { slick, ..picture });
+            kept.picture.slick = slick;
+            keeper.pass(1, kept);
         }
+        kept.stereo = false;
+        keeper.pass(1, kept);
         drop(keeper);
         let config = load_config(&path).unwrap().unwrap();
         assert_eq!(config.slick, Some(false), "kept as the game ends");
+        assert_eq!(config.stereo, Some(false));
         assert_eq!((config.panel, config.keys), (Some(RacePanel::New), None));
     }
 
@@ -125,10 +146,8 @@ mod tests {
         let path = dir.path().join("config.toml");
         fs::write(&path, "slick = \n").unwrap();
         let mut keeper = Keeper::new(Some(path.clone()), START);
-        let slick = HdPicture {
-            slick: true,
-            ..START
-        };
+        let mut slick = START;
+        slick.picture.slick = true;
         keeper.pass(0, slick);
         keeper.pass(SETTLED, slick);
         assert!(keeper.warned);

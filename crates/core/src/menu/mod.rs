@@ -400,7 +400,7 @@ pub(crate) struct Menu {
     saved: Canvas,
     palette: MenuPalette,
     keys: Keys,
-    sound: Sound,
+    pub(crate) sound: Sound,
     audio: Vec<i16>,
     main: MenuTable,
     /// Start, Configure, Define Keyboard, Define Gamepad, the slots and DeadRally's page of the
@@ -655,7 +655,7 @@ impl Menu {
     /// Where its track shows ([`crate::Game::track_view`]).
     pub(crate) fn track_view(&self) -> Option<TrackView> {
         let race = self.race.as_ref().filter(|_| self.racing());
-        race.and_then(|race| race.track_view(self.original))
+        race.and_then(|race| race.track_view(self.original, self.sound.stereo))
     }
 
     /// Whether a race, or a practice's, is what shows.

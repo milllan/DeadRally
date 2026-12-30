@@ -19,6 +19,11 @@ pub enum InputEvent {
     PadConnected {
         connected: bool,
     },
+    /// Whether the player is away, at another window: a race they drive pauses then, as with P.
+    /// Never at the start. The frontend lets go the keys they held.
+    Away {
+        away: bool,
+    },
 }
 
 /// The four face buttons of "one stick, four buttons" (brief §1), named by position with Xbox

@@ -207,7 +207,7 @@ impl Race {
     }
 
     /// Whether `key`, no control of the player's, is pressed; each press counts once.
-    fn asked(&self, key: u8, keys: &mut Keys) -> bool {
+    pub(super) fn asked(&self, key: u8, keys: &mut Keys) -> bool {
         let asked = keys.held(key) && !self.controls.contains(&u32::from(key));
         if asked {
             keys.release(key);

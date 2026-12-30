@@ -72,7 +72,7 @@ pub(crate) struct Startup {
     /// 0x417EB0, reads and clears it), so a press during a fade-in ends the following hold
     /// after one tick.
     keys: Keys,
-    sound: Sound,
+    pub(crate) sound: Sound,
     /// The intro's animation.
     intro: Player,
     /// The menus' pictures made sharp, for an HD game, and the screen shown now of them.

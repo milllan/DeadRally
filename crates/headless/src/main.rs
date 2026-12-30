@@ -48,7 +48,7 @@ const USAGE: &str = "usage:
   deadrally-headless motion [--data PATH] [--tick FROM] --ticks N [--hz N] [--key-at T[:KEY[+N]]]... [--save SLOT:FILE]... [--cfg DR.CFG] [--wide WIDTHxHEIGHT] [--look-ahead N]
   deadrally-headless compare A.png B.png
   deadrally-headless find [--data PATH] [--key-at T[:KEY[+N]]]... [--sabotage-clock MS] [--no-ai] [--smooth] [--cfg DR.CFG] [--ticks N] SHOT.png...
-  deadrally-headless render-audio [--data PATH] --startup [--key-at T[:KEY[+N]]]... [--save SLOT:FILE]... [--no-ai] [--cfg DR.CFG] [--seconds S] --out FILE.wav
+  deadrally-headless render-audio [--data PATH] --startup [--key-at T[:KEY[+N]]]... [--save SLOT:FILE]... [--no-ai] [--stereo] [--cfg DR.CFG] [--seconds S] --out FILE.wav
   deadrally-headless render-audio [--data PATH] --music NAME [--seconds S] --out FILE.wav
   deadrally-headless render-audio [--data PATH] --effect BANK --number K --out FILE.wav
   deadrally-headless compare-audio ORIGINAL.wav OURS.wav [--min-overlap S]";
@@ -158,6 +158,7 @@ enum Command {
         seed: u32,
         saves: Vec<(usize, PathBuf)>,
         still: bool,
+        stereo: bool,
         cfg: Option<PathBuf>,
         seconds: Option<u64>,
         out: PathBuf,
@@ -299,6 +300,7 @@ fn main() -> ExitCode {
             seed,
             saves,
             still,
+            stereo,
             cfg,
             seconds,
             out,
@@ -307,7 +309,7 @@ fn main() -> ExitCode {
             &source,
             &keys,
             (seed, &saves, None, still),
-            cfg.as_deref(),
+            (cfg.as_deref(), stereo),
             seconds,
             &out,
         )
@@ -408,6 +410,7 @@ fn parse(args: &[OsString]) -> Result<Command, String> {
     let mut menus = false;
     let mut cfg = None;
     let mut deadrally = false;
+    let mut stereo = false;
     let mut look = Look::default();
     let mut files = Vec::new();
     let mut hz = None;
@@ -425,6 +428,8 @@ fn parse(args: &[OsString]) -> Result<Command, String> {
             smooth = true;
         } else if matches!(command, "trace" | "bench") && name == "--menus" {
             menus = true;
+        } else if command == "render-audio" && name == "--stereo" {
+            stereo = true;
         } else if command == "render" && name == "--deadrally" {
             deadrally = true;
         } else if matches!(command, "render" | "trace" | "bench") && name == "--hd" {
@@ -616,6 +621,9 @@ fn parse(args: &[OsString]) -> Result<Command, String> {
             if source != AudioSource::Startup && still {
                 return Err("--no-ai only applies to --startup".into());
             }
+            if source != AudioSource::Startup && stereo {
+                return Err("--stereo only applies to --startup".into());
+            }
             if source != AudioSource::Startup && cfg.is_some() {
                 return Err("--cfg only applies to --startup".into());
             }
@@ -626,6 +634,7 @@ fn parse(args: &[OsString]) -> Result<Command, String> {
                 seed,
                 saves,
                 still,
+                stereo,
                 cfg,
                 seconds,
                 out: out.ok_or("render-audio needs --out FILE.wav")?,
@@ -1165,7 +1174,7 @@ fn render_audio(
     source: &AudioSource,
     keys: &[Press],
     start: Start,
-    cfg: Option<&Path>,
+    (cfg, stereo): (Option<&Path>, bool),
     seconds: Option<u64>,
     out: &Path,
 ) -> Result<(), String> {
@@ -1194,6 +1203,9 @@ fn render_audio(
                 }
             };
             let mut game = started(&located, start, cfg, true)?;
+            if stereo {
+                game.set_stereo(true);
+            }
             let mut audio = Vec::new();
             for done in 0..ticks {
                 press_due(&mut game, keys, done);
@@ -1574,6 +1586,7 @@ mod tests {
                 seed: 0,
                 saves: vec![],
                 still: true,
+                stereo: false,
                 cfg: None,
                 seconds: None,
                 out: PathBuf::from("a.wav")
@@ -1602,6 +1615,7 @@ mod tests {
                 seed: 0,
                 saves: vec![],
                 still: false,
+                stereo: false,
                 cfg: Some(PathBuf::from("quiet.cfg")),
                 seconds: None,
                 out: PathBuf::from("a.wav")

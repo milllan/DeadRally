@@ -4,6 +4,8 @@
 
 #[path = "menu_run/autosave.rs"]
 mod autosave;
+#[path = "menu_run/away.rs"]
+mod away;
 mod common;
 #[path = "menu_run/ghost.rs"]
 mod ghost;
@@ -15,6 +17,8 @@ mod panel;
 mod practice;
 #[path = "menu_run/sharp.rs"]
 mod sharp;
+#[path = "menu_run/stereo.rs"]
+mod stereo;
 #[path = "menu_run/switch.rs"]
 mod switch;
 

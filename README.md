@@ -8,7 +8,7 @@ DeadRally contains no game data. You need your own copy of the game: *Death Rall
 
 ## What this fork adds
 
-This is a fork of [victortrnka/DeadRally](https://github.com/victortrnka/DeadRally), which did the hard part: the whole game. This fork adds a modern picture to the races and the menus. Everything is off unless you switch it on, and the race itself stays the same: the same driving, opponents, damage and money.
+This is a fork of [victortrnka/DeadRally](https://github.com/victortrnka/DeadRally), which did the hard part: the whole game. This fork adds a modern picture to the races and the menus. The new picture is off unless you switch it on, and the race itself stays the same: the same driving, opponents, damage and money.
 
 ![The same race four times: the original look, widescreen, HD, and HD with new car pictures](https://github.com/user-attachments/assets/8c23eb9f-a7ba-41c8-ac62-9f4195ac5aa0)
 
@@ -21,6 +21,8 @@ This is a fork of [victortrnka/DeadRally](https://github.com/victortrnka/DeadRal
 - **[Your own car pictures](#your-own-car-pictures)**: HD cars from a folder on your computer.
 - **[A page in Configure](#the-page-in-configure)** with `-hd`: how the races look, set in the game and kept for the next start.
 - **[Practice](#practice)** with `-hd`: any circuit alone, a quick retry, a ghost of your best lap, and the gap to it.
+- **[Stereo](#stereo)**, with HD and without: shots, horns, blasts and screams come from where they are. On by itself.
+- **[A pause when you leave the window](#leaving-the-window)**: the race waits and the sound stops. On by itself.
 
 These are not in the releases yet: [build this fork from source](#building-from-source) to try them.
 
@@ -74,6 +76,8 @@ keys = true          # the list of keys in HD races
 lap_times = true     # each lap's time and gap in HD races
 autosave = true      # false: the game does not save itself after each race
 quick_start = true   # false: Esc skips one screen of the start, and the intro plays at full volume
+stereo = true        # false: all of a race's sounds from the middle, as in the original
+pause_unfocused = true   # false: the race and the sound go on when you leave the window
 ```
 
 ### Widescreen races
@@ -113,7 +117,7 @@ These work at any moment, in a pause, behind the help and in the menus too, and 
 | **F10** | how far the view looks ahead: off, 1, 2 or 3 |
 | **F6** | hides the list of these keys, and brings it back |
 
-A race lists them along the foot of the track, each with what it is now; the one you press lights up. In a practice it has Backspace, G and Esc too. Elsewhere, or with the list hidden, a short note at the bottom right says it. Only the picture changes. What you set with F6, F7, F8 and F10 is kept for the next start; F9 and F11 are not, so a start always shows HD. With HD on these keys cannot drive the car; without it they are keys like any other.
+A race lists them along the foot of the track, each with what it is now, and T for the [stereo](#stereo); the one you press lights up. In a practice it has Backspace, G and Esc too. Elsewhere, or with the list hidden, a short note at the bottom right says it. Only the picture changes. What you set with F6, F7, F8 and F10 is kept for the next start; F9 and F11 are not, so a start always shows HD. With HD on these keys cannot drive the car; without it they are keys like any other.
 
 #### The page in Configure
 
@@ -187,6 +191,16 @@ With `-hd` and a game on, "Practice" in the Start Racing menu lets you drive any
 - **Esc** goes back to the choice of the circuit without asking.
 - Nothing of your game changes: no money, damage, records or personal best. The best practice laps are kept in a file of their own, for all your games together.
 
+### Stereo
+
+In a race you hear where the others are: a shot, a horn, a mine or its blast, a pick-up or a scream comes from its side of your car, never more than two thirds of the way, and as loud as before. A crash of your own, your engine, shots and horn, the announcer and the music stay in the middle, and the race itself is the same.
+
+**T** in a race switches it off and on, so that you can compare; a note says what it is now, and HD races have it on the list of keys. If you have put one of your controls on T, it stays that control. What you set is kept for the next start, as `stereo` in `config.toml`.
+
+### Leaving the window
+
+When you switch to another window, a race or a practice pauses as with P, and Enter goes on when you are back. The game is silent meanwhile, in the menus too. In the race's intro, its boxes and the help it is only silent, and a race pauses as its intro ends if you are still away. Once your car is wrecked or has finished, the race goes on to its end without you. A focus lost for less than a quarter of a second changes nothing. `pause_unfocused = false` in `config.toml` turns all of it off.
+
 ### The automatic save
 
 After each race the game saves itself, as you come back to the shop, and nothing shows or sounds. "Load Game" then has a ninth row, "Autosave" with your driver's name. It is always the last race's, also one you left, were wrecked in or did not enter, and it never touches your own slots or the quicksave. A game that is over is not saved. `autosave = false` in `config.toml` turns it off and takes the row away.
@@ -215,6 +229,7 @@ These are the original's keys:
 - **Driving:** the arrows drive, Left Shift is the turbo, Ctrl shoots, Left Alt drops a mine and Space sounds the horn. Configure in the main menu changes them and sets up a gamepad (one stick, four buttons).
 - **In a race:**
   - F1 shows the info screen and P pauses.
+  - T switches the [stereo](#stereo) (DeadRally's).
   - TAB hides the status bar; F2 and F3 switch the music and the effects; F4 and F5 the scene's pictures and the shadows.
   - Esc asks whether to abandon the race; Y does.
 - **In a [practice](#practice)** (DeadRally's): Backspace starts again, G hides the ghost and brings it back, and Esc leaves at once; the other keys are the race's.
