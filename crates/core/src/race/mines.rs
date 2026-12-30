@@ -201,6 +201,9 @@ impl Mines {
             car.y = (f64::from(rand.next() % 11 - 5) + f(car.y)) as f32;
             car.spin = (rand.next() % 22 - 10) as f32;
             car.speed = (f(car.speed) - 1.7 * f(car.speed)) as f32;
+            if let Some(hd) = &mut track.hd {
+                hd.mine_gone_off((mine.x, mine.y), (cars[player].x, cars[player].y));
+            }
             if let Some(volume) = heard(cars, slot, player) {
                 sounds.push((4, 23, volume));
             }

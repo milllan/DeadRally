@@ -238,6 +238,7 @@ fn drive(
         smooth: false,
         look_ahead: 0,
         slick: false,
+        shake: false,
         panel: deadrally_gamedata::RacePanel::New,
         session: Session::default(),
         smart: [trial.opponents, trial.player] != [Pilot::Original; 2],
@@ -270,7 +271,7 @@ fn drive(
     }
     let mut ticks = 0;
     while ticks < LONGEST && !race.cars.iter().all(done) {
-        let outcome = race.tick(&mut sound, &mut keys, rand);
+        let outcome = race.tick(1, &mut sound, &mut keys, rand);
         debug_assert_eq!(outcome, Outcome::Racing);
         // The race goes on until every car is home, not only the player's.
         race.over_ticks = 0;

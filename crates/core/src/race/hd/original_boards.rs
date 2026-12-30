@@ -10,6 +10,7 @@ use deadrally_gamedata::image::Palette;
 use super::super::intro::HUD;
 use super::picture::Picture;
 use super::sharp_board::{self, SharpBoard};
+use super::side_car::WithCar;
 use super::{PLACES, SCALE};
 use crate::sharp::BORDER;
 
@@ -94,6 +95,8 @@ pub(super) struct OriginalBoards {
     small: Drawn,
     /// A bar that does not show, for what is made ahead.
     ahead: Drawn,
+    /// The sharp bar with the player's own car, if there is one.
+    with_car: Option<WithCar>,
 }
 
 impl OriginalBoards {
@@ -104,24 +107,48 @@ impl OriginalBoards {
             bar: Drawn::nothing(),
             small: Drawn::nothing(),
             ahead: Drawn::nothing(),
+            with_car: None,
         }
+    }
+
+    /// Takes the player's own car for the sharp bar, its states ([`super::side_car::states`]).
+    pub(super) fn set_car(&mut self, states: Option<Vec<Picture>>) {
+        self.with_car = states.map(WithCar::new);
     }
 
     /// They are drawn whole the next time: they show another way then.
     pub(super) fn forget(&mut self) {
         (self.bar, self.small) = (Drawn::nothing(), Drawn::nothing());
+        if let Some(with_car) = &mut self.with_car {
+            with_car.forget();
+        }
     }
 
-    /// The status bar as the original's `pixels` have it; and the rows that have changed since it
-    /// was last drawn.
-    pub(super) fn bar(&mut self, pixels: &[u8], panel: RacePanel) -> (&Picture, Vec<Range<usize>>) {
+    /// The status bar as the original's `pixels` have it, its car in this `state`; and the rows
+    /// that have changed since it was last drawn.
+    pub(super) fn bar(
+        &mut self,
+        pixels: &[u8],
+        panel: RacePanel,
+        state: usize,
+    ) -> (&Picture, Vec<Range<usize>>) {
         let sharp = (panel == RacePanel::Sharp).then_some(&mut self.sharp);
-        let changed = self.bar.draw(pixels, sharp);
-        (&self.bar.picture, changed)
+        match &mut self.with_car {
+            Some(with_car) if sharp.is_some() => {
+                let changed = self.bar.draw(&WithCar::without(pixels), sharp);
+                with_car.show(&self.bar.picture, changed, state)
+            }
+            _ => {
+                let changed = self.bar.draw(pixels, sharp);
+                (&self.bar.picture, changed)
+            }
+        }
     }
 
     /// Makes a bar with these `pixels` sharp: one that shows some of them later takes no time.
     pub(super) fn make_ahead(&mut self, pixels: &[u8]) {
+        let free = self.with_car.is_some().then(|| WithCar::without(pixels));
+        let pixels = free.as_deref().unwrap_or(pixels);
         self.ahead.draw(pixels, Some(&mut self.sharp));
     }
 
@@ -136,6 +163,7 @@ impl OriginalBoards {
 #[cfg(test)]
 mod tests {
     use super::super::HEIGHT;
+    use super::super::side_car::tests::some;
     use super::super::tests::{bar, shown};
     use super::*;
 
@@ -158,19 +186,31 @@ mod tests {
             seed = seed.wrapping_mul(214_013).wrapping_add(2_531_011);
             (seed >> 16) as usize % below
         };
-        for panel in [RacePanel::Original, RacePanel::Sharp] {
+        let kinds = [
+            (RacePanel::Original, false),
+            (RacePanel::Sharp, false),
+            (RacePanel::Sharp, true),
+        ];
+        for (panel, own_car) in kinds {
+            let boards = || {
+                let mut boards = boards();
+                boards.set_car(own_car.then(|| some(0)));
+                boards
+            };
+            let mut state = 0;
             let mut stays = boards();
             let mut pixels = bar(&shown());
-            let mut before = stays.bar(&pixels, panel).0.clone();
+            let mut before = stays.bar(&pixels, panel, state).0.clone();
             for step in 0..60 {
                 let (x, y) = (next(HUD), next(200));
                 let (width, height) = (next(9) + 1, next(12) + 1);
                 for y in y..(y + height).min(200) {
                     pixels[y * HUD + x..y * HUD + (x + width).min(HUD)].fill(next(80) as u8);
                 }
-                let (now, changed) = stays.bar(&pixels, panel);
+                state = if step % 7 == 0 { next(6) } else { state };
+                let (now, changed) = stays.bar(&pixels, panel, state);
                 let mut anew = boards();
-                let (whole, _) = anew.bar(&pixels, panel);
+                let (whole, _) = anew.bar(&pixels, panel, state);
                 assert!(now == whole, "{panel:?}, step {step}");
                 for y in (0..HEIGHT).filter(|y| !changed.iter().any(|rows| rows.contains(y))) {
                     let row = |picture: &Picture| {
@@ -181,7 +221,7 @@ mod tests {
                 }
                 before = now.clone();
             }
-            assert!(stays.bar(&pixels, panel).1.is_empty(), "nothing new");
+            assert!(stays.bar(&pixels, panel, state).1.is_empty(), "nothing new");
         }
     }
 
@@ -192,7 +232,7 @@ mod tests {
     fn the_sharp_bar_has_the_original_s_entries_where_it_has_them() {
         let pixels = bar(&shown());
         let mut boards = boards();
-        let (picture, _) = boards.bar(&pixels, RacePanel::Sharp);
+        let (picture, _) = boards.bar(&pixels, RacePanel::Sharp, 0);
         let mut mixed = 0;
         for (y, x) in (0..HEIGHT).flat_map(|y| (0..WIDTH).map(move |x| (y, x))) {
             let (under, [over, light, hides]) = picture.pixel((x as u16, y as u16));

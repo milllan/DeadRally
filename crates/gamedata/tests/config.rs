@@ -158,20 +158,21 @@ fn widescreen_and_hd_races_can_be_switched_on_in_the_file() {
 }
 
 #[test]
-fn the_automatic_save_and_the_quick_start_can_be_turned_off_in_the_file() {
+fn the_automatic_save_the_quick_start_and_the_quick_screens_can_be_turned_off_in_the_file() {
     // On unless the player asks: a file without the key leaves it unset.
     let dir = tempdir().unwrap();
     let path = dir.path().join("config.toml");
-    for (text, autosave, quick_start) in [
-        ("hd = true\n", None, None),
-        ("autosave = false\n", Some(false), None),
-        ("quick_start = false\n", None, Some(false)),
+    for (text, autosave, quick_start, quick_screens) in [
+        ("hd = true\n", None, None, None),
+        ("autosave = false\n", Some(false), None, None),
+        ("quick_start = false\n", None, Some(false), None),
+        ("quick_screens = false\n", None, None, Some(false)),
     ] {
         fs::write(&path, text).unwrap();
         let config = load_config(&path).unwrap().unwrap();
         assert_eq!(
-            (config.autosave, config.quick_start),
-            (autosave, quick_start)
+            (config.autosave, config.quick_start, config.quick_screens),
+            (autosave, quick_start, quick_screens)
         );
         assert!(config.warnings.is_empty(), "{:?}", config.warnings);
     }
@@ -243,6 +244,7 @@ const PICTURE: HdPicture = HdPicture {
     smooth_motion: false,
     keys: false,
     lap_times: false,
+    shake: false,
 };
 
 #[test]
@@ -255,7 +257,7 @@ fn settings_are_written_into_the_player_s_own_file() {
                   \npanel = 'sharp'\t# or new\nlater = [1, 2]\nslick = true";
     let after = "# my settings\n\ndata_path = \"/games/dr # 1\"  # the Steam one\nlook_ahead=3 # nice\n\
                  \npanel = \"new\"\t# or new\nlater = [1, 2]\nslick = false\nsmooth_motion = false\n\
-                 keys = false\nlap_times = false\n";
+                 keys = false\nlap_times = false\nshake = false\n";
     for lines in ["\n", "\r\n"] {
         fs::write(&path, before.replace('\n', lines)).unwrap();
         save_settings(&path, &PICTURE.settings()).unwrap();
@@ -282,6 +284,7 @@ fn settings_written_are_read_back() {
         let config = load_config(&path).unwrap().unwrap();
         assert_eq!((config.slick, config.keys), (Some(false), Some(false)));
         assert_eq!(config.lap_times, Some(false));
+        assert_eq!(config.shake, Some(false));
         assert_eq!(config.panel, Some(RacePanel::New));
         assert_eq!(config.look_ahead, Some(3));
         assert_eq!(config.smooth_motion, Some(false));

@@ -265,6 +265,7 @@ impl Menu {
             smooth: self.picture.smooth_motion,
             look_ahead: self.picture.look_ahead,
             slick: self.picture.slick,
+            shake: self.picture.shake,
             panel: self.picture.panel,
             session: self.campaign.race_session,
             smart: false,
@@ -397,11 +398,17 @@ impl Menu {
     /// races filled at once (0x434737) and, the race won, the end (0x4347CB); otherwise the
     /// results.
     pub(super) fn race_tick(&mut self, ticks: u32) -> State {
+        let pace = self.race_pace();
         let Some(race) = self.race.as_mut() else {
             self.after_race();
             return self.race_stand_in();
         };
-        let outcome = race.tick(&mut self.sound, &mut self.keys, &mut self.campaign.rand);
+        let before = race.timer();
+        let rand = &mut self.campaign.rand;
+        let outcome = race.tick(pace, &mut self.sound, &mut self.keys, rand);
+        let passed_over = race.timer().wrapping_sub(before) - 1;
+        self.ticks = self.ticks.wrapping_add(passed_over);
+        self.sound.pass_over(passed_over);
         race.present(self.shown.pixels_mut(), self.original);
         let palette = race.shown().clone();
         self.palette.show(&palette, 100);

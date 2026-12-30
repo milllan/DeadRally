@@ -9,6 +9,8 @@ mod common;
 mod opponents;
 #[path = "menu/picture.rs"]
 mod picture;
+#[path = "menu/quick.rs"]
+mod quick;
 #[path = "menu/repair.rs"]
 mod repair;
 

@@ -19,7 +19,8 @@ const LOOK_AHEAD_ROW: usize = 2;
 const SMOOTH_MOTION_ROW: usize = 3;
 const KEYS_ROW: usize = 4;
 const LAP_TIMES_ROW: usize = 5;
-const SETTINGS: usize = 6;
+const SHAKE_ROW: usize = 6;
+const SETTINGS: usize = 7;
 
 fn rows(picture: &HdPicture) -> [String; SETTINGS] {
     let on = |on: bool| if on { "On" } else { "Off" };
@@ -36,6 +37,7 @@ fn rows(picture: &HdPicture) -> [String; SETTINGS] {
     rows[SMOOTH_MOTION_ROW] = format!("Smooth Motion: {}", on(picture.smooth_motion));
     rows[KEYS_ROW] = format!("List of Keys: {}", on(picture.keys));
     rows[LAP_TIMES_ROW] = format!("Lap Times: {}", on(picture.lap_times));
+    rows[SHAKE_ROW] = format!("Shake: {}", on(picture.shake));
     rows
 }
 
@@ -52,7 +54,8 @@ fn turned(picture: HdPicture, row: usize, on: bool) -> HdPicture {
         }
         SMOOTH_MOTION_ROW => picture.smooth_motion = !picture.smooth_motion,
         KEYS_ROW => picture.keys = !picture.keys,
-        _ => picture.lap_times = !picture.lap_times,
+        LAP_TIMES_ROW => picture.lap_times = !picture.lap_times,
+        _ => picture.shake = !picture.shake,
     }
     picture
 }
@@ -90,6 +93,7 @@ impl Menu {
                 race.look_ahead(picture.look_ahead);
             }
             race.set_slick(picture.slick);
+            race.set_shake(picture.shake);
             race.set_panel(picture.panel);
         }
     }

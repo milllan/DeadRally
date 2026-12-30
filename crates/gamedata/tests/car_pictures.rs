@@ -107,6 +107,9 @@ fn a_menu_file_gives_the_turn_and_the_standing_car() {
     assert_eq!(warnings.len(), 1, "{warnings:?}");
     assert!(warnings[0].contains("PICKUP-MENU.png is 2560x960"));
     assert!(warnings[0].contains("must be 1536x1152"));
+    // A race shows the car from the side, also once the menus have theirs.
+    assert_eq!(pictures.from_the_side(4), Some(&*vec![15; width * height]));
+    assert_eq!(pictures.from_the_side(1), None);
     let cars = pictures.take_menu_cars();
     assert_eq!(cars.keys().collect::<Vec<_>>(), [&4]);
     let mut frames = cars[&4].chunks(width * height);

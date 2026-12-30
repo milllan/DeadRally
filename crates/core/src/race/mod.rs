@@ -417,6 +417,8 @@ pub(crate) struct Setup {
     pub(crate) look_ahead: u8,
     /// Whether an HD race starts in the slick look ([`Race::set_slick`]).
     pub(crate) slick: bool,
+    /// Whether its view is jolted ([`Race::set_shake`]).
+    pub(crate) shake: bool,
     /// Which panel an HD race starts with ([`Race::set_panel`]).
     pub(crate) panel: RacePanel,
     /// What the last race left in the original's globals.
@@ -577,6 +579,13 @@ pub(crate) enum Outcome {
     Over,
 }
 
+/// A part of a race that goes by without the player.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Passage {
+    Intro,
+    End,
+}
+
 /// What follows the pause once its box has flown apart (from 0x4176F8).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum AfterPause {
@@ -604,6 +613,8 @@ fn after_pause(answer: pause::Answer, first: bool) -> AfterPause {
 
 /// Escape's scancode, which pauses the race.
 const ESCAPE: u8 = 0x01;
+/// How many ticks' share of the HD picture a tick makes when the player waits for it.
+const MADE_WHEN_WAITED_FOR: u32 = 4;
 /// The channels the pauses, the help and the race's end silence (1 to 14).
 const CHANNELS: usize = 14;
 /// The race's end: past these ticks of its counter, and its call.
@@ -667,6 +678,7 @@ impl Race {
             smooth,
             look_ahead,
             slick,
+            shake,
             panel,
             session,
             smart,
@@ -716,6 +728,7 @@ impl Race {
             let mut hd = Hd::new(layout.width, &track.image, still, &palette, smooth);
             hd.look_ahead(look_ahead);
             hd.set_slick(slick);
+            hd.set_shake(shake);
             hd.set_panel(panel);
             buffer.hd = Some(Box::new(hd));
         }
@@ -771,7 +784,9 @@ impl Race {
         let sprites = cars::sprites(&archives.engine, &looks, reversed)?;
         if let Some(hd) = &mut buffer.hd {
             hd.set_cars(cars::own_pictures(car_pictures, (&looks, player), reversed));
-            hd.set_status_bar_car(&hud.damage, player);
+            let car = drivers[player].car;
+            let own = (car, car_pictures.from_the_side(car));
+            hd.set_status_bar_car(&hud.damage, player, own);
         }
         let music = sound::load_music(&archives.musics, &format!("TR{number}-MUS.CMF"))
             .map_err(RaceError::Sound)?;
@@ -1267,16 +1282,25 @@ impl Race {
             car.previous = [car.x, car.y, car.angle];
         }
         // 0x4166E0: the push back from a wall or a car hurts as its square, less the armour.
-        for car in &mut self.cars {
+        for (slot, car) in self.cars.iter_mut().enumerate() {
             if (car.stuck == 2 || car.knocked == 2) && !car.finished {
                 let [x, y] = car.push.map(f64::from);
                 let hurt =
                     ftol((x * x + y * y) * f64::from(0x400 - car.handling.armour)).min(MAX_HURT);
                 car.handling.damage = (car.handling.damage - hurt).max(0);
+                if slot == self.player
+                    && let Some(hd) = &mut self.buffer.hd
+                {
+                    hd.crash(car.push);
+                }
             }
             if self.practice.is_some() {
                 car.handling.damage = driving::FULL_BAR;
             }
+        }
+        if let Some(hd) = &mut self.buffer.hd {
+            let player = &self.cars[self.player];
+            hd.drives(player.handling.damage > 0, player.push);
         }
         self.crash_sounds(sound, rand);
         // 0x4168E6: the tires' squeal from the tick before, once the start is given.
@@ -1383,14 +1407,50 @@ impl Race {
         }
     }
 
+    /// Which of the race's ways in and out runs, that the player only watches; none while there is
+    /// a race or a box to read. With the intro goes the race's first frame, and with the end the
+    /// box before it from when it is answered.
+    pub(crate) fn passage(&self) -> Option<Passage> {
+        match &self.stage {
+            Stage::Loop { first: true } | Stage::Intro { .. } => Some(Passage::Intro),
+            Stage::Pause {
+                pause,
+                ending: true,
+                ..
+            } if pause.leaving() => Some(Passage::End),
+            Stage::Ended(_) | Stage::Outro { .. } => Some(Passage::End),
+            _ => None,
+        }
+    }
+
+    /// The timer's ticks so far, for how many a [`Race::tick`] took.
+    pub(crate) fn timer(&self) -> u32 {
+        self.clock.timer
+    }
+
     /// From this wait to the next: the frame drawn onto the screen and, on the first, the
-    /// intro; or the intro's next step, and once it is over the loop's next frame.
-    pub(crate) fn tick(&mut self, sound: &mut Sound, keys: &mut Keys, rand: &mut Rand) -> Outcome {
+    /// intro; or the intro's next step, and once it is over the loop's next frame. In a
+    /// [`Passage`] so many waits at once as `pace` says (1 as the original), as if each had been a
+    /// tick; but the intro goes no faster until the HD picture is made, which then takes less long.
+    pub(crate) fn tick(
+        &mut self,
+        pace: u32,
+        sound: &mut Sound,
+        keys: &mut Keys,
+        rand: &mut Rand,
+    ) -> Outcome {
         self.samples[self.sampled] = sample(keys, &self.controls, &self.pads);
         self.sampled = (self.sampled + 1) % 16;
         self.clock.tick();
+        let mut intro_pace = pace;
         if let Some(hd) = &mut self.buffer.hd {
-            hd.make_some();
+            let waited_for = pace > 1 && !hd.is_made();
+            for _ in 0..if waited_for { MADE_WHEN_WAITED_FOR } else { 1 } {
+                hd.make_some();
+            }
+            if waited_for {
+                intro_pace = 1;
+            }
         }
         if self.clock.frame < START_FRAME {
             self.buffer.make_bars_ahead(&self.hud);
@@ -1419,7 +1479,13 @@ impl Race {
                 }
             }
             Stage::Intro { intro, ending } => {
-                let going = intro.wait();
+                let mut going = intro.wait();
+                for _ in 1..intro_pace {
+                    if going {
+                        self.clock.tick();
+                        going = intro.wait();
+                    }
+                }
                 sound.set_mask(intro.volume() >> 8);
                 self.screen.copy_from_slice(intro.screen());
                 self.shown = intro.palette().clone();
@@ -1478,7 +1544,13 @@ impl Race {
             } => {
                 let (first, ending) = (*first, *ending);
                 let mut asked = Vec::new();
-                let step = pause.wait(|code| keys.held(code), rand, &mut asked);
+                let mut step = pause.wait(|code| keys.held(code), rand, &mut asked);
+                for _ in 1..pace {
+                    if step == pause::Step::Waiting {
+                        self.clock.tick();
+                        step = pause.wait(|code| keys.held(code), rand, &mut asked);
+                    }
+                }
                 self.screen.copy_from_slice(pause.screen());
                 if let Some(hd) = &mut self.buffer.hd {
                     hd.show_box(pause.tiles());
@@ -1597,7 +1669,13 @@ impl Race {
                 return Outcome::Racing;
             }
             Stage::Outro { outro, outcome } => {
-                let going = outro.wait();
+                let mut going = outro.wait();
+                for _ in 1..pace {
+                    if going {
+                        self.clock.tick();
+                        going = outro.wait();
+                    }
+                }
                 if let Some(volume) = outro.volume() {
                     sound.set_mask(volume >> 8);
                 }
@@ -2481,6 +2559,13 @@ impl Race {
     pub(crate) fn look_ahead(&mut self, strength: u8) {
         if let Some(hd) = &mut self.buffer.hd {
             hd.look_ahead(strength);
+        }
+    }
+
+    /// The view of an HD race is jolted by blasts and crashes from now on when `on`.
+    pub(crate) fn set_shake(&mut self, on: bool) {
+        if let Some(hd) = &mut self.buffer.hd {
+            hd.set_shake(on);
         }
     }
 

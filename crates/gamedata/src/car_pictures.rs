@@ -52,6 +52,9 @@ pub const MENU_PICTURE: (usize, usize) = (192, 128);
 /// The pictures in rows of 8 from the top left: the car in the steps of a turn, as the
 /// original's, then the car standing. What is after that is not looked at.
 pub const MENU_STEPS: usize = 64;
+/// The step in which a car faces right, its nose a little nearer: the one that is most like the
+/// original's pictures of the cars on the status bar.
+const FROM_THE_SIDE: usize = 15;
 /// A menu sheet's columns and rows.
 pub const MENU_WIDTH: usize = MENU_PICTURE.0 * 8;
 pub const MENU_HEIGHT: usize = MENU_PICTURE.1 * 9;
@@ -66,6 +69,8 @@ pub struct CarPictures {
     /// Each sheet's pictures one after another, as the original's are.
     sheets: BTreeMap<&'static str, Vec<u8>>,
     menu_cars: MenuCars,
+    /// Each car's picture from the side, which the races show too.
+    from_the_side: MenuCars,
 }
 
 impl CarPictures {
@@ -118,7 +123,17 @@ impl CarPictures {
         assert_eq!(sheet.len(), MENU_WIDTH * MENU_HEIGHT, "car {car}");
         let mut frames = one_after_another(sheet, MENU_WIDTH, MENU_PICTURE);
         frames.truncate((MENU_STEPS + 1) * MENU_PICTURE.0 * MENU_PICTURE.1);
+        let size = MENU_PICTURE.0 * MENU_PICTURE.1;
+        let side = frames[FROM_THE_SIDE * size..][..size].to_vec();
+        self.from_the_side.insert(car, side);
         self.menu_cars.insert(car, frames);
+    }
+
+    /// `car` from its right side and a little from the front, [`MENU_PICTURE`] large, if the player
+    /// has it.
+    #[must_use]
+    pub fn from_the_side(&self, car: usize) -> Option<&[u8]> {
+        self.from_the_side.get(&car).map(Vec::as_slice)
     }
 
     /// The menus' pictures, which need no keeping here once the menus have made them theirs.

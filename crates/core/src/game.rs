@@ -24,6 +24,8 @@ pub struct Game {
     /// Which opponents they have, when the player can choose (see
     /// [`Game::set_smart_opponents`]), until there is a menu.
     smart_opponents: Option<bool>,
+    /// Whether a key goes on where the original waits (see [`Game::set_quick_screens`]).
+    quick_screens: bool,
     /// How those look, until there is a menu, whose page changes it (see [`Game::hd_picture`]).
     picture: HdPicture,
     /// Whether it shows the original's pictures (see [`Game::show_original`]).
@@ -38,6 +40,7 @@ pub struct Game {
 /// How HD races look until the host says otherwise.
 pub(crate) const AT_THE_START: HdPicture = HdPicture {
     slick: false,
+    shake: false,
     panel: RacePanel::New,
     look_ahead: 0,
     smooth_motion: false,
@@ -95,6 +98,7 @@ impl Game {
             wide_race: None,
             hd_race: false,
             smart_opponents: None,
+            quick_screens: false,
             picture: AT_THE_START,
             original: false,
             car_pictures: CarPictures::default(),
@@ -131,6 +135,19 @@ impl Game {
     pub fn quick_start(&mut self) {
         if let Scene::Startup(startup) = &mut self.scene {
             startup.quick_start();
+        }
+    }
+
+    /// Enter, Space, Escape or a gamepad's button goes on at once, from now on when `on`, where the
+    /// original waits between the shop and a race and back: it ends a wait and takes a fade to its
+    /// end in a few ticks. One press ends one of them, and none a page there is to read. The game
+    /// itself stays the same, its random numbers and the clock the sabotage uses too: the ticks
+    /// passed over are gone through all the same, several in one [`Game::tick`]. Off at the start,
+    /// and always as the Windows version.
+    pub fn set_quick_screens(&mut self, on: bool) {
+        self.quick_screens = on;
+        if let Scene::Menu(menu) = &mut self.scene {
+            menu.quick_screens = on;
         }
     }
 
@@ -249,6 +266,16 @@ impl Game {
     pub fn set_slick(&mut self, on: bool) {
         self.set_hd_picture(HdPicture {
             slick: on,
+            ..self.hd_picture()
+        });
+    }
+
+    /// The view of HD races is jolted a little from now on when `on`: as a mine goes off near the
+    /// player's car, as it crashes hard and as it is wrecked. Off at the start. Only the picture
+    /// changes.
+    pub fn set_shake(&mut self, on: bool) {
+        self.set_hd_picture(HdPicture {
+            shake: on,
             ..self.hd_picture()
         });
     }
@@ -380,6 +407,7 @@ impl Game {
             wide_race: None,
             hd_race: false,
             smart_opponents: None,
+            quick_screens: false,
             picture: AT_THE_START,
             original: false,
             car_pictures: CarPictures::default(),
@@ -411,6 +439,7 @@ impl Game {
             menu.wide_race = self.wide_race;
             menu.set_hd_race(self.hd_race);
             menu.set_smart_opponents(self.smart_opponents);
+            menu.quick_screens = self.quick_screens;
             menu.set_practice_best(std::mem::take(&mut self.practice_best));
             menu.set_picture(self.picture);
             menu.original = self.original;
@@ -456,6 +485,17 @@ impl Game {
     pub fn menu_waits(&self) -> Option<(u32, usize, i64)> {
         match &self.scene {
             Scene::Menu(scene) => Some(scene.menu_waits()),
+            _ => None,
+        }
+    }
+
+    /// In the menus and the races, the ticks since the menus took over as the original would count
+    /// them: more than there were calls of [`Game::tick`] once a key has cut a wait short
+    /// ([`Game::set_quick_screens`]).
+    #[must_use]
+    pub fn ticks_gone_by(&self) -> Option<u32> {
+        match &self.scene {
+            Scene::Menu(scene) => Some(scene.ticks_gone_by()),
             _ => None,
         }
     }

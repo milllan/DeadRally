@@ -19,7 +19,7 @@ use super::moment::{At, Between, Moment, Paint, Piece};
 use super::picture::Picture;
 use super::screens::Screen;
 use super::slick::{Now, Slick};
-use super::{Arm, CAR, HEIGHT, Hd, SCALE, Sheet, Still, Waves, quarters};
+use super::{Arm, CAR, HEIGHT, Hd, SCALE, Sheet, Still, TIMES, Waves, quarters};
 
 impl Still {
     fn stain(&self, stain: Stain) -> &[u8; 256] {
@@ -143,7 +143,8 @@ impl Hd {
             return;
         };
         let (lead, left) = between.view();
-        self.look(player.quarters(), lead, left);
+        let off = self.shake.off(self.ticks, fraction);
+        self.look(player.quarters(), (lead, off), left);
         self.track();
         let still = Rc::clone(&self.still);
         let corner = (self.camera.0 - self.left, self.camera.1);
@@ -205,7 +206,9 @@ impl Hd {
                 self.scene(still, order, (*pictures, look.map(|look| &look.lights)));
             }
             Piece::Note(text, at) => {
-                let at = self.in_picture(*at);
+                // It is read, so it stands still on a view that is jolted.
+                let (x, y) = self.in_picture(*at);
+                let at = (x + self.jolted.0, y + self.jolted.1);
                 let picture = &mut self.picture;
                 self.letters.write(picture, text, at, SMALL, Ink::WHITE);
             }
@@ -247,11 +250,21 @@ impl Hd {
     }
 
     /// The camera over a car at `car`, in quarters of the original's pixels, with this lead
-    /// ahead of it, for a view from the picture's column `left`: as the original's
+    /// ahead of it and so far `off` its place, but never past the track, for a view from the picture's column `left`: as the original's
     /// (`recalculateCircuitImageOffset` 0x40D560), but nothing is rounded before the end.
-    fn look(&mut self, car: (i32, i32), lead: [f64; 2], left: i32) {
+    fn look(&mut self, car: (i32, i32), (lead, off): ([f64; 2], [f64; 2]), left: i32) {
         self.left = left;
-        self.camera = self.corner(car, lead, left);
+        let (x, y) = self.corner(car, lead, left);
+        let (width, height) = (self.ground.width as i32, self.ground.height() as i32);
+        let moved = |at: i32, off: f64, shown: i32, size: i32| {
+            let off = (off * f64::from(TIMES)).round() as i32;
+            (at + off).clamp(0, (size - shown).max(0))
+        };
+        self.camera = (
+            moved(x, off[0], self.width as i32 - left, width),
+            moved(y, off[1], HEIGHT as i32, height),
+        );
+        self.jolted = (self.camera.0 - x, self.camera.1 - y);
     }
 
     /// Where that view's corner is on the track.
