@@ -29,7 +29,7 @@ pub(crate) type Line = [f32; 4];
 
 /// The nearest of the nine pixels round one along `line`, one way: the other way it is as far
 /// before the middle one as this is after it. None where there is no line.
-pub(crate) fn next_along(line: Line) -> Option<usize> {
+pub(super) fn next_along(line: Line) -> Option<usize> {
     // The first number is how much more the colours change across than down, the second how much
     // they change both ways at once: as much as at twice the angle.
     let (across, both) = (line[1], line[2]);

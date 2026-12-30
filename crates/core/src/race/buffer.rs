@@ -113,6 +113,17 @@ impl Buffer {
             .collect()
     }
 
+    /// The `width` x `height` pixels with their top left at column `x` of the shown picture's first
+    /// row, which may lie left of it, row after row.
+    pub(crate) fn top_part(&self, x: i32, (width, height): (usize, usize)) -> Vec<u8> {
+        let first = self.layout.stride + (LEFT as i32 + x).max(0) as usize;
+        let mut part = Vec::with_capacity(width * height);
+        for row in self.data[first..].chunks(self.layout.stride).take(height) {
+            part.extend_from_slice(&row[..width]);
+        }
+        part
+    }
+
     /// `copyBuffer2Screen` (0x43B0D0): `bytes` copied to `offset`.
     pub(crate) fn copy(&mut self, offset: i64, bytes: &[u8]) {
         for (index, &byte) in bytes.iter().enumerate() {

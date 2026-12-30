@@ -26,6 +26,7 @@ mod sponsors;
 
 use std::sync::Arc;
 
+use deadrally_gamedata::RacePanel;
 use deadrally_gamedata::assets::Assets;
 use deadrally_gamedata::car_pictures::CarPictures;
 use deadrally_gamedata::dr_cfg::DrCfg;
@@ -452,6 +453,8 @@ pub(crate) struct Menu {
     pub(crate) look_ahead: u8,
     /// Whether HD ones show the slick look (see [`crate::Game::set_slick`]).
     pub(crate) slick: bool,
+    /// Which panel HD ones show (see [`crate::Game::set_panel`]).
+    pub(crate) race_panel: RacePanel,
     /// Whether an HD game shows the original's pictures (see [`crate::Game::show_original`]).
     pub(crate) original: bool,
     /// The player's own car pictures for those (see [`crate::Game::set_car_pictures`]).
@@ -545,6 +548,7 @@ impl Menu {
             smooth_race: false,
             look_ahead: 0,
             slick: false,
+            race_panel: RacePanel::New,
             original: false,
             car_pictures: CarPictures::default(),
         }
@@ -614,6 +618,14 @@ impl Menu {
         self.slick = on;
         if let Some(race) = &mut self.race {
             race.set_slick(on);
+        }
+    }
+
+    /// Which panel the HD races show, the one under way too ([`crate::Game::set_panel`]).
+    pub(crate) fn set_race_panel(&mut self, panel: RacePanel) {
+        self.race_panel = panel;
+        if let Some(race) = &mut self.race {
+            race.set_panel(panel);
         }
     }
 

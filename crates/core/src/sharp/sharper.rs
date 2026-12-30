@@ -5,7 +5,7 @@
 //! not decided here.
 
 use super::angles::{Kernels, Line, lines};
-use super::edges::{between, ends, steeper};
+use super::edges::{Order, between, ends, steeper};
 use super::{FINEST, means};
 
 /// A colour as the enlarging compares them: red, green and blue by how much a difference in each
@@ -18,7 +18,7 @@ pub(crate) type Places<const P: usize> = [f32; P];
 /// furthest is that counts for it at all.
 pub(super) const SIDE: usize = 7;
 pub(super) const AROUND: usize = SIDE * SIDE;
-pub(super) const BORDER: usize = SIDE / 2 + 1;
+pub(crate) const BORDER: usize = SIDE / 2 + 1;
 /// How far from a pixel's middle its places are taken to be where there is no line, a little
 /// nearer than they are: the grain would be weaker, as a place blends more than one pixel.
 const OFF: [f32; FINEST] = [-0.32, -0.08, 0.08, 0.32];
@@ -92,9 +92,9 @@ impl<'a, const S: usize, const P: usize> Sharper<'a, S, P> {
     pub(super) fn new(
         kernels: &'a Kernels<P>,
         (pixels, width): (&'a [u16], usize),
-        colours: &'a [Colour],
+        (colours, order): (&'a [Colour], &Order),
     ) -> Sharper<'a, S, P> {
-        let ends = ends(pixels, width, colours);
+        let ends = ends(pixels, width, order);
         let of = |pixel: u16| &colours[usize::from(pixel)];
         let size = (width, pixels.len() / width);
         let lines = lines(size, |at| of(pixels[at]), |at| ends[at].map(of));

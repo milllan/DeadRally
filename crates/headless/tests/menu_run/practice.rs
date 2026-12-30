@@ -6,7 +6,7 @@ use super::*;
 
 /// Rock Zone, and its page.
 const CIRCUIT: usize = 3;
-const PAGE: usize = 3;
+pub(super) const PAGE: usize = 3;
 /// Its way round, from the start.
 const WAY: [(f32, f32); 39] = [
     (443.0, 489.0),
@@ -56,7 +56,7 @@ const LAP: u64 = 1_600;
 
 /// What the race's trace tells of its only car.
 #[derive(Clone, Debug, PartialEq)]
-struct Seen {
+pub(super) struct Seen {
     frame: i32,
     x: f32,
     y: f32,
@@ -112,7 +112,7 @@ fn run(game: &mut Game, ticks: u64) {
 
 /// The test game loaded, with damage, mines, spikes and a rocket, and left for the Start Racing
 /// menu; `config` changes its `dr.cfg` before.
-fn game_on(config: impl FnOnce(&mut DrCfg)) -> Game {
+pub(super) fn game_on(config: impl FnOnce(&mut DrCfg)) -> Game {
     let assets = Assets::load(&located().validation).unwrap_or_else(|error| panic!("{error}"));
     let save = armed_save(&assets.menu.texts, 60, [3, 1, 1]);
     let mut own = assets.menu.default_config.clone();
@@ -138,7 +138,7 @@ fn game_on(config: impl FnOnce(&mut DrCfg)) -> Game {
 }
 
 /// From the row of a game loaded down to the practice's, and on to page `page`.
-fn to_the_page(game: &mut Game, page: usize) {
+pub(super) fn to_the_page(game: &mut Game, page: usize) {
     for key in [Key::Down, Key::Down, Key::Enter] {
         press(game, key);
         run(game, 10);
@@ -151,7 +151,7 @@ fn to_the_page(game: &mut Game, page: usize) {
 }
 
 /// Enter on the page, up to the race's first tick after the intro.
-fn start(game: &mut Game) {
+pub(super) fn start(game: &mut Game) {
     press(game, Key::Enter);
     for _ in 0..600 {
         game.tick();
@@ -164,13 +164,13 @@ fn start(game: &mut Game) {
 
 /// Drives round [`WAY`], the throttle held.
 #[derive(Default)]
-struct Driver {
+pub(super) struct Driver {
     next: usize,
     steering: Option<Key>,
 }
 
 impl Driver {
-    fn tick(&mut self, game: &mut Game) -> Seen {
+    pub(super) fn tick(&mut self, game: &mut Game) -> Seen {
         let car = seen(game).expect("a race");
         let to = |(x, y): (f32, f32)| (x - car.x, (y - car.y) * 1.2);
         while {

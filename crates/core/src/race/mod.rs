@@ -32,6 +32,7 @@ mod scene;
 mod semaphore;
 mod waver;
 
+use deadrally_gamedata::RacePanel;
 use deadrally_gamedata::car_pictures::CarPictures;
 use deadrally_gamedata::image::Palette;
 use deadrally_gamedata::race::{RaceArchives, RaceError, Track};
@@ -397,6 +398,8 @@ pub(crate) struct Setup {
     pub(crate) look_ahead: u8,
     /// Whether an HD race starts in the slick look ([`Race::set_slick`]).
     pub(crate) slick: bool,
+    /// Which panel an HD race starts with ([`Race::set_panel`]).
+    pub(crate) panel: RacePanel,
     /// What the last race left in the original's globals.
     pub(crate) session: Session,
     /// The best lap so far (`[0; 3]` without one) when this is DeadRally's practice race: the
@@ -630,6 +633,7 @@ impl Race {
             smooth,
             look_ahead,
             slick,
+            panel,
             session,
             practice,
         } = setup;
@@ -673,6 +677,7 @@ impl Race {
             let mut hd = Hd::new(layout.width, &track.image, still, &palette, smooth);
             hd.look_ahead(look_ahead);
             hd.set_slick(slick);
+            hd.set_panel(panel);
             buffer.hd = Some(Box::new(hd));
         }
         let obstacles = hud::decoded(
@@ -1267,6 +1272,9 @@ impl Race {
         self.clock.tick();
         if let Some(hd) = &mut self.buffer.hd {
             hd.make_some();
+        }
+        if self.clock.frame < START_FRAME {
+            self.buffer.make_bars_ahead(&self.hud);
         }
         if self.practice.is_some() && matches!(self.stage, Stage::Loop { .. } | Stage::Intro { .. })
         {
@@ -2088,9 +2096,7 @@ impl Race {
             &gauge,
             self.practice.is_none().then_some(self.laps),
         );
-        if let Some(hd) = &mut self.buffer.hd {
-            hd.status_bar(shown);
-        }
+        self.buffer.show_status_bar(shown, left);
         self.damage_calls(sound);
         if !self.weapons {
             self.laps_state.count_down(self.clock.between);
@@ -2126,9 +2132,7 @@ impl Race {
         let gauge = self.gauge();
         let damage = self.cars[self.player].handling.damage;
         let shown = hud::draw_small(&mut self.buffer, &self.hud, &gauge, damage);
-        if let Some(hd) = &mut self.buffer.hd {
-            hd.small_board(shown);
-        }
+        self.buffer.show_small_board(shown);
         self.damage_calls(sound);
         if !self.weapons {
             self.laps_state.count_down(self.clock.between);
@@ -2333,6 +2337,13 @@ impl Race {
     pub(crate) fn set_slick(&mut self, on: bool) {
         if let Some(hd) = &mut self.buffer.hd {
             hd.set_slick(on);
+        }
+    }
+
+    /// An HD race shows this panel from now on.
+    pub(crate) fn set_panel(&mut self, panel: RacePanel) {
+        if let Some(hd) = &mut self.buffer.hd {
+            hd.set_panel(panel);
         }
     }
 

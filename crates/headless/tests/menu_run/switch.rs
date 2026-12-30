@@ -12,7 +12,7 @@ const SHOWN: u64 = 23;
 const AHEAD: u64 = 211;
 
 /// The player's own cars, unlike the original's, in the races and in the menus.
-fn own_cars() -> CarPictures {
+pub(super) fn own_cars() -> CarPictures {
     let mut own = own_car_pictures();
     let sheet = vec![70; car_pictures::MENU_WIDTH * car_pictures::MENU_HEIGHT];
     for car in 0..car_pictures::MENU_SHEETS.len() {
@@ -22,7 +22,7 @@ fn own_cars() -> CarPictures {
 }
 
 /// What the player sees of a frame.
-fn colours(frame: &Frame<'_>) -> Vec<u8> {
+pub(super) fn colours(frame: &Frame<'_>) -> Vec<u8> {
     let mut rgba = vec![0; frame.pixels.len() * 4];
     frame.write_rgba(&mut rgba);
     rgba
@@ -135,7 +135,7 @@ fn switched_menus_show_the_original_s_and_the_sharp_ones_whole() {
 }
 
 /// Whether the effect power-up lasts for the player, the trace's first car.
-fn is_wavering(trace: Option<&str>) -> bool {
+pub(super) fn is_wavering(trace: Option<&str>) -> bool {
     let car = trace.and_then(|trace| trace.split(" | ").nth(1));
     let left = car.and_then(|car| car.split(' ').find_map(|word| word.strip_prefix("ef")));
     left.is_some_and(|left| left != "0")

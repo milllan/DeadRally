@@ -29,7 +29,9 @@ use deadrally_gamedata::assets::Assets;
 use deadrally_gamedata::bpa::Archive;
 use deadrally_gamedata::car_pictures::CarPictures;
 use deadrally_gamedata::dr_cfg::DrCfg;
-use deadrally_gamedata::{DATA_ENV_VAR, LOOK_AHEAD_MOST, Located, Outcome, config_path, locate};
+use deadrally_gamedata::{
+    DATA_ENV_VAR, LOOK_AHEAD_MOST, Located, Outcome, RacePanel, config_path, locate,
+};
 use deadrally_gamedata::{save_game, sound};
 use sha2::{Digest, Sha256};
 
@@ -40,9 +42,9 @@ const USAGE: &str = "usage:
   deadrally-headless run --ticks N
   deadrally-headless check-data [--data PATH]
   deadrally-headless dump-assets [--data PATH] [--out DIR]
-  deadrally-headless render [--data PATH] --tick T [--key-at T[:KEY[+N]]]... [--smooth] [--cfg DR.CFG] [--deadrally] [--wide WIDTHxHEIGHT] [--hd [--hd-pictures DIR] [--look-ahead N] [--slick] [--original]] --out FILE.png
-  deadrally-headless trace [--data PATH] --tick T [--key-at T[:KEY[+N]]]... [--menus] [--cfg DR.CFG] [--wide WIDTHxHEIGHT] [--hd [--hd-pictures DIR] [--look-ahead N] [--slick]]
-  deadrally-headless bench [--data PATH] --ticks N [--key-at T[:KEY[+N]]]... [--save SLOT:FILE]... [--cfg DR.CFG] [--wide WIDTHxHEIGHT] [--hd [--hd-pictures DIR] [--look-ahead N] [--slick] [--hz N]] [--menus]
+  deadrally-headless render [--data PATH] --tick T [--key-at T[:KEY[+N]]]... [--smooth] [--cfg DR.CFG] [--deadrally] [--wide WIDTHxHEIGHT] [--hd [--hd-pictures DIR] [--look-ahead N] [--slick] [--panel original|sharp|new] [--original]] --out FILE.png
+  deadrally-headless trace [--data PATH] --tick T [--key-at T[:KEY[+N]]]... [--menus] [--cfg DR.CFG] [--wide WIDTHxHEIGHT] [--hd [--hd-pictures DIR] [--look-ahead N] [--slick] [--panel original|sharp|new]]
+  deadrally-headless bench [--data PATH] --ticks N [--key-at T[:KEY[+N]]]... [--save SLOT:FILE]... [--cfg DR.CFG] [--wide WIDTHxHEIGHT] [--hd [--hd-pictures DIR] [--look-ahead N] [--slick] [--panel original|sharp|new] [--hz N]] [--menus]
   deadrally-headless motion [--data PATH] [--tick FROM] --ticks N [--hz N] [--key-at T[:KEY[+N]]]... [--save SLOT:FILE]... [--cfg DR.CFG] [--wide WIDTHxHEIGHT] [--look-ahead N]
   deadrally-headless compare A.png B.png
   deadrally-headless find [--data PATH] [--key-at T[:KEY[+N]]]... [--sabotage-clock MS] [--no-ai] [--smooth] [--cfg DR.CFG] [--ticks N] SHOT.png...
@@ -431,6 +433,12 @@ fn parse(args: &[OsString]) -> Result<Command, String> {
             look.original = true;
         } else if matches!(command, "render" | "trace" | "bench") && name == "--slick" {
             look.slick = true;
+        } else if matches!(command, "render" | "trace" | "bench") && name == "--panel" {
+            let value = args.next().ok_or("--panel needs a value")?;
+            look.panel = value.to_str().and_then(RacePanel::named);
+            if look.panel.is_none() {
+                return Err("--panel: original, sharp or new".into());
+            }
         } else if options.contains(&name) || (command == "motion" && name == "--tick") {
             let value = args.next().ok_or(format!("{name} needs a value"))?;
             let number = || {
@@ -516,6 +524,9 @@ fn parse(args: &[OsString]) -> Result<Command, String> {
     }
     if look.slick && !look.hd {
         return Err("--slick is for HD races: give --hd too".into());
+    }
+    if look.panel.is_some() && !look.hd {
+        return Err("--panel is for HD races: give --hd too".into());
     }
     if look.original && !look.hd {
         return Err("--original is what F11 shows of an HD game: give --hd too".into());
@@ -764,7 +775,7 @@ const KEY_NAMES: [(&str, Key); 22] = [
 
 /// How the races are shown: on a screen of the size `--wide` gives, and in HD (`--hd`), then
 /// maybe with the car pictures in a folder (`--hd-pictures`) and looking further ahead
-/// (`--look-ahead`, 1 to 3), in the slick look (`--slick`), or switched to the original's picture at the end (`--original`), as
+/// (`--look-ahead`, 1 to 3), in the slick look (`--slick`), with another panel (`--panel`), or switched to the original's picture at the end (`--original`), as
 /// F11 does in the game.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct Look {
@@ -773,6 +784,7 @@ struct Look {
     pictures: Option<PathBuf>,
     ahead: u8,
     slick: bool,
+    panel: Option<RacePanel>,
     original: bool,
 }
 
@@ -787,6 +799,7 @@ impl Look {
         game.set_hd_race(self.hd);
         game.set_look_ahead(self.ahead);
         game.set_slick(self.slick);
+        game.set_panel(self.panel.unwrap_or(RacePanel::New));
         if let Some(dir) = &self.pictures {
             // The game does without the folder; one named here is meant to be there.
             if !dir.is_dir() {
@@ -1442,6 +1455,7 @@ mod tests {
                     pictures: None,
                     ahead: 0,
                     slick: false,
+                    panel: None,
                     original: false,
                 },
                 ..

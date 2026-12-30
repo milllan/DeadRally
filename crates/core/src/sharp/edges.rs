@@ -79,16 +79,31 @@ pub(super) fn steeper<const S: usize, const P: usize, const N: usize>(
     }
 }
 
-/// The darkest and the brightest of the nine pixels round each.
-pub(super) fn ends(pixels: &[u16], width: usize, colours: &[Colour]) -> Vec<[u16; 2]> {
-    // By their places in the order from dark to bright, which are compared many at once.
-    let light = |pixel: &u16| colours[usize::from(*pixel)][..3].iter().sum::<f32>();
-    let mut order: Vec<u16> = (0..colours.len() as u16).collect();
-    order.sort_by(|a, b| light(a).total_cmp(&light(b)));
-    let mut places = vec![0; order.len()];
-    for (place, &pixel) in (0i16..).zip(&order) {
-        places[usize::from(pixel)] = place;
+/// A picture's pixels in the order from dark to bright, and the place of each in it.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Order {
+    order: Vec<u16>,
+    places: Vec<i16>,
+}
+
+impl Order {
+    /// Of all the pixels whose colours are `colours`.
+    pub(super) fn of(colours: &[Colour]) -> Order {
+        let light = |pixel: &u16| colours[usize::from(*pixel)][..3].iter().sum::<f32>();
+        let mut order: Vec<u16> = (0..colours.len() as u16).collect();
+        order.sort_by(|a, b| light(a).total_cmp(&light(b)));
+        let mut places = vec![0; order.len()];
+        for (place, &pixel) in (0i16..).zip(&order) {
+            places[usize::from(pixel)] = place;
+        }
+        Order { order, places }
     }
+}
+
+/// The darkest and the brightest of the nine pixels round each.
+pub(super) fn ends(pixels: &[u16], width: usize, by: &Order) -> Vec<[u16; 2]> {
+    // By their places in the order, which are compared many at once.
+    let Order { order, places } = by;
     let places: Vec<i16> = pixels
         .iter()
         .map(|&pixel| places[usize::from(pixel)])

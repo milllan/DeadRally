@@ -4,6 +4,8 @@
 //! painted. The race's layers put it down as they draw the original's picture; nothing of the
 //! race itself is kept.
 
+use std::rc::Rc;
+
 use super::super::driving::{Car, RADIANS, direction_of};
 use super::super::hud::{Instruments, Shown};
 use super::super::marks::Stain;
@@ -76,9 +78,9 @@ pub(super) enum Piece {
     Note(Vec<u8>, (i32, i32)),
     /// A practice race's lap as it ended.
     LapEnd(LapEnd),
-    /// What the boards show.
-    StatusBar(Shown),
-    SmallBoard(Instruments),
+    /// What the boards show, and the original's own pixels of them.
+    StatusBar(Shown, Rc<[u8]>),
+    SmallBoard(Instruments, Rc<[u8]>),
     /// What only the slick look shows.
     Extra(Extra),
 }
@@ -245,7 +247,7 @@ impl<'a> Between<'a> {
     /// where both have a board.
     pub(super) fn moving(&self, instruments: &Instruments) -> Moving {
         let other = self.other.pieces.iter().find_map(|piece| match piece {
-            Piece::StatusBar(Shown { instruments, .. }) | Piece::SmallBoard(instruments) => {
+            Piece::StatusBar(Shown { instruments, .. }, _) | Piece::SmallBoard(instruments, _) => {
                 Some(instruments)
             }
             _ => None,
@@ -379,14 +381,14 @@ mod tests {
             let mut shown = super::super::tests::shown();
             (shown.instruments.speed, shown.instruments.turbo) = (speed, turbo);
             Moment {
-                pieces: vec![Piece::StatusBar(shown)],
+                pieces: vec![Piece::StatusBar(shown, Rc::from([]))],
                 ..Moment::default()
             }
         };
         let (last, next) = (board(10, 57), board(30, 56));
         let at = |last, next, fraction| {
             let between = Between::new(last, next, fraction);
-            let Some(Piece::StatusBar(shown)) = between.shown.pieces.first() else {
+            let Some(Piece::StatusBar(shown, _)) = between.shown.pieces.first() else {
                 panic!("a status bar");
             };
             let moving = between.moving(&shown.instruments);
