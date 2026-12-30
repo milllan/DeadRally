@@ -407,6 +407,8 @@ pub(crate) struct Setup {
     pub(crate) look_ahead: u8,
     /// Whether an HD race starts in the slick look ([`Race::set_slick`]).
     pub(crate) slick: bool,
+    /// Whether its view is jolted ([`Race::set_shake`]).
+    pub(crate) shake: bool,
     /// Which panel an HD race starts with ([`Race::set_panel`]).
     pub(crate) panel: RacePanel,
     /// What the last race left in the original's globals.
@@ -662,6 +664,7 @@ impl Race {
             smooth,
             look_ahead,
             slick,
+            shake,
             panel,
             session,
             practice,
@@ -710,6 +713,7 @@ impl Race {
             let mut hd = Hd::new(layout.width, &track.image, still, &palette, smooth);
             hd.look_ahead(look_ahead);
             hd.set_slick(slick);
+            hd.set_shake(shake);
             hd.set_panel(panel);
             buffer.hd = Some(Box::new(hd));
         }
@@ -765,7 +769,9 @@ impl Race {
         let sprites = cars::sprites(&archives.engine, &looks, reversed)?;
         if let Some(hd) = &mut buffer.hd {
             hd.set_cars(cars::own_pictures(car_pictures, (&looks, player), reversed));
-            hd.set_status_bar_car(&hud.damage, player);
+            let car = drivers[player].car;
+            let own = (car, car_pictures.from_the_side(car));
+            hd.set_status_bar_car(&hud.damage, player, own);
         }
         let music = sound::load_music(&archives.musics, &format!("TR{number}-MUS.CMF"))
             .map_err(RaceError::Sound)?;
@@ -1213,16 +1219,25 @@ impl Race {
             car.previous = [car.x, car.y, car.angle];
         }
         // 0x4166E0: the push back from a wall or a car hurts as its square, less the armour.
-        for car in &mut self.cars {
+        for (slot, car) in self.cars.iter_mut().enumerate() {
             if (car.stuck == 2 || car.knocked == 2) && !car.finished {
                 let [x, y] = car.push.map(f64::from);
                 let hurt =
                     ftol((x * x + y * y) * f64::from(0x400 - car.handling.armour)).min(MAX_HURT);
                 car.handling.damage = (car.handling.damage - hurt).max(0);
+                if slot == self.player
+                    && let Some(hd) = &mut self.buffer.hd
+                {
+                    hd.crash(car.push);
+                }
             }
             if self.practice.is_some() {
                 car.handling.damage = driving::FULL_BAR;
             }
+        }
+        if let Some(hd) = &mut self.buffer.hd {
+            let player = &self.cars[self.player];
+            hd.drives(player.handling.damage > 0, player.push);
         }
         self.crash_sounds(sound, rand);
         // 0x4168E6: the tires' squeal from the tick before, once the start is given.
@@ -2479,6 +2494,13 @@ impl Race {
     pub(crate) fn look_ahead(&mut self, strength: u8) {
         if let Some(hd) = &mut self.buffer.hd {
             hd.look_ahead(strength);
+        }
+    }
+
+    /// The view of an HD race is jolted by blasts and crashes from now on when `on`.
+    pub(crate) fn set_shake(&mut self, on: bool) {
+        if let Some(hd) = &mut self.buffer.hd {
+            hd.set_shake(on);
         }
     }
 

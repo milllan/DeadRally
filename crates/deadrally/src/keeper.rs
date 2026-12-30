@@ -104,6 +104,7 @@ mod tests {
             smooth_motion: true,
             keys: true,
             lap_times: true,
+            shake: true,
         },
         stereo: true,
     };

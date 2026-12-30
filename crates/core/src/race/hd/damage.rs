@@ -28,7 +28,7 @@ pub(super) fn step(left: i32) -> usize {
 /// Soot's entry: the darkest grey, the same on every track.
 const SOOT: u8 = 5;
 /// The last of the entries the original's cars have for their shadow, windows and outlines.
-const BLACK: u8 = 4;
+pub(super) const BLACK: u8 = 4;
 
 /// Half of the car seen from above that has soot, along it and across, in the original's pixels.
 const HALF: (f32, f32) = (20.0, 12.0);
@@ -76,7 +76,7 @@ fn soot(step: usize, (along, across): (f32, f32)) -> u8 {
 }
 
 /// A number from 0 to 1 that wanders over the car, from one to the next in `size` pixels.
-fn noise(along: f32, across: f32, size: f32) -> f32 {
+pub(super) fn noise(along: f32, across: f32, size: f32) -> f32 {
     let (x, y) = ((along + 32.0) / size, (across + 32.0) / size);
     let (column, row) = (x as u32, y as u32);
     let corner = |x: u32, y: u32| {

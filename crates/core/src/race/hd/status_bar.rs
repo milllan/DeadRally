@@ -62,7 +62,7 @@ struct Drawn {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct StatusBar {
-    /// The car's six pictures, enlarged.
+    /// The car's six pictures: the original's enlarged, or the player's own.
     cars: Vec<Picture>,
     /// The brightest entry of "DAMAGE" under it: red, or for two of the cars the driver's colour.
     lit: f32,
@@ -72,10 +72,13 @@ pub(super) struct StatusBar {
 }
 
 impl StatusBar {
-    /// Takes the original's pictures of the car.
-    pub(super) fn set_cars(&mut self, pictures: &[u8]) {
-        let cars = pictures.chunks(CAR.0 * CAR.1).map(blank::car_alone);
-        self.cars = cars.map(|car| enlarged(&car, CAR.0)).collect();
+    /// Takes the original's pictures of the car, and what shows in their place if the player has
+    /// something.
+    pub(super) fn set_cars(&mut self, pictures: &[u8], own: Option<Vec<Picture>>) {
+        self.cars = own.unwrap_or_else(|| {
+            let cars = pictures.chunks(CAR.0 * CAR.1).map(blank::car_alone);
+            cars.map(|car| enlarged(&car, CAR.0)).collect()
+        });
         self.lit = f32::from(pictures[LIT.1 * CAR.0 + LIT.0]);
     }
 
@@ -372,7 +375,7 @@ mod tests {
             let mut pictures = vec![4; 6 * CAR.0 * CAR.1];
             pictures[LIT.1 * CAR.0 + LIT.0] = first + if red { 4 } else { 5 };
             let mut bar = StatusBar::default();
-            bar.set_cars(&pictures);
+            bar.set_cars(&pictures, None);
             let mut now = shown();
             now.boards[0].slot = slot;
             let moving = Moving::of(&now.instruments);

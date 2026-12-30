@@ -17,6 +17,8 @@ mod panel;
 mod practice;
 #[path = "menu_run/quick.rs"]
 mod quick;
+#[path = "menu_run/shake.rs"]
+mod shake;
 #[path = "menu_run/sharp.rs"]
 mod sharp;
 #[path = "menu_run/stereo.rs"]

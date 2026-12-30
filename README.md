@@ -18,7 +18,8 @@ This is a fork of [victortrnka/DeadRally](https://github.com/victortrnka/DeadRal
 - **Smooth motion** in HD races: even scrolling on any screen, with less work for the computer.
 - **[A slick look](#the-slick-look)** in HD races: fire, jets, shots and blasts that light the ground, soft headlights, thin smoke, and light and shade on rocks and roofs. F7 switches it at any moment.
 - **The original's status bar made sharp** in HD races, and a view that looks further ahead of a fast car. Keys [compare all of it](#the-keys-to-compare) with the original's look at any moment.
-- **[Your own car pictures](#your-own-car-pictures)**: HD cars from a folder on your computer.
+- **A small jolt of the view** in HD races when a mine goes off beside you, in a hard crash and as your car is wrecked.
+- **[Your own car pictures](#your-own-car-pictures)**: HD cars from a folder on your computer, on the track, in the menus and on the status bar.
 - **[A page in Configure](#the-page-in-configure)** with `-hd`: how the races look, set in the game and kept for the next start.
 - **[Practice](#practice)** with `-hd`: any circuit alone, a quick retry, a ghost of your best lap, and the gap to it.
 - **[Stereo](#stereo)**, with HD and without: shots, horns, blasts and screams come from where they are. On by itself.
@@ -75,6 +76,7 @@ slick = true
 panel = "sharp"      # or "original" or "new"
 keys = true          # the list of keys in HD races
 lap_times = true     # each lap's time and gap in HD races
+shake = true         # false: blasts and crashes do not jolt the view of HD races
 autosave = true      # false: the game does not save itself after each race
 quick_start = true   # false: Esc skips one screen of the start, and the intro plays at full volume
 quick_screens = true # false: the waits between the races take as long as in the original
@@ -102,6 +104,7 @@ With `-hd` (or `hd = true` in `config.toml`) races are drawn at 4 times the orig
 - **A view that looks further ahead** of your car at speed, most of all driving up and down.
 - **The original's status bar, made sharp:** the same picture, letters, colours and steps, without the blocky edges.
 - **[Lap times](#lap-times):** each lap ends with its time and the gap to your best.
+- **A jolt of the view,** three of the original's pixels at the most and over in the sixth part of a second, as a mine goes off near your car, as you crash hard into a wall or a car, and as you are wrecked. The status bar and all there is to read stand still.
 - **Damage that shows** on the cars: scorched paint from 40 % on, a little more at 60 and at 80 %.
 - **Sharp menus,** logos, title and credits, at twice the original's size: the same letters, frames, faces, cars and backgrounds in the same places and colours, made while the intro runs. The animations stay as they are. With [your own car pictures](#your-own-car-pictures) the cars in them are yours.
 
@@ -123,7 +126,7 @@ A race lists them along the foot of the track, each with what it is now, and T f
 
 #### The page in Configure
 
-With `-hd` "Configure" in the main menu has one more row, "HD Picture". Its page shows what is set now: the slick look, the status bar, the look ahead, the smooth motion, the list of keys and the lap times. Left and Right change a row at once, Enter steps it on, and Esc goes back. F6 to F11 work there too.
+With `-hd` "Configure" in the main menu has one more row, "HD Picture". Its page shows what is set now: the slick look, the status bar, the look ahead, the smooth motion, the list of keys, the lap times and the shake. Left and Right change a row at once, Enter steps it on, and Esc goes back. F6 to F11 work there too.
 
 DeadRally writes what you set, on the page or with the keys, into `config.toml`, half a second later or as the game ends. It changes only that setting's line: your other settings and your comments stay as they are. What you give on the command line holds for that start and is not written, unless you then change that setting in the game. If the file cannot be read or written, your change holds until you quit.
 
@@ -140,6 +143,7 @@ On [the page in Configure](#the-page-in-configure), in `config.toml` for every s
 | The whole screen | `wide = false` | `-nowide` |
 | The list of keys | `keys = false` | |
 | The lap times | `lap_times = false` | |
+| The jolts of the view | `shake = false` | |
 
 #### Lap times
 
@@ -176,6 +180,7 @@ The new cars in these pictures are 3D models made for this fork and rendered in 
 - **Brake lights:** 254 is the tail lamps. They are dark red, and bright red with a soft glow round them while the car brakes. A sheet without it has no brake lights, nor have the original's enlarged pictures.
 - **Your car's mark:** 244 (dark) to 253 (light) are the car's colour, as 15 to 24, where a mark tells your car from the others: a stripe over the roof, say. It is white on your car and the driver's own colour on every other. A sheet without them has no mark, nor have the original's enlarged pictures.
 - **In the menus** the shop, the licence, the driver's box and the results show `KUPLA-MENU.png`, `PICKUP-MENU.png`, `SEDAN-MENU.png`, `CAMARO-MENU.png`, `PORCHE-MENU.png` and `LOTUS-MENU.png`: PNG, 8-bit indexed, 1536x1152 pixels, pictures of 192x128 in rows of 8. The first 64 are a full turn, 5.625 degrees each, from the front and with the nose to the right first; the 65th is the car standing. 0 is clear, 64 (dark) over 79 (full) to 95 (light) are the driver's colour, and 1 to 15 are greys. Leave out 16 to 31, 96 to 127, 176 to 182 and 192 to 255: they change while a menu shows.
+- **On the status bar** of HD races, the sharp one and the new one, your own car is the 16th picture of the same file, the nose to the right and a little nearer: as long as the original's, in your colour, and darker, scorched and bent as the damage grows.
 - A file that cannot be used gets a warning when the game starts, and that car keeps the original's pictures.
 - Only the picture changes. The cars still touch as the original's do.
 - The files are read once, when the game starts: the 13 for races take about a tenth of a second and 31 MB of memory, the 6 for the menus a few hundredths of a second and 10 MB more.

@@ -37,6 +37,7 @@ pub struct Game {
 /// How HD races look until the host says otherwise.
 pub(crate) const AT_THE_START: HdPicture = HdPicture {
     slick: false,
+    shake: false,
     panel: RacePanel::New,
     look_ahead: 0,
     smooth_motion: false,
@@ -238,6 +239,16 @@ impl Game {
     pub fn set_slick(&mut self, on: bool) {
         self.set_hd_picture(HdPicture {
             slick: on,
+            ..self.hd_picture()
+        });
+    }
+
+    /// The view of HD races is jolted a little from now on when `on`: as a mine goes off near the
+    /// player's car, as it crashes hard and as it is wrecked. Off at the start. Only the picture
+    /// changes.
+    pub fn set_shake(&mut self, on: bool) {
+        self.set_hd_picture(HdPicture {
+            shake: on,
             ..self.hd_picture()
         });
     }
