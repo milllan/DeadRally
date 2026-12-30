@@ -1,0 +1,136 @@
+//! Keeps in `config.toml` what the player sets of the HD picture, with the keys or on the page in
+//! Configure, for the next start: only a setting that has changed since this one.
+
+use std::path::PathBuf;
+
+use deadrally_gamedata::{HdPicture, save_settings};
+
+/// How long nothing more has changed when it is written, in ticks: half a second, so that a key
+/// held down writes once.
+const SETTLED: u32 = 36;
+
+pub struct Keeper {
+    path: Option<PathBuf>,
+    /// The settings as they were last.
+    picture: HdPicture,
+    /// Those to write, by their keys in the file, and the ticks since the last change.
+    changed: Vec<(&'static str, String)>,
+    since: u32,
+    warned: bool,
+}
+
+impl Keeper {
+    /// Keeps them in the config file at `path`; `picture` is how the game starts, whoever said so.
+    pub fn new(path: Option<PathBuf>, picture: HdPicture) -> Keeper {
+        Keeper {
+            path,
+            picture,
+            changed: Vec::new(),
+            since: 0,
+            warned: false,
+        }
+    }
+
+    /// `ticks` have gone by, and the settings are `picture` now.
+    pub fn pass(&mut self, ticks: u32, picture: HdPicture) {
+        self.since = self.since.saturating_add(ticks);
+        if picture != self.picture {
+            let before = self.picture.settings();
+            for (now, before) in picture.settings().into_iter().zip(before) {
+                if now != before {
+                    self.changed.retain(|(key, _)| *key != now.0);
+                    self.changed.push(now);
+                }
+            }
+            (self.picture, self.since) = (picture, 0);
+        }
+        if self.since >= SETTLED {
+            self.write();
+        }
+    }
+
+    /// Writes what has changed. What cannot be written holds for this start, with one warning.
+    fn write(&mut self) {
+        let changed = std::mem::take(&mut self.changed);
+        if changed.is_empty() {
+            return;
+        }
+        let failure = match &self.path {
+            Some(path) => save_settings(path, &changed)
+                .err()
+                .map(|error| error.to_string()),
+            None => Some("no configuration folder".to_owned()),
+        };
+        if let Some(failure) = failure
+            && !std::mem::replace(&mut self.warned, true)
+        {
+            eprintln!("warning: the picture's settings hold for this start only: {failure}");
+        }
+    }
+}
+
+/// However the game ends, what was changed just before is kept.
+impl Drop for Keeper {
+    fn drop(&mut self) {
+        self.write();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use deadrally_gamedata::{RacePanel, load_config};
+    use std::fs;
+
+    const START: HdPicture = HdPicture {
+        slick: false,
+        panel: RacePanel::Sharp,
+        look_ahead: 2,
+        smooth_motion: true,
+        keys: true,
+    };
+
+    #[test]
+    fn a_change_is_written_once_it_has_settled_and_nothing_else_is() {
+        // The start had -noslick for once: changing the panel must not make that the file's. And a
+        // held key must not write the file at each of its steps.
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        fs::write(&path, "slick = true\n").unwrap();
+        let mut keeper = Keeper::new(Some(path.clone()), START);
+        keeper.pass(1_000, START);
+        let mut picture = START;
+        for _ in 0..4 {
+            picture.panel = picture.panel.next();
+            keeper.pass(SETTLED - 1, picture);
+        }
+        assert_eq!(fs::read_to_string(&path).unwrap(), "slick = true\n");
+        keeper.pass(SETTLED, picture);
+        let text = "slick = true\npanel = \"new\"\n";
+        assert_eq!(fs::read_to_string(&path).unwrap(), text);
+        // There and back is a change too: the player has had it so last.
+        for slick in [true, false] {
+            keeper.pass(1, HdPicture { slick, ..picture });
+        }
+        drop(keeper);
+        let config = load_config(&path).unwrap().unwrap();
+        assert_eq!(config.slick, Some(false), "kept as the game ends");
+        assert_eq!((config.panel, config.keys), (Some(RacePanel::New), None));
+    }
+
+    #[test]
+    fn a_broken_file_is_left_as_it_is() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        fs::write(&path, "slick = \n").unwrap();
+        let mut keeper = Keeper::new(Some(path.clone()), START);
+        let slick = HdPicture {
+            slick: true,
+            ..START
+        };
+        keeper.pass(0, slick);
+        keeper.pass(SETTLED, slick);
+        assert!(keeper.warned);
+        assert_eq!(fs::read_to_string(&path).unwrap(), "slick = \n");
+    }
+}

@@ -1,21 +1,18 @@
 //! The keys that change how an HD game looks while it runs: F7 the slick look, F8 the panel,
 //! F10 the look ahead, F9 and F11 the original's picture; and F6, which hides the list of them.
-//! None of it is kept, and each is answered with what it is now.
+//! Each is answered with what it is now. All but the original's picture are kept ([`crate::keeper`]),
+//! and a page in Configure changes them too.
 
 use deadrally_core::{Game, TrackView};
-use deadrally_gamedata::{LOOK_AHEAD_MOST, RacePanel};
+use deadrally_gamedata::{HdPicture, LOOK_AHEAD_MOST};
 use sdl3::keyboard::Scancode;
 
 /// How the game looks now.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Switches {
-    pub slick: bool,
-    pub panel: RacePanel,
-    pub look_ahead: u8,
-    /// Whether the original's picture shows in the place of all that.
+    pub picture: HdPicture,
+    /// Whether the original's picture shows in its place.
     pub original: bool,
-    /// Whether races list the keys.
-    pub keys: bool,
 }
 
 fn on(on: bool) -> &'static str {
@@ -29,38 +26,28 @@ impl Switches {
         matches!(key, F6 | F7 | F8 | F9 | F10 | F11)
     }
 
-    /// Shows `game` so.
-    pub fn set(&self, game: &mut Game) {
-        game.set_slick(self.slick);
-        game.set_panel(self.panel);
-        game.set_look_ahead(self.look_ahead);
-        game.show_original(self.original);
-    }
-
     /// `key` pressed: what it changes in `game`, and the lines that say so.
     pub fn press(&mut self, key: Scancode, game: &mut Game) -> Vec<String> {
-        let mut lines = match key {
+        let picture = &mut self.picture;
+        let line = match key {
             Scancode::F6 => {
-                self.keys = !self.keys;
-                return vec![format!("LIST OF KEYS {}", on(self.keys))];
+                picture.keys = !picture.keys;
+                format!("LIST OF KEYS {}", on(picture.keys))
             }
             Scancode::F7 => {
-                self.slick = !self.slick;
-                game.set_slick(self.slick);
-                vec![format!("SLICK LOOK {}", on(self.slick))]
+                picture.slick = !picture.slick;
+                format!("SLICK LOOK {}", on(picture.slick))
             }
             Scancode::F8 => {
-                self.panel = self.panel.next();
-                game.set_panel(self.panel);
-                vec![format!("PANEL: {}", self.panel_name())]
+                picture.panel = picture.panel.next();
+                format!("PANEL: {}", self.panel_name())
             }
             Scancode::F10 => {
-                self.look_ahead = (self.look_ahead + 1) % (LOOK_AHEAD_MOST + 1);
-                game.set_look_ahead(self.look_ahead);
-                vec![match self.look_ahead {
+                picture.look_ahead = (picture.look_ahead + 1) % (LOOK_AHEAD_MOST + 1);
+                match picture.look_ahead {
                     0 => "LOOK AHEAD OFF".to_owned(),
                     strength => format!("LOOK AHEAD {strength} OF {LOOK_AHEAD_MOST}"),
-                }]
+                }
             }
             _ => {
                 self.original = !self.original;
@@ -68,14 +55,16 @@ impl Switches {
                 return vec![format!("{} PICTURE", self.picture())];
             }
         };
-        if self.original {
+        game.set_hd_picture(self.picture);
+        let mut lines = vec![line];
+        if self.original && key != Scancode::F6 {
             lines.push("SHOWS IN HD".to_owned());
         }
         lines
     }
 
     fn panel_name(&self) -> String {
-        self.panel.name().to_uppercase()
+        self.picture.panel.name().to_uppercase()
     }
 
     fn picture(&self) -> &'static str {
@@ -90,7 +79,7 @@ impl Switches {
         lit: Option<Scancode>,
         smooth: Option<bool>,
     ) -> Vec<(String, bool)> {
-        let ahead = match self.look_ahead {
+        let ahead = match self.picture.look_ahead {
             0 => "OFF".to_owned(),
             strength => strength.to_string(),
         };
@@ -100,7 +89,7 @@ impl Switches {
             (Some(Scancode::F6), "F6 HIDE".to_owned()),
             (
                 Some(Scancode::F7),
-                format!("{in_hd}F7 SLICK {}", on(self.slick)),
+                format!("{in_hd}F7 SLICK {}", on(self.picture.slick)),
             ),
             (
                 Some(Scancode::F8),
@@ -141,13 +130,17 @@ impl Switches {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use deadrally_gamedata::RacePanel;
 
     const START: Switches = Switches {
-        slick: true,
-        panel: RacePanel::Sharp,
-        look_ahead: 2,
+        picture: HdPicture {
+            slick: true,
+            panel: RacePanel::Sharp,
+            look_ahead: 2,
+            smooth_motion: true,
+            keys: true,
+        },
         original: false,
-        keys: true,
     };
 
     /// Each key goes round through all it has and says each time what it is now, also while the
@@ -160,6 +153,7 @@ mod tests {
         let mut press = |now: &mut Switches, key, lines: &[&str]| {
             assert!(Switches::has(key));
             assert_eq!(now.press(key, &mut game), lines, "{key:?}");
+            assert_eq!(game.hd_picture(), now.picture, "{key:?}");
         };
         press(&mut now, Scancode::F7, &["SLICK LOOK OFF"]);
         for text in ["PANEL: NEW", "PANEL: ORIGINAL", "PANEL: SHARP"] {
@@ -204,8 +198,10 @@ mod tests {
         );
         let original = Switches {
             original: true,
-            look_ahead: 0,
-            ..START
+            picture: HdPicture {
+                look_ahead: 0,
+                ..START.picture
+            },
         };
         let practice = TrackView {
             practice: true,

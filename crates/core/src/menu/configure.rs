@@ -6,6 +6,7 @@ use deadrally_gamedata::dr_cfg::{DrCfg, KEY_COUNT, PAD_COUNT};
 use deadrally_gamedata::text::ConfigureTexts;
 
 use super::draw::{Focus, POPUP_FILL};
+use super::picture::PICTURE_ROW;
 use super::practice::PRACTICE_ROW;
 use super::{BACK_SOUND, CHOOSE_SOUND, MOVE_SOUND, Menu, State, Submenu};
 use crate::canvas::at;
@@ -44,7 +45,9 @@ impl Menu {
         let (first_row, rows) = match menu {
             Submenu::Start => (92, 275),
             Submenu::Configure => (84, 283),
-            Submenu::Keyboard | Submenu::Pad | Submenu::Load | Submenu::Save => (105, 262),
+            Submenu::Keyboard | Submenu::Pad | Submenu::Load | Submenu::Save | Submenu::Picture => {
+                (105, 262)
+            }
         };
         self.screen
             .copy_rows(&self.graphics.background, first_row, rows);
@@ -67,7 +70,7 @@ impl Menu {
         self.graphics
             .menu(&mut self.screen, &self.main, Focus::Unfocused, self.cursor);
         let above = match menu {
-            Submenu::Keyboard | Submenu::Pad => Some(Submenu::Configure),
+            Submenu::Keyboard | Submenu::Pad | Submenu::Picture => Some(Submenu::Configure),
             Submenu::Load | Submenu::Save => Some(Submenu::Start),
             _ => None,
         };
@@ -92,7 +95,9 @@ impl Menu {
                         self.save_config();
                         self.main_pass()
                     }
-                    Submenu::Keyboard | Submenu::Pad => self.submenu_pass(Submenu::Configure),
+                    Submenu::Keyboard | Submenu::Pad | Submenu::Picture => {
+                        self.submenu_pass(Submenu::Configure)
+                    }
                     Submenu::Load | Submenu::Save => self.start_pass(),
                 }
             }
@@ -109,6 +114,12 @@ impl Menu {
                     second: false,
                 }
             }
+            key @ (keys::LEFT | keys::PAD_LEFT | keys::RIGHT | keys::PAD_RIGHT)
+                if menu == Submenu::Picture =>
+            {
+                self.turn_setting(matches!(key, keys::RIGHT | keys::PAD_RIGHT))
+            }
+            _ if menu == Submenu::Picture => self.picture_pass(),
             _ => State::Submenu {
                 menu,
                 second: false,
@@ -145,13 +156,15 @@ impl Menu {
                 self.submenu_pass(Submenu::Pad)
             }
             (Submenu::Configure, SWITCH_ROW) => self.switch(),
-            // 5: previous menu.
+            (Submenu::Configure, PICTURE_ROW) if row + 1 < table.rows => self.open_picture(),
+            // The last: previous menu.
             (Submenu::Configure, _) => {
                 table.selected = 0;
                 self.save_config();
                 self.main_pass()
             }
-            (Submenu::Keyboard, KEY_COUNT) | (Submenu::Pad, PAD_COUNT) => {
+            (Submenu::Picture, row) if row + 1 < table.rows => self.step_setting(row),
+            (Submenu::Keyboard, KEY_COUNT) | (Submenu::Pad, PAD_COUNT) | (Submenu::Picture, _) => {
                 table.selected = 0;
                 self.submenu_pass(Submenu::Configure)
             }

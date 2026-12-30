@@ -20,12 +20,14 @@
 //! fullscreen, F12 toggles the smoothing, closing the window quits. With `-hd`, F9 and F11 switch
 //! between the original's picture and the HD one, F7 switches the slick look on and off, F8 steps
 //! the panel and F10 the look ahead ([`switches`]), and F6 hides the list of these keys that a race
-//! has at its foot ([`overlay`]); none of it is kept.
+//! has at its foot ([`overlay`]). A page in Configure sets the same but the original's picture,
+//! and what is set either way is kept in the config file ([`keeper`]).
 //! One stats line per second goes to stdout.
 
 // A player's Windows build opens no console window; a debug build keeps it for the stats.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+mod keeper;
 mod keymap;
 mod overlay;
 mod switches;
@@ -45,8 +47,8 @@ use deadrally_core::{
 use deadrally_gamedata::assets::Assets;
 use deadrally_gamedata::car_pictures::CarPictures;
 use deadrally_gamedata::{
-    Config, DATA_ENV_VAR, DataSource, LOOK_AHEAD_MOST, LOOK_AHEAD_USUAL, LocateError, Outcome,
-    RacePanel, config_path, load_config, locate, save_data_path,
+    Config, DATA_ENV_VAR, DataSource, HdPicture, LOOK_AHEAD_MOST, LOOK_AHEAD_USUAL, LocateError,
+    Outcome, RacePanel, config_path, load_config, locate, save_data_path,
 };
 use deadrally_gamedata::{dr_cfg, practice, save_game};
 use sdl3::Sdl;
@@ -60,6 +62,7 @@ use sdl3::pixels::{Color, PixelFormat};
 use sdl3::render::{FRect, ScaleMode};
 use sdl3::video::{FullscreenType, Window};
 
+use self::keeper::Keeper;
 use self::overlay::Overlay;
 use self::switches::Switches;
 
@@ -186,12 +189,12 @@ impl Options {
 
     /// How HD races look as the game starts: all that DeadRally has for them, but what the player
     /// has said otherwise.
-    fn switches(&self) -> Switches {
-        Switches {
+    fn picture(&self) -> HdPicture {
+        HdPicture {
             slick: self.slick.unwrap_or(true),
             panel: self.panel.unwrap_or(RacePanel::Sharp),
             look_ahead: self.look_ahead.unwrap_or(LOOK_AHEAD_USUAL),
-            original: false,
+            smooth_motion: self.smooth_motion,
             keys: self.keys,
         }
     }
@@ -461,9 +464,12 @@ fn run() -> Result<(), Box<dyn Error>> {
         }
     };
     game.set_hd_race(options.hd_races());
-    game.set_smooth_race(options.smooth_motion);
-    let mut switches = options.switches();
-    switches.set(&mut game);
+    let mut switches = Switches {
+        picture: options.picture(),
+        original: false,
+    };
+    game.set_hd_picture(switches.picture);
+    let mut keeper = Keeper::new(config_path(), switches.picture);
     if let Some(dir) = options.car_pictures_dir(config_path().as_deref()) {
         let (pictures, warnings) = CarPictures::load(&dir);
         if !warnings.is_empty() {
@@ -703,6 +709,9 @@ fn run() -> Result<(), Box<dyn Error>> {
         }
         stats.add_ticks(ticks);
         overlay.pass(ticks);
+        // The page in Configure may have changed it.
+        switches.picture = game.hd_picture();
+        keeper.pass(ticks, switches.picture);
         if let (Some(bytes), Some(path)) = (game.take_config(), &dr_cfg_path)
             && let Err(error) = dr_cfg::save(path, &bytes)
         {
@@ -737,7 +746,7 @@ fn run() -> Result<(), Box<dyn Error>> {
         let output = canvas.output_size()?;
         // F12 smooths only frames of the original's 320 columns or a few more.
         let smoothed = (frame.width < WINDOW_WIDTH).then_some(smooth);
-        let track = game.track_view().filter(|_| switches.keys);
+        let track = game.track_view().filter(|_| switches.picture.keys);
         let list = track.map(|track| (track, switches.list(track, overlay.lit(), smoothed)));
         // F12, the window's size and what is laid over the frame change the screen too.
         let showing = Some((output, smooth, overlay.choose(list)));
@@ -816,6 +825,9 @@ fn run() -> Result<(), Box<dyn Error>> {
         }
     }
 
+    // A key pressed right before the window closed.
+    keeper.pass(0, game.hd_picture());
+    drop(keeper);
     let audio = gate.report(0);
     println!(
         "final {}",
@@ -939,8 +951,7 @@ mod tests {
         // Who starts with -hd alone gets the whole modern picture; who has turned a part of it off
         // or chosen another strength or panel, in the file or for one start, keeps that.
         let look = |list: &[&str], config: &Config| {
-            let now = parse(list).unwrap().with_config(config).switches();
-            assert!(!now.original);
+            let now = parse(list).unwrap().with_config(config).picture();
             assert_eq!(now.keys, config.keys != Some(false));
             (now.slick, now.look_ahead, now.panel.name())
         };

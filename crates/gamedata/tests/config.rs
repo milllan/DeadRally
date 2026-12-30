@@ -2,7 +2,9 @@
 
 use std::fs;
 
-use deadrally_gamedata::{ConfigError, RacePanel, config_path, load_config, save_data_path};
+use deadrally_gamedata::{
+    ConfigError, HdPicture, RacePanel, config_path, load_config, save_data_path, save_settings,
+};
 use tempfile::tempdir;
 
 #[test]
@@ -208,4 +210,83 @@ fn the_panel_and_the_list_of_keys_are_kept_in_the_file() {
         let config = load_config(&path).unwrap().unwrap();
         assert_eq!((config.panel, config.warnings.len()), (None, 1), "{wrong}");
     }
+}
+
+/// A picture unlike what a game starts with.
+const PICTURE: HdPicture = HdPicture {
+    slick: false,
+    panel: RacePanel::New,
+    look_ahead: 3,
+    smooth_motion: false,
+    keys: false,
+};
+
+#[test]
+fn settings_are_written_into_the_player_s_own_file() {
+    // The file is the player's: their comments, order and spacing stay, and so do keys this
+    // version does not know.
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("config.toml");
+    let before = "# my settings\n\ndata_path = \"/games/dr # 1\"  # the Steam one\nlook_ahead=true # nice\n\
+                  \npanel = 'sharp'\t# or new\nlater = [1, 2]\nslick = true";
+    let after = "# my settings\n\ndata_path = \"/games/dr # 1\"  # the Steam one\nlook_ahead=3 # nice\n\
+                 \npanel = \"new\"\t# or new\nlater = [1, 2]\nslick = false\nsmooth_motion = false\n\
+                 keys = false\n";
+    for lines in ["\n", "\r\n"] {
+        fs::write(&path, before.replace('\n', lines)).unwrap();
+        save_settings(&path, &PICTURE.settings()).unwrap();
+        let written = fs::read_to_string(&path).unwrap();
+        assert_eq!(written, after.replace('\n', lines));
+    }
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1, "nothing left");
+}
+
+#[test]
+fn settings_written_are_read_back() {
+    // Without a file yet, and in one whose end belongs to a table.
+    let dir = tempdir().unwrap();
+    for (name, text) in [
+        ("new", None),
+        ("tables", Some("wide = true\n[later]\na = 1\n")),
+    ] {
+        let path = dir.path().join(name).join("config.toml");
+        if let Some(text) = text {
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(&path, text).unwrap();
+        }
+        save_settings(&path, &PICTURE.settings()).unwrap();
+        let config = load_config(&path).unwrap().unwrap();
+        assert_eq!((config.slick, config.keys), (Some(false), Some(false)));
+        assert_eq!(config.panel, Some(RacePanel::New));
+        assert_eq!(config.look_ahead, Some(3));
+        assert_eq!(config.smooth_motion, Some(false));
+        assert_eq!(config.wide, text.map(|_| true));
+    }
+}
+
+#[test]
+fn a_broken_file_is_not_written_over() {
+    // What the player mistyped is still there to be mended.
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("config.toml");
+    fs::write(&path, "slick = \n").unwrap();
+    let error = save_settings(&path, &PICTURE.settings()).unwrap_err();
+    assert!(matches!(error, ConfigError::Parse { .. }), "{error}");
+    assert_eq!(fs::read_to_string(&path).unwrap(), "slick = \n");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_config_file_kept_elsewhere_stays_there() {
+    // Players who keep their settings in one folder link them from here.
+    let dir = tempdir().unwrap();
+    let (kept, path) = (dir.path().join("kept.toml"), dir.path().join("config.toml"));
+    fs::write(&kept, "hd = true\n").unwrap();
+    std::os::unix::fs::symlink(&kept, &path).unwrap();
+    save_settings(&path, &[("keys", "false".to_owned())]).unwrap();
+    assert!(fs::symlink_metadata(&path).unwrap().is_symlink());
+    assert_eq!(
+        fs::read_to_string(&kept).unwrap(),
+        "hd = true\nkeys = false\n"
+    );
 }

@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use directories::{BaseDirs, ProjectDirs};
 
 /// DeadRally's own settings. DeadRally writes the file only to keep the data folder chosen at
-/// the first start ([`save_data_path`]).
+/// the first start and what the player sets in the game ([`crate::save_settings`]).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Config {
     /// `data_path`: the directory with the original game data.
@@ -84,6 +84,39 @@ impl RacePanel {
             RacePanel::Sharp => RacePanel::New,
             RacePanel::New => RacePanel::Original,
         }
+    }
+
+    /// The one before it.
+    #[must_use]
+    pub fn previous(self) -> RacePanel {
+        self.next().next()
+    }
+}
+
+/// How an HD game shows its races, as the player sets it: with the keys, on the page in Configure,
+/// in the file or for one start.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HdPicture {
+    pub slick: bool,
+    pub panel: RacePanel,
+    /// 0 to [`LOOK_AHEAD_MOST`].
+    pub look_ahead: u8,
+    pub smooth_motion: bool,
+    /// Whether races list the keys that change their picture.
+    pub keys: bool,
+}
+
+impl HdPicture {
+    /// Each setting's key in the file, and its value there.
+    #[must_use]
+    pub fn settings(&self) -> [(&'static str, String); 5] {
+        [
+            ("slick", self.slick.to_string()),
+            ("panel", format!("\"{}\"", self.panel.name())),
+            ("look_ahead", self.look_ahead.to_string()),
+            ("smooth_motion", self.smooth_motion.to_string()),
+            ("keys", self.keys.to_string()),
+        ]
     }
 }
 
@@ -248,42 +281,6 @@ pub fn load_config(path: &Path) -> Result<Option<Config>, ConfigError> {
         }
     }
     Ok(Some(config))
-}
-
-/// Keeps `dir` as `data_path` in the config file at `path`, creating the file and its folder
-/// if need be. The file's other keys are kept, its comments are not.
-///
-/// # Errors
-///
-/// [`ConfigError`] when the file exists but cannot be read or is not TOML, or cannot be written.
-pub fn save_data_path(path: &Path, dir: &Path) -> Result<(), ConfigError> {
-    let write_error = |source| ConfigError::Write {
-        path: path.to_path_buf(),
-        source,
-    };
-    let mut table: toml::Table = match std::fs::read_to_string(path) {
-        Ok(text) => text
-            .parse()
-            .map_err(|error: toml::de::Error| ConfigError::Parse {
-                path: path.to_path_buf(),
-                message: error.to_string(),
-            })?,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => toml::Table::new(),
-        Err(source) => {
-            return Err(ConfigError::Read {
-                path: path.to_path_buf(),
-                source,
-            });
-        }
-    };
-    table.insert(
-        "data_path".to_owned(),
-        toml::Value::String(dir.to_string_lossy().into_owned()),
-    );
-    if let Some(folder) = path.parent() {
-        std::fs::create_dir_all(folder).map_err(write_error)?;
-    }
-    std::fs::write(path, table.to_string()).map_err(write_error)
 }
 
 /// Expands a leading `~`. The shell does this for `--data` and `DEADRALLY_DATA`, but nothing
