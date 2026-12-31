@@ -2926,9 +2926,14 @@ impl Race {
         self.buffer.hd.as_ref()?.world_ground()
     }
 
-    /// The world of an HD race that shows it, its boards in the `palette` shown.
-    pub(crate) fn world(&self, palette: &Palette) -> Option<Shown3d<'_>> {
-        self.buffer.hd.as_ref()?.world(palette)
+    /// The world of an HD race that shows it.
+    pub(crate) fn world(&self) -> Option<Shown3d<'_>> {
+        self.buffer.hd.as_ref()?.world()
+    }
+
+    /// Its boards, in the `palette` shown.
+    pub(crate) fn world_boards(&mut self, palette: &Palette) -> Option<Boards<'_>> {
+        self.buffer.hd.as_mut()?.world_boards(palette)
     }
 
     /// One of its small pictures.
