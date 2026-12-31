@@ -17,7 +17,7 @@ use crate::keys;
 const NO_SIGN_UP_VOLUME: u32 = 0xFFDC;
 const NO_SIGN_UP_VOLUME_STEP: u32 = 0x51E;
 /// The three races' columns are 160 pixels apart; their snapshots, prices, popups and border.
-const COLUMN: usize = 160;
+pub(super) const COLUMN: usize = 160;
 const SNAPSHOT: (usize, usize) = (32, 128);
 const PRICE_XS: [usize; 3] = [73, 226, 383];
 const PRICE_Y: usize = 224;
@@ -123,7 +123,7 @@ impl Menu {
     fn draw_sign_up_screen(&mut self, canvas: &mut Canvas) {
         canvas.restore(&self.graphics.background, at(0, 367), 640, 16);
         self.graphics.panel_frame(canvas, 0, 371, 639, 109);
-        self.graphics.panel_text(canvas, &self.panel);
+        self.graphics.panel_text(canvas, &self.sign_up_panel());
         let menu = &self.assets.menu;
         let sign_up = self.campaign.sign_up.as_ref().expect("a sign-up is on");
         for (race, &circuit) in sign_up.circuits.iter().enumerate() {
@@ -143,6 +143,7 @@ impl Menu {
         }
         canvas.draw(&menu.sign_up_title, at(0, 80), true);
         self.draw_practice_hint(canvas);
+        self.draw_sign_up_stakes(canvas);
         self.draw_side_panel(canvas);
     }
 

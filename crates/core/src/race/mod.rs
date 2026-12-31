@@ -311,6 +311,8 @@ pub(crate) struct Race {
     watch: Option<Box<trials::Watch>>,
     /// DeadRally's lap times, in a race that shows them.
     lap_times: Option<LapTimes>,
+    /// Whose board has the mark of the player's contract.
+    contract: Option<usize>,
 }
 
 /// What the original keeps in its globals from race to race, never set back: the switches
@@ -431,6 +433,9 @@ pub(crate) struct Setup {
     /// The player's best lap so far, `[0; 3]` without one, when an HD race shows the lap times
     /// (DeadRally's); none when it does not.
     pub(crate) lap_times: Option<[i32; 3]>,
+    /// The place on the grid of the driver the player has a contract on, when an HD race marks them
+    /// (DeadRally's).
+    pub(crate) contract: Option<usize>,
 }
 
 /// `recalculateCircuitImageOffset`'s lead (0x40D560): the view runs ahead of a moving car,
@@ -682,6 +687,7 @@ impl Race {
             smart,
             practice,
             lap_times,
+            contract,
         } = setup;
         let mut track = Track::load(&archives.tracks[number], number)?;
         // The scene's lights and pictures are worked out before the track is turned round
@@ -918,6 +924,7 @@ impl Race {
             opening: told::Teller::default(),
             watch: None,
             lap_times: lap_times.map(LapTimes::new),
+            contract,
         };
         if smart {
             race.set_smart(rand);
@@ -2168,6 +2175,7 @@ impl Race {
                 medal,
                 damage_bar: self.cars[slot].handling.damage,
                 finished: self.cars[slot].finished,
+                hunted: self.contract == Some(slot),
             })
             .collect()
     }

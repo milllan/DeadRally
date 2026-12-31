@@ -179,17 +179,19 @@ fn the_automatic_save_the_quick_start_and_the_quick_screens_can_be_turned_off_in
 }
 
 #[test]
-fn the_pause_without_the_focus_and_the_stereo_can_be_turned_off_in_the_file() {
+fn the_pause_the_stereo_and_the_stakes_can_be_turned_off_in_the_file() {
     let dir = tempdir().unwrap();
     let path = dir.path().join("config.toml");
-    for (text, pauses, stereo) in [
-        ("hd = true\n", None, None),
-        ("pause_unfocused = false\n", Some(false), None),
-        ("stereo = false\n", None, Some(false)),
+    for (text, pauses, stereo, stakes) in [
+        ("hd = true\n", None, None, None),
+        ("pause_unfocused = false\n", Some(false), None, None),
+        ("stereo = false\n", None, Some(false), None),
+        ("stakes = false\n", None, None, Some(false)),
     ] {
         fs::write(&path, text).unwrap();
         let config = load_config(&path).unwrap().unwrap();
-        assert_eq!((config.pause_unfocused, config.stereo), (pauses, stereo));
+        let kept = (config.pause_unfocused, config.stereo, config.stakes);
+        assert_eq!(kept, (pauses, stereo, stakes));
         assert!(config.warnings.is_empty(), "{:?}", config.warnings);
     }
 }

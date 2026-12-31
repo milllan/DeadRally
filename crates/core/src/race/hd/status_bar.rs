@@ -8,6 +8,7 @@ use super::super::hud::{Board, Instruments, Shown, UnderTurbo};
 use super::super::intro::HUD;
 use super::SCALE;
 use super::blank::{self, BOARD, BOARDS, CAR, LIT, NAMED, TIME, TURBO, WEAPONS, ramp};
+use super::contract;
 use super::dial::Dial;
 use super::figures::{cross, damage, flag, lap, medal, mines, time};
 use super::letters::{Letters, at};
@@ -274,9 +275,15 @@ impl StatusBar {
                 false,
                 at(40, row + 8),
             );
+            if now.hunted && now.damage_bar > 0 {
+                contract::draw(&mut drawn.picture, top, false);
+            }
         }
         if now.damage_bar <= 0 {
             cross(&mut drawn.picture, top as f32);
+            if now.hunted {
+                contract::draw(&mut drawn.picture, top, true);
+            }
         }
     }
 }
@@ -314,6 +321,7 @@ mod tests {
         let mut bar = StatusBar::default();
         let mut letters = Letters::default();
         let mut now = shown();
+        now.boards[2].hunted = true;
         let mut before = at_once(&now);
         for step in 0..60 {
             match next(7) {
