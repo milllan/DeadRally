@@ -4,8 +4,9 @@
 
 use deadrally_core::world::{Births, Hit, Spark, World};
 
-use super::practice::without_a_game;
-use super::quick_race::start;
+use super::cup::{give_up, to_the_cup};
+use super::practice::{hold, run, without_a_game};
+use super::quick_race::{abandon, start};
 use super::rules::to_the_rules;
 use super::*;
 
@@ -210,4 +211,92 @@ fn what_is_out_of_the_view_from_above_is_told_too() {
     }
     println!("{wrecks} wrecks, {mines} mines at once");
     assert!(far > 0 && wrecks > 1 && mines > 3, "{far} {wrecks} {mines}");
+}
+
+fn tap(game: &mut Game, key: Key) {
+    hold(game, key, true);
+    run(game, 3);
+    hold(game, key, false);
+}
+
+/// Whether the race gives its world within so many ticks, looked for as the game does.
+fn shows_within(game: &mut Game, ticks: usize) -> bool {
+    (0..ticks).any(|_| {
+        game.tick();
+        look(game, 0.5).is_some()
+    })
+}
+
+/// A race that has just begun, by day: its world shows all through it, stands in a pause with the
+/// pause's box over it, gives way to the help's pages and comes back after them.
+fn check_race(game: &mut Game, which: &str) {
+    assert!(shows_within(game, 40), "{which}");
+    let shows = |game: &mut Game| look(game, 0.5).is_some();
+    let moves = |game: &mut Game| {
+        let before = look(game, 0.0).map(|world| world.ticks);
+        run(game, 20);
+        look(game, 0.0).map(|world| world.ticks) != before
+    };
+    for pauses in [Key::P, Key::Escape] {
+        tap(game, pauses);
+        run(game, 120);
+        assert!(shows(game) && !moves(game), "{which}: a pause");
+        tap(game, Key::N);
+        run(game, 120);
+        assert!(shows(game) && moves(game), "{which}: after it");
+    }
+    tap(game, Key::F1);
+    run(game, 100);
+    assert!(!shows(game), "{which}: the help");
+    for _ in 0..12 {
+        tap(game, Key::Space);
+        run(game, 100);
+    }
+    assert!(shows(game) && moves(game), "{which}: after the help");
+}
+
+/// V is offered in every race by day: by all rules, in a cup and its next race, and in the campaign;
+/// from the race's first moment if the one before was seen so.
+#[test]
+#[ignore = "needs game data (DEADRALLY_DATA)"]
+fn every_race_by_day_has_its_world() {
+    for rules in 0..4 {
+        let mut game = on_the_page(rules);
+        start(&mut game);
+        check_race(&mut game, &format!("rules {rules}"));
+        abandon(&mut game);
+        assert!(game.world().is_none(), "the menu");
+        start(&mut game);
+        assert!(shows_within(&mut game, 2), "the next race, at once");
+    }
+    let mut cup = without_a_game(None);
+    cup.set_smart_opponents(true);
+    to_the_cup(&mut cup);
+    for race in 0..2 {
+        start(&mut cup);
+        check_race(&mut cup, &format!("race {race} of a cup"));
+        give_up(&mut cup);
+    }
+    let assets = Assets::load(&located().validation).unwrap_or_else(|error| panic!("{error}"));
+    let save = armed_save(&assets.menu.texts, 60, [3, 1, 1]);
+    let mut campaign = sharp::game(Some(&save), None);
+    campaign.set_hd_race(true);
+    campaign.set_smooth_race(true);
+    campaign.prepare_world(true);
+    for done in 0..3_300 {
+        sharp::press(&mut campaign, (&RACE_START_KEYS, &[]), done);
+        campaign.tick();
+    }
+    check_race(&mut campaign, "the campaign");
+    // By night there is none so far, and by day there is again.
+    tap(&mut campaign, Key::N);
+    run(&mut campaign, 30);
+    assert!(look(&mut campaign, 0.5).is_none());
+    let mut skies = 0;
+    while look(&mut campaign, 0.5).is_none() {
+        tap(&mut campaign, Key::N);
+        run(&mut campaign, 30);
+        skies += 1;
+        assert!(skies < 5);
+    }
 }

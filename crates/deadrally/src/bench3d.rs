@@ -1,7 +1,8 @@
 //! `--bench3d`: how long the frames of a race take from above and in 3D, in the game's own loop, on
 //! this computer as it is now. The practice on the first circuit by day, the computer at the wheel; a
 //! while to warm up, then two laps from above, two tilted, and so on in turns, since what else the
-//! computer does changes by the minute. Nothing is kept in the config file. Then the numbers go to
+//! computer does changes by the minute. `--bench3d-fight` measures a Quick Race against three armed
+//! opponents instead, race after race, in turns of so many ticks. Nothing is kept in the config file. Then the numbers go to
 //! stdout and the game ends. With `-novsync` as well it is said how long presenting takes by itself.
 
 use std::fmt::Write as _;
@@ -18,6 +19,10 @@ const SETTLED: u32 = 72;
 const WARM_UP: u32 = 720;
 const TURNS: usize = 6;
 const LAPS: i32 = 2;
+/// A turn of a fight, in ticks, how many there are, and how long after its start a race is a fight.
+const FIGHT: u32 = 860;
+const FIGHTS: usize = 12;
+const BEGUN: u32 = 500;
 /// After a change of view the first frames are left out: they are the change's.
 const LEFT_OUT: u32 = 30;
 /// A frame this long after the last one, in milliseconds, is late on a screen of 60 Hz.
@@ -73,6 +78,9 @@ pub struct Bench {
     /// Warming up, or in which turn, and the lap it began in.
     turn: Option<(usize, i32)>,
     racing: bool,
+    /// Whether it is a fight, and from which tick on the race under way counts.
+    fight: bool,
+    counts_from: u32,
     ticks: u32,
     since_change: u32,
     numbers: [Numbers; 2],
@@ -90,16 +98,62 @@ fn press(game: &mut Game, key: Key) {
     }
 }
 
+fn run(game: &mut Game, ticks: u32) {
+    let mut unheard = Vec::new();
+    for _ in 0..ticks {
+        game.tick();
+        unheard.clear();
+        game.take_audio(&mut unheard);
+    }
+}
+
+/// Goes from the game's start to a Quick Race, faster than it is played.
+fn enter_fight(game: &mut Game) {
+    press(game, Key::Escape);
+    run(game, 200);
+    game.set_smart_opponents(true);
+    for (key, ticks) in [(Key::Down, 5), (Key::Enter, 60)] {
+        press(game, key);
+        run(game, ticks);
+    }
+    for _ in 0..3 {
+        // A car with guns that is not the slowest.
+        press(game, Key::Down);
+        run(game, 3);
+    }
+    next_fight(game);
+}
+
+/// From the race's end or the page before it into the next one.
+fn next_fight(game: &mut Game) {
+    let mut left = game.is_racing();
+    for _ in 0..200 {
+        for pressed in [true, false] {
+            let key = Key::Enter;
+            game.input(InputEvent::Key { key, pressed });
+            run(game, 4);
+        }
+        run(game, 60);
+        left &= game.is_racing();
+        if !left && game.is_racing() {
+            return game.drive_player();
+        }
+    }
+}
+
+/// Whether the player's car is still in the race.
+fn drives(game: &Game) -> bool {
+    let trace = game.race_trace().unwrap_or_default();
+    let of = |tag: &str| -> Option<i32> {
+        let car = trace.split(" | ").last()?;
+        let mut words = car.split(' ').filter_map(|word| word.strip_prefix(tag));
+        words.find_map(|value| value.parse().ok())
+    };
+    of("dm").is_some_and(|left| left > 0) && of("f") == Some(0)
+}
+
 /// Goes from the game's start to the race, faster than it is played.
 fn enter(game: &mut Game) {
-    let run = |game: &mut Game, ticks: u32| {
-        let mut unheard = Vec::new();
-        for _ in 0..ticks {
-            game.tick();
-            unheard.clear();
-            game.take_audio(&mut unheard);
-        }
-    };
     press(game, Key::Escape);
     run(game, 200);
     // The start menu's row above the opponents'.
@@ -127,10 +181,12 @@ fn lap(game: &Game) -> Option<i32> {
 }
 
 impl Bench {
-    pub fn new() -> Bench {
+    pub fn new(fight: bool) -> Bench {
         Bench {
             turn: None,
             racing: false,
+            fight,
+            counts_from: 0,
             ticks: 0,
             since_change: 0,
             numbers: Default::default(),
@@ -151,7 +207,12 @@ impl Bench {
         self.ticks += ticks;
         if !self.racing {
             if self.ticks >= SETTLED {
-                enter(game);
+                if self.fight {
+                    enter_fight(game);
+                    self.counts_from = BEGUN;
+                } else {
+                    enter(game);
+                }
                 (self.racing, self.ticks) = (true, 0);
             }
             return Some(Camera::Tilted);
@@ -160,12 +221,23 @@ impl Bench {
             // The chip gets ready meanwhile.
             return Some(Camera::Tilted);
         }
-        let now = lap(game)?;
+        if self.fight && !drives(game) {
+            next_fight(game);
+            self.counts_from = self.ticks + BEGUN;
+            self.since_change = 0;
+            self.presented = None;
+        }
+        // Of a fight the ticks count, of which there are always more.
+        let (now, lasts, turns) = if self.fight {
+            (self.ticks as i32, FIGHT as i32, FIGHTS)
+        } else {
+            (lap(game)?, LAPS, TURNS)
+        };
         match self.turn {
             None => self.turn = Some((0, now)),
-            Some((turn, began)) if now >= began + LAPS => {
+            Some((turn, began)) if now >= began + lasts => {
                 self.end_turn(turn);
-                if turn + 1 == TURNS {
+                if turn + 1 == turns {
                     return None;
                 }
                 self.turn = Some((turn + 1, now));
@@ -219,7 +291,7 @@ impl Bench {
             return;
         };
         let view = Self::view(turn);
-        if self.since_change < LEFT_OUT || in_3d != (view == 1) {
+        if self.ticks < self.counts_from || self.since_change < LEFT_OUT || in_3d != (view == 1) {
             return;
         }
         let parts = [

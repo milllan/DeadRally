@@ -178,7 +178,12 @@ fn a_fight_is_drawn_from_start_to_finish() {
     }
     println!("{shown} frames; seen: {kept:?}");
     assert!(shown > 60 * 20, "{shown}");
-    for name in ["shots", "hit", "smoke"] {
+    // Nobody shoots in the race of the mines, the second after the usual.
+    let of_it: &[&str] = match rules {
+        2 => &["mine", "blast", "smoke"],
+        _ => &["shots", "hit", "smoke"],
+    };
+    for name in of_it {
         assert!(kept.contains_key(name), "no {name}");
     }
 }

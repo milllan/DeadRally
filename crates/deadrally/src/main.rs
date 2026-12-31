@@ -120,6 +120,8 @@ struct Options {
     camera: Camera,
     /// Measures the 3D view's frames and ends ([`bench3d`]).
     bench3d: bool,
+    /// The same in a fight.
+    bench3d_fight: bool,
     data: Option<PathBuf>,
 }
 
@@ -146,6 +148,7 @@ fn parse_options(args: impl IntoIterator<Item = OsString>) -> Result<Options, St
         test_scene: false,
         camera: Camera::Above,
         bench3d: false,
+        bench3d_fight: false,
         data: None,
     };
     let mut args = args.into_iter();
@@ -179,6 +182,9 @@ fn parse_options(args: impl IntoIterator<Item = OsString>) -> Result<Options, St
             Some("-novsync") => options.vsync = false,
             Some("-testscene") => options.test_scene = true,
             Some("--bench3d") => options.bench3d = true,
+            Some("--bench3d-fight") => {
+                (options.bench3d, options.bench3d_fight) = (true, true);
+            }
             // macOS's Finder may add its process serial number on a first launch.
             Some(arg) if arg.starts_with("-psn_") => {}
             Some("--data") => {
@@ -654,7 +660,7 @@ fn run() -> Result<(), Box<dyn Error>> {
     let mut overlay = Overlay::default();
     let models = race3d::models_dir(config_path().as_deref(), options.hd_races());
     let mut race3d = Race3d::new(models);
-    let mut bench = options.bench3d.then(Bench::new);
+    let mut bench = options.bench3d.then(|| Bench::new(options.bench3d_fight));
     let mut open_pads: Vec<Gamepad> = Vec::new();
 
     let mut pacer = Pacer::new();
