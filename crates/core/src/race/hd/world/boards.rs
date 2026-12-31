@@ -4,6 +4,9 @@
 //! soft edge with what is under it, so a pixel can be partly that, and is see-through by as much.
 //! What is opaque whatever its entries, the status bar and the start's lamps, is remembered as such.
 
+use std::ops::Range;
+use std::sync::Arc;
+
 use deadrally_gamedata::image::Palette;
 
 use super::super::cutout::Cutout;
@@ -18,6 +21,8 @@ use crate::race::pause;
 use crate::world::{self, Area, BoardsPicture, Rgba};
 
 const CLEAR: u8 = 255;
+/// The status bar's columns, some whole cells.
+const BAR: usize = HUD * SCALE;
 /// The cells the boards are looked at in.
 const CELL: (usize, usize) = (64, 32);
 
@@ -90,74 +95,88 @@ impl Sheer {
         })
     }
 
-    /// Whether there is something in these `out` pixels from (`x`, `y`) on; and their colours.
-    fn row(&self, (x, y): (usize, usize), palette: &[Rgba; 256], out: &mut [Rgba]) -> bool {
+    /// Whether an opaque part has something of this row from column `x` on for `width` columns.
+    fn is_partly_whole(&self, (x, y): (usize, usize), width: usize) -> bool {
+        self.whole.iter().any(|area| {
+            (area.y..area.y + area.height).contains(&y)
+                && area.x < x + width
+                && x < area.x + area.width
+        })
+    }
+
+    /// Marks in `used` which cells of a row of them have something, from column `first` on; `top` is
+    /// their first row of pixels.
+    fn mark(&self, (first, top): (usize, usize), used: &mut [bool]) {
+        let width = self.picture.width;
+        let rows = top..(top + CELL.1).min(self.picture.height());
+        for area in &self.whole {
+            if area.y < rows.end && rows.start < area.y + area.height {
+                let cells = area.x.max(first) / CELL.0..(area.x + area.width).div_ceil(CELL.0);
+                for cell in cells {
+                    used[cell] = true;
+                }
+            }
+        }
+        for y in rows {
+            let row = &self.picture.pixels[y * width..][..width];
+            for (cell, used) in used.iter_mut().enumerate().skip(first / CELL.0) {
+                let columns = cell * CELL.0..((cell + 1) * CELL.0).min(width);
+                // All of them compared, which the compiler does many at a time.
+                let other = |sum: u8, &pixel: &u8| sum | (pixel ^ CLEAR);
+                *used |= row[columns].iter().fold(0, other) != 0;
+            }
+            for (at, line) in self.picture.layer.parts(y, first..width) {
+                used[at / CELL.0] |= line.iter().any(|&over| over != [0; 3]);
+            }
+        }
+    }
+
+    /// The colours of these `out` pixels from (`x`, `y`) on.
+    fn row(&self, (x, y): (usize, usize), palette: &[Rgba; 256], out: &mut [Rgba]) {
         let columns = x..x + out.len();
         let row = &self.picture.pixels[y * self.picture.width..][columns.clone()];
-        // An area may end within them.
-        let whole = |at: usize| self.is_whole((at, y), 1);
         let all = self.is_whole((x, y), out.len());
-        let some = !all
-            && self.whole.iter().any(|area| {
-                (area.y..area.y + area.height).contains(&y)
-                    && area.x < columns.end
-                    && x < area.x + area.width
-            });
-        let mut parts = self.picture.layer.parts(y, columns).peekable();
-        if !all && !some && parts.peek().is_none() && row.iter().all(|&pixel| pixel == CLEAR) {
-            return false;
-        }
+        // An opaque part may end within them.
+        let some = !all && self.is_partly_whole((x, y), out.len());
+        let covered = |at: usize| all || some && self.is_whole((at, y), 1);
         for (at, (out, &pixel)) in (x..).zip(out.iter_mut().zip(row)) {
-            *out = if pixel != CLEAR || all || some && whole(at) {
+            *out = if pixel != CLEAR || covered(at) {
                 palette[usize::from(pixel)]
             } else {
                 [0; 4]
             };
         }
-        for (first, line) in parts {
+        for (first, line) in self.picture.layer.parts(y, columns) {
             for (at, &over) in (first..).zip(line) {
                 if over != [0; 3] {
-                    let covered = all || some && whole(at);
-                    out[at - x] = mixed(row[at - x], over, covered, palette);
+                    out[at - x] = mixed(row[at - x], over, covered(at), palette);
                 }
             }
         }
-        true
     }
 }
 
 /// The colour of a pixel of entry `under` with a light of another entry over it, and how much of it
 /// there is.
 fn mixed(under: u8, [over, light, hides]: [u8; 3], covered: bool, palette: &[Rgba; 256]) -> Rgba {
-    let part = |entry: u8, much: u32| {
-        let there = covered || entry != CLEAR;
-        let colour = palette[usize::from(entry)];
+    let [base, add] = [under, over].map(|entry| palette[usize::from(entry)]);
+    let clear = |entry: u8| entry == CLEAR && !covered;
+    match (clear(under), clear(over)) {
+        (false, false) => {
+            let (left, light) = (255 - u32::from(hides), u32::from(light));
+            let sum = |k: usize| u32::from(base[k]) * left + u32::from(add[k]) * light + 127;
+            let [r, g, b] = [0, 1, 2].map(|k| (sum(k) / 255).min(255) as u8);
+            [r, g, b, 255]
+        }
         // What is clear has neither colour nor weight.
-        (
-            colour.map(|c| u32::from(c) * much),
-            if there { much } else { 0 },
-        )
-    };
-    let left = 255 - u32::from(hides);
-    let (base, base_there) = part(under, left);
-    let (add, _) = part(over, u32::from(light));
-    let over_there = if covered || over != CLEAR {
-        u32::from(hides)
-    } else {
-        0
-    };
-    let there = base_there + over_there;
-    if there == 0 {
-        return [0; 4];
+        (false, true) => [base[0], base[1], base[2], 255 - hides],
+        (true, false) if light == hides => [add[0], add[1], add[2], hides],
+        (true, false) if hides > 0 => {
+            let part = |c: u8| (u32::from(c) * u32::from(light) / u32::from(hides)).min(255) as u8;
+            [part(add[0]), part(add[1]), part(add[2]), hides]
+        }
+        _ => [0; 4],
     }
-    let shows = |on: bool, sum: u32| if on { sum } else { 0 };
-    let mut colour = [0; 4];
-    for k in 0..3 {
-        let sum = shows(base_there > 0, base[k]) + shows(over_there > 0, add[k]);
-        colour[k] = ((sum + there / 2) / there).min(255) as u8;
-    }
-    colour[3] = there as u8;
-    colour
 }
 
 impl Sheer {
@@ -240,6 +259,14 @@ impl Hd {
             }
         }
         std::mem::swap(&mut self.picture, &mut sheer.picture);
+        let changed = std::mem::take(&mut self.changed);
+        if stays {
+            for rows in changed {
+                own.boards.bar.change(rows);
+            }
+        } else {
+            own.boards.bar.change(0..HEIGHT);
+        }
         self.three_d = Some(own);
     }
 
@@ -248,7 +275,9 @@ impl Hd {
         let Some(own) = &mut self.three_d else {
             return;
         };
-        let Target { painted, under_box } = &mut own.boards;
+        let Target {
+            painted, under_box, ..
+        } = &mut own.boards;
         under_box.picture.copy(&painted.picture);
         under_box.whole.clone_from(&painted.whole);
         for tile in tiles {
@@ -264,6 +293,28 @@ impl Hd {
 pub(super) struct Target {
     painted: Sheer,
     under_box: Sheer,
+    bar: Bar,
+}
+
+/// Which rows of the status bar have changed since when: it is most of what there is to turn into
+/// colours, and all in it stays from picture to picture but for a needle and a clock.
+#[derive(Clone, Debug)]
+struct Bar {
+    /// For each row of cells a number that grows as something in it changes, from 1 up.
+    rows: Vec<u32>,
+    now: u32,
+    /// Another one for each race, so that no other's numbers are taken for these.
+    race: Arc<()>,
+}
+
+impl Bar {
+    fn change(&mut self, rows: Range<usize>) {
+        self.now += 1;
+        let cells = rows.start / CELL.1..rows.end.div_ceil(CELL.1);
+        for row in &mut self.rows[cells] {
+            *row = self.now;
+        }
+    }
 }
 
 impl Target {
@@ -272,6 +323,11 @@ impl Target {
         Target {
             painted: sheer(),
             under_box: sheer(),
+            bar: Bar {
+                rows: vec![1; HEIGHT.div_ceil(CELL.1)],
+                now: 1,
+                race: Arc::default(),
+            },
         }
     }
 
@@ -283,6 +339,7 @@ impl Target {
                 &self.painted
             },
             palette: colours(&palette.0),
+            bar: (!under_box).then_some(&self.bar),
         }
     }
 }
@@ -292,6 +349,8 @@ impl Target {
 pub struct Boards<'a> {
     sheer: &'a Sheer,
     palette: [Rgba; 256],
+    /// None with the pause's box over them, which can lie on it.
+    bar: Option<&'a Bar>,
 }
 
 impl Boards<'_> {
@@ -300,44 +359,65 @@ impl Boards<'_> {
     pub fn write(&self, kept: &mut BoardsPicture) -> Vec<Area> {
         let picture = &self.sheer.picture;
         let (width, height) = (picture.width, picture.height());
-        let across = width.div_ceil(CELL.0);
+        let (across, down) = (width.div_ceil(CELL.0), height.div_ceil(CELL.1));
         if (kept.width, kept.height) != (width, height) {
             *kept = BoardsPicture {
                 width,
                 height,
                 pixels: vec![[0; 4]; width * height],
-                used: vec![false; across * height.div_ceil(CELL.1)],
+                used: vec![false; across * down],
+                ..BoardsPicture::default()
             };
         }
+        let same = |bar: &&Bar| {
+            let race = kept.race.as_ref();
+            race.is_some_and(|race| Arc::ptr_eq(race, &bar.race)) && kept.palette == self.palette
+        };
+        let known = self.bar.filter(same).is_some();
+        if !known {
+            kept.bar = vec![0; down];
+        }
+        kept.race = self.bar.map(|bar| Arc::clone(&bar.race));
+        kept.palette.clear();
+        kept.palette.extend_from_slice(&self.palette);
         let mut changed: Vec<Area> = Vec::new();
-        for cell in 0..kept.used.len() {
-            let (x, y) = (cell % across * CELL.0, cell / across * CELL.1);
-            let size = (CELL.0.min(width - x), CELL.1.min(height - y));
-            let before = kept.used[cell];
-            let (mut used, mut other) = (false, false);
-            for y in y..y + size.1 {
-                let mut row = [[0; 4]; CELL.0];
-                let row = &mut row[..size.0];
-                let some = self.sheer.row((x, y), &self.palette, row);
-                used |= some;
-                // What nothing was in is clear already.
-                let kept = &mut kept.pixels[y * width + x..][..size.0];
-                if (some || before) && *kept != *row {
-                    kept.copy_from_slice(row);
-                    other = true;
+        for (row, before) in kept.used.chunks_mut(across).enumerate() {
+            // The status bar's cells as they are, if nothing in them is new.
+            let now = self.bar.map_or(0, |bar| bar.rows[row]);
+            let stays = now > 0 && kept.bar[row] == now;
+            kept.bar[row] = now;
+            let first = if stays { BAR } else { 0 };
+            let top = row * CELL.1;
+            let mut used = vec![false; across];
+            self.sheer.mark((first, top), &mut used);
+            for (cell, (used, before)) in used.into_iter().zip(before).enumerate() {
+                let x = cell * CELL.0;
+                if x < first || !(used || *before) {
+                    continue;
                 }
-            }
-            kept.used[cell] = used;
-            if other {
-                add(
-                    &mut changed,
-                    Area {
-                        x,
-                        y,
-                        width: size.0,
-                        height: size.1,
-                    },
-                );
+                *before = used;
+                let area = Area {
+                    x,
+                    y: top,
+                    width: CELL.0.min(width - x),
+                    height: CELL.1.min(height - top),
+                };
+                let mut other = false;
+                for y in top..top + area.height {
+                    let mut colours = [[0; 4]; CELL.0];
+                    let colours = &mut colours[..area.width];
+                    if used {
+                        self.sheer.row((x, y), &self.palette, colours);
+                    }
+                    let kept = &mut kept.pixels[y * width + x..][..area.width];
+                    if *kept != *colours {
+                        kept.copy_from_slice(colours);
+                        other = true;
+                    }
+                }
+                if other {
+                    add(&mut changed, area);
+                }
             }
         }
         changed
