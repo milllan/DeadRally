@@ -5,6 +5,7 @@
 use deadrally_core::world::{Person, Pickup, World};
 
 use crate::bodies::{Bodies, State};
+use crate::camera::Seen;
 use crate::chip::Chip;
 use crate::flat::{self, How, Stands};
 use crate::maths::{Mat4, Vec3};
@@ -21,6 +22,8 @@ const BOBS: f32 = 0.09;
 /// that.
 const SHIFTS: f32 = 50.0;
 const POSES: usize = 8;
+/// Nothing of them or of their shadows is further from their place, in metres.
+const REACH: f32 = 3.0;
 /// How long the shadows under them reach from the middle, in metres, and how dark they are.
 const UNDER_PERSON: (f32, f32) = (0.55, 0.6);
 const UNDER_PICKUP: (f32, f32) = (0.8, 0.62);
@@ -77,17 +80,20 @@ impl Things {
     }
 
     /// The things of `world` among the frame's `bodies`, or among what `stands` there as a picture, and
-    /// the shadow under each, as seen from `eye`.
+    /// the shadow under each, where it is `seen`.
     pub fn take(
         &self,
         bodies: &mut Bodies,
-        (world, eye): (&World, Vec3),
+        (world, seen): (&World, &Seen),
         stands: &mut Vec<Stands>,
     ) -> Vec<Vec<f32>> {
         let ticks = world.ticks as f32;
         let mut shadows = Vec::new();
         for person in &world.people {
             let at = Vec3::on_track(person.at.map(f64::from));
+            if !seen.shows(at, REACH) {
+                continue;
+            }
             if !person.lies {
                 shadows.push(shadow(at, UNDER_PERSON));
             }
@@ -100,12 +106,18 @@ impl Things {
         }
         for pickup in &world.pickups {
             let at = Vec3::on_track(pickup.at.map(f64::from));
+            if !seen.shows(at, REACH) {
+                continue;
+            }
             shadows.push(shadow(at, UNDER_PICKUP));
-            self.put_pickup(bodies, (pickup, at), (ticks, eye), stands);
+            self.put_pickup(bodies, (pickup, at), (ticks, seen.eye), stands);
         }
         let blinks = (ticks / BLINKS * std::f32::consts::TAU).sin();
         for mine in &world.mines {
             let at = Vec3::on_track(mine.map(f64::from));
+            if !seen.shows(at, REACH) {
+                continue;
+            }
             let placed = Mat4::model(Vec3::ahead(0.0), at);
             for part in 0..bodies.parts(self.mine).len() {
                 let glow = if Some(part) == self.lamp {

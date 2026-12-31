@@ -227,7 +227,7 @@ fn shows_within(game: &mut Game, ticks: usize) -> bool {
     })
 }
 
-/// A race that has just begun, by day: its world shows all through it, stands in a pause with the
+/// A race that has just begun: its world shows all through it, stands in a pause with the
 /// pause's box over it, gives way to the help's pages and comes back after them.
 fn check_race(game: &mut Game, which: &str) {
     assert!(shows_within(game, 40), "{which}");
@@ -255,11 +255,10 @@ fn check_race(game: &mut Game, which: &str) {
     assert!(shows(game) && moves(game), "{which}: after the help");
 }
 
-/// V is offered in every race by day: by all rules, in a cup and its next race, and in the campaign;
-/// from the race's first moment if the one before was seen so.
+/// V is offered in every race: by all rules, in a cup and its next race, and in the campaign; from the race's first moment if the one before was seen so.
 #[test]
 #[ignore = "needs game data (DEADRALLY_DATA)"]
-fn every_race_by_day_has_its_world() {
+fn every_race_has_its_world() {
     for rules in 0..4 {
         let mut game = on_the_page(rules);
         start(&mut game);
@@ -288,15 +287,9 @@ fn every_race_by_day_has_its_world() {
         campaign.tick();
     }
     check_race(&mut campaign, "the campaign");
-    // By night there is none so far, and by day there is again.
-    tap(&mut campaign, Key::N);
-    run(&mut campaign, 30);
-    assert!(look(&mut campaign, 0.5).is_none());
-    let mut skies = 0;
-    while look(&mut campaign, 0.5).is_none() {
+    // And under every sky, each at once.
+    for _ in 0..4 {
         tap(&mut campaign, Key::N);
-        run(&mut campaign, 30);
-        skies += 1;
-        assert!(skies < 5);
+        assert!(look(&mut campaign, 0.5).is_some());
     }
 }

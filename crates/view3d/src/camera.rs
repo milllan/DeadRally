@@ -42,6 +42,20 @@ pub struct Seen {
     pub car: Vec3,
 }
 
+impl Seen {
+    /// Whether anything of what is within `reach` metres of a place can be in the picture.
+    pub fn shows(&self, at: Vec3, reach: f32) -> bool {
+        let row = |k: usize| {
+            let row = self.projection.0.map(|column| column[k]);
+            let way = Vec3([row[0], row[1], row[2]]);
+            (way.dot(at) + row[3], way.length() * reach)
+        };
+        let ((x, wide), (y, high), (away, near)) = (row(0), row(1), row(3));
+        let side = away + near;
+        side > 0.0 && x.abs() < side + wide && y.abs() < side + high
+    }
+}
+
 /// `by` as the shorter way round a circle.
 fn short(by: f32) -> f32 {
     (by + 540.0).rem_euclid(360.0) - 180.0
@@ -93,6 +107,38 @@ fn turn((was, speed): (f32, f32), to: f32, elapsed: f32) -> (f32, f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What is left out must not be missed: a car half in at the picture's side is still drawn, and one
+    /// behind the camera is not.
+    #[test]
+    fn only_what_cannot_be_seen_is_left_out() {
+        let (eye, to) = (Vec3::new(0.0, 15.0, 13.0), Vec3::new(0.0, 0.0, -5.0));
+        let projection = Mat4::project([1.6, 2.5], NEAR, FAR) * Mat4::look(eye, to);
+        let seen = Seen {
+            projection,
+            eye,
+            to,
+            car: Vec3::default(),
+        };
+        let within = |at: Vec3| {
+            let [x, y, _, away] = seen.projection.apply(at);
+            away > 0.0 && x.abs() <= away && y.abs() <= away
+        };
+        let mut left_out = 0;
+        for at in (0..60 * 60).map(|at| [at % 60, at / 60].map(|at| at as f32 * 3.0 - 90.0)) {
+            let at = Vec3::new(at[0], 0.0, at[1]);
+            let shows = seen.shows(at, 3.0);
+            left_out += usize::from(!shows);
+            for off in [[3.0, 0.0], [-3.0, 0.0], [0.0, 3.0], [0.0, -3.0]] {
+                assert!(
+                    shows || !within(at + Vec3::new(off[0], 0.0, off[1])),
+                    "{at:?}"
+                );
+            }
+        }
+        assert!(left_out > 1200, "{left_out}");
+        assert!(!seen.shows(Vec3::new(0.0, 0.0, 40.0), 3.0));
+    }
 
     /// The camera turns after the car the short way round, without swinging past it, and gets there
     /// whatever the frames' length: past 0 degrees, or with a frame dropped, it would jerk.
