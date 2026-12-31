@@ -5,6 +5,8 @@
 //! car ahead by zone and lap takes a place from one behind it; the player hears the last lap,
 //! a lap record and being lapped. Wrecks drop to the last places (`sub_413380`).
 
+use deadrally_gamedata::race::Track;
+
 use super::driving::Car;
 use super::raster::ftol;
 
@@ -16,7 +18,23 @@ pub(super) struct Zones<'a> {
     pub(super) count: i32,
 }
 
-impl Zones<'_> {
+impl<'a> Zones<'a> {
+    pub(super) fn of(track: &'a Track) -> Zones<'a> {
+        Zones {
+            map: &track.zones.pixels,
+            width: track.zones.width as i32,
+            count: track.info.zones,
+        }
+    }
+
+    /// The first place of `course`, the way round the track, in the last zone: on the finish line.
+    pub(super) fn finish(&self, course: &[[f64; 2]]) -> Option<usize> {
+        let last = |&[x, y]: &[f64; 2]| self.at(x as f32, y as f32) == self.count;
+        let before = course.iter().cycle().skip(course.len().max(1) - 1);
+        let mut pairs = before.zip(course);
+        pairs.position(|(before, at)| last(at) && !last(before))
+    }
+
     /// The zone under (`x`, `y`); the original reads past the map unchecked, nothing out there
     /// is a zone here.
     fn at(&self, x: f32, y: f32) -> i32 {

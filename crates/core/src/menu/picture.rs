@@ -67,7 +67,15 @@ impl Menu {
             }
             race.set_slick(picture.slick);
             race.set_shake(picture.shake);
+            race.set_map(picture.map);
             race.set_panel(picture.panel);
+        }
+    }
+
+    /// The race under way may have turned the map with its key.
+    pub(super) fn keep_map(&mut self) {
+        if let Some(on) = self.race.as_ref().and_then(crate::race::Race::map) {
+            self.picture.map = on;
         }
     }
 }

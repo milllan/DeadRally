@@ -214,6 +214,7 @@ impl Hd {
             }
             Piece::Ghost(shows) => self.show_ghost(*shows, between),
             Piece::Told(told) => self.show_told(*told, &between.shown.pieces),
+            Piece::Map(wrecks) => self.show_map(wrecks, between),
             Piece::StatusBar(shown, original) => {
                 let moving = between.moving(&shown.instruments);
                 self.show_status_bar((shown, moving), original);

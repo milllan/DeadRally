@@ -80,6 +80,8 @@ pub(super) enum Piece {
     Ghost(f32),
     /// What the player is told at the top of the view.
     Told(Told),
+    /// The cars on the map of the circuit, and which of them are wrecks.
+    Map(Vec<bool>),
     /// What the boards show, and the original's own pixels of them.
     StatusBar(Shown, Rc<[u8]>),
     SmallBoard(Instruments, Rc<[u8]>),
