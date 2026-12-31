@@ -1,7 +1,7 @@
 //! DeadRally's own opponents (docs/design/2026-12-30-smart-opponents-design.md): in races nobody
 //! plays, and in a race of the campaign.
 
-use deadrally_core::trials::{self, Drive, Pilot, Trial};
+use deadrally_core::trials::{self, Drive, Pilot, Rules, Trial};
 
 use super::sharp::{game, press};
 use super::*;
@@ -16,6 +16,7 @@ fn trial(circuit: usize, pilot: Pilot) -> Trial {
         player: pilot,
         opponents: pilot,
         even: true,
+        rules: Rules::Laps,
     }
 }
 

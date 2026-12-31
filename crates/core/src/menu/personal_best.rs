@@ -105,6 +105,16 @@ impl Menu {
             keys::DOWN | keys::PAD_DOWN if cars => (index, Arrow::Down),
             key @ (keys::ENTER | keys::SPACE | keys::ESCAPE | 0x9C) => return Err(key),
             keys::C if pages == Pages::QuickRace => return Err(keys::C),
+            keys::R if pages == Pages::QuickRace => {
+                self.step_rules();
+                self.sound(STEP_SOUND);
+                let mut screen = std::mem::take(&mut self.screen);
+                self.draw_page(&mut screen, index, pages);
+                self.screen = screen;
+                self.shown = self.screen.clone();
+                self.lit_arrow = None;
+                return Ok(index);
+            }
             keys::N if pages == Pages::Practice => {
                 let Some(index) = self.next_gold(index) else {
                     return Ok(index);

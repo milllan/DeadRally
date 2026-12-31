@@ -155,7 +155,7 @@ pub(super) struct Race {
 /// `checkVaiZones` for every car; the calls it makes, in order.
 pub(super) fn check(cars: &mut [Car], zones: &Zones, laps: &mut Laps, race: &Race) -> Vec<Call> {
     let mut calls = Vec::new();
-    for car in cars.iter_mut() {
+    for car in cars.iter_mut().filter(|car| car.out == 0) {
         let next = car.zone + 1;
         let [front_left, front_right, ..] = car.wheels;
         if zones.at(front_left[0], front_left[1]) == next
@@ -172,6 +172,7 @@ pub(super) fn check(cars: &mut [Car], zones: &Zones, laps: &mut Laps, race: &Rac
         for j in 0..n {
             let (a, b) = (&cars[i], &cars[j]);
             if !b.finished
+                && a.out == 0
                 && i != j
                 && a.zone > b.zone
                 && a.lap as u8 >= b.lap as u8
@@ -299,6 +300,11 @@ pub(super) fn whole_race(car: &Car, laps: i32) -> bool {
     car.finished && car.lap == laps
 }
 
+/// Whether a car is wrecked, or knocked out by DeadRally's rules.
+fn gone(car: &Car) -> bool {
+    car.handling.damage <= 0 || car.out > 0
+}
+
 /// `sub_413380`: a wreck gives its place to any running car behind it, and the wrecks, in
 /// the order they were wrecked, take the last places (`wrecks` the list, 0x4A7CE0).
 pub(super) fn place_wrecks(cars: &mut [Car], wrecks: &mut Vec<usize>) {
@@ -307,8 +313,8 @@ pub(super) fn place_wrecks(cars: &mut [Car], wrecks: &mut Vec<usize>) {
         for j in 0..n {
             if i != j
                 && cars[i].place as u8 > cars[j].place as u8
-                && cars[i].handling.damage > 0
-                && cars[j].handling.damage <= 0
+                && !gone(&cars[i])
+                && gone(&cars[j])
             {
                 let (pi, pj) = (cars[i].place, cars[j].place);
                 cars[i].place = pj;
@@ -321,7 +327,7 @@ pub(super) fn place_wrecks(cars: &mut [Car], wrecks: &mut Vec<usize>) {
         if car.handling.damage == 0 && !listed {
             wrecks.push(slot);
         }
-        if car.handling.damage > 0 && listed {
+        if !gone(car) && listed {
             wrecks.retain(|&wreck| wreck != slot);
         }
     }

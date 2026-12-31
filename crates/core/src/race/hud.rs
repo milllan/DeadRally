@@ -7,6 +7,7 @@ use deadrally_gamedata::bpk;
 use deadrally_gamedata::race::RaceError;
 
 use super::buffer::Buffer;
+use super::rules::NO_END;
 
 /// The speed gauge's 162 marks (`sub_4022A0` 0x4022A0: degrees 11 to 172 on a circle of 26
 /// across and 25 high, rounded as it rounds them in doubles).
@@ -172,6 +173,17 @@ pub(crate) struct Board {
     pub(crate) finished: bool,
     /// Whether the player has a contract on the driver, which only an HD race's boards show.
     pub(crate) hunted: bool,
+    /// Whether DeadRally's rules have put the driver out, and whether they are about to: a red frame,
+    /// which comes and goes.
+    pub(crate) out: bool,
+    pub(crate) danger: bool,
+}
+
+impl Board {
+    /// Whether it is crossed out.
+    pub(crate) fn crossed(&self) -> bool {
+        self.damage_bar <= 0 || self.out
+    }
 }
 
 /// The player's bars and gauge.
@@ -400,9 +412,13 @@ pub(crate) fn draw(
         }
     }
     if let Some(laps) = laps {
-        buffer.draw(digit(laps), 8, 10, at(46133));
-        for index in 1..boards.len() {
-            buffer.draw(digit(laps), 8, 10, board_at(46138, index));
+        let others = (1..boards.len()).map(|index| board_at(46138, index));
+        for place in std::iter::once(at(46133)).chain(others) {
+            if laps == NO_END {
+                buffer.fill(place + 4 * stride + 1, 6, 2, DASH);
+            } else {
+                buffer.draw(digit(laps), 8, 10, place);
+            }
         }
         buffer.draw(digit(boards[0].lap), 8, 10, at(46114));
     } else {
@@ -485,9 +501,13 @@ pub(crate) fn draw(
         at(25632),
     );
     for (index, board) in boards.iter().enumerate() {
-        if board.damage_bar <= 0 {
+        if board.crossed() {
             buffer.draw(&images.wreck, 64, 32, board_at(36896, index));
         }
+    }
+    for (index, _) in boards.iter().enumerate().filter(|(_, board)| board.danger) {
+        let top = BOARDS_ROW + (index as i64 - 1) * BOARD_ROWS as i64;
+        red_frame(buffer, at(32) + top * stride);
     }
     Shown {
         instruments,
@@ -495,6 +515,24 @@ pub(crate) fn draw(
         boards,
         covered,
         laps,
+    }
+}
+
+/// The lighter of the red ramp's entries, and how wide the frame of it is.
+pub(super) const RED: u8 = 76;
+pub(super) const FRAME: usize = 2;
+/// What stands for the laps of a race without an end: the digits' light grey.
+const DASH: u8 = 13;
+
+/// A red frame round the board whose first pixel is at `at`.
+fn red_frame(buffer: &mut Buffer, at: i64) {
+    let stride = buffer.layout().stride as i64;
+    let (width, rows, frame) = (BOARD_WIDTH as i64, BOARD_ROWS as i64, FRAME as i64);
+    for row in [0, rows - frame] {
+        buffer.fill(at + row * stride, width, frame, RED);
+    }
+    for column in [0, width - frame] {
+        buffer.fill(at + column, frame, rows, RED);
     }
 }
 
@@ -692,6 +730,8 @@ mod tests {
             damage_bar: (100 - damage) << 10,
             finished: false,
             hunted: false,
+            out: false,
+            danger: false,
         }
     }
 

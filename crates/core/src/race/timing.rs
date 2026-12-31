@@ -8,6 +8,7 @@ use crate::campaign::Rand;
 use super::Race;
 use super::driving::Car;
 use super::laps::{self, Time, time};
+use super::rules::Rules;
 
 /// How a car's race ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -16,6 +17,8 @@ pub(crate) enum End {
     Home(Time),
     LapsDown(i32),
     Wrecked,
+    /// Knocked out in this lap, by DeadRally's rules ([`super::rules`]).
+    Out(i32),
     /// Left before the end, in DeadRally's cup, which goes on ([`crate::cup`]).
     GaveUp,
     /// It was still driving.
@@ -64,6 +67,11 @@ impl Timing {
         self.clock += ticks;
     }
 
+    /// The race is over for the car in place `slot` now, wherever it is: its lap under way is none.
+    pub(super) fn over(&mut self, slot: usize) {
+        self.cars[slot].home.get_or_insert(self.clock);
+    }
+
     /// After the zones' check of a tick.
     pub(super) fn check(&mut self, cars: &[Car]) {
         for (car, timed) in cars.iter().zip(&mut self.cars) {
@@ -84,6 +92,9 @@ impl Race {
         let cars = self.cars.iter().zip(&self.timing.cars);
         cars.map(|(car, timed)| {
             let end = match timed.home {
+                _ if car.out > 0 => End::Out(car.lap),
+                // It is how long they lasted that counts there.
+                Some(home) if self.rules.rules == Rules::LastStanding => End::Home(time(home)),
                 _ if car.handling.damage <= 0 => End::Wrecked,
                 Some(_) if car.lap < self.laps => End::LapsDown(self.laps - car.lap),
                 Some(home) => End::Home(time(home)),
@@ -119,6 +130,7 @@ impl Race {
             self.clock.waiting = 1;
             self.clock.ticks += 1;
             self.frame(&mut nobody_hears, rand);
+            self.mines.clear_blown();
             // What the frame's drawing does with the clocks.
             self.clock.between = self.clock.ticks - self.clock.seen;
             self.clock.seen = self.clock.ticks;

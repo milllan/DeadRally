@@ -84,7 +84,8 @@ impl Smart {
         let own = dot([from[0] - here.at[0], from[1] - here.at[1]], along);
         let mine = speed * dot(going, along);
         let mut around: Vec<Thing> = Vec::new();
-        for (_, car) in cars.iter().enumerate().filter(|&(other, _)| other != slot) {
+        let others = cars.iter().enumerate();
+        for (_, car) in others.filter(|&(other, car)| other != slot && car.out == 0) {
             let (_, going) = motion(car);
             let speed = going.map(|d| d * f64::from(car.speed));
             let at = (f64::from(car.x), f64::from(car.y));

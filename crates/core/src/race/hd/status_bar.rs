@@ -10,7 +10,7 @@ use super::SCALE;
 use super::blank::{self, BOARD, BOARDS, CAR, LIT, NAMED, TIME, TURBO, WEAPONS, ramp};
 use super::contract;
 use super::dial::Dial;
-use super::figures::{cross, damage, flag, lap, medal, mines, time};
+use super::figures::{cross, damage, flag, lap, medal, mines, red_frame, time};
 use super::letters::{Letters, at};
 use super::picture::Picture;
 use super::shapes::enlarged;
@@ -108,9 +108,11 @@ impl StatusBar {
         });
         if fresh || drawn.moving != moving || drawn.shown != *shown {
             self.bars(letters, &mut drawn, shown, moving, fresh);
-            self.player(letters, &mut drawn, shown, fresh);
+            // The knockout has fewer laps once somebody is wrecked, which all boards say.
+            let whole = fresh || drawn.shown.laps != shown.laps;
+            self.player(letters, &mut drawn, shown, whole);
             for index in 1..shown.boards.len() {
-                self.opponent(letters, &mut drawn, shown, index, fresh);
+                self.opponent(letters, &mut drawn, shown, index, whole);
             }
             drawn.moving = moving;
             drawn.shown.clone_from(shown);
@@ -222,8 +224,11 @@ impl StatusBar {
             }
             damage(&mut drawn.picture, letters, per_cent, 22, 71);
         }
-        if now.damage_bar <= 0 {
+        if now.crossed() {
             cross(&mut drawn.picture, 72.0);
+        }
+        if now.danger {
+            red_frame(&mut drawn.picture, 72.0);
         }
     }
 
@@ -279,18 +284,22 @@ impl StatusBar {
                 contract::draw(&mut drawn.picture, top, false);
             }
         }
-        if now.damage_bar <= 0 {
+        if now.crossed() {
             cross(&mut drawn.picture, top as f32);
             if now.hunted {
                 contract::draw(&mut drawn.picture, top, true);
             }
         }
+        if now.danger {
+            red_frame(&mut drawn.picture, top as f32);
+        }
     }
 }
 
-/// Whether a board has the finish's flag or the wreck's cross.
+/// Whether a board has something across all of it: the finish's flag, the wreck's cross or the
+/// frame of who is about to be out.
 fn crossed(board: &Board) -> bool {
-    board.finished || board.damage_bar <= 0
+    board.finished || board.crossed() || board.danger
 }
 
 #[cfg(test)]

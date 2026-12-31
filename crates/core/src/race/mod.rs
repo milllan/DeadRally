@@ -30,6 +30,7 @@ mod pedestrians;
 mod power_ups;
 mod practice;
 mod raster;
+mod rules;
 mod scene;
 mod semaphore;
 mod smart;
@@ -62,6 +63,8 @@ use self::lap_times::LapTimes;
 use self::practice::Practice;
 pub(crate) use self::practice::Start as PracticeStart;
 use self::raster::ftol;
+use self::rules::Referee;
+pub use self::rules::Rules;
 use self::timing::Timing;
 pub(crate) use self::timing::{End, Standing};
 
@@ -318,6 +321,8 @@ pub(crate) struct Race {
     timing: Timing,
     /// Whose board has the mark of the player's contract.
     contract: Option<usize>,
+    /// By which rules it is won ([`rules`]).
+    rules: Referee,
     /// The sky the player has turned it to, until the menu keeps it.
     sky_turned: Option<Sky>,
 }
@@ -449,6 +454,8 @@ pub(crate) struct Setup {
     /// The place on the grid of the driver the player has a contract on, when an HD race marks them
     /// (DeadRally's).
     pub(crate) contract: Option<usize>,
+    /// By which rules it is won, the original's or one of DeadRally's.
+    pub(crate) rules: Rules,
 }
 
 /// `recalculateCircuitImageOffset`'s lead (0x40D560): the view runs ahead of a moving car,
@@ -708,6 +715,7 @@ impl Race {
             practice,
             lap_times,
             contract,
+            rules,
         } = setup;
         let mut track = Track::load(&archives.tracks[number], number)?;
         // The scene's lights and pictures are worked out before the track is turned round
@@ -771,8 +779,9 @@ impl Race {
             None => track.info.power_ups.as_slice(),
             Some(_) => &[],
         };
-        let power_ups = power_ups::PowerUps::new(&mut track.image, (spots, money), obstacles, rand);
-        let cars: Vec<Car> = drivers
+        let power_ups =
+            power_ups::PowerUps::new(&mut track.image, (spots, money, rules), obstacles, rand);
+        let mut cars: Vec<Car> = drivers
             .iter()
             .enumerate()
             .map(|(slot, driver)| {
@@ -805,6 +814,8 @@ impl Race {
                 )
             })
             .collect();
+        cars.iter_mut().for_each(|car| rules.equip(car));
+        let laps = rules.laps(laps, cars.len());
         let hud = hud::HudImages::load(&archives.ib_files, player, drivers[player].car, weapons)?;
         let looks: Vec<(usize, bool)> = drivers.iter().map(|d| (d.car, d.spikes)).collect();
         let sprites = cars::sprites(&archives.engine, &looks, reversed)?;
@@ -862,6 +873,7 @@ impl Race {
             hd.set_ghost(practice.ghost_shades());
         }
         let timing = Timing::new(&cars);
+        let rules = Referee::new(rules, &cars);
         let mut race = Race {
             track,
             drivers,
@@ -955,9 +967,13 @@ impl Race {
             lap_times: lap_times.map(LapTimes::new),
             timing,
             contract,
+            rules,
         };
         if smart {
             race.set_smart(rand);
+        }
+        if let Some(lines) = race.rules.rules.opening() {
+            race.opening.tell(told::Told::Rules(lines), OPENING_SHOWN);
         }
         let places: Vec<i32> = race
             .board_order()
@@ -1156,8 +1172,14 @@ impl Race {
                         continue;
                     }
                     let steering = guide.steering(&self.cars[slot]);
-                    let last_lap = self.cars[slot].lap >= self.laps;
-                    let seen = (things, &ground, last_lap);
+                    let car = &self.cars[slot];
+                    let danger = self.rules.danger == Some(slot);
+                    let tactics = smart::Tactics {
+                        all_out: car.lap >= self.laps || danger,
+                        lay_mine: self.rules.mine_due(car, self.laps, self.track.info.zones),
+                        together: self.rules.rules == Rules::LastStanding && slot != self.player,
+                    };
+                    let seen = (things, &ground, tactics);
                     smart.steer(&mut self.cars, slot, tick, seen, steering);
                 } else {
                     ai::steer(&mut self.cars, slot, tick, &guide, rand);
@@ -1185,6 +1207,9 @@ impl Race {
         // `sub_40F6A0` for each car: the mines it drops and sets off.
         let width = self.track.info.width as i32;
         for slot in 0..self.cars.len() {
+            if self.cars[slot].out > 0 {
+                continue;
+            }
             let keys = self.cars[slot].keys[tick];
             let mut track = mines::Track {
                 image: &mut self.track.image.pixels,
@@ -1222,6 +1247,9 @@ impl Race {
         let player = &self.cars[self.player];
         let player_at = (player.x, player.y);
         for slot in 0..self.cars.len() {
+            if self.rules.rules.out_for_good() && !rules::runs(&self.cars[slot]) {
+                continue;
+            }
             let near = (slot != self.player).then_some(player_at);
             let taken = self.power_ups.pick_up(
                 &mut self.track.image,
@@ -1419,8 +1447,13 @@ impl Race {
             }
         }
         laps::place_wrecks(&mut self.cars, &mut self.wrecks);
+        self.referee(sound);
         if self.practice.is_none() {
             self.over_ticks += laps::ending(&self.cars, self.player);
+            // Who is out for good need not wait for the others.
+            if self.rules.rules.out_for_good() && self.wrecks.contains(&self.player) {
+                self.over_ticks += 1;
+            }
         }
     }
 
@@ -2233,8 +2266,10 @@ impl Race {
                 lap: self.cars[slot].lap,
                 medal,
                 damage_bar: self.cars[slot].handling.damage,
-                finished: self.cars[slot].finished,
+                finished: self.cars[slot].finished && self.cars[slot].out == 0,
                 hunted: self.contract == Some(slot),
+                out: self.cars[slot].out > 0,
+                danger: self.rules.alarmed() == Some(slot),
             })
             .collect()
     }
@@ -2336,12 +2371,17 @@ impl Race {
         }
         let at = (left, self.clock.between);
         self.opening.draw(&mut self.buffer, &self.hud, at, &notes);
+        let at = (left, self.clock.between);
         if let Some(lap_times) = &mut self.lap_times {
-            let at = (left, self.clock.between);
-            lap_times.draw(&mut self.buffer, &self.hud, at, &notes);
+            if self.rules.on_top() {
+                lap_times.wait(self.clock.between);
+            } else {
+                lap_times.draw(&mut self.buffer, &self.hud, at, &notes);
+            }
         }
+        self.rules.teller.draw(&mut self.buffer, &self.hud, at, &[]);
         if let Some(hd) = &mut self.buffer.hd {
-            hd.cars_on_map(&self.cars);
+            hd.cars_on_map(&self.cars, self.rules.alarmed());
         }
         if self.clock.frame < 290 {
             let event = self
@@ -2520,7 +2560,9 @@ impl Race {
                     cars::headlights_in_hd(hd, car);
                 }
             }
-            hd.car(player, &self.sprites);
+            if player.shows() {
+                hd.car(player, &self.sprites);
+            }
         }
         for slot in others.clone() {
             let (x, y) = on_screen[slot];
@@ -2528,12 +2570,14 @@ impl Race {
                 cars::headlights(&mut self.buffer, (x, y), self.cars[slot].angle, lit);
             }
         }
-        cars::draw_sprite(
-            &mut self.buffer,
-            &self.sprites,
-            on_screen[self.player],
-            player.sprite,
-        );
+        if player.shows() {
+            cars::draw_sprite(
+                &mut self.buffer,
+                &self.sprites,
+                on_screen[self.player],
+                player.sprite,
+            );
+        }
         // A wreck burns over its sprite: the player's wherever it is, another's near the view.
         let now = self.clock.timer;
         if player.handling.damage <= 0 {
@@ -2545,6 +2589,9 @@ impl Race {
             );
         }
         for slot in others {
+            if !self.cars[slot].shows() {
+                continue;
+            }
             let (x, y) = on_screen[slot];
             if let Some(hd) = &mut self.buffer.hd {
                 hd.car(&self.cars[slot], &self.sprites);

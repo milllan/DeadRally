@@ -275,6 +275,7 @@ impl Menu {
             practice: None,
             lap_times: None,
             contract: None,
+            rules: crate::race::Rules::Laps,
         }
     }
 

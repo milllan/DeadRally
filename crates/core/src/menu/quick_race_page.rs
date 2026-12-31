@@ -7,7 +7,7 @@ use super::Menu;
 use super::personal_best::time_text;
 use super::practice_page::{HEADINGS_Y, LAPS_COLUMN};
 use crate::canvas::{Canvas, at};
-use crate::race::{End, Standing};
+use crate::race::{End, Rules, Standing};
 use crate::rivals::Meeting;
 
 /// The table's headings' line, its columns and widths, and its rows.
@@ -26,9 +26,33 @@ const WORDS: usize = 12;
 /// The lines right of the snapshot, and the place there after a race.
 const RACE_LINES: [usize; 3] = [207, 229, 251];
 const PLACE_Y: usize = 212;
-/// The keys in boxes under the table: another race, a cup, the way back.
+/// The rules of a race that has others than the original's: their name's line and the first of
+/// those that say what they are, closer together; and their name under the place after it.
+const NAME_Y: usize = 204;
+const RULES_Y: usize = 227;
+const RULES_STEP: usize = 18;
+const RULES_AFTER_Y: usize = 254;
+/// The keys in boxes under the table: another race, other rules, a cup, the way back.
 const KEYS_Y: usize = 440;
-const KEYS: [(usize, usize); 3] = [(40, 190), (236, 222), (464, 140)];
+const KEYS: [(usize, usize); 4] = [(40, 190), (236, 158), (400, 82), (488, 116)];
+
+/// The name of a race's rules, and what the page says of them where there would be so many `laps`;
+/// nothing of the original's.
+fn rules_text(rules: Rules, laps: &[u8]) -> Option<(&'static [u8], [&[u8]; 3])> {
+    let (name, how): (&[u8], [&[u8]; 3]) = match rules {
+        Rules::Laps => return None,
+        Rules::Knockout => (
+            b"KNOCKOUT",
+            [b"FROM LAP 2 THE", b"LAST CAR IS OUT", b"EACH LAP"],
+        ),
+        Rules::MineRun => (b"MINE RUN", [laps, b"SIX MINES EACH", b"NO GUNS"]),
+        Rules::LastStanding => (
+            b"LAST CAR STANDING",
+            [b"NO FINISH LINE", b"WRECK THEM ALL", b""],
+        ),
+    };
+    Some((name, how))
+}
 
 /// How a car's race ended, as the table has it.
 pub(super) fn end_text(end: End) -> Vec<u8> {
@@ -37,6 +61,7 @@ pub(super) fn end_text(end: End) -> Vec<u8> {
         End::LapsDown(1) => b"+1 LAP".to_vec(),
         End::LapsDown(laps) => format!("+{laps} LAPS").into_bytes(),
         End::Wrecked => b"WRECKED".to_vec(),
+        End::Out(lap) => format!("OUT, LAP {lap}").into_bytes(),
         End::GaveUp => b"GAVE UP".to_vec(),
         End::Driving => time_text(None),
     }
@@ -70,12 +95,22 @@ impl Menu {
         };
         self.draw_heading(canvas, heading, (x, HEADINGS_Y, width));
         let medium = &self.graphics.medium;
+        let laps = format!("{} LAPS", super::preview::LAPS[meeting.race]);
+        let rules = rules_text(self.quick_race.rules, laps.as_bytes());
         if let Some(standing) = result.get(player) {
             let place = ordinal(standing.place);
             let big = &self.graphics.big_a;
             big.draw(canvas, place, at(middle - big.width(place) / 2, PLACE_Y));
+            if let Some((name, _)) = rules {
+                let pen = at(middle - medium.width(name) / 2, RULES_AFTER_Y);
+                medium.draw(canvas, name, pen);
+            }
+        } else if let Some((name, how)) = rules {
+            medium.draw(canvas, name, at(middle - medium.width(name) / 2, NAME_Y));
+            for (text, y) in how.into_iter().zip((RULES_Y..).step_by(RULES_STEP)) {
+                medium.draw(canvas, text, at(middle - medium.width(text) / 2, y));
+            }
         } else {
-            let laps = format!("{} LAPS", super::preview::LAPS[meeting.race]);
             let opponents: &[u8] = if self.races_smart_ones() {
                 b"SMART OPPONENTS"
             } else {
@@ -129,7 +164,7 @@ impl Menu {
         };
         let keys = KEYS
             .into_iter()
-            .zip([enter, b"C: CUP OF FOUR RACES", b"ESC: BACK"]);
+            .zip([enter, b"R: OTHER RULES", b"C: CUP", b"ESC: BACK"]);
         let keys: Vec<_> = keys.map(|((x, w), text)| (x, w, text.to_vec())).collect();
         self.draw_headings(canvas, &keys, KEYS_Y);
     }

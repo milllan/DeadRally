@@ -3,6 +3,8 @@
 //! practice ([`super::practice`]) and in a race ([`super::lap_times`]), what else a practice says
 //! there, and at a race's start who its opponents are when they are not the original's.
 
+use std::rc::Rc;
+
 use super::buffer::Buffer;
 use super::hd::{GAP_ROW, MEDAL_ROWS, TIME_ROW, WITHIN_ROW};
 use super::hud::HudImages;
@@ -10,7 +12,7 @@ use super::laps::{Time, hundredths};
 use crate::medals::Medal;
 
 /// What the player is told.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Told {
     Lap(LapEnd),
     /// In a practice, the gap to the ghost's lap within the lap, in hundredths.
@@ -19,6 +21,18 @@ pub(super) enum Told {
     Ghost(bool),
     /// As a race starts, that DeadRally's own opponents drive in it.
     Smart,
+    /// What the race's rules say ([`super::rules`]).
+    Rules(Rc<[Line]>),
+}
+
+/// A line of what the rules say: in larger letters in the HD picture when `big`, whose rows and the
+/// original's it starts at.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Line {
+    pub(super) text: String,
+    pub(super) row: i32,
+    pub(super) big: bool,
+    pub(super) tone: Tone,
 }
 
 impl Told {
@@ -245,7 +259,7 @@ impl Told {
     /// Where a lap's end is written, with the line round it, in a picture `times` the original's
     /// size, its letters `cell` wide round the column `middle`: its time is the wider of its lines.
     /// What only a practice tells has nothing to make way for.
-    pub(super) fn area(self, cell: i32, middle: i32, times: i32) -> Option<Area> {
+    pub(super) fn area(&self, cell: i32, middle: i32, times: i32) -> Option<Area> {
         let Told::Lap(ended) = self else {
             return None;
         };
@@ -260,7 +274,7 @@ impl Told {
 }
 
 /// What the player was told last, and the ticks it still shows.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct Teller {
     told: Option<Told>,
     shown: i32,
@@ -273,7 +287,12 @@ impl Teller {
 
     /// What shows now.
     pub(super) fn telling(&self) -> Option<Told> {
-        self.told.filter(|_| self.shown > 0)
+        self.told.clone().filter(|_| self.shown > 0)
+    }
+
+    /// `between` ticks go by in which something else has its place.
+    pub(super) fn wait(&mut self, between: i32) {
+        self.shown = (self.shown - between).max(0);
     }
 
     /// It over the track's view, which starts at column `left`, and `between` ticks fewer left of
@@ -290,7 +309,7 @@ impl Teller {
         };
         self.shown -= between;
         if let Some(hd) = &mut buffer.hd {
-            hd.tell(told);
+            hd.tell(told.clone());
         }
         let middle = (left + buffer.layout().width as i32) / 2;
         let area = told.area(SMALL.0 as i32, middle, 1);
@@ -310,6 +329,11 @@ impl Teller {
             Told::Smart => {
                 let text = (Told::SMART, Tone::Same);
                 write_small(buffer, images, text, (left, TIME_ROW));
+            }
+            Told::Rules(lines) => {
+                for line in &*lines {
+                    write_small(buffer, images, (&line.text, line.tone), (left, line.row));
+                }
             }
         }
     }

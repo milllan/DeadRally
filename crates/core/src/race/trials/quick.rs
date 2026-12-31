@@ -3,11 +3,11 @@
 
 use deadrally_gamedata::assets::Assets;
 
-use super::{Drive, Field, Pilot, Trial, drive};
+use super::{Drive, Field, Pilot, Rules, Trial, drive};
 use crate::campaign::Rand;
 use crate::rivals::Meeting;
 
-/// The Quick Race on `circuit` in `car`, the player's car driven by `player` and the others by
+/// The Quick Race by `rules` on `circuit` in `car`, the player's car driven by `player` and the others by
 /// `opponents`: each car's drive, the player's the last.
 ///
 /// # Panics
@@ -18,6 +18,7 @@ pub fn quick(
     (circuit, car): (usize, usize),
     (player, opponents): (Pilot, Pilot),
     seed: u32,
+    rules: Rules,
 ) -> Vec<Drive> {
     let menu = &assets.menu;
     let meeting = Meeting::of(car);
@@ -31,6 +32,7 @@ pub fn quick(
         player,
         opponents,
         even: false,
+        rules,
     };
     let field = Field {
         drivers,

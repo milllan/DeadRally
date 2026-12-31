@@ -32,6 +32,8 @@ const FINISH: (f32, f32) = (30.0, 8.0);
 const DOT: f32 = 24.0;
 const OWN: f32 = 28.0;
 const RING: f32 = 11.0;
+/// And the red one round a car the race's rules are about to put out, while it flashes.
+const ALARM: f32 = 22.0;
 const BLACK_RIM: f32 = 7.0;
 /// A wreck's cross: half the length and half the width of its two bars.
 const CROSS: (f32, f32) = (28.0, 7.0);
@@ -39,6 +41,7 @@ const CROSS: (f32, f32) = (28.0, 7.0);
 /// lighter, so that a dark one shows too.
 const BLACK: u8 = 4;
 const WHITE: u8 = 14;
+const RED: u8 = 76;
 const LIGHTER: usize = 6;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -144,11 +147,21 @@ fn line_pixel(far: f32) -> Pixel {
     }
 }
 
-/// What a car on the map looks like.
+/// How a car is on the map: a dot, one with a red ring, a cross, or not at all.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::race) enum OnMap {
+    Drives,
+    InDanger,
+    Wreck,
+    Out,
+}
+
+/// What a car on the map looks like: its colour and its ring's, and how wide that is.
 #[derive(Clone, Copy, Debug)]
 struct Mark {
     entry: u8,
     ring: f32,
+    rim: u8,
     wreck: bool,
 }
 
@@ -190,7 +203,7 @@ impl Picture {
     /// `mark` with its middle at `at` of the picture's pixels.
     fn lay_mark(&mut self, mark: Mark, at: (f64, f64)) {
         let around = |at: f64, one: f32| {
-            let reach = f64::from((CROSS.0.max(OWN) + RING + BLACK_RIM) / one) + 1.0;
+            let reach = f64::from((CROSS.0.max(OWN) + ALARM + BLACK_RIM) / one) + 1.0;
             (at - reach).max(0.0) as usize..(at + reach) as usize
         };
         let at_middle = on_screen(at);
@@ -211,9 +224,9 @@ impl Picture {
                 }
                 let own = inside(far);
                 let (index, over) = if mark.ring > 0.0 && own <= 0.0 {
-                    two(BLACK, WHITE, inside(far - mark.ring))
+                    two(BLACK, mark.rim, inside(far - mark.ring))
                 } else if mark.ring > 0.0 {
-                    two(WHITE, mark.entry, own)
+                    two(mark.rim, mark.entry, own)
                 } else {
                     two(BLACK, mark.entry, own)
                 };
@@ -244,15 +257,20 @@ impl Hd {
         }
     }
 
-    /// The map for the race's next frame.
-    pub(in crate::race) fn cars_on_map(&mut self, cars: &[Car]) {
-        let wrecks = cars.iter().map(|car| car.handling.damage <= 0);
-        self.next.pieces.push(Piece::Map(wrecks.collect()));
+    /// The map for the race's next frame, the car in place `danger` with a red ring.
+    pub(in crate::race) fn cars_on_map(&mut self, cars: &[Car], danger: Option<usize>) {
+        let looks = cars.iter().enumerate().map(|(slot, car)| match car {
+            car if !car.shows() => OnMap::Out,
+            car if car.handling.damage <= 0 => OnMap::Wreck,
+            _ if danger == Some(slot) => OnMap::InDanger,
+            _ => OnMap::Drives,
+        });
+        self.next.pieces.push(Piece::Map(looks.collect()));
     }
 
     /// It, with the cars where they are at this moment: the wrecks under the others, a practice's
     /// ghost among those, and the player's over all.
-    pub(super) fn show_map(&mut self, wrecks: &[bool], between: &Between) {
+    pub(super) fn show_map(&mut self, looks: &[OnMap], between: &Between) {
         let Some(map) = self.track_map.as_ref().filter(|_| self.map_on) else {
             return;
         };
@@ -265,10 +283,19 @@ impl Hd {
         let player = between.shown.view.player;
         let mark = |slot: usize| Mark {
             entry: (RAMPS[slot % RAMPS.len()] + LIGHTER) as u8,
-            ring: if slot == player { RING } else { 0.0 },
-            wreck: wrecks.get(slot) == Some(&true),
+            ring: match looks.get(slot) {
+                Some(OnMap::InDanger) => ALARM,
+                _ if slot == player => RING,
+                _ => 0.0,
+            },
+            rim: match looks.get(slot) {
+                Some(OnMap::InDanger) => RED,
+                _ => WHITE,
+            },
+            wreck: looks.get(slot) == Some(&OnMap::Wreck),
         };
         let cars = between.cars.iter().enumerate();
+        let cars = cars.filter(|(slot, _)| looks.get(*slot) != Some(&OnMap::Out));
         let mut marks: Vec<_> = cars.map(|(slot, car)| (mark(slot), car)).collect();
         // The ghost has the second driver's entries.
         marks.extend(between.ghost.iter().map(|ghost| (mark(1), ghost)));
@@ -305,7 +332,7 @@ mod tests {
             cars[wreck].handling.damage = 0;
         }
         hd.move_view((&cars, 0), [0.0; 2], 0, 64);
-        hd.cars_on_map(&cars);
+        hd.cars_on_map(&cars, None);
         hd.show(None);
         hd
     }

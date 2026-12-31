@@ -271,6 +271,9 @@ pub(super) struct Car {
     pub(super) shake_reach: i32,
     pub(super) shake_count: i32,
     pub(super) finished: bool,
+    /// The ticks since it was knocked out by DeadRally's rules ([`super::rules`]), 0 while it is
+    /// not: it is in nobody's way then.
+    pub(super) out: i32,
     /// DeadRally's, for the HD picture's brake lights: whether it braked in the last tick.
     pub(super) braking: bool,
     /// The ticks before it may drop another mine (0x4A7EA8), and whether its horn sounds
@@ -351,6 +354,7 @@ impl Car {
             shake_reach: 0,
             shake_count: 0,
             finished: false,
+            out: 0,
             mine_cooldown: 0,
             horn: false,
             fire_time: 0,

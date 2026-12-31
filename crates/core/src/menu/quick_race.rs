@@ -1,6 +1,6 @@
 //! DeadRally's Quick Race (docs/design/2026-12-31-quick-race-design.md), from the main menu of an HD
-//! game, where the original has its multiplayer, which nobody can choose: a page for the circuit
-//! and the car ([`super::quick_race_page`]), and from it a race with guns, damage and pick-ups
+//! game, where the original has its multiplayer, which nobody can choose: a page for the circuit,
+//! the car and the rules ([`super::quick_race_page`]), and from it a race with guns, damage and pick-ups
 //! against three drivers whose cars fit ([`crate::rivals`]). It comes back to the page, which then
 //! has how the race ended, and Enter there races again. As with the practice the campaign knows
 //! nothing of it.
@@ -11,10 +11,17 @@ use super::practice::BACK_STEPS;
 use super::{CHOOSE_SOUND, FADE_IN_STEPS, FADE_OUT_STEPS, Menu, QUICK_RACE_ROW, State};
 use crate::campaign::Rand;
 use crate::keys;
-use crate::race::{Outcome, Race, Session, Setup, Standing};
+use crate::race::{Outcome, Race, Rules, Session, Setup, Standing};
 use crate::rivals::Meeting;
 
 const ROW_TEXT: &[u8] = b"Quick Race";
+/// The rules a race can have, in the order R steps through them.
+const RULES: [Rules; 4] = [
+    Rules::Laps,
+    Rules::Knockout,
+    Rules::MineRun,
+    Rules::LastStanding,
+];
 /// A lap record nobody beats, so that no lap is called one: none is kept.
 const NO_RECORD: [i32; 3] = [0, 0, 1];
 /// What a pick-up's note needs to be written at all; there is no money.
@@ -44,6 +51,8 @@ pub(super) struct QuickRace {
     /// The page and the car, as chosen last since the start.
     pub(super) page: usize,
     pub(super) car: usize,
+    /// By which rules it is.
+    pub(super) rules: Rules,
     /// How the last race with these ended, in the places on the grid.
     pub(super) result: Vec<Standing>,
     /// Its random numbers and switches, which go on from race to race.
@@ -212,6 +221,17 @@ impl Menu {
         self.quick_race.result.clear();
     }
 
+    /// Other rules, R on the page.
+    pub(super) fn step_rules(&mut self) {
+        let now = RULES
+            .iter()
+            .position(|&rules| rules == self.quick_race.rules);
+        let next = now.map_or(0, |now| (now + 1) % RULES.len());
+        self.quick_race.rules = RULES[next];
+        // What the page has of the last race was one by others.
+        self.quick_race.result.clear();
+    }
+
     /// The race on the page's circuit, or the cup's next; without its data (as in the tests) the page
     /// again.
     fn start_quick_race(&mut self) -> Step {
@@ -231,6 +251,12 @@ impl Menu {
             player,
             weapons: true,
             smart: self.races_smart_ones(),
+            // A cup is one of ordinary races.
+            rules: if self.cup.shows {
+                Rules::Laps
+            } else {
+                self.quick_race.rules
+            },
             pickup_money: NOTES,
             money: false,
             lap_record: NO_RECORD,

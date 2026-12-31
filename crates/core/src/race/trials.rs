@@ -16,6 +16,8 @@ use super::driving::{Car, LEFT, RIGHT, TURBO};
 use super::raster::ftol;
 use super::{Driver, Outcome, Race, Session, Setup};
 
+pub use super::Rules;
+
 /// The laps of the easy, medium and hard race.
 const LAPS: [i32; 3] = [4, 5, 6];
 /// The level the player's car is set up for (0x4330A5).
@@ -64,6 +66,8 @@ pub struct Trial {
     /// Nobody's engine is changed for being ahead of the player or behind (`Race::balance`), as it
     /// never is with DeadRally's opponents.
     pub even: bool,
+    /// By which rules it is won.
+    pub rules: Rules,
 }
 
 /// How a car's race went. Times are in ticks of 14 ms.
@@ -87,6 +91,10 @@ pub struct Drive {
     pub at_cars: u32,
     /// The damage at the end in percent: 100 is a wreck.
     pub damage: i32,
+    /// Whether its health ran out by itself, as the last car standing's rules have it.
+    pub worn: bool,
+    /// The health it lost by itself, in percent.
+    pub wear: f64,
     pub shots: u32,
     pub hits: u32,
     /// The mines it dropped.
@@ -274,6 +282,7 @@ fn setup(assets: &Assets, circuit: usize, race: usize) -> Setup {
         practice: None,
         lap_times: None,
         contract: None,
+        rules: Rules::Laps,
     }
 }
 
@@ -304,6 +313,7 @@ fn drive(
         player,
         money,
         smart: [trial.opponents, trial.player] != [Pilot::Original; 2],
+        rules: trial.rules,
         ..setup(assets, trial.circuit, trial.race)
     };
     let pictures = CarPictures::default();
@@ -343,6 +353,9 @@ fn drive(
         let zones = race.track.info.zones;
         for ((car, way), drive) in race.cars.iter().zip(&mut ways).zip(&mut drives) {
             way.follow(car, zones, ticks, drive);
+            if !done(car) {
+                drive.wear = f64::from(race.rules.wear) / 1024.0;
+            }
         }
         let places: Vec<Place> = race.cars.iter().map(place).collect();
         each(&places, &race.screen, &race.shown.0);
@@ -353,6 +366,7 @@ fn drive(
         drive.place = car.place;
         let health = f64::from(car.handling.damage) / 1024.0;
         drive.damage = 100 - ftol(health.ceil());
+        drive.worn = race.rules.worn.contains(&slot);
         drive.mines -= car.handling.mines;
         (drive.shots, drive.hits) = (watch.shots[slot], watch.hits[slot]);
         let (way, leader) = (&ways[slot], first.map(|first| &ways[first]));

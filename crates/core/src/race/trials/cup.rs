@@ -3,7 +3,7 @@
 
 use deadrally_gamedata::assets::Assets;
 
-use super::{Pilot, quick};
+use super::{Pilot, Rules, quick};
 use crate::campaign::Rand;
 use crate::cup::{Cup, points};
 
@@ -40,7 +40,13 @@ pub fn cup(assets: &Assets, car: usize, pilots: (Pilot, Pilot), seed: u32) -> Cu
             cupped.open = could(table[1]);
             cupped.open_to_player = could(3);
         }
-        let drives = quick(assets, (circuit, car), pilots, 4 * seed + race as u32);
+        let drives = quick(
+            assets,
+            (circuit, car),
+            pilots,
+            4 * seed + race as u32,
+            Rules::Laps,
+        );
         cupped.places[race] = std::array::from_fn(|slot| drives[slot].place);
         cup.race_over(cupped.places[race]);
     }

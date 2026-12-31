@@ -10,6 +10,7 @@ use super::super::driving::{Car, RADIANS, direction_of};
 use super::super::hud::{Instruments, Shown};
 use super::super::marks::Stain;
 use super::super::told::Told;
+use super::map::OnMap;
 use super::slick::Extra;
 use super::stains::Step;
 use super::status_bar::Moving;
@@ -80,8 +81,8 @@ pub(super) enum Piece {
     Ghost(f32),
     /// What the player is told at the top of the view.
     Told(Told),
-    /// The cars on the map of the circuit, and which of them are wrecks.
-    Map(Vec<bool>),
+    /// The cars on the map of the circuit, and how each looks there.
+    Map(Vec<OnMap>),
     /// What the boards show, and the original's own pixels of them.
     StatusBar(Shown, Rc<[u8]>),
     SmallBoard(Instruments, Rc<[u8]>),
