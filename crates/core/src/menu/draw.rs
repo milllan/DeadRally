@@ -142,6 +142,20 @@ pub(crate) const PICTURE_MENU: MenuTable = MenuTable {
     active: [true, true, true, true, true, true, true, true, false],
 };
 
+/// DeadRally's page of the game, from Configure: five settings and previous menu. It ends where
+/// Configure does, over it.
+pub(crate) const GAME_MENU: MenuTable = MenuTable {
+    text: 11,
+    rows: 6,
+    x: 95,
+    y: 174,
+    row_height: 28,
+    width: 485,
+    height: 192,
+    selected: 0,
+    active: [true, true, true, true, true, true, false, false, false],
+};
+
 /// How a menu is drawn: unfocused (mode 0) or focused (mode 1).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Focus {
@@ -168,8 +182,8 @@ pub(crate) struct Graphics {
     /// DeadRally's font for the snapshots' names, the circuits' strips' own letters.
     pub(crate) snapshot: Font,
     /// `dr.exe`'s menu text table: `menus[m][r]` is row `r` of menu `m`. The original rewrites
-    /// some rows as settings change. After its menus come DeadRally's own, [`PICTURE_MENU`] and
-    /// [`CONTINUE_MENU`].
+    /// some rows as settings change. After its menus come DeadRally's own, [`PICTURE_MENU`],
+    /// [`CONTINUE_MENU`] and [`GAME_MENU`].
     menus: Vec<Vec<Vec<u8>>>,
     /// The volume popups' slider and its knob.
     pub(crate) slider: Image,
@@ -180,7 +194,7 @@ impl Graphics {
     pub(crate) fn new(assets: &MenuAssets) -> Graphics {
         let texts = &assets.texts;
         let mut menus = texts.menus.clone();
-        menus.resize(CONTINUE_MENU.text + 1, vec![Vec::new(); PICTURE_MENU.rows]);
+        menus.resize(GAME_MENU.text + 1, vec![Vec::new(); PICTURE_MENU.rows]);
         Graphics {
             background: assets.background.clone(),
             panel_line: assets.panel_line.clone(),
@@ -444,6 +458,15 @@ impl Panel {
     fn push(&mut self, text: Vec<u8>, font: u8) {
         self.lines.remove(0);
         self.lines.push(PanelLine { text, font });
+    }
+
+    /// The panel with `text` in the place of its last line, the word on the keys.
+    pub(crate) fn with_foot(&self, text: &str) -> Panel {
+        let mut panel = self.clone();
+        if let Some(last) = panel.lines.last_mut() {
+            last.text = text.into();
+        }
+        panel
     }
 
     /// `lines` told in the panel (0x4279C0, `sub_427BC0`): the panel moved up six lines, all

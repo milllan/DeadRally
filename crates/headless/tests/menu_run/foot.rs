@@ -1,0 +1,108 @@
+//! The line at the foot of an HD game's menus, which says what a row does
+//! (docs/design/2026-12-31-menu-help-design.md), in the original's letters.
+
+use std::collections::BTreeSet;
+
+use super::sharp::game;
+use super::*;
+
+/// The line's rows of the screen, and the pen of its first letter.
+const ROWS: std::ops::Range<usize> = 453..469;
+const LEFT: usize = 12;
+
+/// Presses `key` and lets the menu show what it did.
+fn step(game: &mut Game, key: Key) {
+    for pressed in [true, false] {
+        game.input(InputEvent::Key { key, pressed });
+    }
+    for _ in 0..6 {
+        game.tick();
+    }
+}
+
+/// The line's letters on `background`: where they begin and end, and their pixels.
+fn line(game: &Game, background: &[u8]) -> (usize, usize, Vec<bool>) {
+    let shown = &game.frame().pixels[ROWS.start * 640..ROWS.end * 640];
+    let behind = &background[ROWS.start * 640..ROWS.end * 640];
+    let ink: Vec<bool> = shown.iter().zip(behind).map(|(a, b)| a != b).collect();
+    let columns = || (0..ink.len()).filter(|&at| ink[at]).map(|at| at % 640);
+    let ends = (columns().min().unwrap(), columns().max().unwrap());
+    (ends.0, ends.1, ink)
+}
+
+#[test]
+#[ignore = "needs game data (DEADRALLY_DATA)"]
+fn every_sentence_at_the_foot_fits_the_original_s_place() {
+    // One longer than the original's word on the keys would run into the frame's end or go on at
+    // the left of the next line; and one that is not told apart from another value's would not say
+    // what is set now.
+    let assets = Assets::load(&located().validation).unwrap_or_else(|error| panic!("{error}"));
+    let background = &assets.menu.background.pixels;
+    let mut game = game(Some(&test_save(&assets.menu.texts)), None);
+    game.set_hd_race(true);
+    game.set_smart_opponents(false);
+    game.quick_start();
+    step(&mut game, Key::Escape);
+    for _ in 0..200 {
+        game.tick();
+    }
+    let original = line(&game, background);
+    let mut said = BTreeSet::new();
+    let mut say = |game: &Game, what: &str| {
+        let (left, right, ink) = line(game, background);
+        assert!(
+            left >= LEFT && right <= original.1,
+            "{what}: {left} to {right}"
+        );
+        assert!(ink != original.2, "{what}: nothing said");
+        assert!(said.insert(ink), "{what}: said before");
+    };
+    // The opponents, with no game on.
+    for key in [Key::Enter, Key::Up, Key::Up] {
+        step(&mut game, key);
+    }
+    say(&game, "opponents");
+    step(&mut game, Key::Right);
+    say(&game, "smart opponents");
+    for key in [Key::Escape, Key::Down, Key::Enter, Key::Up, Key::Up] {
+        step(&mut game, key);
+    }
+    say(&game, "the game");
+    step(&mut game, Key::Enter);
+    for row in 0..5 {
+        for _ in 0..2 {
+            say(&game, &format!("the game's row {row}"));
+            step(&mut game, Key::Right);
+        }
+        step(&mut game, Key::Down);
+    }
+    for key in [Key::Escape, Key::Up] {
+        step(&mut game, key);
+    }
+    say(&game, "the HD picture");
+    step(&mut game, Key::Enter);
+    for (row, values) in [2, 3, 4, 2, 2, 2, 2].into_iter().enumerate() {
+        for value in 0..values {
+            say(&game, &format!("the picture's row {row}, value {value}"));
+            step(&mut game, Key::Right);
+        }
+        step(&mut game, Key::Down);
+    }
+    // The practice, once a game is on: the one in the first slot, its shop and out of that.
+    for key in [Key::Escape, Key::Escape, Key::Up, Key::Enter, Key::Up] {
+        step(&mut game, key);
+    }
+    for key in [Key::Enter, Key::Enter, Key::Enter, Key::Escape] {
+        step(&mut game, key);
+        for _ in 0..100 {
+            game.tick();
+        }
+    }
+    for key in [Key::Down, Key::Down] {
+        step(&mut game, key);
+    }
+    say(&game, "the practice");
+    // And the original's own again.
+    step(&mut game, Key::Up);
+    assert!(line(&game, background).2 == original.2);
+}
