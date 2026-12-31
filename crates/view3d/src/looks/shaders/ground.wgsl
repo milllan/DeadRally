@@ -25,12 +25,16 @@ fn painted(at: vec2f, dx: vec2f, dy: vec2f, near: f32, close: f32, rough: f32) -
     let edge = textureSampleGrad(ground_edges, held, at, dx, dy);
     // The original's speckles are a hand's breadth wide: where there is nothing but them, and most
     // where it is dark, they melt into one another close up, and the grain below takes their place.
-    let melted = textureSampleLevel(ground_picture, held, at, 4.0).rgb;
-    let lit = smoothstep(0.5, 2.5, bright(melted) / frame.ground.w);
-    // What the race has left there since the start, a tire's mark or a crater, stays.
-    let keeps = clamp(frame.grains.w * mix(0.6, 1.2, lit) + edge.y * 1.4 + (1.0 - now.a) * 6.0, 0.0, 1.0);
-    let plain = mix(own, mix(melted, own, keeps), close);
-    let much = edge.y * near;
+    var plain = own;
+    if close > 0.0 {
+        let melted = textureSampleLevel(ground_picture, held, at, 4.0).rgb;
+        let lit = smoothstep(0.5, 2.5, bright(melted) / frame.ground.w);
+        // What the race has left there since the start, a tire's mark or a crater, stays.
+        let keeps = clamp(frame.grains.w * mix(0.6, 1.2, lit) + edge.y * 1.4 + (1.0 - now.a) * 6.0, 0.0, 1.0);
+        plain = mix(own, mix(melted, own, keeps), close);
+    }
+    // Where that lies over a line's side there is another one's.
+    let much = edge.y * near * now.a;
     let soft = clamp(fwidth(edge.x) * 0.8, 0.02, 0.5);
     if much < 0.02 { return vec4f(plain, 0.0); }
     let way = normalize(edge.zw * 2.0 - 1.0 + vec2f(1e-4, 0.0));

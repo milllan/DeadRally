@@ -231,6 +231,8 @@ pub(crate) struct Race {
     scene: scene::Setup,
     /// Which track: the first leaves its scene's far objects in.
     number: usize,
+    /// Whether it is driven the other way round.
+    reversed: bool,
     buffer: Buffer,
     /// The race's palette (0x4A9BA0): the track's with the cars' ramps.
     palette: Palette,
@@ -939,6 +941,7 @@ impl Race {
             shade,
             scene,
             number,
+            reversed,
             buffer,
             palette,
             // `setCircuitPalette` (0x4049F0) blacks every entry out before the loop starts.
@@ -2907,7 +2910,7 @@ impl Race {
         let on = on && self.world_ready().is_some();
         if let Some(hd) = &mut self.buffer.hd {
             let mask = &self.track.mask.pixels;
-            hd.prepare_world(on, &self.palette, (self.number, mask));
+            hd.prepare_world(on, &self.palette, (self.number, self.reversed, mask));
         }
     }
 

@@ -129,11 +129,11 @@ fn the_ground_is_the_painter_s_at_every_frame() {
             skid(hd, at);
         }
         if tick == 20 {
-            ours.prepare_world(true, &grey(), (1, &[]));
+            ours.prepare_world(true, &grey(), (1, false, &[]));
             assert!(ours.world_waits(), "half made");
         }
         if tick > 20 {
-            ours.prepare_world(true, &grey(), (1, &[]));
+            ours.prepare_world(true, &grey(), (1, false, &[]));
             ours.show_world(true);
         }
         if ours.world_waits() {
@@ -191,7 +191,7 @@ fn the_picture_from_above_comes_back_whole() {
             hd.status_bar(board.clone(), bar(&board));
             hd.show(None);
         }
-        other.prepare_world(true, &grey(), (1, &[]));
+        other.prepare_world(true, &grey(), (1, false, &[]));
         other.show_world(tick % 7 < 4);
         if tick % 20 == 19 {
             plain.stop();
@@ -232,7 +232,7 @@ fn the_boards_are_those_of_the_picture_from_above() {
     };
     next(&mut hd, true);
     let above = from_above(&hd);
-    hd.prepare_world(true, &grey(), (1, &[]));
+    hd.prepare_world(true, &grey(), (1, false, &[]));
     hd.show_world(true);
     next(&mut hd, true);
     let changed = hd.world(&grey()).unwrap().boards.write(&mut kept);
@@ -277,7 +277,7 @@ fn the_boards_are_those_of_the_picture_from_above() {
 fn what_shows_the_race_otherwise_has_the_world_only_where_it_can() {
     let mut hd = smooth_or_not(384, true);
     hd.make_all();
-    hd.prepare_world(true, &grey(), (1, &[]));
+    hd.prepare_world(true, &grey(), (1, false, &[]));
     hd.show_world(true);
     let mut plain = smooth_or_not(384, true);
     plain.make_all();
@@ -334,7 +334,7 @@ fn the_world_is_where_the_picture_has_it() {
     let mut hd = smooth_or_not(384, true);
     hd.make_all();
     hd.set_shake(true);
-    hd.prepare_world(true, &grey(), (1, &[]));
+    hd.prepare_world(true, &grey(), (1, false, &[]));
     hd.show_world(true);
     for tick in 0..30u8 {
         let step = f32::from(tick);
