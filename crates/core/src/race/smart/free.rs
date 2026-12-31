@@ -14,7 +14,7 @@ const BACK: i32 = 22;
 /// by its speed nothing holds it up. After so many ticks it goes back until it is clear of the other,
 /// but for no more than so many.
 const NEAR: f64 = 36.0;
-const LEANING: i32 = 60;
+const LEANING: i32 = 130;
 const UNTIL_CLEAR: i32 = 90;
 
 /// How an opponent is held up now.
@@ -67,15 +67,14 @@ impl Free {
 }
 
 impl Smart {
-    /// Whether the car in place `slot`, at `at`, leans on another one that is not already going back
-    /// from it: did both, neither would get away.
+    /// Whether the car in place `slot`, at `at`, leans on another one, but not if that is
+    /// already going back: did both, neither would get away.
     pub(super) fn leans(&self, cars: &[Car], slot: usize, at: Vector) -> bool {
         cars.iter().enumerate().any(|(other, car)| {
             let there = [f64::from(car.x), f64::from(car.y) * TALL];
-            other != slot
-                && car.out == 0
-                && self.opponents[other].free.back == 0
-                && towards(at, there).1 < NEAR
+            let races = car.handling.damage > 0 && !car.finished;
+            let gives_way = races && self.opponents[other].free.back > 0;
+            other != slot && car.out == 0 && !gives_way && towards(at, there).1 < NEAR
         })
     }
 }
