@@ -99,10 +99,11 @@ impl Hd {
     /// The hits that are not over, for the race's next frame.
     pub(in crate::race) fn hits(&mut self) {
         let now = self.ticks.wrapping_add(1);
-        // The last tick's frame still shows.
-        self.hits
-            .0
-            .retain(|of| now.wrapping_sub(of.at) <= of.hit.kind().lasts);
+        // The last tick's frame still shows, and the next spray waits for its time.
+        self.hits.0.retain(|of| {
+            let Kind { lasts, every, .. } = *of.hit.kind();
+            now.wrapping_sub(of.at) <= lasts.max(every)
+        });
         for at in 0..self.hits.0.len() {
             let Shown { at, sprays, hit } = self.hits.0[at];
             let age = now.wrapping_sub(at);
