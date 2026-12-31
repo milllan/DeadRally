@@ -37,7 +37,7 @@ const MARK: usize = 142;
 /// The medals' headings' line, their columns and widths, and what is under them: the player's own as
 /// wide as the table's cars, the three times over its times.
 const MEDALS_Y: usize = 302;
-const MEDALS: [(usize, usize); 4] = [(40, 132), (186, 135), (327, 135), (468, 138)];
+const MEDALS: [(usize, usize); 4] = [(40, 132), (186, 135), (327, 135), (468, 136)];
 const UNDER: usize = 26;
 /// How many laps show.
 const LAST_LAPS: usize = 5;

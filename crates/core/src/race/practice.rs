@@ -461,14 +461,8 @@ mod tests {
         for (gap, row) in [(None, 18), (Some(-38), 31)] {
             let rows = |medal| {
                 let mut practice = practice([0; 3]);
-                let told = LapEnd {
-                    medal,
-                    ..LapEnd {
-                        time: [0, 24, 31],
-                        gap,
-                        medal: None,
-                    }
-                };
+                let time = [0, 24, 31];
+                let told = LapEnd { time, gap, medal };
                 practice.teller.tell(Told::Lap(told), LAP_SHOWN);
                 let mut buffer = Buffer::new(Layout::ORIGINAL);
                 practice.draw(&mut buffer, &images(), 64, 1);

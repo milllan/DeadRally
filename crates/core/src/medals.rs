@@ -15,8 +15,8 @@ pub use laps::TRACKS;
 #[derive(Debug)]
 pub struct Track {
     /// How much longer than the fastest lap one of a plain driver takes, in thousandths: along the
-    /// road's middle, without the turbo. It is the room there is to drive better in: a tenth of a
-    /// lap on some circuits, three tenths on others.
+    /// road's middle, without the turbo. It is the room there is to drive better in: a seventh
+    /// of a lap on some tracks, a third on others.
     pub plain: u32,
     /// The fastest lap in hundredths, by car, engine and tires.
     pub fastest: [&'static [&'static [u16]]; 6],
