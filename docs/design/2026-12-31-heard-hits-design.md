@@ -48,4 +48,4 @@ At most ten sounds in a second, both ways and crunches together, and 32 in five;
 
 - **The same race:** 9000 ticks with it and without, the same states and campaign; the same sound in the slick look and the other; without HD the same samples.
 - **The music is back:** a wreck, then nothing, P, F1, F2 twice, or the race given up, while the music is low: within five seconds every sample is what it is without, into the menus. The same for a practice begun again or left in a crash, and in the core for each way its volume changes, music off among them.
-- **Not tiring:** what a burst of a minute leaves to hear, and a car rammed for ten seconds.
+- **Not tiring:** what a long burst leaves to hear, and a car rammed for ten seconds.
