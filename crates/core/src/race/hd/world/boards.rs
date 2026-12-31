@@ -159,35 +159,24 @@ impl Sheer {
 /// The colour of a pixel of entry `under` with a light of another entry over it, and how much of it
 /// there is.
 fn mixed(under: u8, [over, light, hides]: [u8; 3], covered: bool, palette: &[Rgba; 256]) -> Rgba {
-    let part = |entry: u8, much: u32| {
-        let there = covered || entry != CLEAR;
-        let colour = palette[usize::from(entry)];
+    let [base, add] = [under, over].map(|entry| palette[usize::from(entry)]);
+    let clear = |entry: u8| entry == CLEAR && !covered;
+    match (clear(under), clear(over)) {
+        (false, false) => {
+            let (left, light) = (255 - u32::from(hides), u32::from(light));
+            let sum = |k: usize| u32::from(base[k]) * left + u32::from(add[k]) * light + 127;
+            let [r, g, b] = [0, 1, 2].map(|k| (sum(k) / 255).min(255) as u8);
+            [r, g, b, 255]
+        }
         // What is clear has neither colour nor weight.
-        (
-            colour.map(|c| u32::from(c) * much),
-            if there { much } else { 0 },
-        )
-    };
-    let left = 255 - u32::from(hides);
-    let (base, base_there) = part(under, left);
-    let (add, _) = part(over, u32::from(light));
-    let over_there = if covered || over != CLEAR {
-        u32::from(hides)
-    } else {
-        0
-    };
-    let there = base_there + over_there;
-    if there == 0 {
-        return [0; 4];
+        (false, true) => [base[0], base[1], base[2], 255 - hides],
+        (true, false) if light == hides => [add[0], add[1], add[2], hides],
+        (true, false) if hides > 0 => {
+            let part = |c: u8| (u32::from(c) * u32::from(light) / u32::from(hides)).min(255) as u8;
+            [part(add[0]), part(add[1]), part(add[2]), hides]
+        }
+        _ => [0; 4],
     }
-    let shows = |on: bool, sum: u32| if on { sum } else { 0 };
-    let mut colour = [0; 4];
-    for k in 0..3 {
-        let sum = shows(base_there > 0, base[k]) + shows(over_there > 0, add[k]);
-        colour[k] = ((sum + there / 2) / there).min(255) as u8;
-    }
-    colour[3] = there as u8;
-    colour
 }
 
 impl Sheer {

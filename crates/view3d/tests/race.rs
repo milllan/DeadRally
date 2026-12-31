@@ -105,6 +105,14 @@ fn write(path: &Path, bytes: &[u8], (size, colour): ([u32; 2], png::ColorType)) 
     writer.write_image_data(bytes).expect("a picture");
 }
 
+/// Whether a pixel is of this paint, in whatever light.
+fn is_painted(pixel: [u8; 3], paint: [u8; 3]) -> bool {
+    let [pixel, paint] = [pixel, paint].map(|colour| colour.map(f32::from));
+    let dot = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let long = dot(pixel, pixel).sqrt();
+    long > 60.0 && dot(pixel, paint) > 0.985 * long * dot(paint, paint).sqrt()
+}
+
 /// Two laps of a circuit at the game's own pace: nothing fails, no frame is black or empty, and the
 /// player's car is in the picture, in its paint, in every one of them.
 #[test]
@@ -115,6 +123,7 @@ fn suburbia_is_drawn_from_start_to_finish() {
         None => Models::default(),
     };
     let look = std::env::var_os("DEADRALLY_LOOK").map(PathBuf::from);
+    let every = std::env::var("DEADRALLY_EVERY").map_or(75, |every| every.parse().expect("frames"));
     let page = std::env::var("DEADRALLY_PAGE").map_or(0, |page| page.parse().expect("a page"));
     let mut view = View3d::new(Adapters::Any, &models).unwrap_or_else(|error| panic!("{error}"));
     println!("on {}", view.name());
@@ -144,6 +153,7 @@ fn suburbia_is_drawn_from_start_to_finish() {
             elapsed: FRAME.as_secs_f32(),
         };
         let small = |small| game.small_picture(small);
+        let paint = now.world.cars[0].paint;
         let drawn = view.draw(now.world, &now.ground, &small, shape);
         drawn.unwrap_or_else(|error| panic!("{error}"));
         let picture = view.read(|pixels| {
@@ -160,7 +170,7 @@ fn suburbia_is_drawn_from_start_to_finish() {
         let picture = picture.unwrap_or_else(|error| panic!("{error}"));
         shown += 1;
         if let Some(look) = &look
-            && shown % 75 == 1
+            && shown % every == 1
         {
             save(
                 &look.join(format!("{page}-{shown:05}.png")),
@@ -183,6 +193,11 @@ fn suburbia_is_drawn_from_start_to_finish() {
         let light: Vec<u32> = dark.collect();
         let mean = light.iter().sum::<u32>() / light.len() as u32;
         assert!(mean > 15, "frame {frames} is dark: {mean}");
+        let pixels = picture.as_chunks::<4>().0.iter().step_by(3);
+        let painted = pixels
+            .filter(|&&[r, g, b, _]| is_painted([r, g, b], paint))
+            .count();
+        assert!(painted > 300, "no car in frame {frames}: {painted}");
     }
     assert!(shown > 60 * (seconds - 15), "{shown} of {frames}");
 }

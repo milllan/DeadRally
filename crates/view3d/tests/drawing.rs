@@ -1,0 +1,174 @@
+//! What the view draws of a world made here. Needs a graphics chip or lavapipe, as `race.rs`, but no
+//! game data.
+
+use std::sync::Arc;
+
+use deadrally_core::world::{Car, Face, Rgba, SCALE, TILE, Tile, Track3d, View, World};
+use deadrally_view3d::{Adapters, Error, Models, Shape, Tiles, View3d};
+
+const SIZE: [u32; 2] = [640, 400];
+/// The track's tiles across and down.
+const ACROSS: usize = 40;
+const DOWN: usize = 30;
+
+/// A ground of one colour, whose tiles have these numbers.
+struct Plain(Rgba, Vec<u32>);
+
+impl Tiles for Plain {
+    fn revisions(&self) -> (usize, &[u32]) {
+        (ACROSS, &self.1)
+    }
+
+    fn tile(&self, _: usize) -> Vec<Rgba> {
+        vec![self.0; TILE * TILE]
+    }
+}
+
+/// The player's car in the middle of a track with these faces, looking up its picture.
+fn world(faces: Vec<Face>) -> World {
+    let middle = [ACROSS, DOWN].map(|tiles| (tiles * TILE / SCALE / 2) as f64);
+    World {
+        track: Arc::new(Track3d {
+            size: [ACROSS * TILE, DOWN * TILE],
+            faces,
+            signs: Vec::new(),
+            shadows: Vec::new(),
+        }),
+        painting: Arc::new(()),
+        ticks: 0.0,
+        view: View {
+            player: 0,
+            corner: [0, 0],
+            left: 0,
+            lead: [0.0; 2],
+            shake: [0.0; 2],
+        },
+        cars: vec![Car {
+            kind: 0,
+            at: middle,
+            angle: 0.0,
+            facing: 0.0,
+            speed: 0.0,
+            steering: 0.0,
+            braking: false,
+            damage: 0,
+            wrecked: false,
+            shows: true,
+            paint: [20, 60, 220],
+        }],
+        ghost: None,
+        people: Vec::new(),
+        words: Vec::new(),
+        painted: Vec::new(),
+    }
+}
+
+fn view() -> View3d {
+    View3d::new(Adapters::Any, &Models::default()).unwrap_or_else(|error| panic!("{error}"))
+}
+
+/// The frame's pixels, red, green and blue.
+fn drawn(view: &mut View3d, world: &World, ground: &Plain) -> Vec<[u8; 3]> {
+    let shape = Shape {
+        size: SIZE,
+        left: 0.0,
+        elapsed: 0.016,
+    };
+    view.draw(world, ground, &|_| None, shape).expect("drawn");
+    let pixels = view.read(|pixels| {
+        let rows = pixels.bytes.chunks(pixels.row);
+        let rows = rows.flat_map(|row| row[..SIZE[0] as usize * 4].as_chunks::<4>().0);
+        rows.map(|&[r, g, b, _]| [r, g, b]).collect()
+    });
+    pixels.expect("read back")
+}
+
+/// The ground has the colour it is given; what is painted for one frame shows in that one alone, and
+/// what changes in the ground stays: a mark that came a frame late or stayed for good would be seen
+/// wherever a car brakes.
+#[test]
+#[ignore = "needs a graphics chip or lavapipe"]
+fn what_is_painted_for_a_frame_shows_in_that_alone() {
+    let mut view = view();
+    let mut ground = Plain([90, 60, 40, 255], vec![1; ACROSS * DOWN]);
+    let mut world = world(Vec::new());
+    while !view.take_ground(&world.track, &ground).expect("taken") {}
+    let reds = |frame: &[[u8; 3]]| {
+        let red = frame.iter().filter(|[r, g, _]| *r > 200 && *g < 60);
+        red.count()
+    };
+    let before = drawn(&mut view, &world, &ground);
+    // At the picture's foot, left of the car.
+    let place = before[(SIZE[1] as usize - 20) * SIZE[0] as usize + 20];
+    for (own, given) in place.iter().zip([90u8, 60, 40]) {
+        assert!((given..given + 25).contains(own), "{place:?}");
+    }
+    assert_eq!(reds(&before), 0);
+    // Two tiles up the track from the car.
+    let which = (DOWN / 2 - 2) * ACROSS + ACROSS / 2;
+    world.painted.push(Tile {
+        which,
+        pixels: vec![[255, 0, 0, 255]; TILE * TILE],
+    });
+    assert!(reds(&drawn(&mut view, &world, &ground)) > 500);
+    world.painted.clear();
+    assert!(drawn(&mut view, &world, &ground) == before);
+    ground.0 = [255, 0, 0, 255];
+    ground.1[which] = 2;
+    for _ in 0..2 {
+        assert!(reds(&drawn(&mut view, &world, &ground)) > 500);
+    }
+}
+
+/// A wall between the camera and the car leaves a quarter of what is behind it, and one beside them
+/// nothing.
+#[test]
+#[ignore = "needs a graphics chip or lavapipe"]
+fn a_wall_in_the_way_is_see_through() {
+    let middle = [ACROSS, DOWN].map(|tiles| (tiles * TILE / SCALE / 2) as f32);
+    // Across the track 6 m behind the car, 9 m high, its front to the camera.
+    let (y, height) = (middle[1] + 34.0, 0.3);
+    let corner = |x: f32, height: f32| [middle[0] + x, y, height];
+    let four = [
+        corner(-200.0, 0.0),
+        corner(200.0, 0.0),
+        corner(200.0, height),
+        corner(-200.0, height),
+    ];
+    let face = |corners: [usize; 3]| Face {
+        corners: corners.map(|at| four[at]),
+        colours: [[0, 200, 0]; 3],
+        object: 0,
+    };
+    let mut view = view();
+    let ground = Plain([120, 30, 30, 255], vec![1; ACROSS * DOWN]);
+    let world = world(vec![face([0, 1, 2]), face([0, 2, 3])]);
+    while !view.take_ground(&world.track, &ground).expect("taken") {}
+    let frame = drawn(&mut view, &world, &ground);
+    let blue = |[r, g, b]: [u8; 3]| b > 110 && b > r && b > g;
+    assert!(
+        frame.iter().filter(|&&pixel| blue(pixel)).count() > 300,
+        "the car shows"
+    );
+    let green = |[r, g, _]: [u8; 3]| g > 90 && r < 20;
+    let row = &frame[SIZE[0] as usize * 300..][..SIZE[0] as usize];
+    assert!(
+        green(row[10]) && green(row[630]),
+        "{:?} {:?}",
+        row[10],
+        row[630]
+    );
+}
+
+/// A program that pretends to be a chip is far too slow for a race, so the game must not take it for
+/// one.
+#[test]
+#[ignore = "needs a graphics chip or lavapipe"]
+fn a_software_adapter_is_no_chip() {
+    let any = view();
+    let is_software = any.name().contains("llvmpipe");
+    match View3d::new(Adapters::Chips, &Models::default()) {
+        Ok(chip) => assert!(!is_software, "{}", chip.name()),
+        Err(error) => assert!(is_software && matches!(error, Error::NoChip(_)), "{error}"),
+    }
+}
