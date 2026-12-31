@@ -672,13 +672,19 @@ fn run() -> Result<(), Box<dyn Error>> {
                     scancode: Some(key),
                     repeat: false,
                     ..
-                } if game
-                    .track_view()
-                    .is_some_and(|track| KeyStrip::has(key, track.list_key)) =>
+                } if options.hd_races()
+                    && game.is_racing()
+                    && KeyStrip::has(key, game.track_view()) =>
                 {
                     strip.turn();
-                    let shows = game.track_view().map(Switches::list_key).unwrap_or(key);
-                    overlay.answer(key, &[&format!("{} SHOWS THE KEYS", shows.name())]);
+                    // In a pause the list itself does not show.
+                    let line = if strip.shows() > 0 {
+                        "LIST OF KEYS ON".to_owned()
+                    } else {
+                        let shows = game.track_view().map_or(key, Switches::list_key);
+                        format!("{} SHOWS THE KEYS", shows.name())
+                    };
+                    overlay.answer(key, &[&line]);
                     // Like any letter in a race: some of the original's words are typed there.
                     if let Some(key) = keymap::key(key).filter(|_| key != Scancode::F6) {
                         game.input(InputEvent::Key { key, pressed: true });

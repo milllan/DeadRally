@@ -123,8 +123,8 @@ pub(super) fn explained(picture: &HdPicture, row: usize) -> Option<&'static str>
             "Races move in small steps, as in the original.",
         ),
         KEYS_ROW => (
-            "A race begins with a list of its keys. K shows it again.",
-            "A race begins without a list of its keys. K shows it.",
+            "A race begins with a list of its keys. K or F6 shows it.",
+            "A race begins without a list of keys. K or F6 shows it.",
         ),
         LAP_TIMES_ROW => (
             "Each lap ends with its time and the gap to your best.",

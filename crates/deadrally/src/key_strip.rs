@@ -2,7 +2,7 @@
 //! and then it fades and leaves the track to itself. K brings it back for as long as the player wants
 //! it and takes it away again; F6 does the same, also for who drives with K.
 
-use deadrally_core::TICK_NANOS;
+use deadrally_core::{TICK_NANOS, TrackView};
 use sdl3::keyboard::Scancode;
 
 const SECOND: u32 = (1_000_000_000 / TICK_NANOS) as u32;
@@ -37,9 +37,10 @@ impl KeyStrip {
         }
     }
 
-    /// Whether `key` is its own, on a track whose race leaves K alone when `is_free`.
-    pub fn has(key: Scancode, is_free: bool) -> bool {
-        key == Scancode::F6 || key == Scancode::K && is_free
+    /// Whether `key` is its own in a race that shows on `track`: K while that moves and does not
+    /// drive with it, F6 in a pause and behind the help too.
+    pub fn has(key: Scancode, track: Option<TrackView>) -> bool {
+        key == Scancode::F6 || key == Scancode::K && track.is_some_and(|track| track.list_key)
     }
 
     /// Its key pressed: it goes, or comes back to stay, also from its fading.
