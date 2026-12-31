@@ -29,14 +29,14 @@ A gun fires at each of the 71 ticks a second. The slick look shows a spray at ev
 
 Made once from tones that die away and noise, 0.5 ms of work, and played by the mixer's own voices, each a little different in pitch and loudness (`audio/blows.rs`). The numbers for that are its own: no `rand()` of the game.
 
-The metal lies mostly above 2.5 kHz, where the guns and engines are weakest. So it can be heard while it is much quieter than they are as a whole. Measured in eight Quick Races of 112 s, driven by the smart driver against smart opponents, over the first 30 ms of each sound:
+The metal lies mostly above 2.5 kHz, where the guns and engines are weakest. So it can be heard while it is much quieter than they are as a whole. Measured in eight Quick Races of 112 s against smart opponents, seven driven by the good driver and one with the player on the grid, over the first 30 ms of each sound:
 
 | | Against guns and engines as a whole | In its own range |
 |---|---|---|
-| The player hits | 16 to 18 dB quieter | as loud, 2.5 to 5 kHz |
-| The player is hit | 12 to 15 dB quieter | 3 to 7 dB quieter, 0.8 to 1.6 kHz |
+| The player hits | 16 to 18 dB quieter | about as loud, 2.5 to 5 kHz |
+| The player is hit | 12 to 15 dB quieter | 3 to 12 dB quieter, 0.8 to 1.6 kHz |
 
-At most ten sounds in a second, both ways and crunches together, and 32 in five; 9 to 110 in a race. The music gave way in three of the eight, twice at the most. No sample clipped, before or after, and the race as a whole is as loud as before to 0.02 dB.
+At most ten sounds in a second, both ways and crunches together, and 32 in five; 8 to 110 in a race. The music gave way in three of the eight, twice at the most. No sample clipped, before or after, and the race as a whole is as loud as before to 0.02 dB.
 
 **Cost:** 1.3 µs a tick at rest, 22 µs with four crunches at once and the music low, of the 14 ms a tick has.
 
