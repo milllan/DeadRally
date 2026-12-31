@@ -1,22 +1,23 @@
 //! The track's ground on the chip: one large texture, taken over tile by tile as the core has them
-//! ([`deadrally_core::world::Ground`]), and the smaller copies of each with it.
+//! ([`deadrally_core::world::Ground`]), and the smaller copies of each with it. The texture's fourth part
+//! tells how much of a pixel is as it was at the start: the looks are made from that ground, and leave
+//! alone what the race has done to it since.
 
 use std::sync::Arc;
 
 use deadrally_core::world::{Ground, Rgba, SCALE, TILE, Tile, Track3d, World};
-use wgpu::{BindGroup, Buffer, BufferUsages, RenderPass, RenderPipeline, Texture, TextureView};
-use wgpu::{VertexBufferLayout, VertexStepMode, vertex_attr_array};
+use wgpu::{Texture, TextureView};
 
-use crate::air::bright;
-use crate::chip::{COLOUR, Chip, Over};
+use crate::chip::{COLOUR, Chip};
 use crate::colours::{light, smaller};
+use crate::looks;
 use crate::maths::Vec3;
 
 /// The levels of the texture: a tile's own, and its copies down to one pixel. There are none beyond
 /// that, for which tiles would have to be mixed.
 const LEVELS: u32 = TILE.ilog2() + 1;
-/// How far the ground goes on past the track, in metres: further than anything is seen.
-const PAST: f32 = 700.0;
+/// A pixel so much brighter or darker than at the start, of 255, is all the race's.
+const CHANGED: u32 = 24;
 
 /// Where the view takes the ground's tiles from.
 pub trait Tiles {
@@ -39,9 +40,7 @@ pub struct GroundTexture {
     /// The race it is of.
     pub track: Arc<Track3d>,
     texture: Texture,
-    view: TextureView,
-    skin: BindGroup,
-    corners: Buffer,
+    pub view: TextureView,
     /// The number of each tile that is on the chip; 0 for one that is not there or holds something of
     /// a single frame.
     kept: Vec<u32>,
@@ -49,28 +48,31 @@ pub struct GroundTexture {
     /// Each tile's light all in all.
     means: Vec<[f32; 3]>,
     whole: bool,
+    /// How bright each tile's pixels were as it came first; and all of the ground as it was then, until
+    /// somebody takes it.
+    was: Vec<Vec<u8>>,
+    start: looks::Ground,
 }
 
 impl GroundTexture {
-    pub fn new(chip: &Chip, track: &Arc<Track3d>, blank: &Texture) -> GroundTexture {
+    pub fn new(chip: &Chip, track: &Arc<Track3d>) -> GroundTexture {
         let tiles = track.size.map(|side| side.div_ceil(TILE));
-        let size = tiles.map(|tiles| (tiles * TILE) as u32);
-        let texture = chip.texture(size, (LEVELS, COLOUR));
-        let far = track.metres();
-        let [left, top] = [-PAST; 2];
-        let [right, foot] = far.map(|side| side + PAST);
-        let four = [[left, top], [left, foot], [right, foot], [right, top]];
-        let corners = [0, 1, 2, 0, 2, 3].map(|at: usize| [four[at][0], 0.0, four[at][1]]);
+        let size = tiles.map(|tiles| tiles * TILE);
+        let texture = chip.texture(size.map(|side| side as u32), (LEVELS, COLOUR));
+        let count = tiles[0] * tiles[1];
         GroundTexture {
             track: Arc::clone(track),
-            skin: chip.skin(&texture, blank, true),
-            corners: chip.numbers(corners.as_flattened(), BufferUsages::VERTEX),
-            kept: vec![0; tiles[0] * tiles[1]],
-            across: tiles[0],
-            means: vec![[0.0; 3]; tiles[0] * tiles[1]],
-            whole: false,
             view: texture.create_view(&Default::default()),
             texture,
+            kept: vec![0; count],
+            across: tiles[0],
+            means: vec![[0.0; 3]; count],
+            whole: false,
+            was: vec![Vec::new(); count],
+            start: looks::Ground {
+                width: size[0],
+                pixels: vec![[0; 4]; size[0] * size[1]],
+            },
         }
     }
 
@@ -92,7 +94,7 @@ impl GroundTexture {
             changed.truncate(most);
         }
         for which in changed {
-            self.put(chip, which, &tiles.tile(which));
+            self.put(chip, which, tiles.tile(which));
             self.kept[which] = revisions.get(which).copied().unwrap_or(0);
         }
         self.whole |= whole;
@@ -114,35 +116,39 @@ impl GroundTexture {
         self.take(chip, tiles, near, most);
         for Tile { which, pixels } in &world.painted {
             if *which < self.kept.len() {
-                self.put(chip, *which, pixels);
+                self.put(chip, *which, pixels.clone());
                 self.kept[*which] = 0;
             }
         }
     }
 
-    fn put(&mut self, chip: &Chip, which: usize, pixels: &[Rgba]) {
-        let place = [which % self.across, which / self.across].map(|at| (at * TILE) as u32);
-        let copies = smaller(pixels);
-        let levels = std::iter::once(pixels).chain(copies.iter().map(Vec::as_slice));
+    fn put(&mut self, chip: &Chip, which: usize, mut pixels: Vec<Rgba>) {
+        let place = [which % self.across, which / self.across].map(|at| at * TILE);
+        let was = &mut self.was[which];
+        if was.is_empty() {
+            was.extend(pixels.iter().map(bright));
+            for (row, line) in pixels.as_chunks::<TILE>().0.iter().enumerate() {
+                let first = (place[1] + row) * self.start.width + place[0];
+                if let Some(to) = self.start.pixels.get_mut(first..first + TILE) {
+                    to.copy_from_slice(line);
+                }
+            }
+        } else {
+            for (pixel, &was) in pixels.iter_mut().zip(&*was) {
+                let off = u32::from(bright(pixel).abs_diff(was));
+                pixel[3] = 255 - (off * 255 / CHANGED).min(255) as u8;
+            }
+        }
+        let copies = smaller(&pixels);
+        let levels = std::iter::once(&pixels).chain(&copies);
         for (level, pixels) in (0..).zip(levels) {
-            let at = (place[0] >> level, place[1] >> level);
-            chip.put((&self.texture, level), at, (pixels, TILE as u32 >> level));
+            let at = place.map(|at| at as u32 >> level);
+            let side = TILE as u32 >> level;
+            chip.put((&self.texture, level), (at[0], at[1]), (pixels, side));
         }
         if let Some(&[[r, g, b, _]]) = copies.last().map(Vec::as_slice) {
             self.means[which] = light([r, g, b]);
         }
-    }
-
-    /// The texture as the shaders have it.
-    pub fn view(&self) -> &TextureView {
-        &self.view
-    }
-
-    /// How bright half of the tiles are at most.
-    pub fn usual(&self) -> f32 {
-        let mut all: Vec<f32> = self.means.iter().map(|&mean| bright(mean)).collect();
-        all.sort_by(f32::total_cmp);
-        all.get(all.len() / 2).copied().unwrap_or(0.0)
     }
 
     /// Whether every tile has been there once.
@@ -150,44 +156,20 @@ impl GroundTexture {
         self.whole
     }
 
+    /// All of the ground as it came first, which is there to be taken once.
+    pub fn start(&mut self) -> looks::Ground {
+        std::mem::take(&mut self.start)
+    }
+
     /// Each tile's light all in all.
     pub fn means(&self) -> &[[f32; 3]] {
         &self.means
     }
-
-    /// The light of the ground along the track's sides, all in all: what it goes on as past them.
-    pub fn beyond(&self) -> [f32; 3] {
-        let down = self.means.len() / self.across;
-        let sides = self.means.iter().enumerate().filter(|(which, _)| {
-            let (x, y) = (which % self.across, which / self.across);
-            x == 0 || y == 0 || x + 1 == self.across || y + 1 == down
-        });
-        let (sum, count) = sides.fold(([0.0; 3], 0.0), |(sum, count), (_, mean)| {
-            (std::array::from_fn(|k| sum[k] + mean[k]), count + 1.0f32)
-        });
-        sum.map(|part| part / count.max(1.0))
-    }
-
-    /// Its pictures are those of what is drawn from now on, also for what has none.
-    pub fn bind(&self, pass: &mut RenderPass) {
-        pass.set_bind_group(1, &self.skin, &[]);
-    }
-
-    pub fn draw(&self, pass: &mut RenderPass) {
-        self.bind(pass);
-        pass.set_vertex_buffer(0, self.corners.slice(..));
-        pass.draw(0..6, 0..1);
-    }
 }
 
-pub fn pipeline(chip: &Chip) -> RenderPipeline {
-    let corner = VertexBufferLayout {
-        array_stride: 12,
-        step_mode: VertexStepMode::Vertex,
-        attributes: &vertex_attr_array![0 => Float32x3],
-    };
-    let source = include_str!("shaders/ground.wgsl");
-    chip.pipeline(source, &[corner], Over::Hides { one_sided: false })
+/// How bright a pixel is, of 255.
+fn bright(&[r, g, b, _]: &Rgba) -> u8 {
+    ((54 * u32::from(r) + 183 * u32::from(g) + 19 * u32::from(b)) >> 8) as u8
 }
 
 /// A track's size in the view's measure.

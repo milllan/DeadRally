@@ -66,7 +66,7 @@ pub struct Frame<'a> {
 }
 
 impl Shared {
-    pub fn new(chip: &Chip) -> Shared {
+    pub fn new(chip: &Chip, grain: &Texture) -> Shared {
         let numbers = chip.buffer(NUMBERS as u64 * 4, BufferUsages::UNIFORM);
         let of_view = chip.device.create_bind_group(&BindGroupDescriptor {
             label: None,
@@ -93,7 +93,6 @@ impl Shared {
             })
         };
         // A texture nobody has put anything into is all 0.
-        let grain = chip.textures(1, 2, (1, TextureFormat::Rgba8Unorm));
         let blank = chip.texture([1, 1], (1, TextureFormat::Rgba8Unorm));
         let none = chip.texture([1, 1], (1, TextureFormat::R8Uint));
         let view = |texture: &Texture| texture.create_view(&Default::default());
@@ -101,7 +100,7 @@ impl Shared {
             of_view,
             numbers,
             lit: view(&lit),
-            grain: layered(&grain),
+            grain: layered(grain),
             blank: view(&blank),
             none: view(&none),
             soft: sampler(AddressMode::ClampToEdge, 1),
