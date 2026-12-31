@@ -34,6 +34,7 @@
 mod keeper;
 mod keymap;
 mod overlay;
+mod painters;
 mod snapshots;
 mod switches;
 
@@ -69,6 +70,7 @@ use sdl3::video::{FullscreenType, Window};
 
 use self::keeper::{Keeper, Kept};
 use self::overlay::Overlay;
+use self::painters::Painters;
 use self::snapshots::Snapshots;
 use self::switches::Switches;
 
@@ -611,6 +613,7 @@ fn run() -> Result<(), Box<dyn Error>> {
     let mut texture_size = (0, 0);
     let mut texture = None;
     let mut rgba = Vec::new();
+    let painters = Painters::new();
     let mut aspect = (4, 3);
     let mut snapshots = Snapshots::new();
     let mut samples = Vec::new();
@@ -914,7 +917,7 @@ fn run() -> Result<(), Box<dyn Error>> {
                 texture.set_scale_mode(ScaleMode::Nearest);
                 whole_scale(output.0, output.1, size)
             } else {
-                frame.write_rgba(&mut rgba);
+                painters.write_rgba(&frame, &mut rgba);
                 texture.set_scale_mode(scale_mode(frame.width, smooth));
                 letterbox(output.0, output.1, frame.aspect)
             };

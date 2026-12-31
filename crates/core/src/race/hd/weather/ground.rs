@@ -3,11 +3,13 @@
 //! squares of 2x2 of the original's pixels, one for each corner of the light's cells
 //! ([`crate::layer::Lights`]).
 
+use std::ops::Range;
+
 use deadrally_gamedata::image::{Image, Palette};
 
 use super::super::SCALE;
-use super::super::slick::{Noise, smooth};
-use crate::layer::CELL;
+use super::super::slick::Noise;
+use crate::layer::{CELL, smooth};
 
 /// A square's side in the original's pixels.
 pub(super) const SQUARE: usize = CELL / SCALE;
@@ -149,6 +151,26 @@ impl Ground {
     pub(super) fn square(&self, (x, y): (i32, i32)) -> Option<usize> {
         let is_inside = x >= 0 && y >= 0 && x < self.across as i32 && y < self.down as i32;
         is_inside.then(|| y as usize * self.across + x as usize)
+    }
+
+    /// Which of `count` columns from that of the square `first` on, `down` rows below it, are on the
+    /// track, and their squares; if any are.
+    pub(super) fn squares(
+        &self,
+        first: (i32, i32),
+        down: usize,
+        count: usize,
+    ) -> Option<(Range<usize>, Range<usize>)> {
+        let row = usize::try_from(first.1 + down as i32).ok()?;
+        let from = usize::try_from(-first.0).unwrap_or(0);
+        let to = usize::try_from(self.across as i32 - first.0)
+            .ok()?
+            .min(count);
+        let is_there = row < self.down && from < to;
+        is_there.then(|| {
+            let start = row * self.across + (first.0 + from as i32) as usize;
+            (from..to, start..start + to - from)
+        })
     }
 
     /// Whether there is a wall, or nothing.

@@ -1,7 +1,8 @@
 //! When it lightens and thunders in a storm: by the storm's own clock alone, so the picture and the
 //! sound have the same one and the race knows nothing of it.
 
-use super::super::slick::{mixed, part, smooth};
+use super::super::slick::{mixed, part};
+use crate::layer::smooth;
 
 /// One in each so many ticks, which are 18 seconds, somewhere in the first of these: so there are 12
 /// to 25 from one to the next.

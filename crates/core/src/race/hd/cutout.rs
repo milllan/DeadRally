@@ -172,6 +172,7 @@ mod tests {
                 palette: &palette,
                 aspect: (4, 3),
                 layer: Some(&wall.layer),
+                painting: None,
                 film: None,
                 sides: None,
             };

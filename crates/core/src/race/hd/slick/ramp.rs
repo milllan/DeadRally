@@ -3,8 +3,7 @@
 //! between two of the shades the original's fire has, and there is no step from one to the next.
 //! Its edge is one shade alone, which there is less and less of.
 
-use super::noise::smooth;
-use crate::layer::Pixel;
+use crate::layer::{Pixel, smooth};
 
 /// The entries of fire, from the red of its edge to white, the same on every track.
 const EDGE: u8 = 58;

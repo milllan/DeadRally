@@ -26,6 +26,10 @@ impl Plane {
         }
     }
 
+    pub(super) fn width(&self) -> usize {
+        self.width
+    }
+
     pub(super) fn is_empty(&self) -> bool {
         self.used.is_empty()
     }
@@ -47,6 +51,12 @@ impl Plane {
         columns: Range<usize>,
     ) -> impl Iterator<Item = Range<usize>> {
         self.used.runs(y, columns)
+    }
+
+    /// See [`Used::of`].
+    #[inline]
+    pub(super) fn of(&self, y: usize, columns: Range<usize>) -> impl Iterator<Item = Range<usize>> {
+        self.used.of(y, columns)
     }
 
     /// Calls `change` with what is at `columns` of row `y`, block after block, and the column it

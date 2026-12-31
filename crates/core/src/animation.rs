@@ -145,6 +145,7 @@ impl Player {
             palette: &self.palette.0,
             aspect: (4, 3),
             layer: None,
+            painting: None,
             film,
             sides: None,
         }

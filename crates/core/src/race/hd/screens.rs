@@ -59,7 +59,9 @@ impl Hd {
         const SIDE: i32 = 2 * TIMES;
         let left = self.left;
         let slid = left - waves.left * TIMES;
+        self.paints();
         self.as_painted = false;
+        self.picture.layer.settle();
         self.shown.copy(&self.picture);
         let (width, height) = (self.width as i32, HEIGHT as i32);
         for &((x, y), (dx, dy)) in &waves.squares {
@@ -90,12 +92,14 @@ impl Hd {
     /// of the view from further down it and narrowed towards the middle; `from_below` as the
     /// race's end tilts it, about its bottom.
     pub(in crate::race) fn show_tilted(&mut self, factor: f64, from_below: bool) {
+        self.paints();
         self.screen = Screen::Tilted(factor, from_below);
         let bar = HUD * SCALE;
         let bar_shown = ((factor * intro::HUD_PER_DEGREE) as usize * SCALE).min(bar);
         let (row_step, narrowing) = intro::tilt(factor);
         let across = self.width - bar;
         self.as_painted = false;
+        self.picture.layer.settle();
         self.shown.clear();
         let part = (&self.picture, (bar - bar_shown, 0), (bar_shown, HEIGHT));
         self.shown.paint_part(part, (0, 0));
@@ -141,8 +145,10 @@ impl Hd {
     /// The race's other end's view of the picture painted, turned about its top left corner by
     /// the angle whose cosine and sine these are, times 1024 ([`super::outro::Spin`]).
     pub(in crate::race) fn show_turned(&mut self, (cos, sin): (i32, i32)) {
+        self.paints();
         self.screen = Screen::Turned((cos, sin));
         self.as_painted = false;
+        self.picture.layer.settle();
         self.shown.clear();
         let (width, height) = (self.width as i32, HEIGHT as i32);
         let shaded = !self.picture.layer.is_empty();
@@ -179,6 +185,7 @@ impl Hd {
     /// column and row in the box, and its place on the screen (16.16).
     pub(in crate::race) fn show_box(&mut self, tiles: &[pause::Shown]) {
         const SIDE: usize = pause::TILE * SCALE;
+        self.paints();
         self.screen = Screen::Box;
         self.tiles.clear();
         self.tiles.extend_from_slice(tiles);
@@ -224,6 +231,7 @@ impl Hd {
 
     /// The help shows a page, the original's as wide as the race, in its own `palette`.
     pub(in crate::race) fn show_page(&mut self, pixels: &[u8], palette: &Palette) {
+        self.paints();
         self.screen = Screen::Other;
         self.as_painted = false;
         self.shown.layer.forget_sky();
@@ -238,6 +246,7 @@ impl Hd {
 
     /// `lines` written on the page shown, each on its row of the original's from column `left`.
     pub(in crate::race) fn write_page(&mut self, lines: &[(usize, Vec<u8>)], left: usize) {
+        self.paints();
         for (row, line) in lines {
             let place = at(left as i32, *row as i32);
             let page = &mut self.shown;
@@ -247,6 +256,7 @@ impl Hd {
 
     /// The screen cleared.
     pub(in crate::race) fn clear(&mut self) {
+        self.paints();
         self.screen = Screen::Other;
         self.as_painted = false;
         self.shown.layer.forget_sky();

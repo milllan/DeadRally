@@ -5,12 +5,12 @@
 
 use super::super::moment::Between;
 use super::super::{Hd, TIMES};
-use super::effects::{Point, any_way, on, way};
+use super::effects::{any_way, on, way};
 use super::noise::{mixed, part};
 use super::shapes::KINDS;
 use super::stamp::Place;
 use super::{Extra, Now, Slick};
-use crate::layer::Glow;
+use crate::layer::{Glow, Point};
 
 /// How long a glow shows, in ticks: the original's sparks do.
 const GLOWS: u32 = 3;
