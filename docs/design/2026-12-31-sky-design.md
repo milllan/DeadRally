@@ -50,6 +50,8 @@ Measured on the build server (busy, so the least of seven runs for each frame), 
 
 So a night adds 1.0 to 1.2 ms, rain 1.6 to 1.8 and a storm 1.8 to 2.1. The aim was about 1.5: the night keeps it, rain and storm are somewhat over. At 60 pictures a second there are 16.7. About two thirds of it is the colours, where each pixel is looked up twice and mixed; the rest is mostly the plane of what takes the light, and the drops. By day none of it runs.
 
+Since issue #99 it takes less, and is done side by side: [A frame in less time](2026-12-31-faster-sky-design.md). The drops and the lights are no longer painted, but noted and worked out with each row's colours.
+
 ## 6. Tests
 
 - **The same race** (`menu_run/sky.rs`): three runs with the game's data (every race key with the pauses, the help, the bar away and the race abandoned; mines; a wreck with its end) under all four skies at once: the same state and files at every tick, by night the same sound; the status bar and F11's picture are the day's to the pixel, and the rest is not.
