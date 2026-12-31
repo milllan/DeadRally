@@ -56,6 +56,9 @@ const CAR_COLUMN: (usize, usize) = (40, 132);
 const TIME_COLUMNS: usize = 186;
 const TIME_WIDTH: usize = 100;
 const TIME_STEP: usize = 106;
+/// The practice's key for the page with all medals, right of the title.
+const MEDALS_KEY: &[u8] = b"M: ALL MEDALS";
+const MEDALS_KEY_AT: (usize, usize, usize) = (472, 90, 132);
 /// A time never driven.
 const NONE: &[u8] = b"--:--.--";
 /// Effect 26 sounds as Left or Right change the circuit, as on the records.
@@ -105,6 +108,7 @@ impl Menu {
             keys::DOWN | keys::PAD_DOWN if cars => (index, Arrow::Down),
             key @ (keys::ENTER | keys::SPACE | keys::ESCAPE | 0x9C) => return Err(key),
             keys::C if pages == Pages::QuickRace => return Err(keys::C),
+            keys::M if pages == Pages::Practice => return Err(keys::M),
             keys::R if pages == Pages::QuickRace => {
                 self.step_rules();
                 self.sound(STEP_SOUND);
@@ -268,6 +272,7 @@ impl Menu {
             Pages::QuickRace => return self.draw_quick_race_boxes(canvas),
             Pages::Practice => {
                 self.draw_practice_boxes(canvas, circuit);
+                self.draw_heading(canvas, MEDALS_KEY, MEDALS_KEY_AT);
                 if self.draw_golds(canvas, index) {
                     return;
                 }
