@@ -253,6 +253,7 @@ impl Menu {
             paused_lines: texts.campaign.game_paused.clone(),
             welcome_lines: None,
             help: texts.help.clone(),
+            help_hd_keys: self.hd_help && self.has_hd_extras(),
             controls: std::array::from_fn(|control| self.config.key(control)),
             pads: std::array::from_fn(|control| self.config.pad(control)),
             still: self.campaign.still_opponents,

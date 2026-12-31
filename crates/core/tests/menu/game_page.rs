@@ -1,7 +1,7 @@
 //! DeadRally's page of the game in Configure, and the line at the foot that says what a row does
 //! (docs/design/2026-12-31-menu-help-design.md).
 
-use deadrally_gamedata::GameSettings;
+use deadrally_gamedata::{GameSettings, Sky};
 
 use super::picture::{configure_of, letters_at};
 use super::*;
@@ -142,6 +142,34 @@ fn each_row_turns_its_own_setting_at_once() {
     game.set_stereo(true);
     run(&mut game, 3);
     assert_eq!(letters_at(&game, PAGE, 3), "Stereo: On".len());
+}
+
+#[test]
+fn the_sky_goes_round_with_the_changing_one_among_them() {
+    // The sky N turns in a race and the campaign's changing one are one choice here, so that no two
+    // rows can say different things of it.
+    let mut game = on_the_page(None);
+    for _ in 0..5 {
+        step(&mut game, Key::Down);
+    }
+    let set = |game: &Game| (game.hd_picture().sky, game.game_settings().changing_sky);
+    for (key, sky, changing) in [
+        (Key::Right, Sky::Day, false),
+        (Key::Right, Sky::Night, false),
+        (Key::Enter, Sky::Rain, false),
+        (Key::Right, Sky::Storm, false),
+        (Key::Right, Sky::Storm, true),
+        (Key::Left, Sky::Storm, false),
+        (Key::Left, Sky::Rain, false),
+        (Key::Left, Sky::Night, false),
+        (Key::Left, Sky::Day, false),
+        (Key::Left, Sky::Day, true),
+        (Key::Left, Sky::Storm, false),
+    ] {
+        step(&mut game, key);
+        assert_eq!(set(&game), (sky, changing));
+    }
+    assert_eq!(letters_at(&game, PAGE, 5), "Sky: Storm".len());
 }
 
 #[test]

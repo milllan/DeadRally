@@ -264,6 +264,7 @@ fn setup(assets: &Assets, circuit: usize, race: usize) -> Setup {
         paused_lines: Vec::new(),
         welcome_lines: None,
         help: texts.help.clone(),
+        help_hd_keys: false,
         controls: [0; 8],
         pads: [0; 7],
         still: false,

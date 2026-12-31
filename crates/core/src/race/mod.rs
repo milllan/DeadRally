@@ -258,6 +258,8 @@ pub(crate) struct Race {
     /// whether the pause asked for the help (F1 left held, 0x4069BA).
     help_pages: help::Pages,
     help_texts: HelpTexts,
+    /// Whether it has a page of an HD race's keys (DeadRally's).
+    help_hd_keys: bool,
     pads: [u32; 7],
     help_asked: bool,
     /// The opponents kept still.
@@ -438,6 +440,8 @@ pub(crate) struct Setup {
     /// The welcome box's lines when this is a new game's first race (0x464F44).
     pub(crate) welcome_lines: Option<Vec<Vec<u8>>>,
     pub(crate) help: HelpTexts,
+    /// Whether the help has a page of an HD race's keys (DeadRally's).
+    pub(crate) help_hd_keys: bool,
     pub(crate) controls: [u32; 8],
     pub(crate) pads: [u32; 7],
     /// The opponents kept still (the reference runner's `--no-ai`).
@@ -696,11 +700,11 @@ const PAUSE_KEY: u8 = 0x19;
 /// T, which turns the stereo (DeadRally's).
 pub(crate) const STEREO_KEY: u8 = 0x14;
 /// M, which hides the map of an HD race and brings it back (DeadRally's).
-const MAP_KEY: u8 = 0x32;
+pub(crate) const MAP_KEY: u8 = 0x32;
 /// K, which shows the list of an HD race's keys and hides it: the frontend's (DeadRally's).
 const LIST_KEY: u8 = 0x25;
 /// N, which steps an HD race through its skies (DeadRally's).
-const SKY_KEY: u8 = 0x31;
+pub(crate) const SKY_KEY: u8 = 0x31;
 /// The status bar slides away 2 pixels a tick and back 4 (0x417497).
 const SLIDE_OUT: i32 = 2;
 const SLIDE_IN: i32 = 4;
@@ -731,6 +735,7 @@ impl Race {
             paused_lines,
             welcome_lines,
             help,
+            help_hd_keys,
             controls,
             pads,
             still,
@@ -953,6 +958,7 @@ impl Race {
                 info: page(&archives.engine, "INFO2")?,
             },
             help_texts: help,
+            help_hd_keys,
             pads,
             still,
             last_lap_timed,
@@ -1910,8 +1916,7 @@ impl Race {
     /// Whether the `stereo` a host has turned on or off is on, where T turns it: not where it is the
     /// player's control, nor in a practice, which has no sound but the player's own.
     fn stereo_key(&self, stereo: Option<bool>) -> Option<bool> {
-        let control = self.controls.contains(&u32::from(STEREO_KEY));
-        stereo.filter(|_| self.practice.is_none() && !control)
+        stereo.filter(|_| self.practice.is_none() && !self.own(STEREO_KEY))
     }
 
     /// Whether there is a race to stop for a player who is away (DeadRally's): from the end of the
@@ -1947,6 +1952,7 @@ impl Race {
             &self.hud.small_font,
             &self.help_texts,
             (&self.controls, &self.pads),
+            self.help_hd_keys.then(|| self.hd_keys(sound.stereo)),
         );
         if let Some(hd) = &mut self.buffer.hd {
             hd.open_help();
@@ -2846,14 +2852,17 @@ impl Race {
         self.buffer.hd.as_ref().and_then(|hd| hd.view())
     }
 
+    /// Whether `key` is one of the player's controls: then it stays that.
+    fn own(&self, key: u8) -> bool {
+        self.controls.contains(&u32::from(key))
+    }
+
     /// Where an HD race's track shows on its frame, `original` the original's, while the race moves;
     /// `stereo` what the host has set of that.
     pub(crate) fn track_view(&self, original: bool, stereo: Option<bool>) -> Option<TrackView> {
         let hd = self.buffer.hd.as_ref();
         let hd = hd.filter(|_| matches!(self.stage, Stage::Loop { .. }))?;
-        // A key of the player's own stays that.
-        let own = |key: u8| self.controls.contains(&u32::from(key));
-        let free = |key: u8| self.practice.is_some() && !own(key);
+        let free = |key: u8| self.practice.is_some() && !self.own(key);
         Some(TrackView {
             left: hd.view_left(original)? as u32,
             columns: (self.buffer.layout().width * hd::SCALE) as u32,
@@ -2861,9 +2870,9 @@ impl Race {
             practice: self.practice.is_some(),
             retry: free(practice::RETRY_KEY),
             ghost: free(practice::GHOST_KEY).then(|| self.ghost_shows()),
-            list_key: !own(LIST_KEY),
-            map: self.map().filter(|_| !own(MAP_KEY)),
-            sky: self.sky().filter(|_| !own(SKY_KEY)),
+            list_key: !self.own(LIST_KEY),
+            map: self.map().filter(|_| !self.own(MAP_KEY)),
+            sky: self.sky().filter(|_| !self.own(SKY_KEY)),
             stereo: self.stereo_key(stereo),
         })
     }

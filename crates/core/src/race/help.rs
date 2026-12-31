@@ -2,7 +2,10 @@
 //! 0x416B21): the race fades to black, the keys' page (`KEYCOM3.BPK`: the global keys, each
 //! control's key and gamepad input) fades in and waits for a key, fades out, the tips' page
 //! (`INFO2.BPK`) likewise, then the race fades back in, to the race's own palette. A fade is
-//! 63 ticks, a 63rd of each colour a tick in the original's 16.16 arithmetic.
+//! 63 ticks, a 63rd of each colour a tick in the original's 16.16 arithmetic. Between the two
+//! DeadRally has a page of an HD race's keys ([`hd_keys`]).
+
+mod hd_keys;
 
 use deadrally_gamedata::image::Palette;
 use deadrally_gamedata::text::HelpTexts;
@@ -31,11 +34,15 @@ pub(crate) struct Pages {
     pub(crate) info: (Vec<u8>, Palette),
 }
 
-/// What the help shows: the race, or one of its two pages.
+/// What is written on a page of keys: each line's row and text.
+type Lines = Vec<(usize, Vec<u8>)>;
+
+/// What the help shows: the race, or one of its pages.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Page {
     Race,
     Keys,
+    HdKeys,
     Info,
 }
 
@@ -56,7 +63,9 @@ pub(crate) struct Help {
     info: (Vec<u8>, Palette),
     /// The keys' page without what is written on it, and that, for an HD race.
     bare_keys: Vec<u8>,
-    lines: Vec<(usize, Vec<u8>)>,
+    lines: Lines,
+    /// The page of an HD race's keys, on the same picture, and what is written on it.
+    hd_keys: Option<(Vec<u8>, Lines)>,
     screen: Vec<u8>,
     palette: Palette,
     /// The palette faded to and from (0x4B4020), its 63rds (0x50EF40) and the fade's tick
@@ -93,7 +102,7 @@ fn write(screen: &mut [u8], font: &[u8], row: usize, text: &[u8]) {
 
 /// What is written on the keys' page: each line's row and text. The global keys, the eight
 /// controls' keys (`controls`, scancodes) and seven gamepad inputs (`pads`).
-fn keys_lines(texts: &HelpTexts, controls: &[u32; 8], pads: &[u32]) -> Vec<(usize, Vec<u8>)> {
+fn keys_lines(texts: &HelpTexts, controls: &[u32; 8], pads: &[u32]) -> Lines {
     let named = |label: &[u8], names: &[Vec<u8>], code: u32| {
         let name = usize::try_from(code).ok().and_then(|code| names.get(code));
         let mut line = label.to_vec();
@@ -148,25 +157,28 @@ fn centred(page: &[u8], width: usize) -> Vec<u8> {
 impl Help {
     /// The help over the race's `screen` (320x200, or a widescreen race's) and `palette`
     /// (0x4A9BA0); its keys' page written with `texts` in `font` for the `controls`' keys and
-    /// the `pads`' inputs. Nothing changes until the next tick.
+    /// the `pads`' inputs, and with `hd_keys` a page of those after it. Nothing changes until the
+    /// next tick.
     pub(crate) fn new(
         race: (&[u8], &Palette),
         pages: &Pages,
         font: &[u8],
         texts: &HelpTexts,
         (controls, pads): (&[u32; 8], &[u32]),
+        hd_keys: Option<Lines>,
     ) -> Help {
         let lines = keys_lines(texts, controls, pads);
-        let keys = keys_page(&pages.keys.0, font, &lines);
         let width = race.0.len() / HEIGHT;
+        let page = |lines: &Lines| centred(&keys_page(&pages.keys.0, font, lines), width);
         let mut info = pages.info.0.clone();
         info.resize(PIXELS, 0);
         let mut help = Help {
             race: (race.0.to_vec(), race.1.clone()),
-            keys: (centred(&keys, width), pages.keys.1.clone()),
+            keys: (page(&lines), pages.keys.1.clone()),
             info: (centred(&info, width), pages.info.1.clone()),
-            bare_keys: centred(&keys_page(&pages.keys.0, font, &[]), width),
+            bare_keys: page(&Vec::new()),
             lines,
+            hd_keys: hd_keys.map(|lines| (page(&lines), lines)),
             screen: race.0.to_vec(),
             palette: race.1.clone(),
             target: race.1.clone(),
@@ -195,12 +207,18 @@ impl Help {
 
     /// The page on the screen into the HD picture, in its own colours.
     pub(super) fn show_in_hd(&self, hd: &mut Hd) {
+        let mut keys = |lines: &Lines| {
+            let left = COLUMN + (self.race.0.len() / HEIGHT - WIDTH) / 2;
+            hd.show_page(&self.bare_keys, &self.keys.1);
+            hd.write_page(lines, left);
+        };
         match self.page() {
             Page::Race => hd.show_behind(),
-            Page::Keys => {
-                let left = COLUMN + (self.race.0.len() / HEIGHT - WIDTH) / 2;
-                hd.show_page(&self.bare_keys, &self.keys.1);
-                hd.write_page(&self.lines, left);
+            Page::Keys => keys(&self.lines),
+            Page::HdKeys => {
+                if let Some((_, lines)) = &self.hd_keys {
+                    keys(lines);
+                }
             }
             Page::Info => hd.show_page(&self.info.0, &self.info.1),
         }
@@ -226,13 +244,15 @@ impl Help {
                 } else {
                     let next = match page {
                         Page::Race => Page::Keys,
-                        Page::Keys => Page::Info,
+                        Page::Keys if self.hd_keys.is_some() => Page::HdKeys,
+                        Page::Keys | Page::HdKeys => Page::Info,
                         Page::Info => Page::Race,
                     };
-                    let (screen, palette) = match next {
-                        Page::Race => &self.race,
-                        Page::Keys => &self.keys,
-                        Page::Info => &self.info,
+                    let (screen, palette) = match (next, &self.hd_keys) {
+                        (Page::Race, _) => (&self.race.0, &self.race.1),
+                        (Page::HdKeys, Some((screen, _))) => (screen, &self.keys.1),
+                        (Page::Keys | Page::HdKeys, _) => (&self.keys.0, &self.keys.1),
+                        (Page::Info, _) => (&self.info.0, &self.info.1),
                     };
                     self.screen.copy_from_slice(screen);
                     let palette = palette.clone();
@@ -320,6 +340,10 @@ mod tests {
     }
 
     fn help() -> Help {
+        help_with(None)
+    }
+
+    fn help_with(hd_keys: Option<Lines>) -> Help {
         let pages = Pages {
             keys: (vec![1; PIXELS], palette(1)),
             info: (vec![2; PIXELS], palette(2)),
@@ -335,7 +359,31 @@ mod tests {
             &font,
             &texts(),
             (&controls, &[0; 7]),
+            hd_keys,
         )
+    }
+
+    /// An HD race's keys are the page after the original's, in its colours and gone on from with a
+    /// key as they all are; and the original's pages are as without it.
+    #[test]
+    fn the_hd_keys_are_a_page_between_the_original_s() {
+        let shown = |hd_keys: Option<Lines>| {
+            let mut help = help_with(hd_keys);
+            let mut shown = Vec::new();
+            while help.wait(true) {
+                if help.waiting() {
+                    shown.push((help.screen().to_vec(), help.palette().clone()));
+                }
+            }
+            shown
+        };
+        let original = shown(None);
+        let hd = shown(Some(vec![(20, b"!".to_vec())]));
+        assert_eq!((original.len(), hd.len()), (2, 3));
+        assert!(hd[0] == original[0] && hd[2] == original[1]);
+        let mut page = vec![1; PIXELS];
+        page[20 * WIDTH + COLUMN] = 9;
+        assert!(hd[1] == (page, palette(1)));
     }
 
     /// Each fade takes 63 ticks: the race goes to black, then the keys' page comes up to its

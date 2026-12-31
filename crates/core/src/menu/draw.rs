@@ -131,18 +131,19 @@ pub(crate) const SLOTS_MENU: MenuTable = MenuTable {
     active: [true, true, true, true, true, true, true, true, false],
 };
 
-/// DeadRally's page of the HD picture, from Configure: seven settings and previous menu. It ends
-/// where Configure does with its row for the page, begins a row above it, and is shown without it.
+/// DeadRally's page of the HD picture, from Configure: eight settings and previous menu, as many rows
+/// as Define Keyboard has. It ends where Configure does, begins a row above it, and is shown without
+/// it.
 pub(crate) const PICTURE_MENU: MenuTable = MenuTable {
     text: 9,
-    rows: 8,
+    rows: 9,
     x: 95,
-    y: 118,
+    y: 90,
     row_height: 28,
     width: 485,
-    height: 248,
+    height: 276,
     selected: 0,
-    active: [true, true, true, true, true, true, true, true, false],
+    active: [true; 9],
 };
 
 /// DeadRally's page of the game, from Configure: seven settings and previous menu. It ends where

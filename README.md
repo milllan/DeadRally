@@ -137,7 +137,7 @@ These work at any moment, in a pause, behind the help and in the menus too, and 
 | **F7** | the slick look on and off |
 | **F8** | the status bar: the original's made sharp, a new one, the original's own pixels |
 | **F10** | how far the view looks ahead: off, 1, 2 or 3 |
-| **K** or **F6** | in a race, shows the list of these keys and hides it again |
+| **K** or **F6** | in a race, shows the list of these keys and hides it again. F1 has them too, with what they do |
 
 A race begins with a list of them along the foot of the track, which fades after ten seconds; K brings it back, and then it stays until you press K again. It says what each is now, M for [the map](#the-map), N for the [sky](#night-rain-and-storm) and T for the [stereo](#stereo); the one you press lights up. If you drive with K, F6 does it. In a practice it has Backspace, G and Esc too. Elsewhere, or with the list hidden, a short note at the bottom right says it. Only the picture changes. What you set with F7, F8, F10, M and N is kept for the next start; F9 and F11 are not, so a start always shows HD. With `keys = false`, "List of Keys" on the page in Configure or F6 outside a race, races begin without the list, and K still shows it. With HD on the F keys cannot drive the car; without it they are keys like any other.
 
@@ -149,9 +149,9 @@ With `-hd` **Insert**, or the key left of 1, saves what is on the screen, in a r
 
 With `-hd` "Configure" in the main menu has two more rows, each with a page of its own. On these pages, and on the rows that open them, the line at the foot of the screen says in a sentence what the chosen row does. So it does for "Quick Race" in the main menu, and for "Practice" and "Opponents" in the Start Racing menu.
 
-"HD Picture" shows what is set now: the slick look, the status bar, the look ahead, the smooth motion, the list of keys, the lap times and the shake. Left and Right change a row at once, Enter steps it on, and Esc goes back. F6 to F11 work there too.
+"HD Picture" shows what is set now: the slick look, the status bar, the look ahead, the smooth motion, the list of keys, the lap times, the shake and the [map](#the-map). Left and Right change a row at once, Enter steps it on, and Esc goes back. F6 to F11 work there too.
 
-"Game" has the rest, each on or off, in the same way:
+"Game" has the rest in the same way:
 
 | Row | What it does | In `config.toml` |
 |---|---|---|
@@ -160,7 +160,7 @@ With `-hd` "Configure" in the main menu has two more rows, each with a page of i
 | Autosave | [the game saves itself](#the-automatic-save) after each race; off, "Continue" and the "Autosave" row are gone too, and the last save is kept | `autosave` |
 | Stereo | [you hear where the others are](#stereo); T in a race sets the same | `stereo` |
 | Pause When Away | [a race pauses](#leaving-the-window) when you switch to another window | `pause_unfocused` |
-| Changing Sky | each race of the campaign has [another sky](#night-rain-and-storm) than the last, to look at; it drives as ever. Off unless you turn it on | `changing_sky` |
+| Sky | [day, night, rain or storm](#night-rain-and-storm), to look at, in the campaign and the practice; N in a race sets the same. "Changing" gives each race of the campaign another sky than the last | `sky`, `changing_sky` |
 | Quick Start | [one Esc leads to the main menu](#a-quick-start); it counts from the next start | `quick_start` |
 
 DeadRally writes what you set, on the pages or with the keys, into `config.toml`, half a second later or as the game ends. It changes only that setting's line: your other settings and your comments stay as they are. What you give on the command line holds for that start and is not written, unless you then change that setting in the game. If the file cannot be read or written, your change holds until you quit.
@@ -201,7 +201,7 @@ After the race "Your statistics" says "NEW BEST" and by how much under the best 
 - **Rain:** a grey day. Drops fall past you towards the road and splash there, puddles have the sky and the lights in them, wet asphalt shines under the lamps, and cars pull spray behind them. The rain washes skid marks out within some eight seconds. You hear it, well under the engines, and softer still under shots and calls.
 - **Storm:** night and heavy rain, and every 12 to 25 seconds lightning, which shows the whole track for a moment, with its thunder after it. It never turns the screen white.
 
-The panel, the map and all there is to read stay as bright as by day, and F11 shows the original's picture without any weather. Only what you see and hear changes: the road is as dry to drive on as ever, and the race is the same tick by tick. Only a [Quick Race](#the-sky-and-a-wet-road) or a Four Seasons Cup in the rain has a wet road. "Changing Sky" on [the page "Game"](#the-pages-in-configure) gives each race of the campaign another sky than the last; N in such a race turns that race's alone. It works with the slick look and without. In the dark a frame takes longer to draw than by day, on a fast computer by less than a millisecond; up to four processors share the work, and with only one it is about two.
+The panel, the map and all there is to read stay as bright as by day, and F11 shows the original's picture without any weather. Only what you see and hear changes: the road is as dry to drive on as ever, and the race is the same tick by tick. Only a [Quick Race](#the-sky-and-a-wet-road) or a Four Seasons Cup in the rain has a wet road. "Sky: Changing" on [the page "Game"](#the-pages-in-configure) gives each race of the campaign another sky than the last; N in such a race turns that race's alone. It works with the slick look and without. In the dark a frame takes longer to draw than by day, on a fast computer by less than a millisecond; up to four processors share the work, and with only one it is about two.
 
 #### What is at stake
 
@@ -256,6 +256,7 @@ With `-hd`, "Quick Race" in the main menu, where the original has the "Multiplay
 - **The opponents** are three of the game's drivers in cars that are a match for yours, the same three for each car, so you get to know them. You start last. Nobody has mines, spikes or rocket fuel, and there is no money on the track: ammunition and repairs lie there.
 - The two cheapest cars race 4 laps and the others 5, a minute and a half or so.
 - **After the race** the page shows your place, and everybody's time and best lap. When you lose it names who won, and after the next race on that circuit in that car it says whether you beat them. Enter races again, and the arrows choose another circuit or car. The choice stays until you close the game.
+- **Before the race** the page says who takes part, and in two or three lines how the race is won.
 - Esc in the race asks, as in any race; who gives up comes back to the page without a result.
 - Nothing of a campaign changes: no money, points, damage, records, personal best or saved game.
 
@@ -287,6 +288,7 @@ C on the Quick Race's page turns to the cup's, once more to the Four Seasons Cup
 - **Points** are those of the campaign's hard race: 10, 7 and 4 for the first three places and none for the last, wrecked or not. With equal points the one who was better in the last race is ahead.
 - **After each race** the page has that race's times and points, the cup's table, your places so far and the next circuit. Enter goes on. The car is repaired for each race.
 - Who gives up a race, with Esc in it as ever, is last in it, and the cup goes on. Esc on the page asks whether to leave the cup; it is over then, as it is when you close the game.
+- **Before the last race** the page says what wins you the cup, such as "WIN, OR COME 2ND AHEAD OF LEE VICE", or that it is yours already or out of reach.
 - **After the last race** the page shows the winner. If that is you, the trophy is yours, in gold and with the title's music.
 - **The Four Seasons Cup** is the same with a sky for each race: by day, in the rain, by night and in a storm, the second and the last on [a wet road](#the-sky-and-a-wet-road). The page shows the forecast beside each circuit.
 - The page counts the cups you have won with each of the six cars, the Four Seasons' apart. They are kept in `cups.dat` and `seasons.dat` for the next start.
@@ -372,7 +374,7 @@ Where it has no `dr.cfg` or saved game of its own yet, DeadRally reads the game 
 These are the original's keys:
 - **Driving:** the arrows drive, Left Shift is the turbo, Ctrl shoots, Left Alt drops a mine and Space sounds the horn. Configure in the main menu changes them and sets up a gamepad (one stick, four buttons).
 - **In a race:**
-  - F1 shows the info screen and P pauses.
+  - F1 shows the info screen, with `-hd` also the keys of an HD race, and P pauses.
   - T switches the [stereo](#stereo) (DeadRally's).
   - M hides [the map](#the-map) of an HD race and brings it back (DeadRally's).
   - N steps an HD race through [day, night, rain and storm](#night-rain-and-storm) (DeadRally's).

@@ -65,7 +65,7 @@ impl Menu {
     fn write_settings(&mut self, page: Submenu) -> bool {
         let text = self.submenus[page.table()].text;
         let rows = match page {
-            Submenu::Game => game_page::rows(&self.game_settings()).to_vec(),
+            Submenu::Game => game_page::rows(&self.game_settings(), self.picture.sky).to_vec(),
             _ => picture::rows(&self.picture).to_vec(),
         };
         let mut changed = false;
@@ -109,7 +109,7 @@ impl Menu {
     /// The setting of `row` one step on, or back.
     fn set_row_on(&mut self, page: Submenu, row: usize, on: bool) {
         match page {
-            Submenu::Game => self.turn_game_setting(row),
+            Submenu::Game => self.turn_game_setting(row, on),
             _ => self.set_picture(picture::turned(self.picture, row, on)),
         }
     }

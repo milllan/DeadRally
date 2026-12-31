@@ -129,6 +129,8 @@ pub(super) struct Referee {
     /// What they say, and how many of the race's wrecks they have told of.
     pub(super) teller: Teller,
     told: usize,
+    /// When they have said that every car loses its health now.
+    drain_told: Option<i32>,
 }
 
 impl Referee {

@@ -3,10 +3,10 @@
 //! ([`super::pages`]). Each is where the game itself looks at it, so the page, T in a race and the
 //! host, which keeps them ([`crate::Game::game_settings`]), cannot disagree.
 
-use deadrally_gamedata::GameSettings;
-use deadrally_gamedata::dr_cfg::KEY_COUNT;
+use deadrally_gamedata::{GameSettings, HdPicture, Sky};
 
 use super::Menu;
+use crate::race::{SKY_KEY, STEREO_KEY};
 
 /// The page's rows: those a player meets in each round first, and last the one that counts only
 /// from the next start.
@@ -15,15 +15,13 @@ const STAKES_ROW: usize = 1;
 const AUTOSAVE_ROW: usize = 2;
 const STEREO_ROW: usize = 3;
 const PAUSE_ROW: usize = 4;
-const CHANGING_SKY_ROW: usize = 5;
+/// The sky N turns too, which is the HD picture's, with the changing one after the storm.
+const SKY_ROW: usize = 5;
 const QUICK_START_ROW: usize = 6;
 const SETTINGS: usize = 7;
 
-/// T, which turns the stereo in a race.
-const STEREO_KEY: u32 = crate::race::STEREO_KEY as u32;
-
-/// What the rows say.
-pub(super) fn rows(settings: &GameSettings) -> [String; SETTINGS] {
+/// What the rows say, under the `sky` set for all races.
+pub(super) fn rows(settings: &GameSettings, sky: Sky) -> [String; SETTINGS] {
     let row = |name: &str, on: bool| format!("{name}: {}", if on { "On" } else { "Off" });
     let mut rows = [const { String::new() }; SETTINGS];
     rows[QUICK_SCREENS_ROW] = row("Skip Waits", settings.quick_screens);
@@ -31,7 +29,16 @@ pub(super) fn rows(settings: &GameSettings) -> [String; SETTINGS] {
     rows[AUTOSAVE_ROW] = row("Autosave", settings.autosave);
     rows[STEREO_ROW] = row("Stereo", settings.stereo);
     rows[PAUSE_ROW] = row("Pause When Away", settings.pause_unfocused);
-    rows[CHANGING_SKY_ROW] = row("Changing Sky", settings.changing_sky);
+    rows[SKY_ROW] = format!(
+        "Sky: {}",
+        match sky {
+            _ if settings.changing_sky => "Changing",
+            Sky::Day => "Day",
+            Sky::Night => "Night",
+            Sky::Rain => "Rain",
+            Sky::Storm => "Storm",
+        }
+    );
     rows[QUICK_START_ROW] = row("Quick Start", settings.quick_start);
     rows
 }
@@ -61,15 +68,38 @@ impl Menu {
         self.starts_quick = settings.quick_start;
     }
 
-    /// The setting of the page's row `row` off when it is on, and on when it is off.
-    pub(super) fn turn_game_setting(&mut self, row: usize) {
+    /// The next sky for all races, or the one before; a changing one is after the last and before the
+    /// first.
+    fn turn_sky(&mut self, on: bool) {
+        let [first, .., last] = Sky::ALL;
+        let sky = if on { last } else { first };
+        if !self.changes_sky && self.picture.sky == sky {
+            self.changes_sky = true;
+            return;
+        }
+        let sky = match (std::mem::take(&mut self.changes_sky), on) {
+            (true, true) => first,
+            (true, false) => last,
+            (false, true) => self.picture.sky.next(),
+            // Round to the one before.
+            (false, false) => self.picture.sky.next().next().next(),
+        };
+        self.set_picture(HdPicture {
+            sky,
+            ..self.picture
+        });
+    }
+
+    /// The setting of the page's row `row` off when it is on, and on when it is off; or the one after
+    /// it when `on`, or before.
+    pub(super) fn turn_game_setting(&mut self, row: usize, on: bool) {
         match row {
             QUICK_SCREENS_ROW => self.quick_screens = !self.quick_screens,
             STAKES_ROW => self.stakes = !self.stakes,
             AUTOSAVE_ROW => self.turn_autosave(!self.saves_itself),
             STEREO_ROW => self.sound.stereo = Some(self.sound.stereo != Some(true)),
             PAUSE_ROW => self.pauses_unfocused = !self.pauses_unfocused,
-            CHANGING_SKY_ROW => self.changes_sky = !self.changes_sky,
+            SKY_ROW => self.turn_sky(on),
             _ => self.starts_quick = !self.starts_quick,
         }
     }
@@ -79,7 +109,10 @@ impl Menu {
     pub(super) fn game_row_explained(&self, row: usize) -> Option<&'static str> {
         let settings = self.game_settings();
         // T may be one of the player's controls, and stays that.
-        let t_drives = (0..KEY_COUNT).any(|control| self.config.key(control) == STEREO_KEY);
+        let t_drives = self.drives_with(STEREO_KEY);
+        if row == SKY_ROW {
+            return Some(self.sky_explained());
+        }
         let (is_on, on, off) = match row {
             QUICK_SCREENS_ROW => (
                 settings.quick_screens,
@@ -111,11 +144,6 @@ impl Menu {
                 "A race pauses when you switch to another window.",
                 "Races and sound go on when you switch to another window.",
             ),
-            CHANGING_SKY_ROW => (
-                settings.changing_sky,
-                "Each campaign race has another sky. It drives as ever.",
-                "Campaign races have the sky you chose with N in a race.",
-            ),
             QUICK_START_ROW => (
                 settings.quick_start,
                 "At the next start, one Esc leads to the main menu.",
@@ -124,5 +152,19 @@ impl Menu {
             _ => return None,
         };
         Some(if is_on { on } else { off })
+    }
+
+    /// Where the sky shows; a Quick Race chooses its own.
+    fn sky_explained(&self) -> &'static str {
+        let text = match self.picture.sky {
+            _ if self.changes_sky => "Each campaign race has another sky. It drives as ever.",
+            Sky::Day => "Campaign and practice are by day. N in a race.",
+            Sky::Night => "Campaign and practice are by night. N in a race.",
+            Sky::Rain => "Campaign and practice are in the rain. N in a race.",
+            Sky::Storm => "Campaign and practice are in a storm. N in a race.",
+        };
+        // N may be one of the player's controls, and stays that.
+        let no_key = text.strip_suffix(" N in a race.");
+        no_key.filter(|_| self.drives_with(SKY_KEY)).unwrap_or(text)
     }
 }

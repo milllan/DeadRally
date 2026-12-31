@@ -2,6 +2,8 @@
 //! the same three rivals, with points for the places. Its circuits, its table and its winner; the
 //! menus play it ([`crate::menu`]), and `deadrally-headless races --cup` runs many of them.
 
+mod chance;
+
 use deadrally_gamedata::Sky;
 
 use crate::campaign::Rand;

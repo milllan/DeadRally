@@ -77,8 +77,8 @@ fn every_sentence_at_the_foot_fits_the_original_s_place() {
     }
     say(&game, "the game");
     step(&mut game, Key::Enter);
-    for row in 0..6 {
-        for _ in 0..2 {
+    for (row, values) in [2, 2, 2, 2, 2, 5, 2].into_iter().enumerate() {
+        for _ in 0..values {
             say(&game, &format!("the game's row {row}"));
             step(&mut game, Key::Right);
         }
@@ -89,7 +89,7 @@ fn every_sentence_at_the_foot_fits_the_original_s_place() {
     }
     say(&game, "the HD picture");
     step(&mut game, Key::Enter);
-    for (row, values) in [2, 3, 4, 2, 2, 2, 2].into_iter().enumerate() {
+    for (row, values) in [2, 3, 4, 2, 2, 2, 2, 2].into_iter().enumerate() {
         for value in 0..values {
             say(&game, &format!("the picture's row {row}, value {value}"));
             step(&mut game, Key::Right);

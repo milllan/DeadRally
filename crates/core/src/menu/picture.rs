@@ -15,7 +15,8 @@ const SMOOTH_MOTION_ROW: usize = 3;
 const KEYS_ROW: usize = 4;
 const LAP_TIMES_ROW: usize = 5;
 const SHAKE_ROW: usize = 6;
-const SETTINGS: usize = 7;
+const MAP_ROW: usize = 7;
+const SETTINGS: usize = 8;
 
 /// What the rows say.
 pub(super) fn rows(picture: &HdPicture) -> [String; SETTINGS] {
@@ -34,6 +35,7 @@ pub(super) fn rows(picture: &HdPicture) -> [String; SETTINGS] {
     rows[KEYS_ROW] = format!("List of Keys: {}", on(picture.keys));
     rows[LAP_TIMES_ROW] = format!("Lap Times: {}", on(picture.lap_times));
     rows[SHAKE_ROW] = format!("Shake: {}", on(picture.shake));
+    rows[MAP_ROW] = format!("Map: {}", on(picture.map));
     rows
 }
 
@@ -51,7 +53,8 @@ pub(super) fn turned(picture: HdPicture, row: usize, on: bool) -> HdPicture {
         SMOOTH_MOTION_ROW => picture.smooth_motion = !picture.smooth_motion,
         KEYS_ROW => picture.keys = !picture.keys,
         LAP_TIMES_ROW => picture.lap_times = !picture.lap_times,
-        _ => picture.shake = !picture.shake,
+        SHAKE_ROW => picture.shake = !picture.shake,
+        _ => picture.map = !picture.map,
     }
     picture
 }
@@ -106,8 +109,8 @@ impl Menu {
 }
 
 /// What the page's row `row` does as it is now, for the foot of the screen; none for the last,
-/// which is the original's.
-pub(super) fn explained(picture: &HdPicture, row: usize) -> Option<&'static str> {
+/// which is the original's. M is a key of a race when it does not drive.
+pub(super) fn explained(picture: &HdPicture, row: usize, m_drives: bool) -> Option<&'static str> {
     let (on, off) = match row {
         SLICK_ROW => (
             "Glowing fire, light and shade, thin smoke. F7 in a race.",
@@ -144,6 +147,10 @@ pub(super) fn explained(picture: &HdPicture, row: usize) -> Option<&'static str>
             "Blasts and hard crashes shake the view.",
             "The view stays still in blasts and crashes.",
         ),
+        MAP_ROW => (
+            "Races show a small map of the circuit. M in a race.",
+            "Races show no map of the circuit. M in a race.",
+        ),
         _ => return None,
     };
     let is_on = match row {
@@ -151,7 +158,10 @@ pub(super) fn explained(picture: &HdPicture, row: usize) -> Option<&'static str>
         SMOOTH_MOTION_ROW => picture.smooth_motion,
         KEYS_ROW => picture.keys,
         LAP_TIMES_ROW => picture.lap_times,
-        _ => picture.shake,
+        SHAKE_ROW => picture.shake,
+        _ => picture.map,
     };
-    Some(if is_on { on } else { off })
+    let text = if is_on { on } else { off };
+    let no_key = text.strip_suffix(" M in a race.");
+    Some(no_key.filter(|_| m_drives).unwrap_or(text))
 }

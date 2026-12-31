@@ -38,6 +38,12 @@ const WORDS: usize = 8;
 /// The lines under the tables, and the keys' two lines of boxes.
 const NOTES_Y: usize = 388;
 const NOTE_STEP: usize = 13;
+/// The lines on what wins the cup, in the middle between the table and the keys: a rare one takes
+/// four.
+const CHANCE_MIDDLE: usize = 404;
+const CHANCE_STEP: usize = 12;
+/// What is between the parts of a name there until it is drawn.
+const WHOLE: &str = "_";
 const KEYS_Y: [usize; 2] = [430, 453];
 const HALVES: [(usize, usize); 2] = [(40, 147), (193, 147)];
 
@@ -237,6 +243,14 @@ impl Menu {
             number(canvas, cup.points(slot).to_string().as_bytes(), TABLE[1], y);
         }
 
+        let chance = cup.what_wins(PLAYER, |slot| {
+            let name = String::from_utf8_lossy(&self.cup_name(slot)).to_ascii_uppercase();
+            name.replace(' ', WHOLE)
+        });
+        if let Some(chance) = chance {
+            // It takes equal points into account.
+            return self.draw_chance(canvas, &chance);
+        }
         let mut notes = Vec::new();
         if table
             .windows(2)
@@ -265,6 +279,28 @@ impl Menu {
                 note.as_bytes(),
                 at(left, NOTES_Y + NOTE_STEP * line),
             );
+        }
+    }
+
+    /// What wins the cup, on as many lines as it takes, none of them ending within a name.
+    fn draw_chance(&self, canvas: &mut Canvas, text: &str) {
+        let medium = &self.graphics.medium;
+        let width = |line: &str| medium.width(line.replace(WHOLE, " ").as_bytes());
+        let mut lines: Vec<String> = Vec::new();
+        for word in text.split(' ') {
+            let longer = lines.last().map(|line| format!("{line} {word}"));
+            match (longer, lines.last_mut()) {
+                (Some(longer), Some(line)) if width(&longer) <= RIGHT - LEFT => {
+                    *line = longer;
+                }
+                _ => lines.push(word.to_owned()),
+            }
+        }
+        let top = CHANCE_MIDDLE - CHANCE_STEP * lines.len() / 2;
+        for (line, y) in lines.iter().zip((top..).step_by(CHANCE_STEP)) {
+            let line = line.replace(WHOLE, " ");
+            let left = MIDDLE - medium.width(line.as_bytes()) / 2;
+            medium.draw(canvas, line.as_bytes(), at(left, y));
         }
     }
 }
