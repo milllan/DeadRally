@@ -1,6 +1,7 @@
 # Medals in the practice: design
 
 - **Date:** 2026-12-30
+- **Since then:** M on the practice's page shows [all of them](2026-12-31-medals-page-design.md).
 - **Status:** built for issue #74; the aim is the owner's, the decisions of section 3 were taken while building it.
 - **Scope:** beyond the original, after the [practice](2026-12-28-practice-design.md): a gold, a silver and a bronze time for each circuit and the Arena with each car. Only in the practice, so only with `-hd`.
 

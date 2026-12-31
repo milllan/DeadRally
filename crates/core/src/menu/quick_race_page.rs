@@ -32,6 +32,8 @@ const NAME_Y: usize = 204;
 const RULES_Y: usize = 227;
 const RULES_STEP: usize = 18;
 const RULES_AFTER_Y: usize = 254;
+/// The word on who won, under both.
+const WORD_Y: usize = 274;
 /// The keys in boxes under the table: another race, other rules, a cup, the way back.
 const KEYS_Y: usize = 440;
 const KEYS: [(usize, usize); 4] = [(40, 190), (236, 158), (400, 82), (488, 116)];
@@ -104,6 +106,11 @@ impl Menu {
             if let Some((name, _)) = rules {
                 let pen = at(middle - medium.width(name) / 2, RULES_AFTER_Y);
                 medium.draw(canvas, name, pen);
+            }
+            if let Some(word) = self.quick_race.word {
+                let text = word.text(|slot| grid[slot].name.clone());
+                let pen = at(middle - medium.width(&text) / 2, WORD_Y);
+                medium.draw(canvas, &text, pen);
             }
         } else if let Some((name, how)) = rules {
             medium.draw(canvas, name, at(middle - medium.width(name) / 2, NAME_Y));

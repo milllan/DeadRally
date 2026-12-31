@@ -6,6 +6,7 @@
 
 use deadrally_gamedata::practice::PracticeBest;
 
+use super::medals_page::MedalsPage;
 use super::personal_best::Pages;
 use super::practice_page::{LastLaps, Ride};
 use super::results::{FADE_IN_STEPS, OUT_STEPS};
@@ -54,6 +55,8 @@ pub(super) struct Practice {
     music_order: usize,
     /// The sign-up the practice was opened from, if it was.
     pub(super) waiting: Option<Waiting>,
+    /// The page with all medals, which can be in the place of its own.
+    pub(super) medals: MedalsPage,
 }
 
 impl Default for Practice {
@@ -69,6 +72,7 @@ impl Default for Practice {
             ghost: true,
             music_order: 0,
             waiting: None,
+            medals: MedalsPage::default(),
         }
     }
 }
@@ -143,11 +147,15 @@ impl Menu {
             }
             Step::Choose => {
                 self.palette.after_wait();
+                if self.practice.medals.shows {
+                    return State::Practice(self.medals_choose());
+                }
                 match self.page_key(self.practice.page, Pages::Practice) {
                     Ok(page) => {
                         self.practice.page = page;
                         Step::Choose
                     }
+                    Err(keys::M) => self.open_medals(),
                     Err(keys::ESCAPE) => {
                         self.compose_for_driver();
                         Step::Out { step: 0 }
@@ -193,11 +201,16 @@ impl Menu {
     }
 
     /// The page drawn and shown under the palette as it is, the keys pressed before let go of.
-    fn show_practice_page(&mut self) {
+    pub(super) fn show_practice_page(&mut self) {
         self.keys.take();
         self.keys.take();
         let mut screen = std::mem::take(&mut self.screen);
-        self.draw_page_screen(&mut screen, self.practice.page, Pages::Practice);
+        if self.practice.medals.shows {
+            self.draw_medals_page(&mut screen);
+            self.lit_arrow = None;
+        } else {
+            self.draw_page_screen(&mut screen, self.practice.page, Pages::Practice);
+        }
         self.screen = screen;
         self.shown = self.screen.clone();
         self.compose_for_driver();
@@ -292,6 +305,9 @@ impl Menu {
             return Step::Back { step: 0 };
         }
         self.menu_sound_back(self.practice.music_order);
+        if self.practice.medals.shows {
+            self.after_medal_drive();
+        }
         self.show_practice_page();
         self.palette.fade(0);
         Step::Back { step: 0 }
