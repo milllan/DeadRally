@@ -65,6 +65,8 @@ impl Hd {
             Piece::Extra(Extra::Shot(slot, muzzle, hit)) => {
                 self.shot(look, (*slot, *muzzle, *hit), between, now);
             }
+            Piece::Extra(Extra::Glow(hit, age)) => self.glow(look, (hit, *age), between, now),
+            Piece::Extra(Extra::Spray(hit, age)) => self.spray(look, (hit, *age), between, now),
             _ => return false,
         }
         true

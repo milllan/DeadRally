@@ -189,6 +189,7 @@ The slick look draws the effects anew, at the original's times and places. Witho
 
 - A wreck's fire, a mine's blast, turbo jets and muzzle flashes are drawn anew, from white over yellow to red without steps, and light the ground and the cars round them.
 - Bullets show on their way, and sparks fly where they hit.
+- A shot that hurts a car throws a short, bright spray of metal off it, which goes along with the car: plain to see for your own shots and for those that hit you, calmer where others shoot each other. Walls, wrecks and cars that have finished only spark.
 - Headlights are two soft beams. The smoke of the tires is thin and breaks up.
 - Rocks, walls and roofs have light and shade, from the side the original's own colours are lit from.
 - The race, the times and places at which all this shows, the track, the cars and the status bar stay as they are.

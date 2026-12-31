@@ -47,6 +47,14 @@ pub(super) struct Shared {
     pub(super) hit: [i32; 2],
 }
 
+/// What a car's guns did in a tick: what the race is to play, and the place on the grid of the car
+/// that lost some of its health by it (DeadRally's, for the slick look).
+#[derive(Debug, Default)]
+pub(super) struct Fired {
+    pub(super) sounds: Vec<Sound>,
+    pub(super) hurt: Option<usize>,
+}
+
 /// What a shot asks the race to play: channel, effect, volume, and how far across the track it is
 /// heard from: the car that fires, or who falls.
 pub(super) type Sound = (usize, u8, u32, i32);
@@ -67,10 +75,10 @@ pub(super) fn fire(
     shared: &mut Shared,
     damage_factors: &[f32],
     rand: &mut Rand,
-) -> Vec<Sound> {
+) -> Fired {
     let f = |value: f32| f64::from(value);
     let i = |value: i32| f64::from(value);
-    let mut sounds = Vec::new();
+    let mut fired = Fired::default();
     let car = &cars[shooter];
     let h = &car.handling;
     if h.damage <= 0
@@ -80,7 +88,7 @@ pub(super) fn fire(
         || !h.weapons
         || h.weapons_bar <= 0
     {
-        return sounds;
+        return fired;
     }
     let guns: Guns = h.guns.clone();
     let gun = cars[shooter].gunfire.active.min(1);
@@ -93,10 +101,10 @@ pub(super) fn fire(
     let muzzle = [ftol((f(x) - 4.0) + i(mx)), ftol((f(y) - 4.0) + i(my))];
     if shooter == player {
         let effect = (rand.next() % 2 + 19) as u8;
-        sounds.push((9, effect, 0x9000, ftol(f(x))));
+        fired.sounds.push((9, effect, 0x9000, ftol(f(x))));
     } else if let Some(volume) = loudness(cars, shooter, player, 0x9000) {
         let effect = (rand.next() % 2 + 19) as u8;
-        sounds.push((10, effect, volume, ftol(f(x))));
+        fired.sounds.push((10, effect, volume, ftol(f(x))));
     }
     let r = (f(angle) + 180.0) * RADIANS;
     let sx = nearest(sin(r) * 256.0) + rand.next() % 6 - 3;
@@ -131,11 +139,15 @@ pub(super) fn fire(
                 .copied()
                 .unwrap_or(0.0);
             let t = &mut cars[target];
+            let before = t.handling.damage;
             if !t.finished {
                 let loss = i(0x400 - t.handling.armour) * f(factor);
                 t.handling.damage = ftol(i(t.handling.damage) - loss);
             }
             t.handling.damage = t.handling.damage.max(0);
+            if t.handling.damage < before {
+                fired.hurt = Some(target);
+            }
             shared.hit = [muzzle[0] + bx, muzzle[1] + by];
             cars[shooter].gunfire.sparks[0].0 = flash * 3 + 1;
         }
@@ -162,7 +174,7 @@ pub(super) fn fire(
             };
             if let Some(volume) = volume {
                 let effect = (rand.next() % 3 + 7) as u8;
-                sounds.push((3, effect, volume, shooter_x + bx + mx));
+                fired.sounds.push((3, effect, volume, shooter_x + bx + mx));
             }
         }
         step += STEP;
@@ -172,7 +184,7 @@ pub(super) fn fire(
     let gunfire = &mut cars[shooter].gunfire;
     gunfire.sparks[0].1 = shared.hit;
     gunfire.muzzle = muzzle;
-    sounds
+    fired
 }
 
 /// The volume of a sound at car `from` as the player hears it: `loudest` less 75 for each
@@ -334,7 +346,7 @@ mod tests {
         let mask = vec![15u8; 400 * 200];
         let mut shared = Shared::default();
         let mut rand = Rand::new(3);
-        let sounds = fire(
+        let fired = fire(
             &mut cars,
             0,
             GUN,
@@ -347,7 +359,7 @@ mod tests {
             &[0.2, 0.35],
             &mut rand,
         );
-        assert_eq!(sounds.len(), 1);
+        assert_eq!((fired.sounds.len(), fired.hurt), (1, Some(1)));
         let loss = (f64::from(0x400 - 400) * f64::from(0.35f32)) as i32;
         assert_eq!(cars[1].handling.damage, 0x1_0000 - loss - 1);
         assert_eq!(cars[0].handling.weapons_bar, 102_400 - 260);
@@ -373,5 +385,21 @@ mod tests {
             &mut rand,
         );
         assert_eq!(cars[1].handling.damage, before);
+        // The original's spark is where a car that is home was hit, but it has lost nothing.
+        cars[1].finished = true;
+        let fired = fire(
+            &mut cars,
+            0,
+            GUN,
+            431,
+            &sprites,
+            (&mask, 400, 200),
+            &mut pedestrians(),
+            0,
+            &mut shared,
+            &[0.2, 0.35],
+            &mut rand,
+        );
+        assert_eq!((cars[0].gunfire.sparks[0].0, fired.hurt), (10, None));
     }
 }

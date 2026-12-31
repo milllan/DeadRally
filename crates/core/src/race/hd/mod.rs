@@ -85,7 +85,7 @@ use self::original_boards::OriginalBoards;
 use self::picture::Picture;
 use self::raster::Point;
 pub(super) use self::raster::Table;
-use self::slick::Slick;
+use self::slick::{Hits, Slick};
 use self::small_board::SmallBoard;
 use self::stains::Step;
 use self::status_bar::StatusBar;
@@ -96,7 +96,7 @@ pub(super) use self::moment::{Arm, At};
 use self::screens::Screen;
 pub(super) use self::screens::Waves;
 use self::shake::Shake;
-pub(super) use self::slick::Extra;
+pub(super) use self::slick::{Extra, Hit};
 
 /// How many times as wide and as high as the original's the HD picture is.
 pub(crate) const SCALE: usize = 4;
@@ -243,6 +243,8 @@ pub(crate) struct Hd {
     /// What jolts it, and how far off its place that has the picture painted last, in its pixels.
     shake: Shake,
     jolted: (i32, i32),
+    /// The shots that hurt a car whose sprays show.
+    hits: Hits,
     /// The enlarged pictures of the sheets, or the player's own; an empty one has not shown yet.
     sheets: Vec<Vec<Vec<u8>>>,
     /// The same of the sheets that are effects.
@@ -322,6 +324,7 @@ impl Hd {
             ahead: None,
             shake: Shake::default(),
             jolted: (0, 0),
+            hits: Hits::default(),
             sheets: vec![Vec::new(); SHEETS],
             effects: vec![Vec::new(); SHEETS],
             soot: Soot::new(),
@@ -425,6 +428,7 @@ impl Hd {
         (self.lead, self.original_lead) = ([0.0; 2], [0.0; 2]);
         self.steps.clear();
         self.shake.stop();
+        self.hits = Hits::default();
         if let Some(ahead) = &mut self.ahead {
             ahead.stand();
         }
