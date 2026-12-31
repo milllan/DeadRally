@@ -6,7 +6,9 @@ use super::super::scene::Fill;
 use super::making::StuckOn;
 use super::raster::Point;
 use super::slick::Lights;
+use super::weather::takes_at;
 use super::{HEIGHT, Hd, SCALE, Still, TIMES};
+use crate::layer::{GROUND, OBJECT};
 
 /// The places' fractions: a point is given in 256ths of the original's pixels.
 const FRACTION: f32 = 256.0;
@@ -43,6 +45,7 @@ impl Hd {
         let (scene, setup) = (&still.scene, &still.setup);
         let in_256ths = |at: i32| i64::from(at) * FRACTION as i64;
         let lights = lights.map(|lights| lights.of(scene));
+        let is_day = self.is_day();
         for &index in order {
             let object = &scene.objects[index];
             let (x, y) = object.position;
@@ -59,6 +62,15 @@ impl Hd {
                     let facing = (c.1 - a.1) * (b.0 - a.0) - (b.1 - a.1) * (c.0 - a.0);
                     if facing < 0.0 {
                         let target = &mut self.picture;
+                        // What it takes of the light in the dark: all alike, or evenly between
+                        // its corners once it is painted.
+                        let depth = |corner: usize| object.points[corner][2];
+                        let taken = takes_at(triangle.corners.map(depth));
+                        let is_even = taken == [taken[0]; 3];
+                        if !is_day {
+                            let all = (taken[0] + f32::from(GROUND)) as u8;
+                            target.layer.paint_as(if is_even { all } else { OBJECT });
+                        }
                         match setup.fill(object, (index, triangle)) {
                             Fill::Flat(colour) => {
                                 let lights = lights.and_then(|lights| lights[index][number]);
@@ -68,6 +80,9 @@ impl Hd {
                                 }
                             }
                             Fill::Shaded(colours) => target.shaded([a, b, c], colours),
+                        }
+                        if !is_day && !is_even {
+                            target.takes([a, b, c], taken);
                         }
                     }
                 }
@@ -79,6 +94,8 @@ impl Hd {
                 let at = (i64::from(picture.position.0), i64::from(picture.position.1));
                 let size = [picture.width, picture.height].map(|side| side * TIMES);
                 if let Some((x, y)) = self.seen(at, picture.depth) {
+                    let takes = takes_at([picture.depth; 3])[0] + f32::from(GROUND);
+                    self.picture.layer.paint_as(takes as u8);
                     let place = ((x + 0.5).floor() as i32, (y + 0.5).floor() as i32);
                     self.stick(self.which_stuck_on[which], place, size, lights.is_some());
                 }

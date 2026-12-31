@@ -58,6 +58,35 @@ impl Shading {
             .wrapping_add(self.across.wrapping_mul(x as i32))
             .wrapping_add(self.down.wrapping_mul(y as i32))
     }
+
+    /// Its light, 128 and more or less, in `values` from column `first` of row `y` on.
+    #[inline]
+    pub(super) fn write(&self, y: usize, first: usize, values: &mut [u8]) {
+        let mut from = self.at(first, y);
+        let block = |from: i32| {
+            let from = (from >> 10) as i16;
+            self.further.map(|further| {
+                let light = from.wrapping_add(further) >> 6;
+                let light = if light < 0 { 0 } else { light };
+                if light > 255 { 255 } else { light as u8 }
+            })
+        };
+        let last = self.at((first + values.len()).saturating_sub(BLOCK), y);
+        if values.len() < BLOCK {
+            let count = values.len();
+            values.copy_from_slice(&block(from)[..count]);
+            return;
+        }
+        let step = self.across.wrapping_mul(BLOCK as i32);
+        for values in values.as_chunks_mut::<BLOCK>().0 {
+            *values = block(from);
+            from = from.wrapping_add(step);
+        }
+        // Some of them once more, rather than the rest one by one.
+        if let Some(values) = values.last_chunk_mut::<BLOCK>() {
+            *values = block(last);
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -153,33 +182,9 @@ impl Under {
     /// See [`super::Layer::shade`].
     #[inline]
     pub(super) fn shade(&mut self, y: usize, columns: Range<usize>, shading: &Shading) {
-        let mut from = shading.at(columns.start, y);
-        let block = |from: i32| {
-            let from = (from >> 10) as i16;
-            shading.further.map(|further| {
-                let light = from.wrapping_add(further) >> 6;
-                let light = if light < 0 { 0 } else { light };
-                if light > 255 { 255 } else { light as u8 }
-            })
-        };
-        let last = shading.at(columns.end.saturating_sub(BLOCK), y);
-        let values = self.shade.written(y, columns);
-        if values.len() < BLOCK {
-            let count = values.len();
-            values.copy_from_slice(&block(from)[..count]);
-            return;
-        }
-        let step = shading.across.wrapping_mul(BLOCK as i32);
-        for values in values.as_chunks_mut::<BLOCK>().0 {
-            *values = block(from);
-            from = from.wrapping_add(step);
-        }
-        // Some of them once more, rather than the rest one by one.
-        if let Some(values) = values.last_chunk_mut::<BLOCK>() {
-            *values = block(last);
-        }
+        let first = columns.start;
+        shading.write(y, first, self.shade.written(y, columns));
     }
-
     /// See [`super::Layer::as_shaded`].
     pub(super) fn as_shaded(&self, (x, y): (usize, usize), much: u8) -> u8 {
         let light = u32::from(much) * u32::from(self.shade.row(y)[x]);
@@ -305,7 +310,7 @@ fn shade_row(rgba: &mut Colours, pixels: &[u8], values: &[u8], colours: &[[u8; 4
 }
 
 /// As much of `colour` added to each as its value says.
-fn light_row(rgba: &mut Colours, values: &[u8], colour: [u8; 4]) {
+pub(super) fn light_row(rgba: &mut Colours, values: &[u8], colour: [u8; 4]) {
     let (blocks, rest) = rgba.as_chunks_mut::<BLOCK>();
     let (values, last) = values.as_chunks::<BLOCK>();
     for (rgba, values) in blocks.iter_mut().zip(values) {

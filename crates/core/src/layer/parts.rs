@@ -31,6 +31,9 @@ impl Layer {
         if let Some(from) = &from.under {
             self.under().take((x, y), from, from_y, &[from_x as u32]);
         }
+        if let Some(from) = &from.sky {
+            self.sky().take((x, y), from, from_y, &[from_x as u32]);
+        }
     }
 
     /// Takes these `columns` of row `from_y` of `from`, each no further left than the one before it,
@@ -48,6 +51,11 @@ impl Layer {
         } else if let Some(under) = &mut self.under {
             under.reset(at.1, at.0..at.0 + columns.len());
         }
+        if let Some(from) = &from.sky {
+            self.sky().take(at, from, from_y, columns);
+        } else if let Some(sky) = &mut self.sky {
+            sky.cover(at.1, at.0..at.0 + columns.len());
+        }
     }
 
     /// Takes `columns` of row `from_y` of `from` whole, to row `y` from column `x` on.
@@ -64,6 +72,11 @@ impl Layer {
         } else if let Some(under) = &mut self.under {
             under.reset(y, x..x + columns.len());
         }
+        if let Some(from) = &from.sky {
+            self.sky().take_row((x, y), from, from_y, columns.clone());
+        } else if let Some(sky) = &mut self.sky {
+            sky.cover(y, x..x + columns.len());
+        }
         self.blocks.take_row((x, y), &from.blocks, from_y, columns);
     }
 }
@@ -75,7 +88,7 @@ impl PartialEq for Layer {
             (Some(under), None) | (None, Some(under)) => under.is_usual(),
             (None, None) => true,
         };
-        self.width == other.width && self.blocks == other.blocks && under
+        self.width == other.width && self.blocks == other.blocks && under && self.sky == other.sky
     }
 }
 
@@ -86,6 +99,7 @@ impl Clone for Layer {
             split: self.split,
             blocks: self.blocks.clone(),
             under: self.under.clone(),
+            sky: self.sky.clone(),
             ahead: super::Ahead::NOTHING,
         }
     }
@@ -94,6 +108,7 @@ impl Clone for Layer {
         (self.width, self.split) = (from.width, from.split);
         self.blocks.clone_from(&from.blocks);
         self.under.clone_from(&from.under);
+        self.sky.clone_from(&from.sky);
         self.forget_ahead();
     }
 }

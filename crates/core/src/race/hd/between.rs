@@ -51,7 +51,9 @@ impl Hd {
     /// What the next tick has painted into the track, into the track for good.
     pub(super) fn keep_painted(&mut self) {
         let still = Rc::clone(&self.still);
-        for what in self.painted.drain(..) {
+        self.wash_ground();
+        let mut painted = std::mem::take(&mut self.painted);
+        for what in painted.drain(..) {
             let ((x, y), size) = match &what {
                 Paint::Mark { step, .. } => step.area(),
                 Paint::Picture { sheet, at, .. } => {
@@ -63,7 +65,12 @@ impl Hd {
                 let from = |at: i32| usize::try_from(at).unwrap_or(0);
                 making.make_track(&mut self.ground, (from(x), from(y)), size);
             }
-            Hd::put((&self.effects, &still), &what, &mut self.ground, (0, 0));
+            if let Paint::Mark { step, stain, .. } = &what {
+                let table = still.stain(*stain);
+                self.stain_ground(step.area(), |ground| ground.stain(step, (0, 0), table));
+            } else {
+                Hd::put((&self.effects, &still), &what, &mut self.ground, (0, 0));
+            }
         }
     }
 
@@ -71,6 +78,7 @@ impl Hd {
     /// ([`Waves`]). With the movement between ticks on, it is painted when it is asked for.
     pub(in crate::race) fn show(&mut self, waves: Option<Waves>) {
         self.keep_painted();
+        self.throw_up();
         self.last.clone_from(&self.next);
         self.ticks = self.ticks.wrapping_add(1);
         self.waves = waves;
@@ -129,7 +137,7 @@ impl Hd {
         self.moving = false;
     }
 
-    fn paint_between(&mut self, fraction: f64) {
+    pub(super) fn paint_between(&mut self, fraction: f64) {
         let last = std::mem::take(&mut self.last);
         let next = std::mem::take(&mut self.next);
         self.paint_moment(&Between::new(&last, &next, fraction), fraction);
@@ -145,30 +153,46 @@ impl Hd {
         let (lead, left) = between.view();
         let off = self.shake.off(self.ticks, fraction);
         self.look(player.quarters(), (lead, off), left);
-        self.track();
-        let still = Rc::clone(&self.still);
-        let corner = (self.camera.0 - self.left, self.camera.1);
-        for what in self.painted.iter().filter(|what| what.when() <= fraction) {
-            Hd::put((&self.effects, &still), what, &mut self.picture, corner);
-        }
         let look = self.slick.then(|| Rc::clone(&self.slick_look));
         // The last tick's pieces show in the first half of the way to the next.
         let now = if fraction < 0.5 {
             Now {
                 tick: self.ticks,
                 since: fraction as f32,
+                part: fraction as f32,
             }
         } else {
             Now {
                 tick: self.ticks.wrapping_add(1),
                 since: fraction as f32 - 1.0,
+                part: fraction as f32,
             }
         };
+        self.light_up(between, now);
+        self.picture.layer.begin();
+        self.track();
+        let still = Rc::clone(&self.still);
+        let corner = (self.camera.0 - self.left, self.camera.1);
+        for what in self.painted.iter().filter(|what| what.when() <= fraction) {
+            Hd::put((&self.effects, &still), what, &mut self.picture, corner);
+        }
+        let is_day = self.is_day();
+        let mut dry = !is_day;
         for piece in pieces {
             let look = look.as_deref();
+            if !is_day {
+                if dry && piece.is_over_the_view() {
+                    self.let_it_rain(between, now);
+                    dry = false;
+                }
+                self.paint_as_piece(piece);
+            }
             if !look.is_some_and(|look| self.slick_piece(look, piece, between, now)) {
                 self.piece(piece, between, &still, look);
             }
+        }
+        if dry {
+            self.let_it_rain(between, now);
         }
     }
 
@@ -189,6 +213,8 @@ impl Hd {
                     self.picture.light_lamps((picture, CAR), place);
                 }
             }
+            // In the dark the weather has a light of its own.
+            Piece::Light(..) if !self.is_day() => {}
             Piece::Light(slot, far) => {
                 let car = &between.cars[*slot];
                 let far = far.map(|arm| arm.end(car.angle));
@@ -223,12 +249,12 @@ impl Hd {
                 let moving = between.moving(shown);
                 self.show_small_board((shown, moving), original);
             }
-            Piece::Extra(_) => {}
+            Piece::Extra(_) | Piece::Mine(..) => {}
         }
     }
 
     /// Where a picture of `sheet` that is `at` goes: its top left in the picture.
-    fn top_left(&self, sheet: Sheet, at: At, between: &Between) -> (i32, i32) {
+    pub(super) fn top_left(&self, sheet: Sheet, at: At, between: &Between) -> (i32, i32) {
         match at {
             At::Track(at) => self.in_picture(at),
             At::Car(slot, arm) => {
@@ -386,7 +412,7 @@ mod tests {
             hd.next.pieces[0] = Piece::Car(0, braking, 0);
             for (fraction, lit) in [(0.4, !braking), (0.6, braking)] {
                 hd.draw_between(fraction);
-                let lights = hd.picture.layer.lights();
+                let lights = hd.picture.layer.lit();
                 let shine = |at: usize| at % hd.width >= HUD * SCALE && lights[at] > 0;
                 let shines = (0..lights.len()).any(shine);
                 assert_eq!(shines, lit && hd.moving, "{fraction}");

@@ -95,7 +95,7 @@ impl Drop for Keeper {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use deadrally_gamedata::{RacePanel, load_config};
+    use deadrally_gamedata::{RacePanel, Sky, load_config};
     use std::fs;
 
     const START: Kept = Kept {
@@ -108,6 +108,7 @@ mod tests {
             lap_times: true,
             shake: true,
             map: true,
+            sky: Sky::Day,
         },
         game: GameSettings {
             quick_screens: true,

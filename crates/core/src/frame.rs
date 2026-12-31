@@ -83,6 +83,13 @@ impl Frame<'_> {
         let ahead = self.layer.and_then(|layer| layer.ahead(self.palette));
         let (left, ahead) = ahead.unwrap_or((0, &[]));
         let width = (self.width as usize).max(1);
+        if let Some(layer) = self.layer.filter(|layer| layer.is_dark()) {
+            for (rgba, ahead) in out.chunks_mut(width).zip(ahead.chunks(left.max(1))) {
+                rgba[..left].copy_from_slice(ahead);
+            }
+            layer.write_dark(out, self.pixels, &lut, left);
+            return;
+        }
         let rows = out.chunks_mut(width).zip(self.pixels.chunks(width));
         for (y, (rgba, pixels)) in rows.enumerate() {
             rgba[..left].copy_from_slice(&ahead[y * left..][..left]);

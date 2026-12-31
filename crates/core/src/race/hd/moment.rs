@@ -88,6 +88,23 @@ pub(super) enum Piece {
     SmallBoard(Instruments, Rc<[u8]>),
     /// What only the slick look shows.
     Extra(Extra),
+    /// An armed mine at this pixel of the original's track, whose lamp shows in the dark.
+    Mine(i32, i32),
+}
+
+impl Piece {
+    /// Whether it is laid over the view and not in it: what is written, and the boards.
+    pub(super) fn is_over_the_view(&self) -> bool {
+        match self {
+            Piece::Picture { at, .. } => matches!(at, At::Corner(_)),
+            Piece::Note(..)
+            | Piece::Told(_)
+            | Piece::Map(_)
+            | Piece::StatusBar(..)
+            | Piece::SmallBoard(..) => true,
+            _ => false,
+        }
+    }
 }
 
 /// What a tick has painted into the track.
@@ -207,6 +224,7 @@ pub(super) struct Between<'a> {
     /// The nearer tick, whose pieces show, and the other.
     pub(super) shown: &'a Moment,
     other: &'a Moment,
+    shown_is_next: bool,
     /// How much of the way to the other it is.
     part: f64,
     pub(super) cars: Vec<Place>,
@@ -233,6 +251,7 @@ impl<'a> Between<'a> {
         Between {
             shown,
             other,
+            shown_is_next: fraction >= 0.5,
             part,
             cars: cars.collect(),
             ghost,
@@ -251,6 +270,21 @@ impl<'a> Between<'a> {
             self.whole(view.left, other.left)
         };
         (lead, left)
+    }
+
+    /// Where the player's car is, in quarters of the original's pixels, and the view's lead: at the
+    /// last tick and at the next.
+    pub(super) fn views(&self) -> [((i32, i32), [f64; 2]); 2] {
+        let of = |moment: &Moment| {
+            let car = moment.cars.get(moment.view.player);
+            (car.map_or((0, 0), Place::quarters), moment.view.lead)
+        };
+        let (shown, other) = (of(self.shown), of(self.other));
+        if self.shown_is_next {
+            [other, shown]
+        } else {
+            [shown, other]
+        }
     }
 
     /// `slide` of a picture of `sheet` in the picture's corner, in quarters of the original's

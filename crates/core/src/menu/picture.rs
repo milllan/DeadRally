@@ -69,6 +69,21 @@ impl Menu {
             race.set_shake(picture.shake);
             race.set_map(picture.map);
             race.set_panel(picture.panel);
+            race.set_sky(picture.sky);
+        }
+    }
+}
+
+impl Menu {
+    /// The player may have turned the sky of the race under way with its key, which is then every
+    /// race's.
+    pub(super) fn keep_sky(&mut self) {
+        if let Some(sky) = self
+            .race
+            .as_mut()
+            .and_then(crate::race::Race::take_sky_turned)
+        {
+            self.picture.sky = sky;
         }
     }
 

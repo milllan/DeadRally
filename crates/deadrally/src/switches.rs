@@ -1,7 +1,8 @@
 //! The keys that change how an HD game looks while it runs: F7 the slick look, F8 the panel,
 //! F10 the look ahead, F9 and F11 the original's picture; and F6, which hides the list of them.
 //! Each is answered with what it is now. All but the original's picture are kept ([`crate::keeper`]),
-//! and a page in Configure changes them too. A race's own M, the map, and T, the stereo, are on that list as well,
+//! and a page in Configure changes them too. A race's own M, the map, N, the sky, and T, the stereo, are on
+//! that list as well,
 //! and where there is room Insert, which saves a picture ([`crate::snapshots`]).
 
 use deadrally_core::host::KeyList;
@@ -97,7 +98,7 @@ impl Switches {
             0 => "OFF".to_owned(),
             strength => strength.to_string(),
         };
-        // What F7 to F10 and M change does not show in the original's picture.
+        // What F7 to F10, M and N change does not show in the original's picture.
         let in_hd = if self.original { "IN HD: " } else { "" };
         let mut list = vec![
             (Some(Scancode::F6), "F6 HIDE".to_owned()),
@@ -114,10 +115,11 @@ impl Switches {
         if let Some(map) = track.map {
             list.push((Some(Scancode::M), format!("M MAP {}", on(map))));
         }
-        list.push((
-            Some(Scancode::F11),
-            format!("F11 PICTURE {}", self.picture()),
-        ));
+        if let Some(sky) = track.sky {
+            let sky = sky.name().to_uppercase();
+            list.push((Some(Scancode::N), format!("N {sky}")));
+        }
+        list.push((Some(Scancode::F11), format!("F11 {}", self.picture())));
         if let Some(smooth) = smooth {
             list.push((Some(Scancode::F12), format!("F12 SMOOTH {}", on(smooth))));
         }
@@ -154,7 +156,7 @@ impl Switches {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use deadrally_gamedata::RacePanel;
+    use deadrally_gamedata::{RacePanel, Sky};
 
     const START: Switches = Switches {
         picture: HdPicture {
@@ -166,6 +168,7 @@ mod tests {
             lap_times: true,
             shake: true,
             map: true,
+            sky: Sky::Day,
         },
         original: false,
     };
@@ -212,6 +215,7 @@ mod tests {
             retry: false,
             ghost: None,
             map: Some(true),
+            sky: Some(Sky::Day),
             stereo: Some(true),
         };
         let text = |list: Vec<(String, bool)>| {
@@ -223,9 +227,16 @@ mod tests {
         };
         assert_eq!(
             text(START.list(race, Some(Scancode::F8), None)),
-            "F6 HIDE  F7 SLICK ON  <F8 PANEL SHARP>  F10 AHEAD 2  M MAP ON  F11 PICTURE HD  \
+            "F6 HIDE  F7 SLICK ON  <F8 PANEL SHARP>  F10 AHEAD 2  M MAP ON  N DAY  \
+             F11 HD  \
              T STEREO ON  INS PHOTO"
         );
+        // It has room for the longest too.
+        let storm = TrackView {
+            sky: Some(Sky::Storm),
+            ..race
+        };
+        assert!(text(START.list(storm, None, None)).ends_with("INS PHOTO"));
         // On a 4:3 screen it would make the whole list smaller.
         let narrow = TrackView {
             columns: 1280,
@@ -244,12 +255,14 @@ mod tests {
             retry: true,
             ghost: Some(true),
             map: Some(false),
+            sky: Some(Sky::Storm),
             stereo: None,
             ..race
         };
         assert_eq!(
             text(original.list(practice, Some(Scancode::F9), Some(false))),
-            "F6 HIDE  IN HD: F7 SLICK ON  F8 PANEL SHARP  F10 AHEAD OFF  M MAP OFF  <F11 PICTURE ORIGINAL>  \
+            "F6 HIDE  IN HD: F7 SLICK ON  F8 PANEL SHARP  F10 AHEAD OFF  M MAP OFF  N STORM  \
+             <F11 ORIGINAL>  \
              F12 SMOOTH OFF  BACKSPACE RETRY  G GHOST ON  ESC LEAVE"
         );
     }

@@ -13,25 +13,25 @@ use crate::race::driving::RADIANS;
 use crate::trig::{cos, sin};
 
 /// A place in the picture, and a way in it: (1, 0) is right, (0, 1) down.
-pub(super) type Point = (f32, f32);
+pub(in crate::race::hd) type Point = (f32, f32);
 
 /// How long a puff of smoke shows, in ticks: the original's.
 const PUFF: f32 = 13.0;
 
 /// The way `degrees` points, as the original counts them: 0 down, 90 right. A car's back does by
 /// its angle.
-pub(super) fn way(degrees: f64) -> Point {
+pub(in crate::race::hd) fn way(degrees: f64) -> Point {
     let turn = degrees * RADIANS;
     (sin(turn) as f32, cos(turn) as f32)
 }
 
 /// `far` from `at` the way `way`.
-pub(super) fn on(at: Point, way: Point, far: f32) -> Point {
+pub(in crate::race::hd) fn on(at: Point, way: Point, far: f32) -> Point {
     (at.0 + way.0 * far, at.1 + way.1 * far / TALL)
 }
 
 /// One of the ways round `seed` has for its `which`th thing.
-pub(super) fn any_way(seed: u32, which: i32) -> Point {
+pub(in crate::race::hd) fn any_way(seed: u32, which: i32) -> Point {
     way(f64::from(part(seed, which)) * 360.0)
 }
 
@@ -55,8 +55,9 @@ impl Hd {
                 _ => return false,
             },
             Piece::Light(slot, far) => {
-                // The cone is three triangles; the first is its middle.
-                if far[0].degrees > 180.0 && far[1].degrees < 180.0 {
+                // The cone is three triangles; the first is its middle. In the dark the weather
+                // has a light of its own.
+                if self.is_day() && far[0].degrees > 180.0 && far[1].degrees < 180.0 {
                     self.lamps(look, *slot, between);
                 }
             }
@@ -73,12 +74,12 @@ impl Hd {
     }
 
     /// Where the middle of a pixel of the original's track is in the picture.
-    pub(super) fn middle_of(&self, (x, y): (i32, i32)) -> Point {
+    pub(in crate::race::hd) fn middle_of(&self, (x, y): (i32, i32)) -> Point {
         let (x, y) = self.in_picture((x * TIMES, y * TIMES));
         (x as f32 + 2.0, y as f32 + 2.0)
     }
 
-    pub(super) fn middle_of_car(&self, slot: usize, between: &Between) -> Point {
+    pub(in crate::race::hd) fn middle_of_car(&self, slot: usize, between: &Between) -> Point {
         let (x, y) = self.in_picture(between.cars[slot].quarters());
         (x as f32, y as f32)
     }
