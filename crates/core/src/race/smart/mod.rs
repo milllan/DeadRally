@@ -72,6 +72,10 @@ struct Under {
 impl Under {
     fn new(driver: Driver, line: &Line, car: &Car) -> Under {
         let way = driver.way(line);
+        Under::on_way(driver, way, line, car)
+    }
+
+    fn on_way(driver: Driver, way: Vec<f64>, line: &Line, car: &Car) -> Under {
         let fast = driver.speeds(line, &way, car);
         let at = [f64::from(car.x), f64::from(car.y) * TALL];
         Under {
@@ -87,6 +91,17 @@ impl Under {
             mine_wait: 0,
         }
     }
+}
+
+/// How a car alone on the track is driven ([`Smart::alone`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Hand {
+    /// The share of the speed a bend allows that it is taken at.
+    pub corners: f64,
+    /// How far from the line with the widest bends (0) to the shortest (1) it drives.
+    pub short: f64,
+    /// Whether it goes over the strips that speed a car up.
+    pub strips: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -129,6 +144,13 @@ impl Smart {
     /// The car in place `slot` is driven as well as this can, for the trials' player.
     pub(super) fn at_its_best(&mut self, slot: usize, car: &Car) {
         self.opponents[slot] = Under::new(Driver::best(), &self.line, car);
+    }
+
+    /// The car is alone on the track and driven for the best lap, as `hand` has it.
+    pub(super) fn alone(&mut self, track: &deadrally_gamedata::race::Track, hand: Hand, car: &Car) {
+        let way = self.line.alone(track, hand.short, hand.strips);
+        let driver = Driver::alone(hand.corners);
+        self.opponents[0] = Under::on_way(driver, way, &self.line, car);
     }
 
     /// The keys of a simple driver, for the trials' player: along the road's middle with full

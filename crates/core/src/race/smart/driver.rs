@@ -41,6 +41,8 @@ pub(super) struct Driver {
     pub(super) kept: i32,
     /// Whether money on the track is worth something to it: only to the trials' player.
     purse: bool,
+    /// The fastest it lets a car go, of its engine.
+    fastest: f64,
     /// Where this race's mistakes are.
     luck: u32,
 }
@@ -75,6 +77,7 @@ impl Driver {
             pace: between(PACE, skill),
             kept: share_of_bar(between(KEPT, skill) + 0.1 * trait_(3)),
             purse: false,
+            fastest: FASTEST,
             luck: luck as u32,
         }
     }
@@ -88,7 +91,20 @@ impl Driver {
             pace: PACE[1],
             kept: share_of_bar(KEPT[1]),
             purse: true,
+            fastest: FASTEST,
             luck: 0,
+        }
+    }
+
+    /// It for a lap that counts by itself: all of its turbo for it, and never off the accelerator
+    /// but for a bend.
+    pub(super) fn alone(corners: f64) -> Driver {
+        Driver {
+            bold: corners - CORNERS[1],
+            kept: 0,
+            pace: 4.0,
+            fastest: 3.0,
+            ..Driver::best()
         }
     }
 
@@ -113,7 +129,7 @@ impl Driver {
                     towards(place(i), place(i + 3)),
                 );
                 let bend = dot(left_of(a), b).abs() / ((near + far) / 2.0);
-                (corners * turn / bend.max(0.0001)).min(FASTEST * engine)
+                (corners * turn / bend.max(0.0001)).min(self.fastest * engine)
             })
             .collect();
         for i in (0..2 * n).rev() {

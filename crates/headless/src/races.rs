@@ -197,7 +197,7 @@ fn seasons(assets: &Assets, races: &Races, most: usize) {
 }
 
 /// What `run` makes of each of `items`, in their order.
-fn in_parallel<T: Sync, R: Send + Clone + Default>(
+pub(crate) fn in_parallel<T: Sync, R: Send + Clone + Default>(
     items: &[T],
     run: impl Fn(&T) -> R + Sync,
 ) -> Vec<R> {

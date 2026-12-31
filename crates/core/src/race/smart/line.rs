@@ -25,6 +25,9 @@ const ROAD: [u8; 2] = [15, 11];
 /// The widest a side of the road is measured, and what of it a car's middle keeps off.
 const WIDEST: i32 = 60;
 const CAR: f64 = 9.0;
+/// The strips that speed a car up, and how far beside one a car's middle has a corner on it.
+const STRIP: u8 = 11;
+const ON_STRIP: f64 = 5.0;
 /// The passes that smooth the middle and those that find the line.
 const SMOOTHINGS: usize = 6;
 const PASSES: usize = 4000;
@@ -121,6 +124,19 @@ fn room(track: &Track, at: Vector, across: Vector) -> f64 {
     f64::from(end) - CAR
 }
 
+/// From where to where a strip lies across the road at `point`, if one does.
+fn strip(track: &Track, point: &Point) -> Option<(f64, f64)> {
+    let size = (track.mask.width as i32, track.mask.height as i32);
+    let on = |off: &i32| {
+        let at = pixel(beside(point.at, point.across, f64::from(*off)));
+        byte(&track.mask.pixels, size, at).is_some_and(|kind| kind & 15 == STRIP)
+    };
+    let (right, left) = ((point.right - CAR) as i32, (point.left + CAR) as i32);
+    let mut strip = (right..=left).filter(on);
+    let first = strip.next()?;
+    Some((first.into(), strip.next_back().unwrap_or(first).into()))
+}
+
 impl Line {
     /// The line round `track` from the grid; `None` if the guide does not lead round it.
     pub(super) fn new(track: &Track, (x, y, angle): (f32, f32, f32)) -> Option<Line> {
@@ -156,6 +172,26 @@ impl Line {
             .collect();
         straighten(&mut line);
         Some(Line(line))
+    }
+
+    /// The way for a lap alone, off the road's middle at each point: `short` of the way from the line
+    /// with the widest bends to the shortest there is, past every strip that speeds a car up if
+    /// `strips`.
+    pub(super) fn alone(&self, track: &Track, short: f64, strips: bool) -> Vec<f64> {
+        let mut wide = self.0.clone();
+        for point in wide.iter_mut().filter(|_| strips) {
+            if let Some((right, left)) = strip(track, point) {
+                let near = |off: f64| off.clamp(point.right, point.left);
+                (point.right, point.left) = (near(right - ON_STRIP), near(left + ON_STRIP));
+                point.line = point.line.clamp(point.right, point.left);
+            }
+        }
+        let mut near = wide.clone();
+        straighten(&mut wide);
+        shorten(&mut near);
+        let both = wide.iter().zip(&near);
+        both.map(|(wide, near)| wide.line + short * (near.line - wide.line))
+            .collect()
     }
 
     /// The point `ahead` further round than point `at`.
@@ -249,6 +285,20 @@ fn straighten(points: &mut [Point]) {
             let best = [0, 1].map(|k| (4.0 * (b[k] + c[k]) - a[k] - d[k]) / 6.0);
             let off = dot([best[0] - point.at[0], best[1] - point.at[1]], point.across);
             points[i].line = off.clamp(point.right, point.left);
+        }
+    }
+}
+
+/// The shortest line between the road's edges: each place moved to between the two beside it.
+fn shorten(points: &mut [Point]) {
+    let n = points.len();
+    let place = |p: &Point| beside(p.at, p.across, p.line);
+    for _ in 0..PASSES {
+        for i in 0..n {
+            let (a, b) = (place(&points[(i + n - 1) % n]), place(&points[(i + 1) % n]));
+            let point = &points[i];
+            let middle = [0, 1].map(|k| (a[k] + b[k]) / 2.0 - point.at[k]);
+            points[i].line = dot(middle, point.across).clamp(point.right, point.left);
         }
     }
 }

@@ -13,6 +13,7 @@
 mod audio_compare;
 mod bench;
 mod dump;
+mod medals;
 mod races;
 mod rgb;
 mod wav;
@@ -182,6 +183,12 @@ enum AudioSource {
 
 fn main() -> ExitCode {
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
+    if args.first().is_some_and(|command| command == "medals") {
+        return medals::main(&args[1..]).unwrap_or_else(|message| {
+            eprintln!("error: {message}");
+            ExitCode::FAILURE
+        });
+    }
     if args.first().is_some_and(|command| command == "races") {
         return races::main(&args[1..]).unwrap_or_else(|message| {
             eprintln!("error: {message}");
