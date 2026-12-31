@@ -1517,6 +1517,55 @@ fn the_quick_race_s_page_leads_there_and_back() {
 }
 
 #[test]
+fn n_on_the_practice_s_page_goes_to_the_nearest_gold() {
+    // With a car as it is sold N goes to the circuit whose gold has the least missing, whatever the
+    // page; once there it is no key. With the player's own car, whose times change, it never is one.
+    use deadrally_core::medals::{Goals, Medal};
+    use deadrally_gamedata::practice::{AS_SOLD, PracticeBest};
+    let order = assets().menu.texts.hall_of_fame.circuit_order.clone();
+    let mut best = PracticeBest::default();
+    for (page, more) in [(2, 90), (5, 30), (9, 0)] {
+        let circuit = usize::from(order[page]);
+        let [minutes, seconds, hundredths] = Goals::of(circuit, 0, 0, 0).time(Medal::Gold);
+        let slower = [minutes, seconds, hundredths + more];
+        best.keep_lap(circuit, AS_SOLD, slower, None);
+    }
+    let snapshot = |game: &Game| pixel(game, (320, 230));
+    let mut game = with_free_races();
+    game.set_practice_best(best);
+    for key in [Key::Enter, Key::Up, Key::Up, Key::Enter] {
+        step(&mut game, key);
+    }
+    run(&mut game, 120);
+    let first = snapshot(&game);
+    for _ in 0..5 {
+        step(&mut game, Key::Right);
+    }
+    let nearest = snapshot(&game);
+    for key in [Key::Right, Key::Right, Key::N] {
+        step(&mut game, key);
+    }
+    assert_eq!(snapshot(&game), nearest);
+    step(&mut game, Key::N);
+    assert_eq!(snapshot(&game), nearest);
+    for _ in 0..5 {
+        step(&mut game, Key::Left);
+    }
+    assert_eq!(snapshot(&game), first);
+
+    let mut game = with_free_races();
+    through_a_new_game(&mut game);
+    for key in [Key::Up, Key::Up, Key::Enter] {
+        step(&mut game, key);
+    }
+    run(&mut game, 120);
+    for key in [Key::Right, Key::N] {
+        step(&mut game, key);
+    }
+    assert_ne!(snapshot(&game), first, "N is no key");
+}
+
+#[test]
 fn an_empty_slot_loads_nothing() {
     // Choosing an empty slot only sounds; the slots stay.
     let mut game = in_menu(assets());

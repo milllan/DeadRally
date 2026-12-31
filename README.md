@@ -233,6 +233,7 @@ With `-hd`, "Practice" in the Start Racing menu lets you drive any of the 18 cir
 - **Esc** goes back to the choice of the circuit without asking. There your last five laps on that circuit with that car show, the latest first and the best of them marked, until you close the game. A lap you gave up is not among them.
 - **From the sign-up:** P drives the circuit under the cursor at once, in your own car, and Esc comes back to the sign-up as you left it: the same drivers, the same moment, the same music. Once you have signed up, P still works while the screen shows who drives.
 - **Medals:** each circuit has a gold, a silver and a bronze time for each car, and for your own car as it is upgraded now. The page shows the three times and the medal your best practice lap is worth; a lap that wins you one, or a better one, says so as it ends. Bronze is for a clean lap, gold is hard. Laps from before there were medals count. When you buy an engine or tires your car's times get faster too, so a medal can become a lesser one until you drive better.
+- **The next gold:** with a car as it is sold the page also says how many of the 19 golds you have with it, which of the others is nearest and how much your best lap there is too slow. **N** goes to that circuit. It shows in the place of your personal bests, which are there with your own car.
 - Nothing of your game changes: no money, damage, records or personal best. The best practice laps are kept in a file of their own, for all your games together.
 
 ### Stereo
@@ -290,7 +291,7 @@ These are the original's keys:
   - TAB hides the status bar; F2 and F3 switch the music and the effects; F4 and F5 the scene's pictures and the shadows.
   - Esc asks whether to abandon the race; Y does.
 - **Between the races** (DeadRally's): Enter, Space or Esc ends a wait at once, see [quick screens](#quick-screens).
-- **In a [practice](#practice)** (DeadRally's): Backspace starts again, G hides the ghost and brings it back, and Esc leaves at once; the other keys are the race's.
+- **In a [practice](#practice)** (DeadRally's): Backspace starts again, G hides the ghost and brings it back, and Esc leaves at once; the other keys are the race's. On its page N goes to the nearest gold still missing.
 - **With `-hd`** (DeadRally's): F9 or F11 switches between HD and the original's picture, F7 the slick look, F8 the status bar and F10 the look ahead, and F6 hides the list of them, see [the keys to compare](#the-keys-to-compare). [A page in Configure](#the-pages-in-configure) sets them too.
 - **Saving a picture** with `-hd` (DeadRally's): Insert, or the key left of 1, see [saving a picture](#saving-a-picture).
 - **On the sign-up** with `-hd` (DeadRally's): P opens the [practice](#practice) of the circuit under the cursor.

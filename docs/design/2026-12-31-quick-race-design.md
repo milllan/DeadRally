@@ -2,7 +2,7 @@
 
 - **Date:** 2026-12-31
 - **Status:** built for issue #84; the aim is the owner's, the decisions of section 3 were taken while building it.
-- **Scope:** beyond the original, in HD games, after the [practice](2026-12-28-practice-design.md) and its [medals](2026-12-30-medals-design.md): a race with guns at once, the practice without a campaign.
+- **Scope:** beyond the original, in HD games, after the [practice](2026-12-28-practice-design.md) and its [medals](2026-12-30-medals-design.md): a race with guns at once, the practice without a campaign, and the way to the next gold.
 
 ## 1. Goal
 
@@ -13,6 +13,7 @@ Five minutes of the game without a campaign: any circuit, any of the six cars, t
 1. **"Quick Race"** is the main menu's second row. Its page is of the personal best's kind: Left and Right choose the circuit, Up and Down the car, Enter races, Escape goes back. It is the results' page too: after a race the same page has the player's place, and everybody's time and best lap in the order they came home; Enter there races again, and an arrow chooses something else.
 2. **The race** is the campaign's: guns, damage, pick-ups, wrecks, the pause, the help, all its keys, the stereo, the pause of a window left, the lap times. The opponents drive as "Opponents" in Start Racing says.
 3. **The practice** has its row in Start Racing with and without a campaign. Without one there are the six cars as sold.
+4. **The golds:** with a car as sold the practice's page says how many of the 19 the player has with it, which of the others is nearest and how much its best lap is too slow; N goes there.
 
 ## 3. Decisions
 
@@ -28,6 +29,7 @@ Five minutes of the game without a campaign: any circuit, any of the six cars, t
 10. **Its own `rand()` and switches,** which go on from race to race of this start. The first race's seed is taken from the campaign's `rand()`, which is only looked at, and from when the player starts it.
 11. **Quick:** the fades are half as long as the practice's, and a key cuts the way to black, the intro and the race's end short, as between the campaign's races. The countdown stays.
 12. **Who drives without a campaign:** the player that "Continue" would go on with; or the last game's, ended since the start; or "PLAYER", in the colour every new licence begins with.
+13. **The golds are for the cars as sold only,** as the player's own car has other times with each upgrade. They take the place of the game's personal bests on that page, which are of the player's own cars, and which the page still has with the own car. The nearest is the one with the fewest hundredths missing; a circuit never driven comes after all that are.
 
 ## 4. The fields
 
@@ -61,4 +63,5 @@ By chance alone 25 % would be won. A race takes 75 to 110 seconds, and the good 
 - **Again:** one key, the same car on the same grid, another race; the choice is kept.
 - **The rivals:** a very good driver wins some races with each car and loses some, and a plain one fewer.
 - **The menus:** the row and its sentence; the original's menu without HD, as the Windows version and when it is not asked for; the pages sharp and in the original's letters; the practice before, in and after a game.
+- **The golds:** which is the nearest; N goes there, and is no key with the player's own car.
 - **By eye:** the pages and the race at 2560x1600.

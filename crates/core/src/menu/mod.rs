@@ -14,6 +14,7 @@ mod driver_now;
 mod ending;
 mod foot;
 mod game_page;
+mod golds;
 mod hall_of_fame;
 mod licence;
 mod market;

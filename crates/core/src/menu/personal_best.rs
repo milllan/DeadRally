@@ -44,8 +44,10 @@ const HEADINGS_Y: usize = 302;
 const ROWS: usize = 28;
 const ROW_STEP: usize = 22;
 /// The practice's page has the medals there, and the table under them, closer together.
-const PRACTICE_TABLE: (usize, usize, usize) = (349, 26, 16);
+pub(super) const PRACTICE_TABLE: (usize, usize, usize) = (349, 26, 16);
 const HEADING_TEXT: usize = 5;
+/// The columns they are in all together.
+pub(super) const HEADINGS: (usize, usize) = (40, 604);
 /// The line joining the heading boxes, as on the records bar: its colour on its line 57
 /// between the first two boxes (column 345), 10 lines down the boxes.
 const JOIN: (usize, usize) = (345, 57);
@@ -111,6 +113,18 @@ impl Menu {
             keys::UP | keys::PAD_UP if cars => (index, Arrow::Up),
             keys::DOWN | keys::PAD_DOWN if cars => (index, Arrow::Down),
             key @ (keys::ENTER | keys::SPACE | keys::ESCAPE | 0x9C) => return Err(key),
+            keys::N if pages == Pages::Practice => {
+                let Some(index) = self.next_gold(index) else {
+                    return Ok(index);
+                };
+                self.sound(STEP_SOUND);
+                let mut screen = std::mem::take(&mut self.screen);
+                self.draw_page(&mut screen, index, pages);
+                self.screen = screen;
+                self.shown = self.screen.clone();
+                self.lit_arrow = None;
+                return Ok(index);
+            }
             _ => return Ok(index),
         };
         match (arrow, pages) {
@@ -230,6 +244,9 @@ impl Menu {
             Pages::QuickRace => return self.draw_quick_race_boxes(canvas),
             Pages::Practice => {
                 self.draw_practice_boxes(canvas, circuit);
+                if self.draw_golds(canvas, index) {
+                    return;
+                }
             }
             Pages::PersonalBest => {}
         }

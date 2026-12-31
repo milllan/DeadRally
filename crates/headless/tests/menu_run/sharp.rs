@@ -344,8 +344,8 @@ fn the_sharp_films_are_the_original_s() {
 }
 
 /// The Quick Race's page with another circuit and car, and the main menu again; then the practice's
-/// without a game.
-const FREE_RACES_KEYS: [(u64, Key); 13] = [
+/// without a game, where N goes to the nearest gold.
+const FREE_RACES_KEYS: [(u64, Key); 14] = [
     (130, Key::Space),
     (1728, Key::Down),
     (1760, Key::Enter),
@@ -359,6 +359,7 @@ const FREE_RACES_KEYS: [(u64, Key); 13] = [
     (2220, Key::Up),
     (2240, Key::Enter),
     (2400, Key::Left),
+    (2480, Key::N),
 ];
 
 #[test]
