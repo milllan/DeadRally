@@ -10,12 +10,17 @@ use wgpu::{RenderPipeline, TextureFormat, TextureViewDimension};
 use wgpu::{VertexBufferLayout, VertexStepMode, vertex_attr_array};
 
 use crate::chip::{COLOUR, Chip, Over, PLAIN, bytes};
+use crate::coarser::coarser;
 use crate::colours::copies_of;
 use crate::maths::{Mat4, Vec3};
 use crate::model::{FLOATS, Model, Wheel};
 
 /// The numbers of a part that is drawn: where, in which paint, and in which state.
 const EACH: usize = 24;
+/// From so far away on, in metres, a model is drawn with fewer triangles, none of its corners missed by
+/// more than this: less than a pixel of the tilted camera's picture.
+const FAR: f32 = 12.0;
+const FINE: f32 = 0.012;
 /// So many parts there may be in a frame.
 const MOST: usize = 512;
 
@@ -25,6 +30,8 @@ pub struct Part {
     pub at: Vec3,
     pub wheel: Option<Wheel>,
     order: Range<u32>,
+    /// The same with fewer triangles, for afar.
+    far: Range<u32>,
 }
 
 /// A model on the chip.
@@ -67,8 +74,9 @@ pub struct Bodies {
     pipeline: RenderPipeline,
     each: Buffer,
     numbers: Vec<f32>,
-    /// What to draw: which model, and which of its parts.
-    drawn: Vec<(usize, usize)>,
+    /// What to draw: which model, which of its parts, and whether as seen from afar.
+    drawn: Vec<(usize, usize, bool)>,
+    eye: Vec3,
 }
 
 impl Bodies {
@@ -82,6 +90,7 @@ impl Bodies {
             each: chip.buffer((MOST * EACH * 4) as u64, BufferUsages::VERTEX),
             numbers: Vec::new(),
             drawn: Vec::new(),
+            eye: Vec3::default(),
         }
     }
 
@@ -105,8 +114,9 @@ impl Bodies {
         self.models[model].reach
     }
 
-    /// Another frame begins.
-    pub fn clear(&mut self) {
+    /// Another frame begins, seen from `eye`.
+    pub fn begin(&mut self, eye: Vec3) {
+        self.eye = eye;
         self.numbers.clear();
         self.drawn.clear();
     }
@@ -121,7 +131,9 @@ impl Bodies {
         self.numbers.extend(state.paint);
         self.numbers
             .extend([state.sun, state.glow, state.damage as f32, wears]);
-        self.drawn.push((model, part));
+        let [x, y, z, _] = placed.0[3];
+        let far = (self.eye - Vec3([x, y, z])).length() > FAR;
+        self.drawn.push((model, part, far));
     }
 
     /// All parts of a model as they are.
@@ -140,14 +152,16 @@ impl Bodies {
         pass.set_pipeline(&self.pipeline);
         pass.set_vertex_buffer(1, self.each.slice(..));
         let mut last = None;
-        for (each, &(which, part)) in (0..).zip(&self.drawn) {
+        for (each, &(which, part, far)) in (0..).zip(&self.drawn) {
             let model = &self.models[which];
             if last.replace(which) != Some(which) {
                 pass.set_bind_group(1, &model.skin, &[]);
                 pass.set_vertex_buffer(0, model.corners.slice(..));
                 pass.set_index_buffer(model.order.slice(..), IndexFormat::Uint32);
             }
-            pass.draw_indexed(model.parts[part].order.clone(), 0, each..each + 1);
+            let part = &model.parts[part];
+            let order = if far { &part.far } else { &part.order };
+            pass.draw_indexed(order.clone(), 0, each..each + 1);
         }
     }
 }
@@ -169,11 +183,14 @@ impl OnChip {
                     reach[1][axis] = reach[1][axis].max(at);
                 }
             }
+            let end = order.len() as u32;
+            order.extend(coarser(part, FINE).iter().map(|at| at + first));
             parts.push(Part {
                 name: part.name.clone(),
                 at: part.at,
                 wheel: part.wheel,
-                order: from..order.len() as u32,
+                order: from..end,
+                far: end..order.len() as u32,
             });
         }
         let texture = |picture: &Picture, format: TextureFormat| {

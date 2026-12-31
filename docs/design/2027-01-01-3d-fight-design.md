@@ -1,0 +1,23 @@
+# The fight in the 3D view: design
+
+- **Date:** 2027-01-01
+- **Status:** step C of issue #112, on the 3D view of [2026-12-31](2026-12-31-3d-view-design.md).
+- **Scope:** beyond the original, in HD games.
+
+## 1. Goal
+
+Every HD race can be driven in 3D: all that shoots, burns, smokes, lies on the track or stands beside it is there, at the moment and the place it has in the picture from above, and what can hurt the car is never hidden. The race is the same tick by tick.
+
+## 2. What the core tells
+
+1. **Births are state** (`crates/core/src/world/fight.rs`, `race/hd/world/fight.rs`). A shot shows for one tick, and at 60 Hz one frame in six runs two: read off the picture's pieces, some would be missed. So the race tells each puff, shot, hit, spark, blast and splash as it happens, and the world has all of the last ticks, each with the tick it was born in. A view keeps none of them: a slow computer, a pause, V in the middle of a race and a lost chip are no special cases.
+2. **Each family once.** The picture has most things twice, for the usual look and for the slick one. The births come from one place in the race each. A shot that hurts a car is a hit; one that meets a wall, or a car it cannot hurt, is a spark, never both.
+3. **States, wherever they are.** The picture from above leaves out a wreck's fire outside its view. The world has the car's state: wrecked and since when, damaged, braking, its lamps, its rocket, its spikes, and whether the rules still show it. All armed mines, power-ups and people are in it.
+4. **Nobody asks, nothing is done.** The births are gathered only while a frontend wants the world. Tests drive the same race four times, unasked, asked at every tick, at every ninth and from the middle on: the same race and the same births.
+
+## 3. What the view makes of it
+
+1. **Effects** (`crates/view3d/src/effects/`) are functions of a birth and the time since. Only the cars' last 150 ticks are kept, for the smoke and dust they leave behind. All are flat pictures drawn by code, in the palette's own fire and smoke, sorted and drawn in one go. The light they throw is a small picture of the ground from above that every shader reads, so a light costs the same whatever it falls on.
+2. **Bodies** (`bodies.rs`, `cars.rs`, `things.rs`) are the player's own models or simple ones; people and power-ups without one are the original's pictures, turned to the camera. A damaged car goes from its clean pictures to its worn ones place by place; one without those gets soot. From 12 m away a model has fewer triangles (`coarser.rs`), its corners missed by less than a pixel.
+3. **What matters to the driver** is not thinned by the camera: people, power-ups, mines, their lamps, sparks and shots. Smoke is, round the line to the player's car and close to the camera. Words stand over their place, as large from anywhere, with nothing before them.
+4. **The mushroom** pulls the original's picture apart in waves. Here the whole view leans, pulls and swells by the same waves for as long (`sway.rs`).

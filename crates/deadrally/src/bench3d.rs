@@ -2,7 +2,7 @@
 //! this computer as it is now. The practice on the first circuit by day, or, with `--bench3d-on 2 rain`, on
 //! the circuit of its page 2 under that sky, the computer at the wheel; a
 //! while to warm up, then two laps from above, two tilted, and so on in turns, since what else the
-//! computer does changes by the minute. `--bench3d-fight` measures a Quick Race against three armed
+//! computer does changes by the minute. `--bench3d=race` measures a Quick Race against three armed
 //! opponents instead, race after race, in turns of so many ticks. Nothing is kept in the config file. Then the numbers go to
 //! stdout and the game ends. With `-novsync` as well it is said how long presenting takes by itself.
 

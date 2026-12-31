@@ -3,6 +3,7 @@
 
 use deadrally_core::world::{Car, Ghost, Track3d, World};
 
+use crate::air::SUN;
 use crate::bodies::{Bodies, Part, State};
 use crate::camera::Seen;
 use crate::chip::Chip;
@@ -10,7 +11,8 @@ use crate::colours::light;
 use crate::effects::Body;
 use crate::flat;
 use crate::maths::{Mat4, Vec3};
-use crate::model::{FILES, Model, Models, Wheel, simple};
+use crate::model::{FILES, Model, Models, Wheel};
+use crate::simple;
 
 /// How much of a practice's ghost shows: one of a pixel's four samples, so that it has no grain.
 const GHOST: f32 = 0.25;
@@ -21,8 +23,10 @@ const SHADED: f32 = 0.45;
 /// A car's half length and half width, for the light it is in and the shadow under it; how much
 /// further that reaches, and how dark it is.
 const HALF: [f32; 2] = [2.0, 0.85];
-const ROUND: f32 = 1.38;
-const DARK: f32 = 0.72;
+const ROUND: f32 = 1.8;
+const DARK: f32 = 0.93;
+/// How far the light throws it, for each metre that goes along the ground.
+const AWAY: f32 = 0.8;
 /// The state of one that is burnt out, one more than the most damaged that still drives.
 const WRECK: usize = 4;
 /// Nothing of a car is further from its middle, in metres.
@@ -70,7 +74,7 @@ impl Cars {
             models: all(&models.cars),
             wrecks: all(&models.wrecks),
             spikes: all(&models.spikes),
-            simple: bodies.add(chip, &simple()),
+            simple: bodies.add(chip, &simple::car()),
             rolled: Vec::new(),
         }
     }
@@ -223,12 +227,14 @@ fn holds(corners: &[[f32; 2]; 3], [x, y]: [f32; 2]) -> bool {
     sides.iter().all(|&side| side >= 0.0) || sides.iter().all(|&side| side <= 0.0)
 }
 
-/// The shadow under a car: a soft one all round it, as from a bright sky.
+/// The shadow under a car: a soft one round it, further on the side away from the light.
 fn shadow(car: &Shown) -> Vec<f32> {
     let right = car.ahead.cross(Vec3::UP);
-    let reach = [HALF[0] * ROUND * 0.86, HALF[1] * ROUND];
+    let away = Vec3::new(-SUN[0], 0.0, -SUN[2]) * AWAY;
+    let reach = [HALF[0] * ROUND * 0.78, HALF[1] * ROUND];
     let corner = |[across, along]: [f32; 2]| {
         car.at
+            + away
             + Vec3::UP * 0.02
             + right * ((across * 2.0 - 1.0) * reach[1])
             + car.ahead * ((along * 2.0 - 1.0) * reach[0])

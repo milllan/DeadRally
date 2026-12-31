@@ -9,7 +9,8 @@ use crate::camera::Seen;
 use crate::chip::Chip;
 use crate::flat::{self, How, Stands};
 use crate::maths::{Mat4, Vec3};
-use crate::model::{Model, Models, simple_mine};
+use crate::model::{Model, Models};
+use crate::simple;
 
 /// A power-up goes up and down by so much, in metres. What looks the same from all sides turns round, so
 /// many degrees a tick; the others would be a bar from the side, so they swing, so many degrees each way
@@ -68,7 +69,7 @@ impl Things {
         let mut add = |model: &Model| bodies.add(chip, model);
         let pickups = models.pickups.each_ref();
         let pickups = pickups.map(|model| model.as_ref().map(&mut add));
-        let mine = add(models.mine.as_ref().unwrap_or(&simple_mine()));
+        let mine = add(models.mine.as_ref().unwrap_or(&simple::mine()));
         let people = models.people.each_ref();
         let people = people.map(|model| model.as_ref().map(&mut add));
         Things {

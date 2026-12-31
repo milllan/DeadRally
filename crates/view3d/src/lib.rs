@@ -10,6 +10,7 @@ mod bodies;
 mod camera;
 mod cars;
 mod chip;
+mod coarser;
 mod colours;
 mod course;
 mod effects;
@@ -22,6 +23,7 @@ mod maths;
 mod model;
 mod place;
 mod signs;
+mod simple;
 mod sway;
 mod target;
 mod things;
@@ -199,7 +201,9 @@ impl View3d {
         let across = width as f32 / height.max(1) as f32;
         let left = shape.left.clamp(0.0, 0.9);
         let (chip, course) = self.course(&world.track);
-        course.ground.take_frame(chip, tiles, world, TILES);
+        let mut commands = chip.device.create_command_encoder(&Default::default());
+        let on_chip = (chip, &mut commands);
+        course.ground.take_frame(on_chip, tiles, world, TILES);
         let Some(mut seen) = self.camera.follow(world, shape.elapsed, across, left) else {
             // A race with nobody in it is not begun yet.
             return Err(Error::Failed("there is no car to look at".to_owned()));
@@ -207,7 +211,7 @@ impl View3d {
         if let Some(over) = self.sway.over(world, shape.elapsed, across) {
             seen.projection = over * seen.projection;
         }
-        self.bodies.clear();
+        self.bodies.begin(seen.eye);
         let mut stands = Vec::new();
         let mut shadows = self.cars.take(&mut self.bodies, (world, &seen));
         shadows.extend(
@@ -262,7 +266,6 @@ impl View3d {
         let ground = &course.ground;
         let new = || Earth::new(&world.track, ground.means());
         let earth = *course.earth.get_or_insert_with(new);
-        let mut commands = self.chip.device.create_command_encoder(&Default::default());
         self.effects.take(
             (&self.chip, &self.lamps, &self.shared),
             &mut commands,

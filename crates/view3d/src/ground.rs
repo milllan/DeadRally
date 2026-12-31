@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use deadrally_core::world::{Ground, Rgba, SCALE, TILE, Tile, Track3d, World};
-use wgpu::{Buffer, BufferUsages, Texture, TextureView};
+use wgpu::{Buffer, BufferUsages, CommandEncoder, Texture, TextureView};
 
 use crate::chip::{COLOUR, Chip};
 use crate::colours::{BLOCK, ROW, light, place_of, with_copies};
@@ -19,7 +19,7 @@ const LEVELS: u32 = TILE.ilog2() + 1;
 /// A pixel so much brighter or darker than at the start, of 255, is all the race's.
 const CHANGED: u32 = 24;
 /// So many tiles go to the chip in one go.
-const AT_ONCE: usize = 48;
+const AT_ONCE: usize = 64;
 
 /// Where the view takes the ground's tiles from.
 pub trait Tiles {
@@ -89,6 +89,12 @@ impl GroundTexture {
     /// Takes over the tiles that are newer than those it has, `most` of them at once and those nearest
     /// to `near` first; whether it has them all now.
     pub fn take(&mut self, chip: &Chip, tiles: &dyn Tiles, near: Vec3, most: usize) -> bool {
+        let whole = self.take_new(chip, tiles, near, most);
+        self.send_now(chip);
+        whole
+    }
+
+    fn take_new(&mut self, chip: &Chip, tiles: &dyn Tiles, near: Vec3, most: usize) -> bool {
         let (_, revisions) = tiles.revisions();
         let changed = (0..self.kept.len()).filter(|&at| revisions.get(at) != Some(&self.kept[at]));
         let mut changed: Vec<usize> = changed.collect();
@@ -107,14 +113,19 @@ impl GroundTexture {
             self.put(chip, which, tiles.tile(which));
             self.kept[which] = revisions.get(which).copied().unwrap_or(0);
         }
-        self.send(chip);
         self.whole |= whole;
         whole
     }
 
-    /// The ground for the frame of `world`: what is new in it, and over that what holds for this frame
-    /// alone.
-    pub fn take_frame(&mut self, chip: &Chip, tiles: &dyn Tiles, world: &World, most: usize) {
+    /// The ground for the frame of `world`, whose `commands` begin with it: what is new in it, and over
+    /// that what holds for this frame alone.
+    pub fn take_frame(
+        &mut self,
+        (chip, commands): (&Chip, &mut CommandEncoder),
+        tiles: &dyn Tiles,
+        world: &World,
+        most: usize,
+    ) {
         let player = world.cars.get(world.view.player);
         let near = player.map_or(Vec3::default(), |car| Vec3::on_track(car.at));
         // Those would be put in twice.
@@ -124,23 +135,22 @@ impl GroundTexture {
                 *kept = now(tile.which);
             }
         }
-        self.take(chip, tiles, near, most);
+        self.take_new(chip, tiles, near, most);
         for Tile { which, pixels } in &world.painted {
             if *which < self.kept.len() {
                 self.put(chip, *which, pixels.clone());
                 self.kept[*which] = 0;
             }
         }
-        self.send(chip);
+        self.send(chip, commands);
     }
 
-    /// The tiles put in go to the chip.
-    fn send(&mut self, chip: &Chip) {
+    /// The tiles put in go to the chip with these `commands`; only once with the same ones.
+    fn send(&mut self, chip: &Chip, commands: &mut CommandEncoder) {
         if self.sent.is_empty() {
             return;
         }
         chip.queue.write_buffer(&self.way, 0, &self.bytes);
-        let mut commands = chip.device.create_command_encoder(&Default::default());
         for (number, which) in self.sent.iter().enumerate() {
             let place = [which % self.across, which / self.across].map(|at| (at * TILE) as u32);
             for level in 0..LEVELS {
@@ -148,12 +158,18 @@ impl GroundTexture {
                 let at = place.map(|at| at >> level);
                 let side = TILE as u32 >> level;
                 let to = (&self.texture, level, at);
-                chip.copy(&mut commands, (&self.way, from, ROW as u32), to, side);
+                chip.copy(commands, (&self.way, from, ROW as u32), to, side);
             }
         }
-        chip.queue.submit([commands.finish()]);
         self.sent.clear();
         self.bytes.clear();
+    }
+
+    /// The same by themselves.
+    fn send_now(&mut self, chip: &Chip) {
+        let mut commands = chip.device.create_command_encoder(&Default::default());
+        self.send(chip, &mut commands);
+        chip.queue.submit([commands.finish()]);
     }
 
     fn put(&mut self, chip: &Chip, which: usize, mut pixels: Vec<Rgba>) {
@@ -174,7 +190,7 @@ impl GroundTexture {
             }
         }
         if self.sent.len() == AT_ONCE {
-            self.send(chip);
+            self.send_now(chip);
         }
         let [r, g, b, _] = with_copies(&pixels, &mut self.bytes);
         self.sent.push(which);
