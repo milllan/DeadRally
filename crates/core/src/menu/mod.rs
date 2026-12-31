@@ -35,7 +35,7 @@ mod practice;
 mod practice_page;
 pub(crate) mod preview;
 mod quick;
-mod quick_race;
+pub(crate) mod quick_race;
 mod quick_race_page;
 mod records;
 mod rematch;

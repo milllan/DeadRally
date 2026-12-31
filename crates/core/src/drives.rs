@@ -11,6 +11,7 @@ use deadrally_gamedata::assets::Assets;
 
 use self::script::{Act, Look, SCRIPT};
 use crate::host::Pacer;
+use crate::menu::quick_race::RULES;
 use crate::trials::Rules;
 use crate::{Game, InputEvent, Key};
 
@@ -204,6 +205,9 @@ impl Way<'_> {
     /// The keys and switches due before the next tick; without an `hd` picture only those the race
     /// itself sees.
     fn press_due(&mut self, hd: bool) {
+        if let Some(since) = self.ticks.checked_sub(script::OVER) {
+            self.hold(Key::Enter, self.ticks - since % CLOSES, 5);
+        }
         if !self.drive.keys {
             return;
         }
@@ -224,9 +228,6 @@ impl Way<'_> {
                 }
                 _ => {}
             }
-        }
-        if let Some(since) = self.ticks.checked_sub(script::OVER) {
-            self.hold(Key::Enter, self.ticks - since % CLOSES, 5);
         }
     }
 
@@ -290,14 +291,7 @@ impl Drive {
                 press(&mut game, key);
                 run(&mut game, wait);
             }
-            let rules = [
-                Rules::Laps,
-                Rules::Knockout,
-                Rules::MineRun,
-                Rules::LastStanding,
-            ]
-            .iter()
-            .position(|&other| other == rules);
+            let rules = RULES.iter().position(|&other| other == rules);
             steps(&mut game, Key::R, rules.unwrap_or(0));
             let sky = Sky::ALL.iter().position(|&sky| sky == self.sky);
             steps(&mut game, Key::S, sky.unwrap_or(0));

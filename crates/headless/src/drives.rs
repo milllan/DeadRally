@@ -57,8 +57,9 @@ struct Asked {
     ticks: Option<u32>,
     keys: bool,
     pictures: Option<PathBuf>,
-    /// Where the frame that has a fault goes.
+    /// Where the frame that has a fault goes, and of each drive the first from this tick on.
     out: Option<PathBuf>,
+    shot: Option<u32>,
     rows: bool,
 }
 
@@ -76,6 +77,7 @@ fn parse(args: &[OsString]) -> Result<Asked, String> {
         keys: true,
         pictures: None,
         out: None,
+        shot: None,
         rows: false,
     };
     let mut args = args.iter().map(|arg| arg.to_string_lossy().into_owned());
@@ -118,9 +120,13 @@ fn parse(args: &[OsString]) -> Result<Asked, String> {
             "--times" => asked.times = within(1, 100)? as u32,
             "--ticks" => asked.ticks = Some(within(1, 100_000)? as u32),
             "--hd-pictures" => asked.pictures = Some(PathBuf::from(&value)),
+            "--shot" => asked.shot = Some(within(1, 100_000)? as u32),
             "--out" => asked.out = Some(PathBuf::from(&value)),
             _ => return Err(format!("drives has no option {name}")),
         }
+    }
+    if asked.shot.is_some() && asked.out.is_none() {
+        return Err("--shot needs --out DIR".to_owned());
     }
     Ok(asked)
 }
@@ -227,6 +233,8 @@ struct Look {
     /// most none of them was to be seen where it is: in a tunnel, or under a bridge.
     ramp: u8,
     hidden: (u32, u32),
+    /// The tick whose frame is kept, and where.
+    shot: Option<(u32, PathBuf)>,
 }
 
 impl Look {
@@ -304,6 +312,9 @@ impl Viewer for Look {
         } else if took.all() > self.standing.all() {
             self.standing = took;
         }
+        if let Some((_, path)) = self.shot.take_if(|(tick, _)| *tick <= moment.tick) {
+            self.save(&path);
+        }
         let wanted = if moment.original { ORIGINAL } else { HD };
         if self.size != wanted {
             return Err(format!("a frame of {:?}, not {wanted:?}", self.size));
@@ -338,17 +349,23 @@ fn run(asked: &Asked, drive: &Drive, load: &(impl Fn() -> Assets + Sync)) -> Out
             };
         }
     };
+    let name = told(drive).replace("--", "").replace(' ', "-");
+    let png = |end: &str| {
+        let out = asked.out.as_ref();
+        out.map(|out| out.join(format!("{name}-seed-{}{end}.png", drive.seed)))
+    };
     let mut outcome = Outcome::default();
     for time in 0..asked.times {
         let mut look = Look {
             pictures: asked.car_pictures(),
             // The place on the grid is the first in a practice, and the last in a Quick Race.
             ramp: if drive.rules.is_some() { 45 } else { 15 },
+            shot: asked.shot.zip(png("")),
             ..Look::default()
         };
         let driven = drive.show(load(), &course, &mut look);
-        if let (Err(_), Some(out)) = (&driven, &asked.out) {
-            look.save(&out.join(told(drive).replace("--", "").replace(' ', "-") + ".png"));
+        if let (Err(_), Some(path)) = (&driven, png("-fault")) {
+            look.save(&path);
         }
         if time > 0 {
             // The same frames: what else the computer did meanwhile is not theirs.
