@@ -24,7 +24,7 @@ const PAGE_LINES: usize = 352;
 /// borders (columns 491 to 493 and 603 to 605) and grid (eight columns from 494) make boxes of
 /// any width.
 const BAR_TOP: usize = 132;
-const TITLE_BOX: (usize, usize, usize) = (226, 380, 38);
+pub(super) const TITLE_BOX: (usize, usize, usize) = (226, 380, 38);
 const HEADING_LINES: (usize, usize) = (47, 21);
 const HEADING_LEFT: usize = 491;
 const HEADING_RIGHT: usize = 603;
@@ -59,7 +59,7 @@ const TIME_STEP: usize = 106;
 /// A time never driven.
 const NONE: &[u8] = b"--:--.--";
 /// Effect 26 sounds as Left or Right change the circuit, as on the records.
-const STEP_SOUND: u8 = 26;
+pub(super) const STEP_SOUND: u8 = 26;
 
 /// What the pages are for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -93,16 +93,7 @@ impl Menu {
     /// page drawn afresh, and where there is a car Up and Down through the cars; the page it shows,
     /// or the key when Enter, keypad Enter, Space or Escape leave.
     pub(super) fn page_key(&mut self, index: usize, pages: Pages) -> Result<usize, u8> {
-        if let Some((arrow, waits)) = self.lit_arrow {
-            self.lit_arrow = Some((arrow, waits + 1));
-            if waits + 1 >= ARROW_WAITS {
-                let mut screen = std::mem::take(&mut self.screen);
-                self.draw_arrow(&mut screen, arrow, false);
-                self.screen = screen;
-                self.shown = self.screen.clone();
-                self.lit_arrow = None;
-            }
-        }
+        self.age_arrow();
         // The Quick Race has no Arena, whose start has room for two.
         let count = self.assets.menu.texts.hall_of_fame.circuit_order.len();
         let count = count + usize::from(pages != Pages::QuickRace);
@@ -113,6 +104,7 @@ impl Menu {
             keys::UP | keys::PAD_UP if cars => (index, Arrow::Up),
             keys::DOWN | keys::PAD_DOWN if cars => (index, Arrow::Down),
             key @ (keys::ENTER | keys::SPACE | keys::ESCAPE | 0x9C) => return Err(key),
+            keys::C if pages == Pages::QuickRace => return Err(keys::C),
             keys::N if pages == Pages::Practice => {
                 let Some(index) = self.next_gold(index) else {
                     return Ok(index);
@@ -137,11 +129,33 @@ impl Menu {
         self.sound(STEP_SOUND);
         let mut screen = std::mem::take(&mut self.screen);
         self.draw_page(&mut screen, index, pages);
+        self.screen = screen;
+        self.light_arrow(arrow);
+        Ok(index)
+    }
+
+    /// `arrow` lit on the page just drawn, and that shown.
+    pub(super) fn light_arrow(&mut self, arrow: Arrow) {
+        let mut screen = std::mem::take(&mut self.screen);
         self.draw_arrow(&mut screen, arrow, true);
         self.screen = screen;
         self.shown = self.screen.clone();
         self.lit_arrow = Some((arrow, 0));
-        Ok(index)
+    }
+
+    /// A wait of the arrow that is lit, if one is; after the last it is dark again.
+    pub(super) fn age_arrow(&mut self) {
+        let Some((arrow, waits)) = self.lit_arrow else {
+            return;
+        };
+        self.lit_arrow = Some((arrow, waits + 1));
+        if waits + 1 >= ARROW_WAITS {
+            let mut screen = std::mem::take(&mut self.screen);
+            self.draw_arrow(&mut screen, arrow, false);
+            self.screen = screen;
+            self.shown = self.screen.clone();
+            self.lit_arrow = None;
+        }
     }
 
     /// The circuit of page `index`: the Hall of Fame's order, then the Arena.

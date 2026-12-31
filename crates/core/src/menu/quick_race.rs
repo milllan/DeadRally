@@ -20,9 +20,9 @@ const NO_RECORD: [i32; 3] = [0, 0, 1];
 /// What a pick-up's note needs to be written at all; there is no money.
 const NOTES: i32 = 1;
 /// How many ticks the race goes on for in one of ours once it is over for the player, and how many
-/// of ours at most.
+/// of ours at most: a whole race given up at its start takes some 100.
 const UNSEEN: u32 = 100;
-const LONGEST: u32 = 100;
+const LONGEST: u32 = 250;
 
 /// Its waits: the menu out and the page in, the choice, the page out to the menu, which comes in,
 /// or to black before the race; the race's ticks so far; the others' way home; and the page back in.
@@ -49,7 +49,14 @@ pub(super) struct QuickRace {
     /// Its random numbers and switches, which go on from race to race.
     rand: Option<Rand>,
     session: Option<Session>,
-    music_order: usize,
+    pub(super) music_order: usize,
+}
+
+impl QuickRace {
+    /// Its random numbers, from `seed` on the first time.
+    pub(super) fn rand(&mut self, seed: u32) -> &mut Rand {
+        self.rand.get_or_insert(Rand::new(seed))
+    }
 }
 
 impl Menu {
@@ -104,11 +111,15 @@ impl Menu {
             }
             Step::Choose => {
                 self.palette.after_wait();
+                if self.cup.shows {
+                    return self.cup_choose();
+                }
                 match self.page_key(self.quick_race.page, Pages::QuickRace) {
                     Ok(page) => {
                         self.quick_race.page = page;
                         Step::Choose
                     }
+                    Err(keys::C) => return self.turn_to_cup(true),
                     Err(keys::ESCAPE) => {
                         self.compose_for_driver();
                         Step::Out { step: 0 }
@@ -126,6 +137,7 @@ impl Menu {
                 if step + 1 < FADE_OUT_STEPS {
                     Step::Out { step: step + 1 }
                 } else {
+                    self.leave_cup_over();
                     self.show_main_menu();
                     Step::MenuIn { step: 0 }
                 }
@@ -163,14 +175,19 @@ impl Menu {
     }
 
     /// The page shown under the palette as it is, the keys pressed before let go of.
-    fn show_quick_race_page(&mut self) {
+    pub(super) fn show_quick_race_page(&mut self) {
         self.keys.take();
         self.keys.take();
         let mut screen = std::mem::take(&mut self.screen);
-        self.draw_page_screen(&mut screen, self.quick_race.page, Pages::QuickRace);
+        if self.cup.shows {
+            self.draw_cup_page(&mut screen);
+            self.lit_arrow = None;
+        } else {
+            self.draw_page_screen(&mut screen, self.quick_race.page, Pages::QuickRace);
+        }
         self.screen = screen;
         self.shown = self.screen.clone();
-        self.compose_for_driver();
+        self.compose_quick_race_page();
     }
 
     /// The main menu under the palette as it is.
@@ -191,19 +208,23 @@ impl Menu {
         let cars = self.assets.menu.texts.hall_of_fame.cars.len();
         let step = if down { 1 } else { cars - 1 };
         self.quick_race.car = (self.quick_race.car + step) % cars;
+        // What the page has of the last race was another car's.
+        self.quick_race.result.clear();
     }
 
-    /// The race on the page's circuit; without its data (as in the tests) the page again.
+    /// The race on the page's circuit, or the cup's next; without its data (as in the tests) the page
+    /// again.
     fn start_quick_race(&mut self) -> Step {
         self.quick_race.music_order = self.sound.music_order();
         self.quick_race.result = Vec::new();
         let car = self.quick_race.car;
         let meeting = Meeting::of(car);
-        let now = self.driver_now();
+        let now = self.quick_race_driver();
         let menu = &self.assets.menu;
         let player = (now.name, menu.copper.0[now.colour]);
         let (drivers, player) = meeting.grid(menu, player, car);
-        let circuit = self.page_circuit(self.quick_race.page);
+        let circuit = self.cup.circuit();
+        let circuit = circuit.unwrap_or_else(|| self.page_circuit(self.quick_race.page));
         let laps = super::preview::LAPS[meeting.race];
         let setup = Setup {
             race: meeting.race,
@@ -220,9 +241,9 @@ impl Menu {
                 .unwrap_or(self.campaign.race_session),
             ..self.race_setup(circuit, laps)
         };
-        // Another race each time, by when the player starts the first.
+        // Another race each time, by when the player starts the first or first sees a cup.
         let seed = self.campaign.rand.state() ^ self.ticks;
-        let rand = self.quick_race.rand.get_or_insert(Rand::new(seed));
+        let rand = self.quick_race.rand(seed);
         let archives = &self.assets.race;
         let Ok(mut race) = Race::new(archives, &self.car_pictures, setup, drivers, rand) else {
             return self.quick_race_over();
@@ -233,8 +254,8 @@ impl Menu {
         Step::Race { ticks: 0 }
     }
 
-    /// A tick of the race; abandoned it leads back to the page at once, over it goes on for the
-    /// others.
+    /// A tick of the race; over it goes on for the others, and abandoned it leads back to
+    /// the page at once, but in a cup, whose table needs their places.
     fn quick_race_race(&mut self, ticks: u32) -> Step {
         let pace = self.race_pace();
         let (Some(race), Some(rand)) = (&mut self.race, &mut self.quick_race.rand) else {
@@ -250,8 +271,11 @@ impl Menu {
             Outcome::Over => self.quick_race.session = Some(race.session()),
             Outcome::Aborted => {
                 self.quick_race.session = Some(race.session());
-                self.race = None;
-                return self.quick_race_over();
+                let standings = race.standings();
+                if !self.gives_up_in_cup(&standings) {
+                    self.race = None;
+                    return self.quick_race_over();
+                }
             }
         }
         self.palette.fade(0);
@@ -266,14 +290,20 @@ impl Menu {
         if !race.run_on(UNSEEN, rand) && ticks < LONGEST {
             return Step::OthersHome { ticks: ticks + 1 };
         }
-        self.quick_race.result = race.standings();
+        let standings = race.standings();
         self.race = None;
+        if self.cup.shows {
+            self.cup_race_over(standings);
+        } else {
+            self.quick_race.result = standings;
+        }
         self.quick_race_over()
     }
 
     /// The menus' sound back where it was, and the page coming in.
     fn quick_race_over(&mut self) -> Step {
         self.menu_sound_back(self.quick_race.music_order);
+        self.play_for_the_winner();
         self.show_quick_race_page();
         self.palette.fade(0);
         Step::Back { step: 0 }

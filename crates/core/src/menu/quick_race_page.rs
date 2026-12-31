@@ -26,21 +26,23 @@ const WORDS: usize = 12;
 /// The lines right of the snapshot, and the place there after a race.
 const RACE_LINES: [usize; 3] = [207, 229, 251];
 const PLACE_Y: usize = 212;
-/// What Enter does, under the table.
-const HINT_Y: usize = 440;
+/// The keys in boxes under the table: another race, a cup, the way back.
+const KEYS_Y: usize = 440;
+const KEYS: [(usize, usize); 3] = [(40, 190), (236, 222), (464, 140)];
 
 /// How a car's race ended, as the table has it.
-fn end_text(end: End) -> Vec<u8> {
+pub(super) fn end_text(end: End) -> Vec<u8> {
     match end {
         End::Home(time) => time_text(Some(time.map(|part| part as u32))),
         End::LapsDown(1) => b"+1 LAP".to_vec(),
         End::LapsDown(laps) => format!("+{laps} LAPS").into_bytes(),
         End::Wrecked => b"WRECKED".to_vec(),
+        End::GaveUp => b"GAVE UP".to_vec(),
         End::Driving => time_text(None),
     }
 }
 
-fn ordinal(place: i32) -> &'static [u8] {
+pub(super) fn ordinal(place: i32) -> &'static [u8] {
     match place {
         1 => b"1ST",
         2 => b"2ND",
@@ -120,12 +122,15 @@ impl Menu {
             }
         }
 
-        let hint: &[u8] = if result.is_empty() {
-            b"ENTER RACES, ESC GOES BACK"
+        let enter: &[u8] = if result.is_empty() {
+            b"ENTER: RACE"
         } else {
-            b"ENTER RACES AGAIN, ESC GOES BACK"
+            b"ENTER: RACE AGAIN"
         };
-        let small = &self.graphics.small[0];
-        small.draw(canvas, hint, at(320 - small.width(hint) / 2, HINT_Y));
+        let keys = KEYS
+            .into_iter()
+            .zip([enter, b"C: CUP OF FOUR RACES", b"ESC: BACK"]);
+        let keys: Vec<_> = keys.map(|((x, w), text)| (x, w, text.to_vec())).collect();
+        self.draw_headings(canvas, &keys, KEYS_Y);
     }
 }

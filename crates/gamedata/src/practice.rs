@@ -30,7 +30,7 @@ pub struct PracticeBest {
 }
 
 /// The sum at a file's end (FNV-1a): a drive with a wrong byte in it is a ghost through the walls.
-fn sum(bytes: &[u8]) -> u32 {
+pub(crate) fn sum(bytes: &[u8]) -> u32 {
     bytes.iter().fold(0x811C_9DC5, |sum, &byte| {
         (sum ^ u32::from(byte)).wrapping_mul(0x0100_0193)
     })

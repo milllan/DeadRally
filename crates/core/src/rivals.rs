@@ -103,6 +103,15 @@ impl Meeting {
         &MEETINGS[car]
     }
 
+    /// The face of the driver on the grid's place `slot`, or none of the player; and their car.
+    pub(crate) fn face(&self, slot: usize) -> Option<usize> {
+        self.rivals.get(slot).map(|rival| rival.face)
+    }
+
+    pub(crate) fn car(&self, slot: usize) -> Option<usize> {
+        self.rivals.get(slot).map(|rival| rival.car)
+    }
+
     /// The grid with the player called `name`, in `car` as it is sold and in `colour`; and their
     /// place on it, the last. Nobody carries what the Underground Market sells.
     pub(crate) fn grid(

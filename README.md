@@ -22,7 +22,7 @@ This is a fork of [victortrnka/DeadRally](https://github.com/victortrnka/DeadRal
 - **[A small map](#the-map)** of the circuit in HD races, with the four cars on it. M hides it.
 - **[Your own car pictures](#your-own-car-pictures)**: HD cars from a folder on your computer, on the track, in the menus and on the status bar.
 - **[Pages in Configure](#the-pages-in-configure)** with `-hd`: how the races look and what DeadRally adds round them, set in the game, explained in a line there and kept for the next start.
-- **[Quick Race](#quick-race)** with `-hd`: any circuit and any car, guns and three opponents, without a campaign, and again with one key.
+- **[Quick Race](#quick-race)** with `-hd`: any circuit and any car, guns and three opponents, without a campaign, and again with one key; or [a cup](#cup) of four races with a winner.
 - **[Practice](#practice)** with `-hd`: any circuit alone, a quick retry, a ghost of your best lap, the gap to it, and medals to win.
 - **[Stereo](#stereo)**, with HD and without: shots, horns, blasts and screams come from where they are. On by itself.
 - **[Quick screens](#quick-screens)**: a key ends the waits between the races. On by itself.
@@ -89,7 +89,7 @@ stakes = true        # false: HD games do not show points, contracts and trade-i
 stereo = true        # false: all of a race's sounds from the middle, as in the original
 smart_opponents = false  # true: DeadRally's own opponents
 pause_unfocused = true   # false: the race and the sound go on when you leave the window
-quick_race = true    # false: no "Quick Race" in the main menu, and no practice without a campaign
+quick_race = true    # false: no "Quick Race" and no cup in the main menu, and no practice without a campaign
 ```
 
 ### Widescreen races
@@ -241,6 +241,16 @@ With `-hd`, "Quick Race" in the main menu, where the original has the "Multiplay
 - Esc in the race asks, as in any race; who gives up comes back to the page without a result.
 - Nothing of a campaign changes: no money, points, damage, records, personal best or saved game.
 
+### Cup
+
+C on the Quick Race's page turns to the cup's, and back: four races on four circuits, new ones for each cup, against the same three opponents as in the car's Quick Race. Up and Down choose the car, and Enter starts the cup.
+
+- **Points** are those of the campaign's hard race: 10, 7 and 4 for the first three places and none for the last, wrecked or not. With equal points the one who was better in the last race is ahead.
+- **After each race** the page has that race's times and points, the cup's table, your places so far and the next circuit. Enter goes on. The car is repaired for each race.
+- Who gives up a race, with Esc in it as ever, is last in it, and the cup goes on. Esc on the page asks whether to leave the cup; it is over then, as it is when you close the game.
+- **After the last race** the page shows the winner. If that is you, the trophy is yours, in gold and with the title's music.
+- The page counts the cups you have won with each of the six cars. They are kept in `cups.dat` for the next start.
+
 ### Practice
 
 With `-hd`, "Practice" in the Start Racing menu lets you drive any of the 18 circuits or the Arena alone. Left and Right choose the circuit, Up and Down the car, Enter drives and Esc goes back.
@@ -294,7 +304,7 @@ Between the shop and a race, and on the way back, the original makes you wait: f
 
 ### Where DeadRally keeps its files
 
-DeadRally keeps `config.toml` in its own folder. Next to it are `dr.cfg`, with the volumes, the keys and the Hall of Fame, the saved games `DR.SG0` to `DR.SG7`, [the automatic save](#the-automatic-save) `DR.SG8`, `practice.dat` with your best [practice](#practice) laps and how you drove them (4 KB or so for each circuit and car), and the folder `hd` if you make one for [your own car pictures](#your-own-car-pictures).
+DeadRally keeps `config.toml` in its own folder. Next to it are `dr.cfg`, with the volumes, the keys and the Hall of Fame, the saved games `DR.SG0` to `DR.SG7`, [the automatic save](#the-automatic-save) `DR.SG8`, `practice.dat` with your best [practice](#practice) laps and how you drove them (4 KB or so for each circuit and car), `cups.dat` with the number of [cups](#cup) won with each car, and the folder `hd` if you make one for [your own car pictures](#your-own-car-pictures).
 
 | System | Folder |
 |---|---|

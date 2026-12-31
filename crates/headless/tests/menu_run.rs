@@ -7,6 +7,8 @@ mod autosave;
 #[path = "menu_run/away.rs"]
 mod away;
 mod common;
+#[path = "menu_run/cup.rs"]
+mod cup;
 #[path = "menu_run/foot.rs"]
 mod foot;
 #[path = "menu_run/ghost.rs"]

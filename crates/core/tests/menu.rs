@@ -2282,3 +2282,37 @@ fn an_opponent_s_face_past_the_pictures_does_not_stop_the_preview() {
         "the preview shown"
     );
 }
+
+#[test]
+fn c_leads_from_the_quick_race_to_the_cup_and_back() {
+    // One page beside the other, with the same car on both; Escape leads to the menu from either,
+    // and the one left last is there again.
+    let mut game = with_free_races();
+    let traced = game.campaign_trace();
+    let page = |game: &Game| game.frame().pixels.to_vec();
+    let car = |game: &Game| i32::from(pixel(game, (100, 250)) - common::SIGN_UP - 2);
+    let open = |game: &mut Game| {
+        step(game, Key::Enter);
+        run(game, 60);
+    };
+    step(&mut game, Key::Down);
+    open(&mut game);
+    let single = page(&game);
+    step(&mut game, Key::C);
+    let cup = page(&game);
+    assert!(cup != single);
+    step(&mut game, Key::C);
+    assert!(page(&game) == single);
+    step(&mut game, Key::C);
+    assert!(page(&game) == cup, "the same circuits");
+    step(&mut game, Key::Up);
+    assert_eq!(car(&game), 5);
+    step(&mut game, Key::Escape);
+    run(&mut game, 80);
+    assert_eq!(selected(&game), 1);
+    open(&mut game);
+    assert_eq!(car(&game), 5, "the cup's page");
+    step(&mut game, Key::C);
+    assert_eq!(car(&game), 5, "the race's");
+    assert_eq!(game.campaign_trace(), traced);
+}

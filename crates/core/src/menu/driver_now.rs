@@ -3,23 +3,24 @@
 //! one whoever played last, as far as that is known.
 
 use super::Menu;
-use super::licence::START_COLOUR;
+use super::licence::{START_COLOUR, START_FACE};
 
 /// Who has never had a licence.
 const NOBODY: &[u8] = b"Player";
 const LAST: i32 = crate::campaign::DRIVERS as i32;
 
-/// The name, `COPPER.PAL`'s entry of the car's colour and the place in the ranking.
+/// The name, `COPPER.PAL`'s entry of the car's colour, the place in the ranking and the face.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct DriverNow {
     pub(super) name: Vec<u8>,
     pub(super) colour: usize,
     pub(super) rank: i32,
+    pub(super) face: usize,
 }
 
 impl Menu {
     /// The game's player; or the one the main menu would go on with; or the last game's, ended
-    /// since the start; or nobody, in the colour every licence begins with.
+    /// since the start; or nobody, in the colour and with the face every licence begins with.
     pub(super) fn driver_now(&self) -> DriverNow {
         let player = self.campaign.player();
         let saved = self.autosave_driver();
@@ -31,12 +32,14 @@ impl Menu {
                 name: NOBODY.to_ascii_uppercase(),
                 colour: START_COLOUR as usize,
                 rank: LAST,
+                face: START_FACE,
             };
         }
         DriverNow {
             name: record.name().to_ascii_uppercase(),
             colour: record.colour.clamp(0, 255) as usize,
             rank: record.rank,
+            face: record.face.max(0) as usize,
         }
     }
 

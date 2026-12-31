@@ -27,10 +27,12 @@ const HELD_UP: f64 = 0.2;
 const STARTING: u32 = 100;
 
 mod alone;
+mod cup;
 mod quick;
 mod season;
 
 pub use alone::{Alone, Hand, Lap, alone};
+pub use cup::{Cupped, cup};
 pub use quick::quick;
 pub use season::{Round, season};
 
@@ -119,6 +121,26 @@ impl Watch {
     pub(super) fn fired(&mut self, slot: usize, before: (i32, i32), after: (i32, i32)) {
         self.shots[slot] += u32::from(after.0 < before.0);
         self.hits[slot] += u32::from(after.1 < before.1);
+    }
+}
+
+impl Race {
+    /// The race under way goes on with the player's car driven by [`Pilot::Good`]; not where the
+    /// opponents are the original's.
+    pub(crate) fn drive_player(&mut self) {
+        let Some(smart) = &mut self.smart else {
+            return;
+        };
+        smart.at_its_best(self.player, &self.cars[self.player]);
+        let cars = self.cars.len();
+        let mut pilots = vec![Pilot::Smart; cars];
+        pilots[self.player] = Pilot::Good;
+        self.watch = Some(Box::new(Watch {
+            pilots,
+            even: true,
+            shots: vec![0; cars],
+            hits: vec![0; cars],
+        }));
     }
 }
 
