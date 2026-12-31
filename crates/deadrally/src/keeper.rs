@@ -113,6 +113,7 @@ mod tests {
         game: GameSettings {
             quick_screens: true,
             stakes: true,
+            changing_sky: false,
             autosave: true,
             stereo: true,
             pause_unfocused: true,

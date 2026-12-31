@@ -144,7 +144,7 @@ impl Menu {
                     draw_mark(canvas, (x, y), PLATE);
                 }
             }
-            for (count, y) in [(golds, GOLDS_Y), (self.cup.won.0[car], CUPS_Y)] {
+            for (count, y) in [(golds, GOLDS_Y), (self.cup.all_won(car), CUPS_Y)] {
                 let text = count.to_string().into_bytes();
                 let pen = (x + PLATE.0 / 2).saturating_sub(medium.width(&text) / 2);
                 medium.draw(canvas, &text, at(pen, y));

@@ -180,11 +180,11 @@ impl Hd {
         for what in self.painted.iter().filter(|what| what.when() <= fraction) {
             Hd::put((&self.effects, &still), what, &mut self.picture, corner);
         }
-        let is_day = self.is_day();
-        let mut dry = !is_day;
+        let has_air = self.has_air();
+        let mut dry = has_air;
         for piece in pieces {
             let look = look.as_deref();
-            if !is_day {
+            if has_air {
                 if dry && piece.is_over_the_view() {
                     self.let_it_rain(between, now);
                     dry = false;

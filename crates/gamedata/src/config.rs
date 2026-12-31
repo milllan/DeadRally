@@ -53,6 +53,9 @@ pub struct Config {
     /// `stakes`: whether an HD game shows the races' points, how far the campaign is, the driver
     /// under contract and what a car costs after the trade-in; it does when it is not given.
     pub stakes: Option<bool>,
+    /// `changing_sky`: whether each race of the campaign has a sky of its own; it has the one of
+    /// `sky` when it is not given.
+    pub changing_sky: Option<bool>,
     /// `pause_unfocused`: whether a race pauses and the game is silent while its window is without
     /// the focus; so it is when it is not given.
     pub pause_unfocused: Option<bool>,
@@ -328,8 +331,9 @@ pub fn load_config(path: &Path) -> Result<Option<Config>, ConfigError> {
             },
             key @ ("window" | "smooth" | "nogl" | "vsync" | "wide" | "hd" | "smooth_motion"
             | "slick" | "keys" | "lap_times" | "shake" | "map" | "autosave"
-            | "quick_start" | "quick_screens" | "stakes" | "pause_unfocused" | "stereo"
-            | "hit_sounds" | "smart_opponents" | "quick_race" | "todays_drive") => {
+            | "quick_start" | "quick_screens" | "stakes" | "changing_sky"
+            | "pause_unfocused" | "stereo" | "hit_sounds" | "smart_opponents"
+            | "quick_race" | "todays_drive") => {
                 // Such an option is no reason to refuse the file's `data_path`.
                 let Some(on) = value.as_bool() else {
                     config.warnings.push(format!(
@@ -354,6 +358,7 @@ pub fn load_config(path: &Path) -> Result<Option<Config>, ConfigError> {
                     "quick_start" => &mut config.quick_start,
                     "quick_screens" => &mut config.quick_screens,
                     "stakes" => &mut config.stakes,
+                    "changing_sky" => &mut config.changing_sky,
                     "pause_unfocused" => &mut config.pause_unfocused,
                     "stereo" => &mut config.stereo,
                     "hit_sounds" => &mut config.hit_sounds,

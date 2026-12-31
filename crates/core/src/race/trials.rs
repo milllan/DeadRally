@@ -66,8 +66,9 @@ pub struct Trial {
     /// Nobody's engine is changed for being ahead of the player or behind (`Race::balance`), as it
     /// never is with DeadRally's opponents.
     pub even: bool,
-    /// By which rules it is won.
+    /// By which rules it is won, and whether the road is wet.
     pub rules: Rules,
+    pub wet: bool,
 }
 
 /// How a car's race went. Times are in ticks of 14 ms.
@@ -87,6 +88,9 @@ pub struct Drive {
     pub raced: u32,
     pub at_walls: u32,
     pub held_up: u32,
+    /// Those with a wheel in a puddle, and the longest it was held up at once.
+    pub in_puddles: u32,
+    pub longest_held_up: u32,
     /// The ticks it was at another car.
     pub at_cars: u32,
     /// The damage at the end in percent: 100 is a wreck.
@@ -276,6 +280,7 @@ fn setup(assets: &Assets, circuit: usize, race: usize) -> Setup {
         shake: false,
         map: false,
         sky: deadrally_gamedata::Sky::Day,
+        own_sky: false,
         panel: deadrally_gamedata::RacePanel::New,
         session: Session::default(),
         smart: true,
@@ -283,6 +288,7 @@ fn setup(assets: &Assets, circuit: usize, race: usize) -> Setup {
         lap_times: None,
         contract: None,
         rules: Rules::Laps,
+        wet: false,
     }
 }
 
@@ -314,6 +320,7 @@ fn drive(
         money,
         smart: [trial.opponents, trial.player] != [Pilot::Original; 2],
         rules: trial.rules,
+        wet: trial.wet,
         ..setup(assets, trial.circuit, trial.race)
     };
     let pictures = CarPictures::default();
@@ -399,6 +406,8 @@ struct Way {
     lap_from: u32,
     /// The side it steered to last, and how long ago.
     side: (u32, u32),
+    /// How long it has been held up now.
+    held_up: u32,
 }
 
 impl Way {
@@ -408,6 +417,7 @@ impl Way {
             at: (car.lap, car.zone),
             lap_from: 0,
             side: (0, 0),
+            held_up: 0,
         }
     }
 
@@ -432,7 +442,11 @@ impl Way {
         drive.at_walls += u32::from(car.wall != 0);
         drive.at_cars += u32::from(car.knocks != [0, 0]);
         let slow = f64::from(car.speed) < HELD_UP * f64::from(car.handling.engine);
-        drive.held_up += u32::from(slow && tick > STARTING);
+        let held_up = slow && tick > STARTING;
+        drive.held_up += u32::from(held_up);
+        self.held_up = if held_up { self.held_up + 1 } else { 0 };
+        drive.longest_held_up = drive.longest_held_up.max(self.held_up);
+        drive.in_puddles += u32::from(car.in_puddle.contains(&true));
         let keys = car.keys[0];
         drive.turbo += u32::from(keys & TURBO != 0 && car.handling.turbo > 0);
         let side = keys & (LEFT | RIGHT);

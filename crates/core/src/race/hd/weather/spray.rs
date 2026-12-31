@@ -13,6 +13,9 @@ const EACH: u32 = 2;
 const LEAST: f64 = 0.7;
 const MOST: f64 = 3.4;
 
+/// How much more of it a wheel throws up out of a puddle.
+const SPLASH: f32 = 2.4;
+
 /// A puff of it: where on the track, in quarters of the original's pixels, how much, and the tick
 /// it came at.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -30,11 +33,14 @@ impl Hd {
     /// What the cars throw up as they get from the last tick to the next.
     pub(in crate::race::hd) fn throw_up(&mut self) {
         let tick = self.weather.tick;
+        let water = self
+            .road_is_wet()
+            .then(|| self.weather.ground().water.clone());
         let puffs = &mut self.weather.spray.0;
         puffs.retain(|puff| tick.wrapping_sub(puff.tick) < LASTS);
-        if !self.weather.sky.is_wet() || !tick.is_multiple_of(EACH) {
+        let Some(water) = water.filter(|_| tick.is_multiple_of(EACH)) else {
             return;
-        }
+        };
         for (slot, (last, next)) in self.last.cars.iter().zip(&self.next.cars).enumerate() {
             let Some([dx, dy]) = last.step(next) else {
                 continue;
@@ -50,12 +56,32 @@ impl Hd {
                 let at = on((next.x as f32, next.y as f32), back, 13.0);
                 let aside = wheel * 5.0;
                 let at = (at.0 - back.1 * aside, at.1 + back.0 * aside / 1.2);
-                puffs.push(Puff {
-                    at: (quarters(at.0.into()), quarters(at.1.into())),
-                    much,
-                    tick,
-                    seed,
-                });
+                let mut puff = |at: (f32, f32), much: f32, seed: u32| {
+                    puffs.push(Puff {
+                        at: (quarters(at.0.into()), quarters(at.1.into())),
+                        much,
+                        tick,
+                        seed,
+                    });
+                };
+                puff(at, much, seed);
+                // Out of a puddle it flies to the side too, front and back.
+                for (which, along) in [(8, 13.0), (9, -10.0)] {
+                    let at = on((next.x as f32, next.y as f32), back, along);
+                    let beside = |far: f32| {
+                        let aside = wheel * far;
+                        (at.0 - back.1 * aside, at.1 + back.0 * aside / 1.2)
+                    };
+                    let under = beside(5.0);
+                    if water.is_at(under.0.into(), under.1.into()) {
+                        let far = 8.0 + 5.0 * part(seed, which);
+                        puff(
+                            beside(far),
+                            SPLASH * (0.4 + 0.6 * much),
+                            mixed(seed as i32, which),
+                        );
+                    }
+                }
             }
         }
     }
@@ -81,11 +107,12 @@ impl Hd {
             let age = tick.wrapping_sub(puff.tick) as f32 + now.part;
             let gone = (age / LASTS as f32).clamp(0.0, 1.0);
             let (x, y) = self.in_picture(puff.at);
-            let far = 17.0 + (18.0 + 14.0 * puff.much) * (1.0 - (1.0 - gone) * (1.0 - gone));
+            let far =
+                17.0 + (18.0 + 14.0 * puff.much.min(1.2)) * (1.0 - (1.0 - gone) * (1.0 - gone));
             let at = on((x as f32, y as f32), any_way(puff.seed, 2), 10.0 * gone);
             // Uneven, as it is thrown up.
             let left = (1.0 - gone) * (0.3 + 0.7 * part(puff.seed, 4));
-            lamps.spray(at, far, puff.much * left * 0.5);
+            lamps.spray(at, far, (puff.much * left * 0.5).min(0.8));
         }
     }
 }

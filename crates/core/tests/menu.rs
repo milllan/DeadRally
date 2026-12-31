@@ -2379,9 +2379,15 @@ fn an_opponent_s_face_past_the_pictures_does_not_stop_the_preview() {
 }
 
 #[test]
-fn r_steps_through_the_quick_race_s_rules() {
-    // Four pages one after the other and the first again; the rules chosen are kept as the circuit
-    // and the car are, and the cup's page is the same with all of them.
+fn r_and_s_step_through_the_quick_race_s_rules_and_skies() {
+    // Four pages one after the other and the first again, and five by S; what is chosen is kept as
+    // the circuit and the car are, and the cup's page is the same with all of them.
+    for (key, choices) in [(Key::R, 4), (Key::S, 5)] {
+        steps_through_the_quick_race(key, choices);
+    }
+}
+
+fn steps_through_the_quick_race(key: Key, choices: usize) {
     let mut game = with_free_races();
     let page = |game: &Game| game.frame().pixels.to_vec();
     step(&mut game, Key::Down);
@@ -2390,15 +2396,16 @@ fn r_steps_through_the_quick_race_s_rules() {
     let cup = |game: &mut Game| {
         step(game, Key::C);
         let cup = page(game);
-        step(game, Key::R);
-        assert!(page(game) == cup, "no other rules there");
+        step(game, key);
+        assert!(page(game) == cup, "nothing of it there");
+        step(game, Key::C);
         step(game, Key::C);
         cup
     };
     let cups = cup(&mut game);
     let mut pages = vec![page(&game)];
-    for _ in 0..3 {
-        step(&mut game, Key::R);
+    for _ in 1..choices {
+        step(&mut game, key);
         assert!(!pages.contains(&page(&game)));
         pages.push(page(&game));
         assert!(cup(&mut game) == cups);
@@ -2407,15 +2414,15 @@ fn r_steps_through_the_quick_race_s_rules() {
     run(&mut game, 80);
     step(&mut game, Key::Enter);
     run(&mut game, 60);
-    assert!(page(&game) == pages[3], "as it was left");
-    step(&mut game, Key::R);
+    assert!(page(&game) == pages[choices - 1], "as it was left");
+    step(&mut game, key);
     assert!(page(&game) == pages[0]);
 }
 
 #[test]
 fn c_leads_from_the_quick_race_to_the_cup_and_back() {
-    // One page beside the other, with the same car on both; Escape leads to the menu from either,
-    // and the one left last is there again.
+    // One page after the other, the single race's, the cup's and the Four Seasons Cup's, with the
+    // same car on all; Escape leads to the menu from each, and the one left last is there again.
     let mut game = with_free_races();
     let traced = game.campaign_trace();
     let page = |game: &Game| game.frame().pixels.to_vec();
@@ -2431,6 +2438,9 @@ fn c_leads_from_the_quick_race_to_the_cup_and_back() {
     let cup = page(&game);
     assert!(cup != single);
     step(&mut game, Key::C);
+    let seasons = page(&game);
+    assert!(seasons != single && seasons != cup);
+    step(&mut game, Key::C);
     assert!(page(&game) == single);
     step(&mut game, Key::C);
     assert!(page(&game) == cup, "the same circuits");
@@ -2441,6 +2451,8 @@ fn c_leads_from_the_quick_race_to_the_cup_and_back() {
     assert_eq!(selected(&game), 1);
     open(&mut game);
     assert_eq!(car(&game), 5, "the cup's page");
+    step(&mut game, Key::C);
+    assert_eq!(car(&game), 5, "the seasons'");
     step(&mut game, Key::C);
     assert_eq!(car(&game), 5, "the race's");
     assert_eq!(game.campaign_trace(), traced);

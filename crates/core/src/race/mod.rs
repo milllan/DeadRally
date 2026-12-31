@@ -38,7 +38,11 @@ mod smart;
 mod timing;
 mod told;
 pub mod trials;
+mod water;
 mod waver;
+mod wet;
+
+use std::rc::Rc;
 
 use deadrally_gamedata::car_pictures::CarPictures;
 use deadrally_gamedata::image::Palette;
@@ -59,7 +63,7 @@ use crate::{Frame, TrackView};
 use self::buffer::{Buffer, Layout};
 use self::driving::Car;
 use self::hd::Hd;
-pub(crate) use self::hd::NoteLetters;
+pub(crate) use self::hd::{NoteLetters, mixed};
 use self::lap_times::LapTimes;
 use self::practice::Practice;
 pub(crate) use self::practice::Start as PracticeStart;
@@ -68,6 +72,7 @@ use self::rules::Referee;
 pub use self::rules::Rules;
 use self::timing::Timing;
 pub(crate) use self::timing::{End, Standing};
+use self::water::Water;
 
 /// The race buffer's shown size in the original, and the window rows it is doubled into from.
 const VIEW_WIDTH: usize = buffer::WIDTH;
@@ -186,6 +191,23 @@ fn shadow_in_view(points: [(i32, i32); 3], half_width: i32) -> bool {
     let near = |value: i32, half: i32| (value - half).abs() < half;
     points.iter().any(|&(x, _)| near(x, half_width))
         && points.iter().any(|&(_, y)| near(y, HALF_HEIGHT))
+}
+
+/// The place on the grid of the car in place `slot`, and its direction.
+fn start(track: &Track, reversed: bool, slot: usize) -> (f32, f32, i32) {
+    let [mut x, mut y, mut rotation] = track.info.starts[slot];
+    if reversed {
+        // 0x40ACC0: across the track, and half round (one step short of it from the first half of
+        // the directions, as the original counts).
+        x = track.info.width as i32 - x - 1;
+        y = track.info.height as i32 - y - 1;
+        rotation = if rotation < 48 {
+            rotation + 47
+        } else {
+            rotation - 48
+        };
+    }
+    (x as f32, y as f32, rotation)
 }
 
 #[derive(Debug)]
@@ -326,8 +348,12 @@ pub(crate) struct Race {
     rules: Referee,
     /// What of its fight is heard beside the original's sounds ([`blows`]).
     blows: blows::Blows,
-    /// The sky the player has turned it to, until the menu keeps it.
+    /// The puddles, when it drives as on a wet road.
+    water: Option<Rc<Water>>,
+    /// The sky the player has turned it to, until the menu asks; and whether it was given one of its
+    /// own, which that is no more than a look at.
     sky_turned: Option<Sky>,
+    own_sky: bool,
 }
 
 /// What the original keeps in its globals from race to race, never set back: the switches
@@ -440,8 +466,10 @@ pub(crate) struct Setup {
     pub(crate) shake: bool,
     /// Whether it shows the map ([`Race::set_map`]).
     pub(crate) map: bool,
-    /// The sky an HD race has ([`Race::set_sky`]).
+    /// The sky an HD race has ([`Race::set_sky`]), and whether that is its own and not the one the
+    /// player has set for all.
     pub(crate) sky: Sky,
+    pub(crate) own_sky: bool,
     /// Which panel an HD race starts with ([`Race::set_panel`]).
     pub(crate) panel: RacePanel,
     /// What the last race left in the original's globals.
@@ -459,6 +487,8 @@ pub(crate) struct Setup {
     pub(crate) contract: Option<usize>,
     /// By which rules it is won, the original's or one of DeadRally's.
     pub(crate) rules: Rules,
+    /// Whether its road is wet (DeadRally's, [`wet`]), whatever sky it is seen under.
+    pub(crate) wet: bool,
 }
 
 /// `recalculateCircuitImageOffset`'s lead (0x40D560): the view runs ahead of a moving car,
@@ -494,6 +524,9 @@ const MAX_HURT: i32 = 10_000;
 const START_FRAME: i32 = 190;
 /// The ticks a race's start says who its opponents are: past the countdown.
 const OPENING_SHOWN: i32 = 280;
+/// How long a wet road is said to be one again, and how far away a puddle is heard, in pixels.
+const WET_SHOWN: i32 = 140;
+const PUDDLE_HEARD: f32 = 170.0;
 /// A pedestrian's scream (`sub_410FA0`).
 const SCREAM_PITCH: u32 = 0x5_0000;
 /// A power-up picked up (`sub_410B90`), and the effect power-up's call.
@@ -714,6 +747,7 @@ impl Race {
             shake,
             map,
             sky,
+            own_sky,
             panel,
             session,
             smart,
@@ -721,6 +755,7 @@ impl Race {
             lap_times,
             contract,
             rules,
+            wet,
         } = setup;
         let mut track = Track::load(&archives.tracks[number], number)?;
         // The scene's lights and pictures are worked out before the track is turned round
@@ -737,6 +772,20 @@ impl Race {
                 })?;
             track = track.reversed(flip);
         }
+        let road = if hd || wet {
+            let (x, y, rotation) = start(&track, reversed, 0);
+            smart::Beside::all(&track, (x, y, (f64::from(rotation) * 3.75) as f32))
+        } else {
+            Vec::new()
+        };
+        let water = wet.then(|| {
+            let walls = water::walls(&track.mask);
+            Rc::new(Water::new(
+                &walls,
+                track.mask.width as usize / water::SQUARE,
+                &road,
+            ))
+        });
         let mut palette = track.palette.clone();
         car_ramps(&mut palette, &drivers, spare_ramps);
         if practice.is_some() {
@@ -767,9 +816,12 @@ impl Race {
             hd.set_slick(slick);
             hd.set_shake(shake);
             hd.set_panel(panel);
-            hd.set_ground(&track.image, &track.mask, &palette);
+            hd.set_ground((&track.image, &track.mask, &palette), road, water.clone());
             hd.set_sky(sky);
             buffer.hd = Some(Box::new(hd));
+        }
+        if let Some(water) = &water {
+            water.paint(&mut track.image, &palette);
         }
         let obstacles = hud::decoded(
             &archives.engine,
@@ -790,18 +842,7 @@ impl Race {
             .iter()
             .enumerate()
             .map(|(slot, driver)| {
-                let [mut x, mut y, mut rotation] = track.info.starts[slot];
-                if reversed {
-                    // 0x40ACC0: across the track, and half round (one step short of it from
-                    // the first half of the directions, as the original counts).
-                    x = track.info.width as i32 - x - 1;
-                    y = track.info.height as i32 - y - 1;
-                    rotation = if rotation < 48 {
-                        rotation + 47
-                    } else {
-                        rotation - 48
-                    };
-                }
+                let place = start(&track, reversed, slot);
                 let handling = match drivers.get(1) {
                     // 0x401FBC: the Adversary's car, first on the grid, is set up apart.
                     Some(second) if slot == 0 && driver.car == driving::ADVERSARY_CAR => {
@@ -811,15 +852,10 @@ impl Race {
                         driving::Handling::new(&archives.handling, driver, slot == player, weapons)
                     }
                 };
-                Car::new(
-                    (x as f32, y as f32, rotation),
-                    slot,
-                    handling,
-                    driver.engine,
-                )
+                Car::new(place, slot, handling, driver.engine)
             })
             .collect();
-        cars.iter_mut().for_each(|car| rules.equip(car));
+        cars.iter_mut().for_each(|car| rules.equip(wet, car));
         let laps = rules.laps(laps, cars.len());
         let hud = hud::HudImages::load(&archives.ib_files, player, drivers[player].car, weapons)?;
         let looks: Vec<(usize, bool)> = drivers.iter().map(|d| (d.car, d.spikes)).collect();
@@ -908,6 +944,7 @@ impl Race {
             race_over_lines,
             over_ticks: 0,
             sky_turned: None,
+            own_sky,
             paused_lines,
             welcome_lines,
             volumes: (0, 0),
@@ -974,11 +1011,12 @@ impl Race {
             timing,
             contract,
             rules,
+            water,
         };
         if smart {
             race.set_smart(rand);
         }
-        if let Some(lines) = race.rules.rules.opening() {
+        if let Some(lines) = race.rules.rules.opening(wet) {
             race.opening.tell(told::Told::Rules(lines), OPENING_SHOWN);
         }
         let places: Vec<i32> = race
@@ -992,7 +1030,13 @@ impl Race {
 
     /// DeadRally's own driving for the opponents from the start on.
     fn set_smart(&mut self, rand: &mut Rand) {
-        self.smart = smart::Smart::new(&self.track, &self.cars, &self.drivers, rand);
+        self.smart = smart::Smart::new(
+            &self.track,
+            &self.cars,
+            &self.drivers,
+            self.water.as_deref(),
+            rand,
+        );
         if self.smart.is_some() {
             self.opening.tell(told::Told::Smart, OPENING_SHOWN);
         }
@@ -1154,6 +1198,7 @@ impl Race {
                 track: (self.track.info.width as i32, self.track.info.height as i32),
                 mines: &mines,
                 sprites: &self.sprites,
+                pace: self.water.as_ref().map_or(1.0, |_| wet::ZONES),
             };
             let things = self.smart.as_ref().map(|_| smart::Things {
                 mines: mines.clone(),
@@ -1163,6 +1208,7 @@ impl Race {
                 mask: &self.track.mask.pixels,
                 width: self.track.info.width as i32,
                 height: self.track.info.height as i32,
+                water: self.water.as_deref(),
             };
             for slot in 0..self.cars.len() {
                 let pilot = match &self.watch {
@@ -1199,6 +1245,7 @@ impl Race {
             mask: &self.track.mask.pixels,
             width: self.track.info.width as i32,
             height: self.track.info.height as i32,
+            water: self.water.as_deref(),
         };
         for (slot, car) in self.cars.iter_mut().enumerate() {
             let keys = car.keys[tick];
@@ -1841,6 +1888,7 @@ impl Race {
         {
             self.set_sky(sky.next());
             self.sky_turned = Some(sky.next());
+            self.tell_wet_road();
         }
         if let Some(on) = self.stereo_key(sound.stereo)
             && self.asked(STEREO_KEY, keys)
@@ -2385,7 +2433,11 @@ impl Race {
             practice.draw(&mut self.buffer, &self.hud, left, self.clock.between);
         }
         let at = (left, self.clock.between);
-        self.opening.draw(&mut self.buffer, &self.hud, at, &notes);
+        // What the race has to say comes first: this waits until that is told.
+        let lap_times = self.lap_times.as_ref();
+        if !lap_times.is_some_and(LapTimes::tells) && self.rules.teller.telling().is_none() {
+            self.opening.draw(&mut self.buffer, &self.hud, at, &notes);
+        }
         let at = (left, self.clock.between);
         if let Some(lap_times) = &mut self.lap_times {
             if self.rules.on_top() {
@@ -2741,9 +2793,37 @@ impl Race {
         self.buffer.hd.as_ref().map(|hd| hd.sky())
     }
 
-    /// The sky its player has given it with the key since this was last asked.
-    pub(crate) fn take_sky_turned(&mut self) -> Option<Sky> {
-        self.sky_turned.take()
+    /// The sky its player has given it with the key since this was last asked, and whether that is
+    /// for this race alone.
+    pub(crate) fn take_sky_turned(&mut self) -> Option<(Sky, bool)> {
+        self.sky_turned.take().map(|sky| (sky, self.own_sky))
+    }
+
+    /// Another look does not dry a wet road: that is said as the player turns to one, or as soon as
+    /// there is room for it.
+    pub(crate) fn tell_wet_road(&mut self) {
+        if self.water.is_some() {
+            self.opening
+                .tell(told::Told::Rules(rules::wet_road()), WET_SHOWN);
+        }
+    }
+
+    /// The water the wheels throw up in this tick, to be heard: the player's own, and the others' the
+    /// less the further they are and from their side.
+    pub(crate) fn sound_puddles(&self, sound: &mut Sound) {
+        if self.water.is_none() || !matches!(self.stage, Stage::Loop { .. }) {
+            return;
+        }
+        let mut ears = [0.0f32; 2];
+        let player = &self.cars[self.player];
+        for (slot, car) in self.cars.iter().enumerate() {
+            let near = 1.0 - player.distance(car) as f32 / PUDDLE_HEARD;
+            let loud = car.splashes() * near.max(0.0);
+            let side = self.side_of(slot) as f32 / UNITY as f32;
+            ears[0] += loud * (1.0 - side.max(0.0));
+            ears[1] += loud * (1.0 + side.min(0.0));
+        }
+        sound.splash(ears.map(|ear| ear.min(1.5)));
     }
 
     /// The weather an HD race has in this tick, to be heard: softer while the race stands.

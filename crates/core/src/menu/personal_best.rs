@@ -109,9 +109,13 @@ impl Menu {
             key @ (keys::ENTER | keys::SPACE | keys::ESCAPE | 0x9C) => return Err(key),
             keys::C if pages == Pages::QuickRace => return Err(keys::C),
             key @ (keys::M | keys::T) if pages == Pages::Practice => return Err(key),
-            keys::R if pages == Pages::QuickRace => {
-                self.step_rules();
-                self.sound(STEP_SOUND);
+            key @ (keys::R | keys::S) if pages == Pages::QuickRace => {
+                if key == keys::R {
+                    self.step_rules();
+                    self.sound(STEP_SOUND);
+                } else {
+                    self.step_sky();
+                }
                 let mut screen = std::mem::take(&mut self.screen);
                 self.draw_page(&mut screen, index, pages);
                 self.screen = screen;

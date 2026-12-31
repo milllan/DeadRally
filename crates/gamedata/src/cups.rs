@@ -10,6 +10,27 @@ use crate::practice::sum;
 const TAG: &[u8; 4] = b"DRCU";
 const CARS: usize = 6;
 
+/// The kinds of cups, whose wins are counted apart, each in a file of its own: so a DeadRally from
+/// before the second still reads the first's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CupKind {
+    Ordinary,
+    FourSeasons,
+}
+
+impl CupKind {
+    pub const ALL: [CupKind; 2] = [CupKind::Ordinary, CupKind::FourSeasons];
+
+    /// Their file beside DeadRally's own `dr.cfg`; [`crate::practice::save`] writes it.
+    #[must_use]
+    pub fn path_beside(self, dr_cfg: &Path) -> PathBuf {
+        dr_cfg.with_file_name(match self {
+            CupKind::Ordinary => "cups.dat",
+            CupKind::FourSeasons => "seasons.dat",
+        })
+    }
+}
+
 /// The cups won, by car.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct CupsWon(pub [u32; CARS]);
@@ -46,11 +67,6 @@ impl CupsWon {
     }
 }
 
-/// The file beside DeadRally's own `dr.cfg`; [`crate::practice::save`] writes it.
-pub fn path_beside(dr_cfg: &Path) -> PathBuf {
-    dr_cfg.with_file_name("cups.dat")
-}
-
 /// The cups in the file at `path`, none when there is no file yet; and a warning when there is one
 /// that cannot be used, which counts as empty.
 pub fn load(path: &Path) -> (CupsWon, Option<String>) {
@@ -79,7 +95,7 @@ mod tests {
     #[test]
     fn the_cups_read_back_and_a_broken_file_is_empty() {
         let dir = std::env::temp_dir().join(format!("deadrally-cups-{}", std::process::id()));
-        let path = path_beside(&dir.join("own").join("dr.cfg"));
+        let path = CupKind::Ordinary.path_beside(&dir.join("own").join("dr.cfg"));
         assert_eq!(load(&path), (CupsWon::default(), None));
         let mut cups = CupsWon::default();
         for car in [2, 5, 2] {

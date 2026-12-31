@@ -76,6 +76,8 @@ use super::marks::{Stain, Wheel};
 use super::pause;
 use super::raster::ftol;
 use super::scene::Setup;
+use super::smart::Beside;
+use super::water::Water;
 
 use self::ahead::Ahead;
 use self::damage::Soot;
@@ -103,7 +105,8 @@ use self::screens::Screen;
 pub(super) use self::screens::Waves;
 use self::shake::Shake;
 pub(super) use self::shake::{HARD, NEAR};
-pub(super) use self::slick::{Extra, Hit};
+pub(crate) use self::slick::mixed;
+pub(super) use self::slick::{Extra, Hit, Noise};
 
 /// How many times as wide and as high as the original's the HD picture is.
 pub(crate) const SCALE: usize = 4;
@@ -340,7 +343,7 @@ impl Hd {
             shake: Shake::default(),
             jolted: (0, 0),
             hits: Hits::default(),
-            weather: Weather::new(Squares::default()),
+            weather: Weather::new(Squares::default(), Vec::new(), None),
             sheets: vec![Vec::new(); SHEETS],
             effects: vec![Vec::new(); SHEETS],
             soot: Soot::new(),
@@ -373,9 +376,14 @@ impl Hd {
     }
 
     /// The track's picture and its mask, which tell the weather where there are lamps, walls and
-    /// puddles.
-    pub(super) fn set_ground(&mut self, track: &Image, mask: &Image, palette: &Palette) {
-        self.weather = Weather::new(Squares::new(track, mask, palette));
+    /// puddles; and its road, with the water on it in a race whose road is wet.
+    pub(super) fn set_ground(
+        &mut self,
+        (track, mask, palette): (&Image, &Image, &Palette),
+        road: Vec<Beside>,
+        water: Option<Rc<Water>>,
+    ) {
+        self.weather = Weather::new(Squares::new(track, mask, palette), road, water);
     }
 
     /// Its columns and rows, and the picture shown.

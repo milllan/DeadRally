@@ -1,9 +1,10 @@
 //! DeadRally's cup in the menus (docs/design/2026-12-31-cup-design.md, its rules in [`crate::cup`]):
-//! C on the Quick Race's page leads to the cup's own ([`super::cup_page`]) and back. From there one
+//! C on the Quick Race's page leads to the cup's own ([`super::cup_page`]), there to the Four Seasons
+//! Cup, whose races have a sky each, and back. From there one
 //! key starts each of the four races, which are Quick Races as any other ([`super::quick_race`]),
 //! and the page has the table between them and the winner at the end.
 
-use deadrally_gamedata::cups::CupsWon;
+use deadrally_gamedata::cups::{CupKind, CupsWon};
 
 use super::draw::Focus;
 use super::driver_now::DriverNow;
@@ -35,9 +36,9 @@ pub(super) struct CupGame {
     pub(super) last: Vec<Standing>,
     /// Whether the player has given up the race the others are bringing to its end.
     given_up: bool,
-    /// The cups won, and whether the host should write them.
-    pub(super) won: CupsWon,
-    changed: bool,
+    /// The cups won by their kind, and those the host should write.
+    won: [CupsWon; 2],
+    changed: Option<CupKind>,
 }
 
 impl CupGame {
@@ -53,6 +54,25 @@ impl CupGame {
     pub(super) fn player_won(&self) -> bool {
         let over = self.cup.as_ref().filter(|cup| cup.over());
         over.is_some_and(|cup| cup.table()[0] == PLAYER)
+    }
+
+    /// Which kind it is.
+    pub(super) fn kind(&self) -> CupKind {
+        if self.cup.as_ref().is_some_and(|cup| cup.seasons) {
+            CupKind::FourSeasons
+        } else {
+            CupKind::Ordinary
+        }
+    }
+
+    /// Those won of its kind.
+    pub(super) fn won(&self) -> &CupsWon {
+        &self.won[self.kind() as usize]
+    }
+
+    /// Those of both kinds won with `car`.
+    pub(super) fn all_won(&self, car: usize) -> u32 {
+        self.won.iter().map(|won| won.0[car]).sum()
     }
 
     /// The circuit of its next race, if the page is the cup's.
@@ -74,14 +94,15 @@ fn behind_all(standings: &mut [Standing]) {
 }
 
 impl Menu {
-    /// The cups won with each car, as the host found them.
-    pub(crate) fn set_cups_won(&mut self, won: CupsWon) {
-        self.cup.won = won;
+    /// The cups of a kind won with each car, as the host found them.
+    pub(crate) fn set_cups_won(&mut self, kind: CupKind, won: CupsWon) {
+        self.cup.won[kind as usize] = won;
     }
 
-    /// Their file, when one has been won since the last call.
-    pub(crate) fn take_cups_won(&mut self) -> Option<Vec<u8>> {
-        std::mem::take(&mut self.cup.changed).then(|| self.cup.won.to_bytes())
+    /// Their kind and its file, when one has been won since the last call.
+    pub(crate) fn take_cups_won(&mut self) -> Option<(CupKind, Vec<u8>)> {
+        let kind = self.cup.changed.take()?;
+        Some((kind, self.cup.won[kind as usize].to_bytes()))
     }
 
     /// Who the Quick Race's page is of: in a cup the driver it began with.
@@ -90,24 +111,32 @@ impl Menu {
         of_the_cup.unwrap_or_else(|| self.driver_now())
     }
 
-    /// Another cup to come, on other circuits than the last.
+    /// Another cup to come, of the same kind on other circuits than the last.
     fn next_cup(&mut self) {
         let order = &self.assets.menu.texts.hall_of_fame.circuit_order;
         let rand = self
             .quick_race
             .rand(self.campaign.rand.state() ^ self.ticks);
-        self.cup.cup = Some(Cup::new(rand, order, self.cup.cup.as_ref()));
+        let mut cup = Cup::new(rand, order, self.cup.cup.as_ref());
+        cup.seasons = self.cup.kind() == CupKind::FourSeasons;
+        self.cup.cup = Some(cup);
         self.cup.driver = None;
         self.cup.last.clear();
     }
 
-    /// C on the page: the cup's in the place of the single race's, or that again.
-    pub(super) fn turn_to_cup(&mut self, shows: bool) -> State {
+    /// C on the page: from the single race's to the cup's, from there to the Four Seasons Cup's, and
+    /// to the single race's again.
+    pub(super) fn turn_to_cup(&mut self) -> State {
         self.leave_cup_over();
         self.sound(STEP_SOUND);
-        self.cup.shows = shows;
-        if shows && self.cup.cup.is_none() {
+        let was_ordinary = self.cup.shows && self.cup.kind() == CupKind::Ordinary;
+        let leaves = self.cup.shows && !was_ordinary;
+        self.cup.shows = !leaves;
+        if self.cup.cup.is_none() {
             self.next_cup();
+        }
+        if let Some(cup) = &mut self.cup.cup {
+            cup.seasons = was_ordinary;
         }
         self.turn_page()
     }
@@ -139,7 +168,7 @@ impl Menu {
         let under_way = self.cup.under_way();
         let choose = State::QuickRace(Step::Choose);
         match self.keys.take() {
-            keys::C if !under_way => self.turn_to_cup(false),
+            keys::C if !under_way => self.turn_to_cup(),
             key @ (keys::UP | keys::PAD_UP | keys::DOWN | keys::PAD_DOWN)
                 if self.cup.driver.is_none() =>
             {
@@ -212,8 +241,9 @@ impl Menu {
         }
         self.cup.last = standings;
         if self.cup.player_won() {
-            self.cup.won.won(self.quick_race.car);
-            self.cup.changed = true;
+            let kind = self.cup.kind();
+            self.cup.won[kind as usize].won(self.quick_race.car);
+            self.cup.changed = Some(kind);
         }
     }
 

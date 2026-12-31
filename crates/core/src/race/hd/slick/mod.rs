@@ -25,7 +25,9 @@ pub(super) use self::effects::{any_way, on, way};
 pub(in crate::race) use self::hits::Hit;
 pub(super) use self::hits::Hits;
 pub(super) use self::lights::Lights;
-pub(super) use self::noise::{Noise, mixed, part};
+pub(in crate::race) use self::noise::Noise;
+pub(crate) use self::noise::mixed;
+pub(super) use self::noise::part;
 use self::ramp::Ramp;
 use self::shapes::Shapes;
 

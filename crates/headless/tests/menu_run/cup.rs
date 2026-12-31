@@ -1,7 +1,7 @@
 //! The cup of an HD game (docs/design/2026-12-31-cup-design.md): whole ones, won and lost, and the
 //! campaign that knows nothing of them.
 
-use deadrally_gamedata::cups::CupsWon;
+use deadrally_gamedata::cups::{CupKind, CupsWon};
 
 use super::practice::{press, run, seen, without_a_game};
 use super::quick_race::{abandon, close_the_box, start, to_the_page};
@@ -49,14 +49,27 @@ fn give_up(game: &mut Game) {
 #[test]
 #[ignore = "needs game data (DEADRALLY_DATA)"]
 fn a_cup_won_is_kept_and_nothing_else() {
+    std::thread::scope(|scope| {
+        for kind in CupKind::ALL {
+            scope.spawn(move || a_cup_won_is_kept(kind));
+        }
+    });
+}
+
+fn a_cup_won_is_kept(kind: CupKind) {
     let mut game = without_a_game(None);
     game.set_smart_opponents(true);
     let mut before = CupsWon::default();
     before.won(4);
-    game.set_cups_won(before);
+    // Those of the other kind stay apart.
+    game.set_cups_won(kind, before);
     let traced = game.campaign_trace();
     to_the_cup(&mut game);
-    let won = (0..5).find_map(|_| {
+    if kind == CupKind::FourSeasons {
+        press(&mut game, Key::C);
+        run(&mut game, 20);
+    }
+    let won = (0..8).find_map(|_| {
         for race in 0..4 {
             assert!(game.take_cups_won().is_none(), "before race {race}");
             race_well(&mut game);
@@ -67,7 +80,8 @@ fn a_cup_won_is_kept_and_nothing_else() {
         kept
     });
     before.won(CAR);
-    assert_eq!(CupsWon::parse(&won.expect("one of five")), Some(before));
+    let (of, won) = won.expect("one of eight");
+    assert_eq!((of, CupsWon::parse(&won)), (kind, Some(before)));
     assert!(game.take_cups_won().is_none(), "once");
     press(&mut game, Key::Escape);
     run(&mut game, 100);

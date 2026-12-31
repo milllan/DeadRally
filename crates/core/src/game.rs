@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use deadrally_gamedata::assets::Assets;
 use deadrally_gamedata::car_pictures::CarPictures;
-use deadrally_gamedata::cups::CupsWon;
+use deadrally_gamedata::cups::{CupKind, CupsWon};
 use deadrally_gamedata::dr_cfg::DrCfg;
 use deadrally_gamedata::practice::PracticeBest;
 use deadrally_gamedata::today::TodaysDrive;
@@ -41,7 +41,7 @@ pub struct Game {
     /// The best practice laps, until the menu takes them (see [`Game::set_practice_best`]).
     practice_best: PracticeBest,
     /// The cups won, the same way (see [`Game::set_cups_won`]).
-    cups_won: CupsWon,
+    cups_won: [CupsWon; 2],
     /// The day and its drive, the same way (see [`Game::set_today`]).
     today: Option<u32>,
     todays_drive: Option<TodaysDrive>,
@@ -122,7 +122,7 @@ impl Game {
             original: false,
             car_pictures: CarPictures::default(),
             practice_best: PracticeBest::default(),
-            cups_won: CupsWon::default(),
+            cups_won: Default::default(),
             today: None,
             todays_drive: None,
         }
@@ -351,6 +351,15 @@ impl Game {
         });
     }
 
+    /// The sky N has just given a race, when it has since the last call: every race's from then on
+    /// ([`Game::hd_picture`]), or this one's alone where it was given one of its own.
+    pub fn take_sky_turned(&mut self) -> Option<Sky> {
+        match &mut self.scene {
+            Scene::Menu(menu) => menu.take_sky_turned(),
+            _ => None,
+        }
+    }
+
     /// How HD races look now. The player changes it on the page an HD game has in Configure, and
     /// the map and the sky in a race, so a host that keeps it asks after each tick.
     #[must_use]
@@ -514,19 +523,19 @@ impl Game {
         }
     }
 
-    /// The cups won with each car as the host found them; none at the start. The cup is one of the
-    /// races without a campaign ([`Game::set_free_races`]).
-    pub fn set_cups_won(&mut self, won: CupsWon) {
+    /// The cups of a kind won with each car as the host found them; none at the start. The cups are
+    /// among the races without a campaign ([`Game::set_free_races`]).
+    pub fn set_cups_won(&mut self, kind: CupKind, won: CupsWon) {
         if let Scene::Menu(menu) = &mut self.scene {
-            menu.set_cups_won(won);
+            menu.set_cups_won(kind, won);
         } else {
-            self.cups_won = won;
+            self.cups_won[kind as usize] = won;
         }
     }
 
-    /// The file of the cups won ([`CupsWon::parse`]) to write, when one has been won since the last
-    /// call.
-    pub fn take_cups_won(&mut self) -> Option<Vec<u8>> {
+    /// The kind and the file of the cups won ([`CupsWon::parse`]) to write, when one has been won
+    /// since the last call.
+    pub fn take_cups_won(&mut self) -> Option<(CupKind, Vec<u8>)> {
         match &mut self.scene {
             Scene::Menu(menu) => menu.take_cups_won(),
             _ => None,
@@ -576,7 +585,7 @@ impl Game {
             original: false,
             car_pictures: CarPictures::default(),
             practice_best: PracticeBest::default(),
-            cups_won: CupsWon::default(),
+            cups_won: Default::default(),
             today: None,
             todays_drive: None,
         }
@@ -609,7 +618,9 @@ impl Game {
             menu.set_smart_opponents(self.smart_opponents);
             menu.begin_with(&self.settings);
             menu.set_practice_best(std::mem::take(&mut self.practice_best));
-            menu.set_cups_won(self.cups_won);
+            for kind in CupKind::ALL {
+                menu.set_cups_won(kind, self.cups_won[kind as usize]);
+            }
             menu.set_today(self.today);
             menu.set_todays_drive(self.todays_drive);
             menu.set_picture(self.picture);

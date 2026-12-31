@@ -269,6 +269,7 @@ impl Menu {
             shake: self.picture.shake,
             map: self.picture.map,
             sky: self.picture.sky,
+            own_sky: false,
             panel: self.picture.panel,
             session: self.campaign.race_session,
             smart: false,
@@ -276,6 +277,7 @@ impl Menu {
             lap_times: None,
             contract: None,
             rules: crate::race::Rules::Laps,
+            wet: false,
         }
     }
 
@@ -289,6 +291,7 @@ impl Menu {
             let sign_up = self.campaign.sign_up.as_ref().expect("a sign-up is on");
             (sign_up.circuits[race], LAPS[race])
         };
+        let own_sky = self.sky_of_campaign_race(circuit);
         let records = self.records_circuit(race);
         let player = self.campaign.player_racer();
         let me = self.campaign.player_index;
@@ -370,6 +373,8 @@ impl Menu {
                 lap.unwrap_or_default().map(|part| part as i32)
             }),
             contract: self.contract_to_show(),
+            sky: own_sky.unwrap_or(self.picture.sky),
+            own_sky: own_sky.is_some(),
             ..self.race_setup(circuit, laps)
         };
         let race = crate::race::Race::new(

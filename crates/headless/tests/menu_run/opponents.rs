@@ -17,6 +17,7 @@ fn trial(circuit: usize, pilot: Pilot) -> Trial {
         opponents: pilot,
         even: true,
         rules: Rules::Laps,
+        wet: false,
     }
 }
 

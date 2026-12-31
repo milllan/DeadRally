@@ -17,11 +17,13 @@ use crate::campaign::Rand;
 use self::driver::Driver;
 pub(super) use self::lane::Things;
 use self::lane::{LANE_CHANGE, SIGHT};
+pub(super) use self::line::Beside;
 use self::line::{Line, STEP, TALL, Vector, dot, facing, left_of, towards};
 use self::weapons::{MINE_WAIT, fires, followed};
 use super::ai::wobbles;
 use super::driving::{ACCELERATE, BRAKE, Car, FULL_BAR, Ground, LEFT, MINE, RIGHT, TURBO};
 use super::guns::GUN;
+use super::water::Water;
 
 /// It steers for the line this far ahead, and so much further for each pixel a tick it goes.
 const AIM: f64 = 16.0;
@@ -84,13 +86,14 @@ struct Under {
 }
 
 impl Under {
-    fn new(driver: Driver, line: &Line, car: &Car) -> Under {
+    fn new(driver: Driver, line: &Line, wet: bool, car: &Car) -> Under {
         let way = driver.way(line);
-        Under::on_way(driver, way, line, car)
+        Under::on_way(driver, way, (line, wet), car)
     }
 
-    fn on_way(driver: Driver, way: Vec<f64>, line: &Line, car: &Car) -> Under {
-        let fast = driver.speeds(line, &way, car);
+    /// On a road that is `wet` or not.
+    fn on_way(driver: Driver, way: Vec<f64>, (line, wet): (&Line, bool), car: &Car) -> Under {
+        let fast = driver.speeds((line, wet), &way, car);
         let at = [f64::from(car.x), f64::from(car.y) * TALL];
         Under {
             driver,
@@ -121,6 +124,8 @@ pub struct Hand {
 #[derive(Clone, Debug)]
 pub(super) struct Smart {
     line: Line,
+    /// On a wet road how far to either side of its middle it is dry, at each point.
+    dry: Option<Vec<(f64, f64)>>,
     /// By place on the grid.
     opponents: Vec<Under>,
 }
@@ -149,33 +154,40 @@ pub(super) fn course(
 
 impl Smart {
     /// The opponents of a race on `track` in their places on the grid; `None` where the guide does
-    /// not lead round the track.
+    /// not lead round the track. They keep out of the puddles where there is `water`.
     pub(super) fn new(
         track: &deadrally_gamedata::race::Track,
         cars: &[Car],
         drivers: &[super::Driver],
+        water: Option<&Water>,
         rand: &mut Rand,
     ) -> Option<Smart> {
         let first = cars.first()?;
-        let line = Line::new(track, (first.x, first.y, first.angle))?;
+        let line = Line::new(track, (first.x, first.y, first.angle), water)?;
+        let dry: Option<Vec<_>> =
+            water.map(|water| line.0.iter().map(|point| point.dry(water)).collect());
         let opponents = cars.iter().zip(drivers).map(|(car, driver)| {
             let driver = Driver::new(driver, rand.next());
-            Under::new(driver, &line, car)
+            Under::new(driver, &line, water.is_some(), car)
         });
         let opponents = opponents.collect();
-        Some(Smart { line, opponents })
+        Some(Smart {
+            line,
+            dry,
+            opponents,
+        })
     }
 
     /// The car in place `slot` is driven as well as this can, for the trials' player.
     pub(super) fn at_its_best(&mut self, slot: usize, car: &Car) {
-        self.opponents[slot] = Under::new(Driver::best(), &self.line, car);
+        self.opponents[slot] = Under::new(Driver::best(), &self.line, self.dry.is_some(), car);
     }
 
     /// The car is alone on the track and driven for the best lap, as `hand` has it.
     pub(super) fn alone(&mut self, track: &deadrally_gamedata::race::Track, hand: Hand, car: &Car) {
         let way = self.line.alone(track, hand.short, hand.strips);
         let driver = Driver::alone(hand.corners);
-        self.opponents[0] = Under::on_way(driver, way, &self.line, car);
+        self.opponents[0] = Under::on_way(driver, way, (&self.line, false), car);
     }
 
     /// The keys of a simple driver, for the trials' player: along the road's middle with full

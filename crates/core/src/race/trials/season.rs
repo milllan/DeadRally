@@ -73,6 +73,7 @@ pub fn season(
             opponents,
             even: false,
             rules: Rules::Laps,
+            wet: false,
         };
         let field = Field {
             drivers: grid(assets, &campaign, difficulty),

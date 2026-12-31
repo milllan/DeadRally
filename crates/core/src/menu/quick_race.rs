@@ -5,7 +5,10 @@
 //! has how the race ended, and Enter there races again. As with the practice the campaign knows
 //! nothing of it.
 
+use deadrally_gamedata::Sky;
+
 use super::draw::MAIN_MENU;
+use super::forecast::Forecast;
 use super::personal_best::Pages;
 use super::practice::BACK_STEPS;
 use super::rematch::{Rival, Word};
@@ -54,6 +57,9 @@ pub(super) struct QuickRace {
     pub(super) car: usize,
     /// By which rules it is.
     pub(super) rules: Rules,
+    /// Under which sky, and which the last race had.
+    pub(super) sky: Forecast,
+    pub(super) raced_under: Option<Sky>,
     /// How the last race with these ended, in the places on the grid.
     pub(super) result: Vec<Standing>,
     /// Who is to be beaten since a race lost, and what the page says of them after the last one.
@@ -132,7 +138,7 @@ impl Menu {
                         self.quick_race.page = page;
                         Step::Choose
                     }
-                    Err(keys::C) => return self.turn_to_cup(true),
+                    Err(keys::C) => return self.turn_to_cup(),
                     Err(keys::ESCAPE) => {
                         self.compose_for_driver();
                         Step::Out { step: 0 }
@@ -250,6 +256,7 @@ impl Menu {
         let circuit = self.cup.circuit();
         let circuit = circuit.unwrap_or_else(|| self.page_circuit(self.quick_race.page));
         let laps = super::preview::LAPS[meeting.race];
+        let own_sky = self.sky_of_quick_race();
         let setup = Setup {
             race: meeting.race,
             player,
@@ -261,6 +268,10 @@ impl Menu {
             } else {
                 self.quick_race.rules
             },
+            sky: own_sky.unwrap_or(self.picture.sky),
+            own_sky: own_sky.is_some(),
+            // The race is wet or dry to its end, whatever the player makes of its look.
+            wet: own_sky.is_some_and(Sky::is_wet),
             pickup_money: NOTES,
             money: false,
             lap_record: NO_RECORD,

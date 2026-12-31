@@ -19,16 +19,36 @@ const PULSE: i32 = 12;
 const COUNTED: i32 = 10;
 
 impl Rules {
-    /// What the race's start says of them, short enough to end before the start's lights.
-    pub(in crate::race) fn opening(self) -> Option<Rc<[Line]>> {
+    /// What the race's start says of them, and of a `wet` road, short enough to end before the start's
+    /// lights.
+    pub(in crate::race) fn opening(self, wet: bool) -> Option<Rc<[Line]>> {
         let (name, how) = match self {
-            Rules::Laps => return None,
+            Rules::Laps => return wet.then(wet_road),
             Rules::Knockout => ("KNOCKOUT", "LAST CAR IS OUT"),
             Rules::MineRun => ("MINE RUN", "SIX MINES, NO GUNS"),
             Rules::LastStanding => ("LAST CAR", "STILL RUNNING WINS"),
         };
-        Some(on_top(name, how, Tone::Same))
+        let lines = on_top(name, how, Tone::Same);
+        if !wet {
+            return Some(lines);
+        }
+        let wet = Line {
+            text: if self == Rules::Knockout {
+                "WET ROAD, TWO MINES EACH".to_owned()
+            } else {
+                "WET ROAD".to_owned()
+            },
+            row: UNDER,
+            big: false,
+            tone: Tone::Same,
+        };
+        Some(lines.iter().cloned().chain([wet]).collect())
     }
+}
+
+/// What is said of a wet road.
+pub(in crate::race) fn wet_road() -> Rc<[Line]> {
+    on_top("WET ROAD", "KEEP OUT OF THE PUDDLES", Tone::Same)
 }
 
 /// A large line at the view's top and a small one under it.

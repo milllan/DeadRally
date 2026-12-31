@@ -2,6 +2,7 @@
 
 - **Date:** 2026-12-31
 - **Status:** built for issue #92; the aim is the owner's, the decisions below were taken while building it. How the road drives in the rain, and a sky chosen for a race, are issue #93.
+- **Since then:** a Quick Race has a sky of its own and a road that is wet in the rain, and the puddles lie where that has them ([a wet road](2026-12-31-wet-road-design.md)). So 3.2 below has the puddles' look still, but no longer their places.
 - **Scope:** beyond the original, in [HD races](2026-12-26-hd-races-design.md): the hour and the weather a race is seen and heard in. Day at the start, and in the core and `deadrally-headless`.
 
 ## 1. Goal
@@ -63,5 +64,5 @@ Since issue #99 it takes less, and is done side by side: [A frame in less time](
 
 ## 7. Not in it
 
-- A road that drives as if wet, opponents who know it, a sky for each race: #93.
+- A road that drives as if wet, opponents who know it, a sky for each race: [built since](2026-12-31-wet-road-design.md).
 - Shadows of cars in each other's headlights, and a bolt of lightning, which nobody sees from above.

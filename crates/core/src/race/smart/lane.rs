@@ -2,7 +2,7 @@
 //! pick-up it can use.
 
 use super::line::{STEP, TALL, Vector, dot, left_of};
-use super::{Smart, motion};
+use super::{Smart, Under, motion};
 use crate::race::driving::Car;
 
 /// How far an opponent sees: no further than the player's view shows.
@@ -15,6 +15,10 @@ pub(super) const LANE_CHANGE: f64 = 0.9;
 const CAR_WIDE: f64 = 24.0;
 const MINE_WIDE: f64 = 17.0;
 const PICKUP_WIDE: f64 = 9.0;
+/// How bad it is to have a wheel in a puddle on all of the points ahead that are looked at, and how
+/// many those are.
+const PUDDLES: f64 = 35.0;
+const LOOKS: usize = 11;
 /// A car it closes in on counts this many ticks before it gets there.
 const CLOSING: f64 = 70.0;
 
@@ -70,6 +74,22 @@ impl Smart {
             off: dot(off, point.across),
             speed: dot(speed, along),
         })
+    }
+
+    /// The share of the next piece of the road on which `me` would have a wheel in a puddle in this
+    /// `lane`: none on a dry one.
+    fn wet_share(&self, me: &Under, lane: f64) -> f64 {
+        let Some(dry) = &self.dry else {
+            return 0.0;
+        };
+        let n = self.line.0.len();
+        let is_wet = |ahead: &usize| {
+            let i = (me.at + ahead) % n;
+            let point = &self.line.0[i];
+            let off = (me.way[i] + lane).clamp(point.right, point.left);
+            off > dry[i].0 || off < dry[i].1
+        };
+        (1..=LOOKS).filter(is_wet).count() as f64 / LOOKS as f64
     }
 
     /// The lane it had best drive in, and how fast it can there.
@@ -138,6 +158,7 @@ impl Smart {
         for lane in -LANES..=LANES {
             let lane = f64::from(lane) * LANE + me.driver.lane;
             let mut cost = 0.25 * (lane - me.lane).abs() + 0.35 * (lane - me.driver.lane).abs();
+            cost += PUDDLES * self.wet_share(me, lane);
             let mut fast = f64::MAX;
             for thing in &around {
                 let seen = &thing.seen;

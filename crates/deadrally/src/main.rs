@@ -19,7 +19,7 @@
 //! `DEADRALLY_DATA`, else `data_path` in the config file, else the folder the player chooses
 //! in the system's dialog, which the config file then keeps). The config file can also keep
 //! `window`, `smooth`, `nogl`, `vsync`, `wide`, `hd`, `smooth_motion`, `look_ahead`, `slick`, `panel`, `keys`, `lap_times`, `shake`, `sky`, `autosave`,
-//! `quick_start`, `quick_screens`, `stakes`, `pause_unfocused`, `stereo`, `hit_sounds`, `smart_opponents`, `quick_race` and `todays_drive`. Alt+Enter toggles
+//! `quick_start`, `quick_screens`, `stakes`, `changing_sky`, `pause_unfocused`, `stereo`, `hit_sounds`, `smart_opponents`, `quick_race` and `todays_drive`. Alt+Enter toggles
 //! fullscreen, F12 toggles the smoothing, closing the window quits. With `-hd`, F9 and F11 switch
 //! between the original's picture and the HD one, F7 switches the slick look on and off, F8 steps
 //! the panel and F10 the look ahead ([`switches`]), and K or F6 shows and hides the list of these
@@ -53,6 +53,7 @@ use deadrally_core::{
 };
 use deadrally_gamedata::assets::Assets;
 use deadrally_gamedata::car_pictures::CarPictures;
+use deadrally_gamedata::cups::CupKind;
 use deadrally_gamedata::{
     Config, DATA_ENV_VAR, DataSource, GameSettings, HdPicture, LOOK_AHEAD_MOST, LOOK_AHEAD_USUAL,
     LocateError, Outcome, RacePanel, Sky, config_path, load_config, locate, save_data_path,
@@ -551,16 +552,16 @@ fn run() -> Result<(), Box<dyn Error>> {
         }
         game.set_practice_best(best);
     }
-    let cups_path = dr_cfg_path
+    let beside_cups = dr_cfg_path
         .as_deref()
-        .filter(|_| options.hd_races() && options.quick_race)
-        .map(cups::path_beside);
-    if let Some(path) = &cups_path {
-        let (won, warning) = cups::load(path);
+        .filter(|_| options.hd_races() && options.quick_race);
+    let kinds = CupKind::ALL.into_iter();
+    for (kind, dr_cfg) in kinds.filter_map(|kind| Some((kind, beside_cups?))) {
+        let (won, warning) = cups::load(&kind.path_beside(dr_cfg));
         if let Some(warning) = warning {
             tell(MessageBoxFlag::WARNING, "Warning", &warning);
         }
-        game.set_cups_won(won);
+        game.set_cups_won(kind, won);
     }
     let today_path = dr_cfg_path
         .as_deref()
@@ -855,8 +856,7 @@ fn run() -> Result<(), Box<dyn Error>> {
             strip.answer();
             overlay.answer(Scancode::M, &lines.collect::<Vec<_>>());
         }
-        let sky = game.hd_picture().sky;
-        if sky != switches.picture.sky {
+        if let Some(sky) = game.take_sky_turned() {
             let lines = switches.shows_in_hd(format!("SKY: {}", sky.name().to_uppercase()));
             let lines = lines.iter().map(String::as_str);
             strip.answer();
@@ -884,10 +884,11 @@ fn run() -> Result<(), Box<dyn Error>> {
         {
             eprintln!("warning: cannot write {}: {error}", path.display());
         }
-        if let (Some(bytes), Some(path)) = (game.take_cups_won(), &cups_path)
-            && let Err(error) = practice::save(path, &bytes)
-        {
-            eprintln!("warning: cannot write {}: {error}", path.display());
+        if let (Some((kind, bytes)), Some(dr_cfg)) = (game.take_cups_won(), beside_cups) {
+            let path = kind.path_beside(dr_cfg);
+            if let Err(error) = practice::save(&path, &bytes) {
+                eprintln!("warning: cannot write {}: {error}", path.display());
+            }
         }
         if let (Some(bytes), Some(path)) = (game.take_todays_drive(), &today_path)
             && let Err(error) = practice::save(path, &bytes)

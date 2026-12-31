@@ -89,6 +89,7 @@ mod tests {
             mask,
             width: WIDTH,
             height: WIDTH,
+            water: None,
         }
     }
 

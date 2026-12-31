@@ -91,6 +91,12 @@ pub(super) fn abandon(game: &mut Game) {
         run(game, 80);
     }
     run(game, 150);
+    // In a cup the others drive home unseen, which takes them longer in the rain.
+    for _ in 0..100 {
+        if seen(game).is_some() {
+            game.tick();
+        }
+    }
     assert!(seen(game).is_none(), "left");
 }
 
@@ -171,12 +177,22 @@ fn check_no_trace(mut game: Game) {
     same(&mut game, "in the race");
     to_the_finish(&mut game);
     same(&mut game, "a race to the end");
+    // The next two in the rain, on a wet road.
+    for _ in 0..2 {
+        press(&mut game, Key::S);
+        run(&mut game, 3);
+    }
     start(&mut game);
     abandon(&mut game);
     same(&mut game, "a race given up");
     start(&mut game);
     go_away(&mut game);
     same(&mut game, "the window left");
+    // By day again, past the storm and the surprise.
+    for _ in 0..3 {
+        press(&mut game, Key::S);
+        run(&mut game, 3);
+    }
     // The fastest car, in which the others' guns and the walls are the end of this driver soon.
     for _ in 0..4 {
         press(&mut game, Key::Down);
@@ -261,8 +277,13 @@ fn the_rivals_can_be_beaten_and_can_win() {
         let races = [Pilot::Original, Pilot::Smart].map(|opponents| {
             let circuits = [0, 3, 7, 12];
             circuits.map(|circuit| {
-                let raced =
-                    trials::quick(&assets, (circuit, car), (player, opponents), 1, Rules::Laps);
+                let raced = trials::quick(
+                    &assets,
+                    (circuit, car),
+                    (player, opponents),
+                    1,
+                    (Rules::Laps, false),
+                );
                 assert!(raced[3].player && raced.len() == 4);
                 u32::from(raced[3].place == 1)
             })

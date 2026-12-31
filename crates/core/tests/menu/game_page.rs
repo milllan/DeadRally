@@ -6,13 +6,14 @@ use deadrally_gamedata::GameSettings;
 use super::picture::{configure_of, letters_at};
 use super::*;
 
-const PAGE: (usize, usize) = (95, 146);
+const PAGE: (usize, usize) = (95, 118);
 const ALL_ON: GameSettings = GameSettings {
     quick_screens: true,
     stakes: true,
     autosave: true,
     stereo: true,
     pause_unfocused: true,
+    changing_sky: true,
     quick_start: true,
 };
 
@@ -65,11 +66,11 @@ fn the_foot_explains_deadrallys_rows_and_no_others() {
     assert!(foot(&game) > 1);
     step(&mut game, Key::Enter);
     let mut feet = Vec::new();
-    for _ in 0..7 {
+    for _ in 0..8 {
         feet.push(foot(&game) > 1);
         step(&mut game, Key::Down);
     }
-    assert_eq!(feet, [true, true, true, true, true, true, false]);
+    assert_eq!(feet, [0, 1, 2, 3, 4, 5, 6, 7].map(|row| row < 7));
     step(&mut game, Key::Escape);
     assert!(foot(&game) > 1, "Configure's row for the page");
     step(&mut game, Key::Escape);
@@ -111,12 +112,13 @@ fn the_foot_explains_the_opponents_and_the_practice_in_hd_alone() {
 fn each_row_turns_its_own_setting_at_once() {
     let mut game = on_the_page(None);
     let mut now = ALL_ON;
-    let turns: [fn(&mut GameSettings); 6] = [
+    let turns: [fn(&mut GameSettings); 7] = [
         |now| now.quick_screens = false,
         |now| now.stakes = false,
         |now| now.autosave = false,
         |now| now.stereo = false,
         |now| now.pause_unfocused = false,
+        |now| now.changing_sky = false,
         |now| now.quick_start = false,
     ];
     assert_eq!(letters_at(&game, PAGE, 0), "Skip Waits: On".len());

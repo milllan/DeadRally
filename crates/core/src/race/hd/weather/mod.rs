@@ -27,6 +27,8 @@ use super::picture::Picture;
 use super::slick::{Extra, Now, on, way};
 use super::{HEIGHT, Hd, SCALE, Sheet, TIMES};
 use crate::layer::{Air, CELL, DAY, GROUND, OBJECT, smooth};
+use crate::race::smart::Beside;
+use crate::race::water::Water;
 
 /// How much of their day's colours show by night of what a driver has to see: the cars, the
 /// pick-ups and the people ([`crate::layer::GROUND`] and more).
@@ -46,28 +48,32 @@ pub(super) struct Weather {
     tick: u32,
     squares: Rc<Squares>,
     ground: Option<Rc<Ground>>,
+    /// The track's road, and the water on it when the race drives by that: the road is wet then
+    /// under every sky.
+    road: Vec<Beside>,
+    water: Option<Rc<Water>>,
     spray: Spray,
     wash: Wash,
 }
 
 impl Weather {
-    pub(super) fn new(squares: Squares) -> Weather {
+    pub(super) fn new(squares: Squares, road: Vec<Beside>, water: Option<Rc<Water>>) -> Weather {
         Weather {
             sky: Sky::Day,
             tick: 0,
             squares: Rc::new(squares),
             ground: None,
+            road,
+            water,
             spray: Spray::default(),
             wash: Wash::default(),
         }
     }
 
     fn ground(&mut self) -> Rc<Ground> {
-        let squares = &self.squares;
-        Rc::clone(
-            self.ground
-                .get_or_insert_with(|| Rc::new(Ground::new(squares))),
-        )
+        let (squares, road, water) = (&self.squares, &self.road, &self.water);
+        let new = || Rc::new(Ground::new(squares, road, water.clone()));
+        Rc::clone(self.ground.get_or_insert_with(new))
     }
 }
 
@@ -80,20 +86,28 @@ pub(in crate::race) struct Heard {
     pub(in crate::race) thunder: Option<f32>,
 }
 
-/// The air of `sky` over a road so bright by day, and how much brighter its lamps are for it.
+/// The air of `sky` over a road that is `wet` or not and so bright by day, and how much brighter its lamps are for it.
 /// `flash` is how bright the sky is by lightning.
-fn air(sky: Sky, usual: f32, flash: f32) -> Air {
+fn air((sky, wet): (Sky, bool), usual: f32, flash: f32) -> Air {
     // The darkest tracks are as good as night by day: they lose less.
     let night = (13.0 / usual).clamp(0.33, 0.78);
     let (light, haze, grey, keeps, sheen, drops) = match sky {
-        Sky::Day => ([1.0; 3], [0.0; 3], 0.0, 0.0, [0.0; 3], [0.0; 3]),
+        // Dry, there is none by day; on a wet road the puddles have the sky's light still.
+        Sky::Day => (
+            [1.0; 3],
+            [0.0; 3],
+            0.0,
+            0.0,
+            [112.0, 124.0, 138.0],
+            [150.0, 160.0, 172.0],
+        ),
         Sky::Night => (
             [0.74, 0.98, 1.5].map(|part| part * night),
             [3.0, 6.0, 13.0],
             0.42,
             0.62,
-            [0.0; 3],
-            [0.0; 3],
+            [30.0, 40.0, 60.0],
+            [74.0, 88.0, 112.0],
         ),
         Sky::Rain => (
             [0.82, 0.88, 0.95],
@@ -123,7 +137,7 @@ fn air(sky: Sky, usual: f32, flash: f32) -> Air {
         grey: (grey * 256.0) as u16,
         keeps: (keeps * 256.0) as u16,
         haze: haze.map(|part| part as u8),
-        wet: sky.is_wet(),
+        wet,
         sheen: std::array::from_fn(|k| byte(to(sheen[k], [205.0, 214.0, 235.0][k]))),
         drops: std::array::from_fn(|k| byte(to(drops[k], [225.0, 232.0, 245.0][k]))),
     }
@@ -135,19 +149,25 @@ impl Hd {
         if self.weather.sky == sky {
             return;
         }
-        if !(self.weather.sky.is_wet() && sky.is_wet()) {
+        let was_wet = self.road_is_wet();
+        self.weather.sky = sky;
+        if !(was_wet && self.road_is_wet()) {
             // The marks that are left dry on the road.
             self.weather.wash = Wash::default();
             self.weather.spray = Spray::default();
         }
-        self.weather.sky = sky;
-        if sky == Sky::Day {
+        if !self.has_air() {
             self.picture.layer.forget_sky();
             self.shown.layer.forget_sky();
         }
         // The status bar is told apart from what is dark as it is painted.
         self.bar_stays = false;
         self.paint_again();
+    }
+
+    /// Whether the road is wet to look at: in the rain, and in a race that drives so under any sky.
+    pub(super) fn road_is_wet(&self) -> bool {
+        self.weather.sky.is_wet() || self.weather.water.is_some()
     }
 
     pub(in crate::race) fn sky(&self) -> Sky {
@@ -186,7 +206,7 @@ impl Hd {
         area: ((i32, i32), (usize, usize)),
         stain: impl FnOnce(&mut Picture),
     ) {
-        if self.weather.sky.is_wet() {
+        if self.road_is_wet() {
             let Weather { wash, tick, .. } = &mut self.weather;
             wash.stain(&mut self.ground, area, *tick, stain);
         } else {
@@ -202,6 +222,11 @@ impl Hd {
 
     pub(super) fn is_day(&self) -> bool {
         self.weather.sky == Sky::Day
+    }
+
+    /// Whether the picture has an air of its own, as under every sky but a dry day's.
+    pub(super) fn has_air(&self) -> bool {
+        !self.is_day() || self.road_is_wet()
     }
 
     /// How `piece` of the picture shows in the dark.
@@ -230,9 +255,10 @@ impl Hd {
     /// The air and all the lights on the picture that is painted next, for this moment.
     pub(super) fn light_up(&mut self, between: &Between, now: Now) {
         let sky = self.weather.sky;
-        if sky == Sky::Day {
+        if !self.has_air() {
             return;
         }
+        let wet = self.road_is_wet();
         let ground = self.weather.ground();
         let flash = if sky == Sky::Storm {
             lightning::bright(self.weather.tick, now.part)
@@ -241,7 +267,7 @@ impl Hd {
         };
         self.picture
             .layer
-            .set_air(air(sky, ground.usual, flash), self.left as usize);
+            .set_air(air((sky, wet), ground.usual, flash), self.left as usize);
         // The track's place at the picture's first pixel, and the first corner there.
         let corner = (self.camera.0 - self.left, self.camera.1);
         let cell = CELL as i32;
@@ -256,13 +282,15 @@ impl Hd {
         // By day in the rain a lamp shows little.
         let (night, painted) = if sky.is_night() {
             (1.0, 46)
-        } else {
+        } else if sky.is_wet() {
             (0.34, 14)
+        } else {
+            (0.0, 0)
         };
         lights.lamps.clear();
         lights.unseen = UNSEEN;
         lights.cells.resize(down * lights.across, [0; 4]);
-        if sky.is_wet() {
+        if wet {
             lights.water.resize(lights.cells.len(), [0; 2]);
         }
         for row in 0..down {
@@ -277,9 +305,9 @@ impl Hd {
                 let lamp = (u16::from(lamp).wrapping_mul(painted) >> 8) as u8;
                 *cell = [lamp, lamp, lamp, 0];
             }
-            if sky.is_wet() {
+            if wet {
                 let water = lights.water[places].iter_mut();
-                for (water, &deep) in water.zip(&ground.water[squares]) {
+                for (water, &deep) in water.zip(&ground.water.deep[squares]) {
                     *water = [deep, 0];
                 }
             }
@@ -292,8 +320,10 @@ impl Hd {
             first,
             ground: &ground,
         };
-        self.lamps_on(&mut lamps, between, more, now);
-        if sky.is_wet() {
+        if sky != Sky::Day {
+            self.lamps_on(&mut lamps, between, more, now);
+        }
+        if wet {
             self.show_spray(&mut lamps, between, now);
         }
         for [_, spray] in &mut lights.water {
@@ -334,7 +364,7 @@ impl Hd {
                         continue;
                     }
                     lamps.round(at, 96.0, times([1.9, 0.2, 0.12], 1.0));
-                    if self.weather.sky.is_wet() {
+                    if self.road_is_wet() {
                         // A wet road has a streak of it.
                         for (far, much) in [(100.0, 0.55), (142.0, 0.4), (184.0, 0.25)] {
                             let at = on(middle, back, far);

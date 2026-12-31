@@ -17,6 +17,7 @@ pub(crate) mod draw;
 mod driver_now;
 mod ending;
 mod foot;
+mod forecast;
 mod game_page;
 mod golds;
 mod hall_of_fame;
@@ -502,6 +503,8 @@ pub(crate) struct Menu {
     hd_race: bool,
     /// How HD ones look (see [`crate::Game::hd_picture`]).
     pub(crate) picture: HdPicture,
+    /// The sky the race under way has just been turned to, for the host.
+    sky_turned: Option<deadrally_gamedata::Sky>,
     /// Whether an HD game shows the original's pictures (see [`crate::Game::show_original`]).
     pub(crate) original: bool,
     /// The player's own car pictures for those (see [`crate::Game::set_car_pictures`]).
@@ -519,6 +522,9 @@ pub(crate) struct Menu {
     /// startup the next time.
     pauses_unfocused: bool,
     starts_quick: bool,
+    /// Whether each race of the campaign has a sky of its own, and which the last one had.
+    changes_sky: bool,
+    last_sky: Option<deadrally_gamedata::Sky>,
 }
 
 /// How a game starts: the seed of its random numbers, the saved games' files, the
@@ -617,6 +623,7 @@ impl Menu {
             free_races: false,
             hd_race: false,
             picture: crate::game::AT_THE_START,
+            sky_turned: None,
             original: false,
             car_pictures: CarPictures::default(),
             quick: false,
@@ -625,6 +632,8 @@ impl Menu {
             cut: None,
             pauses_unfocused: false,
             starts_quick: false,
+            changes_sky: false,
+            last_sky: None,
         }
     }
 
@@ -718,7 +727,9 @@ impl Menu {
     pub(crate) fn show_original(&mut self, original: bool) {
         self.original = original;
         // Until the race's first tick the preview stands in the window.
-        if let Some(race) = self.race.as_ref().filter(|_| self.racing()) {
+        let racing = self.racing();
+        if let Some(race) = self.race.as_mut().filter(|_| racing) {
+            race.tell_wet_road();
             race.present(self.shown.pixels_mut(), original);
         }
     }
@@ -763,6 +774,9 @@ impl Menu {
         self.go_faster();
         if let Some(race) = self.race.as_ref().filter(|_| !self.original) {
             race.sound_weather(&mut self.sound);
+        }
+        if let Some(race) = &self.race {
+            race.sound_puddles(&mut self.sound);
         }
         self.sound.render(AUDIO_FRAMES_PER_TICK, &mut self.audio);
     }

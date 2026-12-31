@@ -23,20 +23,25 @@ const ROWS: usize = 29;
 const ROW_STEP: usize = 22;
 /// The words in the two columns with words, from their left.
 const WORDS: usize = 12;
-/// The lines right of the snapshot, and the place there after a race.
+/// The lines right of the snapshot with the sky's under them, and the place there after a race.
 const RACE_LINES: [usize; 3] = [207, 229, 251];
+const SKY_Y: usize = 273;
+const SKY_UNDER_RULES_Y: usize = 281;
 const PLACE_Y: usize = 212;
 /// The rules of a race that has others than the original's: their name's line and the first of
 /// those that say what they are, closer together; and their name under the place after it.
 const NAME_Y: usize = 204;
 const RULES_Y: usize = 227;
 const RULES_STEP: usize = 18;
-const RULES_AFTER_Y: usize = 254;
-/// The word on who won, under both.
-const WORD_Y: usize = 274;
-/// The keys in boxes under the table: another race, other rules, a cup, the way back.
-const KEYS_Y: usize = 440;
-const KEYS: [(usize, usize); 4] = [(40, 190), (236, 158), (400, 82), (488, 116)];
+/// After it the rules, the sky, and the word on who won.
+const RULES_AFTER_Y: usize = 244;
+const SKY_AFTER_Y: usize = 262;
+const WORD_Y: usize = 280;
+/// The keys in two rows of boxes under the table, as on the cup's page: another race and the way
+/// back; other rules, another sky, a cup.
+const KEYS_Y: [usize; 2] = [430, 453];
+const RACE_KEYS: [(usize, usize); 2] = [(40, 372), (418, 186)];
+const CHOICE_KEYS: [(usize, usize); 3] = [(40, 183), (229, 183), (418, 186)];
 
 /// The name of a race's rules, and what the page says of them where there would be so many `laps`;
 /// nothing of the original's.
@@ -50,7 +55,7 @@ fn rules_text(rules: Rules, laps: &[u8]) -> Option<(&'static [u8], [&[u8]; 3])> 
         Rules::MineRun => (b"MINE RUN", [laps, b"SIX MINES EACH", b"NO GUNS"]),
         Rules::LastStanding => (
             b"LAST CAR STANDING",
-            [b"NO FINISH LINE", b"WRECK THEM ALL", b""],
+            [b"NO FINISH LINE", b"WRECK THEM ALL", b"TWO MINES EACH"],
         ),
     };
     Some((name, how))
@@ -97,7 +102,15 @@ impl Menu {
         };
         self.draw_heading(canvas, heading, (x, HEADINGS_Y, width));
         let medium = &self.graphics.medium;
+        let sky = self.quick_forecast();
         let laps = format!("{} LAPS", super::preview::LAPS[meeting.race]);
+        let sky_y = match (result.is_empty(), self.quick_race.rules) {
+            (false, _) => SKY_AFTER_Y,
+            (true, Rules::Laps) => SKY_Y,
+            _ => SKY_UNDER_RULES_Y,
+        };
+        let pen = at(middle - medium.width(&sky) / 2, sky_y);
+        medium.draw(canvas, &sky, pen);
         let rules = rules_text(self.quick_race.rules, laps.as_bytes());
         if let Some(standing) = result.get(player) {
             let place = ordinal(standing.place);
@@ -123,7 +136,12 @@ impl Menu {
             } else {
                 b"THREE OPPONENTS"
             };
-            let lines = [laps.as_bytes(), b"WITH WEAPONS", opponents];
+            let weapons: &[u8] = if self.quick_race.sky.is_wet() {
+                b"GUNS, TWO MINES"
+            } else {
+                b"WITH WEAPONS"
+            };
+            let lines = [laps.as_bytes(), weapons, opponents];
             for (text, y) in lines.into_iter().zip(RACE_LINES) {
                 medium.draw(canvas, text, at(middle - medium.width(text) / 2, y));
             }
@@ -169,10 +187,13 @@ impl Menu {
         } else {
             b"ENTER: RACE AGAIN"
         };
-        let keys = KEYS
-            .into_iter()
-            .zip([enter, b"R: OTHER RULES", b"C: CUP", b"ESC: BACK"]);
-        let keys: Vec<_> = keys.map(|((x, w), text)| (x, w, text.to_vec())).collect();
-        self.draw_headings(canvas, &keys, KEYS_Y);
+        let mut row = |places: &[(usize, usize)], texts: &[&[u8]], y: usize| {
+            let keys = places.iter().zip(texts);
+            let keys: Vec<_> = keys.map(|(&(x, w), text)| (x, w, text.to_vec())).collect();
+            self.draw_headings(canvas, &keys, y);
+        };
+        row(&RACE_KEYS, &[enter, b"ESC: BACK"], KEYS_Y[0]);
+        let choices: [&[u8]; 3] = [b"R: OTHER RULES", b"S: OTHER SKY", b"C: CUP"];
+        row(&CHOICE_KEYS, &choices, KEYS_Y[1]);
     }
 }

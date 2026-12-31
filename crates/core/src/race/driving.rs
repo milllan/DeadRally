@@ -13,6 +13,8 @@ use crate::trig::{cos, sin};
 
 use super::Driver;
 use super::raster::ftol;
+use super::water::Water;
+use super::wet::Footing;
 
 /// The keys a car holds in a tick, as `sub_4138A0` samples them.
 pub(super) const ACCELERATE: u32 = 0x01;
@@ -177,6 +179,8 @@ pub(super) struct Ground<'a> {
     pub(super) mask: &'a [u8],
     pub(super) width: i32,
     pub(super) height: i32,
+    /// The puddles on a wet road (DeadRally's, [`super::wet`]); none on the original's.
+    pub(super) water: Option<&'a Water>,
 }
 
 impl Ground<'_> {
@@ -276,6 +280,8 @@ pub(super) struct Car {
     pub(super) out: i32,
     /// DeadRally's, for the HD picture's brake lights: whether it braked in the last tick.
     pub(super) braking: bool,
+    /// And on a wet road which of its wheels are in a puddle.
+    pub(super) in_puddle: [bool; 4],
     /// The ticks before it may drop another mine (0x4A7EA8), and whether its horn sounds
     /// (0x4A8058).
     pub(super) mine_cooldown: i32,
@@ -361,6 +367,7 @@ impl Car {
             fire: 0,
             previous: [x, y, angle],
             braking: false,
+            in_puddle: [false; 4],
             keys: [0; 16],
             lap: 1,
             place: slot as i32 + 1,
@@ -407,8 +414,9 @@ impl Car {
         self.braking = false;
         let mut lateral = 0.0f32;
         self.speed = (f(self.speed) - f(self.speed) * f(0.02f32)) as f32;
+        let footing = ground.water.map(|water| self.step_on(water));
         if self.handling.damage > 0 {
-            lateral = self.handle(keys, rocket_ticks);
+            lateral = self.handle(keys, rocket_ticks, footing);
         }
         self.advance(lateral);
         self.place_corners();
@@ -445,14 +453,20 @@ impl Car {
             None => self.wall = 0,
         }
         self.surfaces(ground_at, rand);
+        self.splash();
         self.x = (f(self.step[0]) + f(self.x)) as f32;
         self.y = (f(self.step[1]) + f(self.y)) as f32;
         self.keep_on_track(ground);
     }
 
     /// The keys' work while the car still runs: its speed, turbo, slide and turn; the
-    /// sideways push its turning gives (0x50E71C).
-    fn handle(&mut self, keys: u32, rocket_ticks: Option<&mut i32>) -> f32 {
+    /// sideways push its turning gives (0x50E71C). On a wet road (DeadRally's) by its `footing`.
+    fn handle(
+        &mut self,
+        keys: u32,
+        rocket_ticks: Option<&mut i32>,
+        footing: Option<Footing>,
+    ) -> f32 {
         let f = f64::from;
         let thirtieth = f(1.0f32 / 30.0);
         let h = &mut self.handling;
@@ -484,7 +498,11 @@ impl Car {
                 self.braking = true;
                 let t = f(self.speed) - f(h.engine) * f(1.0f32 / 3.0) * (1.0 / 30.0);
                 let t = t - thirtieth * t;
+                let before = self.speed;
                 self.speed = (f(0.02f32) * t + t) as f32;
+                if let Some(footing) = &footing {
+                    self.speed = footing.braked(before, self.speed);
+                }
             }
             if keys & TURBO != 0 {
                 if h.turbo > 0 && h.damage > 0 {
@@ -499,7 +517,7 @@ impl Car {
         }
         if !self.finished && h.engine > 0.0 {
             let slide = f(self.grip) * f(self.speed) * (f(h.tires) / f(h.engine));
-            self.slide = slide as f32;
+            self.slide = footing.map_or(slide, |footing| footing.slides(slide)) as f32;
             if f(self.slide).abs() > 20.0 {
                 self.speed = (f(self.speed) - 0.02 * f(self.speed)) as f32;
             }
@@ -884,6 +902,7 @@ mod tests {
             mask,
             width: WIDTH,
             height: WIDTH,
+            water: None,
         };
         let sprites = vec![5u8; FRAME * FRAMES];
         let mut rand = Rand::new(1);
@@ -971,5 +990,51 @@ mod tests {
         drive(&mut car, &mask, 0, 1);
         assert_eq!(car.speed, 0.0);
         assert!(car.push[0] < 0.0, "{:?}", car.push);
+    }
+
+    /// The degrees a car that faces `angle` has turned to its left after `ticks` at speed with `keys`
+    /// held, the ground wet as far to its left as `is_wet` says of the pixels from its middle.
+    fn turned(angle: f32, keys: u32, ticks: usize, is_wet: impl Fn(f32) -> bool) -> f32 {
+        let mut car = car();
+        (car.angle, car.speed) = (angle, 2.4);
+        let left = f64::from(angle + 270.0) * RADIANS;
+        let left = [sin(left) as f32, cos(left) as f32];
+        let side = WIDTH as usize / 2;
+        let water = Water::where_it((side, side), |x, y| {
+            is_wet((x - 200.0) * left[0] + (y - 200.0) * left[1])
+        });
+        let mask = open_road();
+        let ground = Ground {
+            mask: &mask,
+            width: WIDTH,
+            height: WIDTH,
+            water: Some(&water),
+        };
+        let sprites = vec![5u8; FRAME * FRAMES];
+        let mut rand = Rand::new(1);
+        for _ in 0..ticks {
+            // As the race's tick does round the cars' own.
+            car.place_wheels();
+            car.drive(keys, 0, &ground, &sprites, &mut rand, None);
+            car.spin = (f64::from(car.spin) / 1.2) as f32;
+        }
+        (car.angle - angle + 540.0).rem_euclid(360.0) - 180.0
+    }
+
+    /// A puddle under the wheels of one side turns the car to that side, whichever way it drives, and
+    /// one under all four to none; and who steers against it is stronger. The other way round it
+    /// would push cars out of the water, and what a player sees and feels would not agree.
+    #[test]
+    fn a_puddle_pulls_the_car_to_its_side() {
+        for angle in [0.0, 90.0, 180.0, 270.0, 37.5] {
+            let left = turned(angle, ACCELERATE, 12, |off| off > 0.0);
+            let right = turned(angle, ACCELERATE, 12, |off| off < 0.0);
+            assert!((2.0..15.0).contains(&left), "{angle}: {left}");
+            assert!((-15.0..-2.0).contains(&right), "{angle}: {right}");
+            let all = turned(angle, ACCELERATE, 12, |_| true);
+            assert!(all.abs() < 0.01, "{angle}: {all}");
+            assert!(turned(angle, ACCELERATE | RIGHT, 12, |off| off > 0.0) < -10.0);
+            assert!(turned(angle, ACCELERATE | LEFT, 12, |off| off < 0.0) > 10.0);
+        }
     }
 }

@@ -45,6 +45,8 @@ mod stereo;
 mod switch;
 #[path = "menu_run/warm_up.rs"]
 mod warm_up;
+#[path = "menu_run/wet.rs"]
+mod wet;
 
 use std::fmt::Write as _;
 
