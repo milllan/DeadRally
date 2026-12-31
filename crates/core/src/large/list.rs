@@ -14,7 +14,9 @@ impl MenuPictures {
     /// Lists all of `assets`: those that are drawn whole, and those with clear pixels.
     pub(super) fn list(&mut self, assets: &Assets) {
         let menu = &assets.menu;
-        for screen in [&assets.apogee, &assets.remedy, &assets.title] {
+        // The first logo has black above and below it too: a picture in a frame, whose edges stay.
+        self.screen_beside(&assets.apogee, Beside::Nothing);
+        for screen in [&assets.remedy, &assets.title] {
             self.screen(screen);
         }
         self.add_beside(&menu.background, false, MENU, Beside::Rays);
@@ -85,8 +87,12 @@ impl MenuPictures {
 
     /// A screen in a palette of its own.
     fn screen(&mut self, screen: &Picture) {
+        self.screen_beside(screen, Beside::Soft);
+    }
+
+    fn screen_beside(&mut self, screen: &Picture, beside: Beside) {
         let look = self.look(Look::of_its_own(&screen.palette));
-        self.add_beside(&screen.image, false, look, Beside::Soft);
+        self.add_beside(&screen.image, false, look, beside);
     }
 
     fn look(&mut self, look: Look) -> usize {

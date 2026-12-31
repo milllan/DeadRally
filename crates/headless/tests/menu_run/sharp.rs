@@ -413,6 +413,9 @@ fn wide_menus_go_on_past_the_4_to_3_ones_without_a_seam() {
             // The films stay as they are.
             if narrow.film.is_some() {
                 assert!(wide.sides.is_none() && wide.aspect == (4, 3));
+            } else if compared == 0 && wide.sides.is_none() {
+                // The first logo, before any other screen, is a picture in a black frame.
+                assert!(wide.pixels == narrow.pixels && wide.aspect == (4, 3));
             } else {
                 compared += check_goes_on(&narrow, &wide, tick);
             }
