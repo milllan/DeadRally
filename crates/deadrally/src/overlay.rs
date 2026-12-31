@@ -11,8 +11,8 @@ use sdl3::pixels::PixelFormat;
 use sdl3::render::{BlendMode, FRect, ScaleMode, Texture, TextureCreator, WindowCanvas};
 use sdl3::video::WindowContext;
 
-/// Which pictures show: the list's number and the note's.
-pub type Shown = [Option<u64>; 2];
+/// Which pictures show: the list's number and the note's, and how much of the list is there.
+pub type Shown = ([Option<u64>; 2], u8);
 
 #[derive(Default)]
 pub struct Overlay<'a> {
@@ -24,6 +24,8 @@ pub struct Overlay<'a> {
     list: KeyList,
     /// The list's track, while that shows, and its picture's number.
     track: Option<(TrackView, u64)>,
+    /// How much of it is there, of 255.
+    there: u8,
     /// The two pictures on the graphics card.
     textures: [Option<(u64, Texture<'a>)>; 2],
 }
@@ -52,8 +54,10 @@ impl<'a> Overlay<'a> {
         self.key.filter(|_| self.note.shown().is_some())
     }
 
-    /// Shows this list along the foot of its track, or none; and which picture shows now.
-    pub fn choose(&mut self, list: Option<(TrackView, Vec<(String, bool)>)>) -> Shown {
+    /// Shows this list along the foot of its track, so much of 255 of it `there`, or none; and
+    /// which picture shows now.
+    pub fn choose(&mut self, list: Option<(TrackView, Vec<(String, bool)>)>, there: u8) -> Shown {
+        self.there = there;
         self.track = list.map(|(track, items)| (track, self.list.picture(&items).0));
         let list = self.track.map(|(_, number)| number);
         let note = self
@@ -61,7 +65,7 @@ impl<'a> Overlay<'a> {
             .shown()
             .filter(|_| list.is_none() || self.beside)
             .map(|(number, _)| number);
-        [list, note]
+        ([list, note], there)
     }
 
     /// Lays it over the frame, which has just been drawn in `view`.
@@ -77,7 +81,9 @@ impl<'a> Overlay<'a> {
         });
         let note = self.note.shown().filter(|_| list.is_none() || self.beside);
         let note = note.map(|(number, picture)| (number, picture, picture.place(view)));
-        for (shown, kept) in [list, note].into_iter().zip(&mut self.textures) {
+        let much = [self.there, 255];
+        let shown = [list, note].into_iter().zip(much);
+        for ((shown, much), kept) in shown.zip(&mut self.textures) {
             let Some((number, picture, at)) = shown else {
                 continue;
             };
@@ -91,6 +97,7 @@ impl<'a> Overlay<'a> {
                 *kept = Some((number, texture));
             }
             if let Some((_, texture)) = kept {
+                texture.set_alpha_mod(much);
                 let [x, y, width, height] = [at.x, at.y, at.width, at.height].map(|at| at as f32);
                 canvas.copy(texture, None, Some(FRect::new(x, y, width, height)))?;
             }
