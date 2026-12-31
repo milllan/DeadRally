@@ -9,7 +9,7 @@ use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
 use deadrally_core::Game;
-use deadrally_core::drives::{Drive, Driven, Moment, Shown, Viewer, in_hd_picture};
+use deadrally_core::drives::{Drive, Driven, Moment, Shown, Viewer};
 use deadrally_core::trials::Rules;
 use deadrally_gamedata::Sky;
 use deadrally_gamedata::assets::Assets;
@@ -276,9 +276,7 @@ impl Viewer for Look {
         if self.size != wanted {
             return Err(format!("a frame of {:?}, not {wanted:?}", self.size));
         }
-        if let Some([x, y]) = moment.car.and_then(|car| in_hd_picture(game, car))
-            && !moment.original
-        {
+        if let Some([x, y]) = moment.car_in_hd(game) {
             let left = game.track_view().map_or(0.0, |view| f64::from(view.left));
             let (right, bottom) = (f64::from(HD.0), f64::from(HD.1));
             let across = (left + EDGE..=right - EDGE).contains(&x);

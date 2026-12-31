@@ -21,6 +21,8 @@ const SCALE: f64 = 4.0;
 /// so that the race runs several ticks at once, and so much that it leaves some out.
 const FRAME: u64 = 16_666_667;
 const LATE: [(u64, u64); 3] = [(61, 2), (397, 5), (1_499, 30)];
+/// Further than this in a tick a car has not driven.
+const PUT: f64 = 40.0;
 /// From Enter on the page to the race, at most.
 const LOADING: u32 = 600;
 /// Once the script is over a key closes the box at the race's end, every so many ticks.
@@ -57,6 +59,22 @@ pub struct Moment {
     pub original: bool,
     /// Where on the track the middle of the player's car is then, in the original's pixels.
     pub car: Option<[f64; 2]>,
+}
+
+impl Moment {
+    /// Where the HD picture `game` has painted for it has the middle of the player's car, while the race
+    /// moves in that picture.
+    #[must_use]
+    pub fn car_in_hd(&self, game: &Game) -> Option<[f64; 2]> {
+        // Under the original's it is not painted.
+        let car = self.car.filter(|_| !self.original)?;
+        let (x, y) = game.hd_race_view()?;
+        let left = f64::from(game.track_view()?.left);
+        Some([
+            car[0] * SCALE - f64::from(x) + left,
+            car[1] * SCALE - f64::from(y),
+        ])
+    }
 }
 
 /// A frame as shown, in RGBA8.
@@ -409,9 +427,15 @@ impl Driven {
 }
 
 /// Where the player's car shows `fraction` of the way to the next tick: a race shows each tick a tick
-/// late.
+/// late. Put back on the grid it is at the nearer tick's, as in the HD picture.
 fn between([from, to]: [Option<[f64; 2]>; 2], fraction: f64) -> Option<[f64; 2]> {
     let (from, to) = (from?, to?);
+    if [0, 1]
+        .iter()
+        .any(|&k: &usize| (to[k] - from[k]).abs() > PUT)
+    {
+        return Some(if fraction < 0.5 { from } else { to });
+    }
     Some([0, 1].map(|k| from[k] + (to[k] - from[k]) * fraction))
 }
 
@@ -420,16 +444,4 @@ fn between([from, to]: [Option<[f64; 2]>; 2], fraction: f64) -> Option<[f64; 2]>
 fn is_faded(game: &Game) -> bool {
     let palette = game.frame().palette;
     palette.iter().flatten().all(|&part| part < 8)
-}
-
-/// Where the HD picture `game` has painted last has what is at `place` on the track, in the original's
-/// pixels, while the race moves.
-#[must_use]
-pub fn in_hd_picture(game: &Game, place: [f64; 2]) -> Option<[f64; 2]> {
-    let (x, y) = game.hd_race_view()?;
-    let left = f64::from(game.track_view()?.left);
-    Some([
-        place[0] * SCALE - f64::from(x) + left,
-        place[1] * SCALE - f64::from(y),
-    ])
 }
