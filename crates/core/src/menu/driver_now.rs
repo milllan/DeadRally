@@ -21,8 +21,11 @@ impl Menu {
     /// The game's player; or the one the main menu would go on with; or the last game's, ended
     /// since the start; or nobody, in the colour every licence begins with.
     pub(super) fn driver_now(&self) -> DriverNow {
-        let saved = self.autosave_driver().filter(|_| !self.campaign.started);
-        let record = saved.as_ref().unwrap_or(self.campaign.player());
+        let player = self.campaign.player();
+        let saved = self.autosave_driver();
+        // Once a game has ended its player's place among the drivers may be another's.
+        let last = saved.as_ref().or(self.last_player.as_ref());
+        let record = last.filter(|_| !self.campaign.started).unwrap_or(player);
         if record.name().is_empty() {
             return DriverNow {
                 name: NOBODY.to_ascii_uppercase(),

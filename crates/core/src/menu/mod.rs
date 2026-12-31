@@ -478,6 +478,8 @@ pub(crate) struct Menu {
     race: Option<crate::race::Race>,
     practice: practice::Practice,
     quick_race: quick_race::QuickRace,
+    /// The player of the last game ended since the start (`driver_now`).
+    last_player: Option<crate::campaign::Driver>,
     /// The columns of the widescreen races that start from now on, `None` for the original's
     /// (see [`crate::Game::set_wide_race`]).
     pub(crate) wide_race: Option<u32>,
@@ -597,6 +599,7 @@ impl Menu {
             race: None,
             practice: practice::Practice::default(),
             quick_race: quick_race::QuickRace::default(),
+            last_player: None,
             wide_race: None,
             smart_opponents: None,
             free_races: false,
@@ -1396,6 +1399,7 @@ impl Menu {
     /// The game ended (`endGame` 0x4291D0, inlined at 0x439EDA): the menus as at the start,
     /// the drivers set up afresh.
     fn end_game(&mut self) {
+        self.last_player = Some(self.campaign.player().clone());
         let texts = &self.assets.menu.texts.campaign;
         let (new, racing) = (texts.new_game_row.clone(), texts.start_racing_row.clone());
         self.graphics.set_row(START_MENU.text, 0, new);

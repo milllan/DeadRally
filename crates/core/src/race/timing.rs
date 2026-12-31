@@ -102,6 +102,8 @@ impl Race {
         self.buffer.hd = None;
         self.samples = [0; 16];
         let mut nobody_hears = Sound::default();
+        // The ticks the box and the way out took, however long the player looked, are no race time.
+        self.clock.seen = self.clock.ticks;
         for _ in 0..ticks {
             let mut others = self.cars.iter().enumerate();
             if others

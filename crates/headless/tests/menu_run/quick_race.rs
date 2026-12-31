@@ -56,6 +56,11 @@ fn tap(game: &mut Game, key: Key) {
 /// The race driven to its end, also when the others get there first; whether the car was wrecked in
 /// it. Against a wall it goes back a little.
 fn to_the_finish(game: &mut Game) -> bool {
+    to_the_finish_and_wait(game, 700)
+}
+
+/// The same, the box at the end looked at for so many ticks.
+fn to_the_finish_and_wait(game: &mut Game, wait: u64) -> bool {
     let mut driver = Driver::default();
     let (mut slow, mut last) = (0, None);
     loop {
@@ -63,7 +68,7 @@ fn to_the_finish(game: &mut Game) -> bool {
         let boxed = last.as_ref() == Some(&car);
         if car.finished || car.damage <= 0 || boxed {
             driver.let_go(game);
-            run(game, 700);
+            run(game, wait);
             close_the_box(game);
             return car.damage <= 0;
         }
@@ -220,6 +225,29 @@ fn one_key_races_again_and_the_choice_is_kept() {
     press(&mut game, Key::Enter);
     run(&mut game, 60);
     assert!(page(&game) == chosen, "as it was left");
+}
+
+/// The others' times are the race's: the same whether the player closes the box at the end at once or
+/// goes for a coffee first. In the fastest car this driver is a wreck while they still race.
+#[test]
+#[ignore = "needs game data (DEADRALLY_DATA)"]
+fn the_time_at_the_box_is_not_the_others() {
+    let result = |wait: u64| {
+        let mut game = without_a_game(None);
+        to_the_page(&mut game, 5);
+        for _ in 0..8 {
+            start(&mut game);
+            if to_the_finish_and_wait(&mut game, wait) {
+                return game.frame().pixels.to_vec();
+            }
+        }
+        panic!("not once wrecked");
+    };
+    let (soon, late) = std::thread::scope(|scope| {
+        let late = scope.spawn(|| result(3_000));
+        (result(700), late.join().expect("it races"))
+    });
+    assert!(soon == late);
 }
 
 /// The rivals are a match for the player with each car: over a handful of circuits a very good driver

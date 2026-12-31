@@ -1,6 +1,7 @@
 //! The practice of an HD game, driven round Rock Zone by a driver of a few lines.
 
 use deadrally_gamedata::practice::{AS_SOLD, PracticeBest};
+use deadrally_gamedata::save_game::SaveGame;
 
 use super::*;
 
@@ -117,8 +118,15 @@ pub(super) fn run(game: &mut Game, ticks: u64) {
 /// The test game loaded, with damage, mines, spikes and a rocket, and left for the Start Racing
 /// menu; `config` changes its `dr.cfg` before.
 pub(super) fn game_on(config: impl FnOnce(&mut DrCfg)) -> Game {
+    game_on_from(|_| {}, config)
+}
+
+/// The same from the test game with `change` made to it.
+fn game_on_from(change: impl FnOnce(&mut SaveGame), config: impl FnOnce(&mut DrCfg)) -> Game {
     let assets = Assets::load(&located().validation).unwrap_or_else(|error| panic!("{error}"));
-    let save = armed_save(&assets.menu.texts, 60, [3, 1, 1]);
+    let mut save = SaveGame::decode(&armed_save(&assets.menu.texts, 60, [3, 1, 1]));
+    change(&mut save);
+    let save = save.encode(77);
     let mut own = assets.menu.default_config.clone();
     config(&mut own);
     let mut game = Game::with_seed(assets, own, SEED);
@@ -540,6 +548,33 @@ fn without_a_game_the_car_has_the_last_player_s_colour() {
     let mut nobody = without_a_game(None);
     to_the_free_page(&mut nobody);
     assert_ne!(colours(&nobody), colours(&loaded));
+}
+
+/// A game ended, its player is still who drives: here one who was fourth, where another driver has
+/// the last place, which is the player's again once it is over.
+#[test]
+#[ignore = "needs game data (DEADRALLY_DATA)"]
+fn after_a_game_the_car_has_its_player_s_colour() {
+    let colours = |game: &Game| game.frame().palette[64..96].to_vec();
+    let fourth = |save: &mut SaveGame| {
+        let (upper, player) = save.drivers.split_at_mut(19 * 108);
+        upper[3 * 108..4 * 108].swap_with_slice(player);
+        save.driver_id = 3;
+    };
+    let mut on = game_on_from(fourth, |_| {});
+    to_the_page(&mut on, PAGE);
+    let mut ended = game_on_from(fourth, |_| {});
+    ended.set_free_races(true);
+    for key in [Key::Up, Key::Up, Key::Enter, Key::Enter] {
+        press(&mut ended, key);
+        run(&mut ended, 10);
+    }
+    for key in [Key::Up, Key::Up, Key::Enter] {
+        press(&mut ended, key);
+        run(&mut ended, 10);
+    }
+    run(&mut ended, 120);
+    assert_eq!(colours(&ended), colours(&on));
 }
 
 /// The test game as the automatic save of an earlier start.
