@@ -81,40 +81,47 @@ fn rings(p: vec2f, size: f32, seed: f32) -> vec2f {
     return start / max(far, 1e-3) * wave;
 }
 
+// The grain at a place where not every pixel looks at it: `size` is how large a pixel is there, in metres.
+fn grain_at(p: vec2f, scale: f32, layer: i32, size: f32) -> vec4f {
+    return textureSampleLevel(grain, again, p * scale, layer, max(log2(size * scale * 1024.0), 0.0));
+}
+
 // The ground's colour `c` in all the light on it, `lit`, on a wet road: darker, with a little of the sky,
-// and where the race has its puddles these, which mirror it. `there` is 0 past the track's sides.
-fn wet_look(c: vec3f, lit: vec3f, at: vec3f, there: f32) -> vec3f {
-    let to = normalize(at - frame.eye.xyz);
+// and where the race has its puddles these, which mirror it. `cloudy` is some of the grain's clouds
+// there, and `there` 0 past the track's sides.
+fn wet_look(c: vec3f, lit: vec3f, at: vec3f, cloudy: vec2f, there: f32) -> vec3f {
     let far = distance(frame.eye.xyz, at);
+    let to = (at - frame.eye.xyz) / far;
     // A puddle's shore is uneven, as the road is.
-    let rough = textureSample(grain, again, at.xz * 0.13, 0).a * 0.6 + textureSample(grain, again, at.zx * 0.47 + 0.37, 0).a * 0.4;
+    let rough = cloudy.x * 0.45 + cloudy.y * 0.55;
     let deep = water_at(at).x * there + (rough - 0.5) * 0.24;
     let damp = smoothstep(0.27, 0.49, deep);
-    let puddle = smoothstep(0.49, 0.525, deep);
+    let along = 1.0 + to.y;
+    let glance = along * along * along * along * along;
+    let road = c * lit * mix(0.72, 0.51, damp) + frame.far.rgb * (0.4 + rough) * (0.02 + 0.38 * glance);
+    if deep < 0.49 {
+        return road;
+    }
 
+    let size = far * frame.ahead.w * (1.0 + 0.5 / max(-to.y, 0.1));
     let flow = frame.eye.w * vec2f(0.05, 0.31) * min(frame.goes.w, 1.0);
-    let r1 = textureSample(grain, again, at.xz * 0.55 + flow, 1).ba - 0.5;
-    let r2 = textureSample(grain, again, at.zx * 0.83 - flow.yx, 1).ba - 0.5;
-    let calm = 1.0 / (1.0 + far * 0.05);
-    var slope = (r1 + r2) * mix(0.5, 0.10, puddle) * calm;
-    if frame.goes.w > 0.0 && puddle > 0.0 && far < 30.0 {
+    let ruffled = grain_at(at.xz + flow * 1.8, 0.55, 1, size).ba - 0.5;
+    var slope = ruffled * 0.2 / (1.0 + far * 0.05);
+    if frame.goes.w > 0.0 && far < 30.0 {
         let near = 1.0 - smoothstep(14.0, 30.0, far);
         slope += (rings(at.xz, 0.7, 1.0) + rings(at.xz + 0.31, 0.5, 7.0)) * 0.16 * near;
     }
-    let normal = normalize(vec3f(slope.x, 1.0, slope.y));
-    let mirrored = reflect(to, normal);
-    let glance = pow(1.0 - max(-dot(to, normal), 0.0), 5.0);
-    // Water gives back more than it has to: who looks down on it has to see it.
-    let shine = mix(0.03 + 0.38 * glance, 0.30 + 0.66 * glance, puddle);
+    let mirrored = reflect(to, normalize(vec3f(slope.x, 1.0, slope.y)));
     // Straight overhead the sky is nearly black, and a puddle there would be a hole in the road: what
     // the clouds have of light is in it too.
-    let over = at.xz * 0.021 + mirrored.xz * 0.35;
-    let clouds = textureSample(grain, again, over, 0).a;
+    let clouds = grain_at(at.xz + mirrored.xz * 16.0, 0.021, 0, size).a;
     let sky = sky_at(normalize(vec3f(mirrored.x, abs(mirrored.y) + 0.02, mirrored.z)))
-        + frame.drops.rgb * mix(0.10, 0.75, smoothstep(0.35, 0.65, clouds)) * puddle;
+        + frame.drops.rgb * mix(0.10, 0.75, smoothstep(0.35, 0.65, clouds));
     // And light on it from beside is a glint.
-    let glint = lamps_at(vec3f(at.x + slope.x * 5.0, 0.0, at.z + slope.y * 5.0)) * mix(0.012, 0.05, puddle);
-    return mix(c * lit * mix(0.72, 0.42, max(damp * 0.7, puddle)), sky + glint, shine);
+    let glint = lamps_at(vec3f(at.x + slope.x * 5.0, 0.0, at.z + slope.y * 5.0)) * 0.05;
+    // Water gives back more than it has to: who looks down on it has to see it.
+    let water = mix(c * lit * 0.42, sky + glint, 0.30 + 0.66 * glance);
+    return mix(road, water, smoothstep(0.49, 0.525, deep));
 }
 
 fn ground_look(at: vec3f) -> vec3f {
@@ -185,7 +192,7 @@ fn ground_look(at: vec3f) -> vec3f {
     // By night the painted pools of light are lit by their lamps, and the rest by the sky alone.
     let lit = frame.ground.rgb + light * night * 1.5 + cars;
     if frame.far.w > 0.0 {
-        return wet_look(c, lit, at, step(out, 0.0));
+        return wet_look(c, lit, at, vec2f(other.a, fine.a), step(out, 0.0));
     }
     return c * lit;
 }
