@@ -21,7 +21,7 @@ This is a fork of [victortrnka/DeadRally](https://github.com/victortrnka/DeadRal
 - **A small jolt of the view** in HD races when a mine goes off beside you, in a hard crash and as your car is wrecked.
 - **[Your own car pictures](#your-own-car-pictures)**: HD cars from a folder on your computer, on the track, in the menus and on the status bar.
 - **[A page in Configure](#the-page-in-configure)** with `-hd`: how the races look, set in the game and kept for the next start.
-- **[Practice](#practice)** with `-hd`: any circuit alone, a quick retry, a ghost of your best lap, and the gap to it.
+- **[Practice](#practice)** with `-hd`: any circuit alone, a quick retry, a ghost of your best lap, the gap to it, and medals to win.
 - **[Stereo](#stereo)**, with HD and without: shots, horns, blasts and screams come from where they are. On by itself.
 - **[Quick screens](#quick-screens)**: a key ends the waits between the races. On by itself.
 - **[Smart opponents](#smart-opponents)**, if you want a fight: they drive a line, brake for bends and shoot when it hits. Off by itself, with HD and without.
@@ -206,6 +206,7 @@ With `-hd` and a game on, "Practice" in the Start Racing menu lets you drive any
 - **Backspace starts again** at once, in the race or in its intro: the car is back on the grid, and the green light comes 0.84 seconds later. If you have put one of your controls on Backspace, it stays that control.
 - **Esc** goes back to the choice of the circuit without asking. There your last five laps on that circuit with that car show, the latest first and the best of them marked, until you close the game. A lap you gave up is not among them.
 - **From the sign-up:** P drives the circuit under the cursor at once, in your own car, and Esc comes back to the sign-up as you left it: the same drivers, the same moment, the same music. Once you have signed up, P still works while the screen shows who drives.
+- **Medals:** each circuit has a gold, a silver and a bronze time for each car, and for your own car as it is upgraded now. The page shows the three times and the medal your best practice lap is worth; a lap that wins you one, or a better one, says so as it ends. Bronze is for a clean lap, gold is hard. Laps from before there were medals count. When you buy an engine or tires your car's times get faster too, so a medal can become a lesser one until you drive better.
 - Nothing of your game changes: no money, damage, records or personal best. The best practice laps are kept in a file of their own, for all your games together.
 
 ### Stereo

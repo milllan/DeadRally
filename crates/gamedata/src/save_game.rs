@@ -235,7 +235,7 @@ fn index(circuit: usize, laps: Option<i32>, car: usize) -> usize {
 }
 
 /// Minutes, seconds and hundredths in hundredths.
-pub(crate) fn in_hundredths([minutes, seconds, hundredths]: [u32; 3]) -> u32 {
+pub fn in_hundredths([minutes, seconds, hundredths]: [u32; 3]) -> u32 {
     minutes
         .saturating_mul(6000)
         .saturating_add(seconds.saturating_mul(100))

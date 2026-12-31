@@ -5,10 +5,12 @@
 
 use deadrally_gamedata::assets::Assets;
 use deadrally_gamedata::car_pictures::CarPictures;
+use deadrally_gamedata::dr_cfg::ARENA;
 
 use crate::audio::Sound;
 use crate::campaign::{Campaign, Rand, SignUp};
 use crate::keys::Keys;
+use crate::menu::preview::ARENA_TRACK;
 
 use super::driving::{Car, LEFT, RIGHT, TURBO};
 use super::raster::ftol;
@@ -24,8 +26,10 @@ const LONGEST: u32 = 30_000;
 const HELD_UP: f64 = 0.2;
 const STARTING: u32 = 100;
 
+mod alone;
 mod season;
 
+pub use alone::{Alone, Hand, Lap, alone};
 pub use season::{Round, season};
 
 /// Who drives a car.
@@ -194,32 +198,21 @@ pub fn run(
     drive(assets, trial, field, &mut campaign.rand, each).1
 }
 
-/// Runs the race of `trial` with these drivers, the player's place on the grid with them.
-fn drive(
-    assets: &Assets,
-    trial: &Trial,
-    (drivers, player): (Vec<Driver>, usize),
-    rand: &mut Rand,
-    mut each: impl FnMut(&[Place], &[u8], &[[u8; 3]; 256]),
-) -> (Race, Vec<Drive>) {
-    let mut drives: Vec<Drive> = drivers
-        .iter()
-        .enumerate()
-        .map(|(slot, driver)| Drive {
-            player: slot == player,
-            rank: driver.rank as usize,
-            car: driver.car,
-            ..Drive::default()
-        })
-        .collect();
+/// The set-up of a race nobody plays on `circuit`, with DeadRally's own driving at hand.
+fn setup(assets: &Assets, circuit: usize, race: usize) -> Setup {
     let texts = &assets.menu.texts;
-    let setup = Setup {
-        track: trial.circuit % 9 + 1,
-        reversed: trial.circuit > 8,
+    let (track, reversed) = if circuit == ARENA {
+        (ARENA_TRACK, false)
+    } else {
+        (circuit % 9 + 1, circuit > 8)
+    };
+    Setup {
+        track,
+        reversed,
         spare_ramps: None,
-        race: trial.race,
-        laps: LAPS[trial.race],
-        player,
+        race,
+        laps: LAPS[race],
+        player: 0,
         weapons: true,
         pause_lines: Vec::new(),
         race_over_lines: Vec::new(),
@@ -241,9 +234,34 @@ fn drive(
         shake: false,
         panel: deadrally_gamedata::RacePanel::New,
         session: Session::default(),
-        smart: [trial.opponents, trial.player] != [Pilot::Original; 2],
+        smart: true,
         practice: None,
         lap_times: None,
+    }
+}
+
+/// Runs the race of `trial` with these drivers, the player's place on the grid with them.
+fn drive(
+    assets: &Assets,
+    trial: &Trial,
+    (drivers, player): (Vec<Driver>, usize),
+    rand: &mut Rand,
+    mut each: impl FnMut(&[Place], &[u8], &[[u8; 3]; 256]),
+) -> (Race, Vec<Drive>) {
+    let mut drives: Vec<Drive> = drivers
+        .iter()
+        .enumerate()
+        .map(|(slot, driver)| Drive {
+            player: slot == player,
+            rank: driver.rank as usize,
+            car: driver.car,
+            ..Drive::default()
+        })
+        .collect();
+    let setup = Setup {
+        player,
+        smart: [trial.opponents, trial.player] != [Pilot::Original; 2],
+        ..setup(assets, trial.circuit, trial.race)
     };
     let pictures = CarPictures::default();
     let race = Race::new(&assets.race, &pictures, setup, drivers, rand);

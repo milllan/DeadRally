@@ -68,7 +68,8 @@ mod tests {
             });
             for ((told, ticks), gap) in told.into_iter().zip(laps).zip(gaps) {
                 let time = time(ticks);
-                assert_eq!(told, Some(Told::Lap(LapEnd { time, gap })));
+                let medal = None;
+                assert_eq!(told, Some(Told::Lap(LapEnd { time, gap, medal })));
             }
         }
         let ended = LapEnd::new([0, 23, 0], [0, 24, 0]);

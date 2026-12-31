@@ -9,6 +9,7 @@ use deadrally_gamedata::image::Palette;
 
 use crate::audio::Sound;
 use crate::keys::Keys;
+use crate::medals::Goals;
 
 use super::buffer::Buffer;
 use super::driving::{Car, FULL_BAR};
@@ -42,6 +43,8 @@ pub(crate) struct Start {
     pub(crate) drive: Option<Drive>,
     /// Whether the ghost shows.
     pub(crate) ghost: bool,
+    /// The times for the medals; which one the player has follows from `lap`.
+    pub(crate) goals: Goals,
 }
 
 /// A lap driven, and its drive if it is the best practice lap now.
@@ -61,6 +64,7 @@ pub(super) struct Practice {
     /// The best lap, and the best practice lap, `[0; 3]` without one.
     best: Time,
     lap: Time,
+    goals: Goals,
     /// That lap's ghost, whether it shows, and how.
     ghost: Option<Ghost>,
     ghost_shows: bool,
@@ -89,6 +93,7 @@ impl Practice {
             clock,
             best: start.best,
             lap: start.lap,
+            goals: start.goals,
             ghost: drive.map(|drive| Ghost::new(start.lap, drive)),
             ghost_shows: start.ghost,
             look: ghost::Look::new(palette),
@@ -143,7 +148,11 @@ impl Practice {
         let drive = self.drive.finish();
         let time = time(ticks);
         let against = self.ghost.as_ref().map_or(self.best, |ghost| ghost.time);
-        let ended = LapEnd::new(time, against);
+        let won = |lap: Time| self.goals.won(lap.map(|part| part as u32));
+        let ended = LapEnd {
+            medal: won(time).filter(|&medal| Some(medal) > won(self.lap)),
+            ..LapEnd::new(time, against)
+        };
         self.teller.tell(Told::Lap(ended), LAP_SHOWN);
         let better = |best| LapEnd::new(time, best).is_best();
         if better(self.best) {
@@ -269,8 +278,10 @@ impl Race {
 mod tests {
     use super::super::buffer::Layout;
     use super::super::hd::{self, GAP_ROW, WITHIN_ROW};
+    use super::super::laps::hundredths;
     use super::super::told::Tone;
     use super::*;
+    use crate::medals::Medal;
 
     /// A practice on a circuit of 20 zones, `best` the only lap known.
     fn practice(best: Time) -> Practice {
@@ -413,6 +424,62 @@ mod tests {
         assert!(practice.ghost.is_none());
         assert_eq!(drive_round(&mut practice, 2, 70 * 18).1.gap, Some(-200));
         assert_eq!(practice.ghost.map(|ghost| ghost.time), Some([0, 18, 0]));
+    }
+
+    /// A lap says the medal it wins, once: not the one the player had before the practice or has
+    /// won in it, nor a lesser one.
+    #[test]
+    fn a_lap_tells_a_medal_the_player_did_not_have() {
+        let goals = Goals::of(3, 1, 0, 0);
+        let ticks = |medal| hundredths(goals.time(medal).map(|part| part as i32)) * 70 / 100;
+        let [gold, silver, bronze] = Medal::ALL.map(ticks);
+        let laps = [
+            bronze + 70,
+            bronze,
+            silver,
+            bronze,
+            silver - 1,
+            gold,
+            gold - 70,
+        ];
+        let told = |lap: Time| {
+            let mut practice = practice([0; 3]);
+            (practice.goals, practice.lap) = (goals, lap);
+            let mut car = hd::tests::car((5.0, 5.0), 0.0);
+            laps.map(|ticks| drive(&mut practice, &mut car, 1, ticks).medal)
+        };
+        let [gold, silver, bronze] = Medal::ALL.map(Some);
+        assert_eq!(told([0; 3]), [None, bronze, silver, None, None, gold, None]);
+        let had = goals.time(Medal::Silver).map(|part| part as i32);
+        assert_eq!(told(had), [None, None, None, None, None, gold, None]);
+    }
+
+    /// The word on the medal is under the gap, in its place without one, and clear of both lines
+    /// over it.
+    #[test]
+    fn the_medal_stands_under_what_else_shows() {
+        for (gap, row) in [(None, 18), (Some(-38), 31)] {
+            let rows = |medal| {
+                let mut practice = practice([0; 3]);
+                let time = [0, 24, 31];
+                let told = LapEnd { time, gap, medal };
+                practice.teller.tell(Told::Lap(told), LAP_SHOWN);
+                let mut buffer = Buffer::new(Layout::ORIGINAL);
+                practice.draw(&mut buffer, &images(), 64, 1);
+                let inked = |row: &[u8]| row.iter().any(|&pixel| pixel != 0);
+                let picture = buffer.picture();
+                let rows = picture.chunks(320).enumerate();
+                rows.filter(|(_, pixels)| inked(pixels))
+                    .map(|(row, _)| row)
+                    .collect::<Vec<_>>()
+            };
+            let (with, without) = (rows(Some(Medal::Gold)), rows(None));
+            let own: Vec<_> = with
+                .into_iter()
+                .filter(|row| !without.contains(row))
+                .collect();
+            assert_eq!(own, (row - 1..=row + 6).collect::<Vec<_>>(), "{gap:?}");
+        }
     }
 
     fn images() -> HudImages {

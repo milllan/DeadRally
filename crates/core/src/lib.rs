@@ -20,6 +20,7 @@ mod input;
 mod keys;
 mod large;
 mod layer;
+pub mod medals;
 mod menu;
 mod race;
 mod sharp;

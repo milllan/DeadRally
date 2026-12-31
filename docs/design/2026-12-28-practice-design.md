@@ -1,7 +1,7 @@
 # Practice: design
 
 - **Date:** 2026-12-28
-- **Status:** built for issue #21; the plan is the owner's, the decisions of section 3 were taken while building it. The ghost and the gaps within the lap (section 4) came with issue #50, any car, the way from the sign-up and the last laps (section 5) with issue #67, both 2026-12-30.
+- **Status:** built for issue #21; the plan is the owner's, the decisions of section 3 were taken while building it. The ghost and the gaps within the lap (section 4) came with issue #50, any car, the way from the sign-up and the last laps (section 5) with issue #67, both 2026-12-30. The medals of issue #74 have a [note of their own](2026-12-30-medals-design.md).
 - **Scope:** beyond the original, after the [HD menus](2026-12-28-hd-menus-design.md): any circuit alone, lap after lap, with a quick retry, a ghost of the best lap and the gap to it. Only with `-hd`.
 
 ## 1. Goal

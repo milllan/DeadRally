@@ -89,7 +89,7 @@ use self::small_board::SmallBoard;
 use self::stains::Step;
 use self::status_bar::StatusBar;
 
-pub(super) use self::lap_end::{GAP_ROW, TIME_ROW, WITHIN_ROW};
+pub(super) use self::lap_end::{GAP_ROW, MEDAL_ROWS, TIME_ROW, WITHIN_ROW};
 pub(crate) use self::letters::NoteLetters;
 pub(super) use self::moment::{Arm, At};
 use self::screens::Screen;

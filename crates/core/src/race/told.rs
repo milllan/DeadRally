@@ -4,9 +4,10 @@
 //! there, and at a race's start who its opponents are when they are not the original's.
 
 use super::buffer::Buffer;
-use super::hd::{GAP_ROW, TIME_ROW, WITHIN_ROW};
+use super::hd::{GAP_ROW, MEDAL_ROWS, TIME_ROW, WITHIN_ROW};
 use super::hud::HudImages;
 use super::laps::{Time, hundredths};
+use crate::medals::Medal;
 
 /// What the player is told.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -29,11 +30,12 @@ impl Told {
 }
 
 /// What shows of a lap as it ends: its time, and how many hundredths it is off the best before
-/// it, if there was one.
+/// it, if there was one; and in a practice the medal it wins, if the player had no better one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct LapEnd {
     pub(super) time: Time,
     pub(super) gap: Option<i32>,
+    pub(super) medal: Option<Medal>,
 }
 
 /// The colours of a gap.
@@ -48,7 +50,11 @@ impl LapEnd {
     /// A lap of `time` against one of `best`, `[0; 3]` without one.
     pub(super) fn new(time: Time, best: Time) -> LapEnd {
         let gap = gap(time, best);
-        LapEnd { time, gap }
+        LapEnd {
+            time,
+            gap,
+            medal: None,
+        }
     }
 
     /// Whether it is the first lap or better than the best.
@@ -63,6 +69,13 @@ impl LapEnd {
 
     pub(super) fn gap(self) -> Option<(String, Tone)> {
         self.gap.map(gap_text)
+    }
+
+    /// The word on its medal and its row: under the gap, or in its place where there is none.
+    pub(super) fn medal(self) -> Option<(String, i32)> {
+        let row = MEDAL_ROWS[usize::from(self.gap.is_some())];
+        self.medal
+            .map(|medal| (format!("{} MEDAL", medal.name()), row))
     }
 }
 
@@ -125,12 +138,15 @@ const POINT: [&[u8; 8]; 10] = [
 const LIGHT: [u8; 10] = [0, 1, 1, 2, 3, 4, 4, 5, 5, 5];
 
 impl LapEnd {
-    /// Its time in the small font and its gap in the big digits, in the middle of the original's
-    /// view from column `left`.
+    /// Its time and its medal in the small font and its gap in the big digits, in the middle of the
+    /// original's view from column `left`.
     fn draw(self, buffer: &mut Buffer, images: &HudImages, left: i32) {
         let layout = buffer.layout();
         let middle = (left + layout.width as i32) / 2;
         write_small(buffer, images, (&self.time(), Tone::Same), (left, TIME_ROW));
+        if let Some((medal, row)) = self.medal() {
+            write_small(buffer, images, (&medal, Tone::Same), (left, row));
+        }
         let Some((gap, tone)) = self.gap() else {
             return;
         };

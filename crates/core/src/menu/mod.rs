@@ -21,7 +21,7 @@ mod personal_best;
 mod picture;
 mod practice;
 mod practice_page;
-mod preview;
+pub(crate) mod preview;
 mod quick;
 mod records;
 pub(crate) mod results;
