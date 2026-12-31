@@ -118,10 +118,8 @@ struct Options {
     test_scene: bool,
     /// Where HD races are seen from: only the config file and the key say.
     camera: Camera,
-    /// Measures the 3D view's frames and ends ([`bench3d`]).
-    bench3d: bool,
-    /// The same in a fight.
-    bench3d_fight: bool,
+    /// Measures the 3D view's frames and ends ([`bench3d`]), in a race or not.
+    bench3d: Option<bool>,
     /// On which page of the practice, from 1 up, and under which sky.
     bench3d_on: (usize, Sky),
     data: Option<PathBuf>,
@@ -149,8 +147,7 @@ fn parse_options(args: impl IntoIterator<Item = OsString>) -> Result<Options, St
         vsync: true,
         test_scene: false,
         camera: Camera::Above,
-        bench3d: false,
-        bench3d_fight: false,
+        bench3d: None,
         bench3d_on: (1, Sky::Day),
         data: None,
     };
@@ -184,16 +181,14 @@ fn parse_options(args: impl IntoIterator<Item = OsString>) -> Result<Options, St
             }
             Some("-novsync") => options.vsync = false,
             Some("-testscene") => options.test_scene = true,
-            Some("--bench3d") => options.bench3d = true,
+            Some("--bench3d") => options.bench3d = Some(false),
+            Some("--bench3d=race") => options.bench3d = Some(true),
             Some("--bench3d-on") => {
                 let mut next = || args.next()?.into_string().ok();
                 let page = next().and_then(|page| page.parse().ok());
                 let sky = next().and_then(|sky| Sky::named(&sky));
                 options.bench3d_on = page.zip(sky).ok_or("--bench3d-on: a page and a sky")?;
-                options.bench3d = true;
-            }
-            Some("--bench3d-fight") => {
-                (options.bench3d, options.bench3d_fight) = (true, true);
+                options.bench3d = options.bench3d.or(Some(false));
             }
             // macOS's Finder may add its process serial number on a first launch.
             Some(arg) if arg.starts_with("-psn_") => {}
@@ -565,7 +560,7 @@ fn run() -> Result<(), Box<dyn Error>> {
         game.save_itself(save_game::load_autosave(dir));
     }
     game.set_game_settings(GameSettings::of(&config));
-    if options.bench3d {
+    if options.bench3d.is_some() {
         game.quick_start();
     }
     game.set_hit_sounds(config.hit_sounds.unwrap_or(true));
@@ -670,9 +665,8 @@ fn run() -> Result<(), Box<dyn Error>> {
     let mut overlay = Overlay::default();
     let models = race3d::models_dir(config_path().as_deref(), options.hd_races());
     let mut race3d = Race3d::new(models);
-    let mut bench = options
-        .bench3d
-        .then(|| Bench::new(options.bench3d_fight, options.bench3d_on));
+    let on = options.bench3d_on;
+    let mut bench = options.bench3d.map(|race| Bench::new(race, on));
     let mut open_pads: Vec<Gamepad> = Vec::new();
 
     let mut pacer = Pacer::new();
@@ -783,7 +777,13 @@ fn run() -> Result<(), Box<dyn Error>> {
                         }
                         _ => Race3d::NO_CHIP.map(str::to_owned).to_vec(),
                     };
-                    overlay.answer(key, &lines.iter().map(String::as_str).collect::<Vec<_>>());
+                    // The list has the view's name, and nothing of why it does not show yet.
+                    let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+                    if lines.len() > 1 {
+                        overlay.answer_beside(key, &lines);
+                    } else {
+                        overlay.answer(key, &lines);
+                    }
                     // As K does.
                     if let Some(key) = keymap::key(key) {
                         game.input(InputEvent::Key { key, pressed: true });
@@ -970,6 +970,8 @@ fn run() -> Result<(), Box<dyn Error>> {
             eprintln!("warning: cannot write {}: {error}", path.display());
         }
         if let (Some(bytes), Some(path)) = (game.take_practice_best(), &practice_path)
+            // The laps of a measurement are not the player's.
+            && bench.is_none()
             && let Err(error) = practice::save(path, &bytes)
         {
             eprintln!("warning: cannot write {}: {error}", path.display());

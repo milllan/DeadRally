@@ -9,6 +9,7 @@
 
 mod boards;
 mod fight;
+mod sheer;
 mod tiles;
 mod track;
 

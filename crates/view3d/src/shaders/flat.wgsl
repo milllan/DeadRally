@@ -26,7 +26,7 @@ fn pixel(in: Corner) -> @location(0) vec4<f32> {
     let picture = textureSample(first, soft, in.on);
     // Of a shadow, `on` goes from -1 to 1 across it.
     let off = pow(pow(abs(in.on.x), 4.0) + pow(abs(in.on.y), 4.0), 0.25);
-    let dark = (1.0 - smoothstep(0.35, 1.0, off)) * in.shadow;
+    let dark = (1.0 - smoothstep(0.5, 1.0, off)) * in.shadow;
     if in.shadow > 0.0 {
         return vec4<f32>(0.0, 0.0, 0.0, dark);
     }

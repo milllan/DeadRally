@@ -295,6 +295,9 @@ pub struct BoardsPicture {
     pub(crate) race: Option<Arc<()>>,
     pub(crate) palette: Vec<Rgba>,
     pub(crate) bar: Vec<u32>,
+    /// What each pixel was made of, and where all was opaque.
+    pub(crate) made_of: Vec<[u8; 4]>,
+    pub(crate) whole: Vec<Area>,
 }
 
 /// A part of a picture.
