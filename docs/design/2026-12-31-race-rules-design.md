@@ -29,7 +29,8 @@ R on the Quick Race's page steps through them. The box right of the snapshot say
 3. **Who is out stays out:** they pick nothing up, which in the original can repair a wreck.
 4. **The smart opponents** know the rules a little. In danger they spend the turbo they keep. In a mine run they lay the six over the whole race, also with nobody behind; before that 10 of the 24 were laid. In the last car standing one with nobody ahead for a good piece of the road slows down until the others are there. Without that they drove apart, others took only half of the health a car lost, and 2 to 7 % of the races ended with a wreck instead of with the clock. The original's opponents are not changed.
 5. **The beeps** are the start lights' own sound, at three pitches, on a channel no other sound of a race has.
-6. **"Most wanted" is not built:** the fastest hunter would be past the player in ten seconds and cannot shoot back.
+6. **Nobody lasts by hiding.** A car that stood against a wall away from the others won a last car standing in the first try in the real game. So who passes no zone for 12 seconds loses 5 % of their health a second until they do; the player is told after 8.
+7. **"Most wanted" is not built:** the fastest hunter would be past the player in ten seconds and cannot shoot back.
 
 ## 4. How they come out
 

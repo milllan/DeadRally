@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use super::super::Race;
 use super::super::told::{Line, Told, Tone};
-use super::{Referee, Rules, SECOND, WEARS_FROM, runs};
+use super::{Referee, Rules, SECOND, TOLD_AFTER, WEARS_FROM, runs};
 
 /// The rows of what the rules say: at the view's top, the larger line first, and under a lap's
 /// time; and how long an end and a car's end are told.
@@ -102,6 +102,11 @@ impl Race {
             };
             self.rules
                 .tell(on_top("LAST", "OUT AT THE LINE", tone), PULSE);
+        } else if self.rules.rules == Rules::LastStanding
+            && self.rules.stands(self.player) > TOLD_AFTER
+        {
+            let lines = on_top("DRIVE ON", "WHO HIDES LOSES HEALTH", Tone::Slower);
+            self.rules.tell(lines, PULSE);
         } else if self.rules.rules == Rules::LastStanding {
             let left = WEARS_FROM - self.rules.clock;
             if left % SECOND == 0 && (0..=COUNTED * SECOND).contains(&left) {

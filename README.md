@@ -260,7 +260,7 @@ R on the Quick Race's page steps through the rules of the race. The circuit, the
 
 - **Knockout:** from lap 2 on the last car is out each time the leader comes to the line, and the last one left wins. A car wrecked in a lap is the one that is out in it. In the last quarter of a lap three falling beeps sound, and the last driver's board and their dot on the map flash red. If it is you, the top of the view says so.
 - **Mine run:** the usual laps with six mines for everybody and no guns. What you lay on this lap is there on the next.
-- **Last car standing:** no finish line. Everybody has full ammunition and two mines, each lap brings a quarter of the ammunition back, and there are no repairs. After a minute, with a countdown before it, every car loses 1 % of its health a second. The places are by health.
+- **Last car standing:** no finish line. Everybody has full ammunition and two mines, each lap brings a quarter of the ammunition back, and there are no repairs. After a minute, with a countdown before it, every car loses 1 % of its health a second. The places are by health. Hiding does not help: who gets no further round the track for 12 seconds loses 5 % a second.
 
 Who is out sees their place at once. A cup is always of ordinary races.
 

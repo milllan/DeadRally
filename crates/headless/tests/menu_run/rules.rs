@@ -114,6 +114,26 @@ fn who_is_out_does_not_wait_for_the_others() {
     assert!(game.frame().pixels != page, "the result");
 }
 
+/// Nobody wins the last car standing by hiding: a player who stays on the grid is out first, long
+/// before the clock would have it.
+#[test]
+#[ignore = "needs game data (DEADRALLY_DATA)"]
+fn who_hides_is_not_the_last_car_standing() {
+    for smart in [false, true] {
+        let mut game = without_a_game(None);
+        game.set_smart_opponents(smart);
+        to_the_rules(&mut game, 0, 3);
+        start(&mut game);
+        let mut ticks = 0;
+        while stand(&game)[3].races {
+            game.tick();
+            ticks += 1;
+        }
+        assert!(ticks < 60 * 70, "{ticks}");
+        assert_eq!(stand(&game)[3].place, 4, "smart: {smart}");
+    }
+}
+
 /// Each rule makes a race that ends, with one winner, and is what it says: a mine run is won over
 /// the line and its mines are laid, the last car standing by who is healthiest longest. A cup turned
 /// to from any of them is one of ordinary races.

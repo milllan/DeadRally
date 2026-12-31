@@ -42,6 +42,11 @@ const LAP_BRINGS: i32 = FULL_BAR / 4;
 const SECOND: i32 = 70;
 const WEARS_FROM: i32 = START_FRAME + 60 * SECOND;
 const PER_CENT: i32 = FULL_BAR / 100;
+/// Who gets no further round the track for so long there is told to, and then loses so many times as
+/// much: whoever hid from the others would last the longest.
+const TOLD_AFTER: i32 = 8 * SECOND;
+const HIDES_AFTER: i32 = 12 * SECOND;
+const HIDING: i32 = 5;
 
 /// The ticks a car knocked out still shows, blinking as the original's pick-ups do before they go.
 const GOES: i32 = 105;
@@ -112,6 +117,8 @@ pub(super) struct Referee {
     /// The race's ticks, the countdown's too, and by place on the grid the lap each car was on.
     clock: i32,
     laps: Vec<i32>,
+    /// How many zones each has gone, and the clock as it got there.
+    gone: Vec<(i32, i32)>,
     /// Those whose health ran out by itself.
     pub(super) worn: Vec<usize>,
     /// The health each car running then has lost by itself.
@@ -129,8 +136,14 @@ impl Referee {
             spared: true,
             running: cars.len(),
             laps: cars.iter().map(|car| car.lap).collect(),
+            gone: vec![(0, START_FRAME); cars.len()],
             ..Referee::default()
         }
+    }
+
+    /// The ticks since the car in place `slot` last got further round the track.
+    fn stands(&self, slot: usize) -> i32 {
+        self.clock - self.gone[slot].1
     }
 
     /// Whether one of DeadRally's own opponents lays a mine now for the next lap, though nobody is
@@ -269,6 +282,13 @@ impl Race {
                 *lap = car.lap;
             }
         }
+        let zones = Zones::of(&self.track).count;
+        for (car, gone) in self.cars.iter().zip(&mut self.rules.gone) {
+            let now = car.lap * zones + car.zone;
+            if now > gone.0 {
+                *gone = (now, self.rules.clock.max(START_FRAME));
+            }
+        }
         let mut running: Vec<usize> = self.running().collect();
         // The least healthy first, and of two the one further behind.
         running.sort_by_key(|&slot| {
@@ -284,9 +304,13 @@ impl Race {
             0
         };
         self.rules.wear += wear;
+        let clock = self.rules.clock;
+        let hiding = part(HIDING * clock) - part(HIDING * (clock - 1));
         // One is always left to win.
         let but_the_best = running.len().saturating_sub(1);
         for (index, &slot) in running.iter().enumerate() {
+            let hides = self.rules.stands(slot) > HIDES_AFTER;
+            let wear = wear + if hides { hiding } else { 0 };
             let health = &mut self.cars[slot].handling.damage;
             let least = i32::from(index >= but_the_best);
             *health = (*health - wear).max(least);
