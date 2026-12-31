@@ -67,8 +67,8 @@ fn pixel(in: Corner, @builtin(front_facing) front: bool) -> Pixel {
     let own_worn = textureSample(worn, soft, in.on);
     let finish_worn = textureSample(worn_finish, soft, in.on);
     if in.state.w > 0.5 && damage > 0.5 {
-        let from = 1.0 - damage / 3.0;
-        let shows = smoothstep(from - 0.05, from + 0.05, finish_worn.r + 0.02);
+        let first_at = 1.0 - damage / 3.0;
+        let shows = smoothstep(first_at - 0.05, first_at + 0.05, finish_worn.r + 0.02);
         own = mix(own, own_worn, shows);
         finish = vec4<f32>(finish.r, mix(finish.gb, finish_worn.gb, shows), 1.0);
     }
@@ -98,7 +98,7 @@ fn pixel(in: Corner, @builtin(front_facing) front: bool) -> Pixel {
 
     var colour = base * (1.0 - metal) * (around + sun * 0.8);
     colour += gives_back * around_it + vec3<f32>(spark);
-    colour += base * lamps_on(in.at) + own.rgb * (finish.r * in.state.y);
+    colour += base * thrown_on(in.at) + own.rgb * (finish.r * in.state.y);
 
     var out: Pixel;
     out.colour = vec4<f32>(through_air(colour, in.at), 1.0);

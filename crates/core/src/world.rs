@@ -12,7 +12,7 @@ mod fight;
 
 use std::sync::Arc;
 
-pub use self::fight::{Births, Blast, Hit, Puff, Shot, Spark};
+pub use self::fight::{Births, Blast, Hit, Puff, Shot, Spark, Spray};
 pub use crate::race::{Boards, Ground};
 
 /// So many of the original's pixels are one of the HD ground's, each way.

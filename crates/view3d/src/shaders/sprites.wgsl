@@ -86,7 +86,7 @@ fn corner(@builtin(vertex_index) index: u32, s: Sprite) -> Seen {
     out.fog = air_before(middle);
     var tint = s.tint;
     if is_of == SMOKE {
-        tint = vec4f(tint.rgb * (frame.air.rgb + lamps_on(middle)), tint.a);
+        tint = vec4f(tint.rgb * (frame.air.rgb + thrown_on(middle)), tint.a);
     }
     if (s.look & 0x10000u) != 0u {
         tint.a *= thinned(middle, s.at.w);

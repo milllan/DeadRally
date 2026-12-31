@@ -18,7 +18,7 @@ fn through_air(colour: vec3<f32>, at: vec3<f32>) -> vec3<f32> {
 
 // The light that fires, shots and lamps throw on the road at a place: it comes from near the ground,
 // so it goes out up a wall.
-fn lamps_at(at: vec3<f32>) -> vec3<f32> {
+fn thrown_at(at: vec3<f32>) -> vec3<f32> {
     let on = (at.xz - frame.lit.xy) * frame.lit.z;
     let side = min(min(on.x, on.y), min(1.0 - on.x, 1.0 - on.y));
     let up = clamp(1.0 - at.y * 0.16, 0.0, 1.0);
@@ -27,8 +27,8 @@ fn lamps_at(at: vec3<f32>) -> vec3<f32> {
 
 // The same on what is paler than a road: the lamps are as strong as one needs that swallows most of
 // their light.
-fn lamps_on(at: vec3<f32>) -> vec3<f32> {
-    return lamps_at(at) * 0.3;
+fn thrown_on(at: vec3<f32>) -> vec3<f32> {
+    return thrown_at(at) * 0.3;
 }
 
 // How much shows of what is at `at`: less where it hides the player's car.

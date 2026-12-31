@@ -2,15 +2,18 @@
 //! car, the sparks off a wall. A gun fires on every tick; flash after flash is a steady light, so
 //! each looks different, and only every other bullet has a trace.
 
+use deadrally_core::world::Shot;
+
 use super::colours::ROW_FIRE;
 use super::fire::FIRELIGHT;
 use super::frame::Frame;
 use super::shapes::{BALLS, FLASHES};
 use super::space::{
-    Vec3, add, ahead, either, length, mixed, on, part, place, right_of, smooth, speed, sub, times,
-    unit,
+    Vec3, add, ahead, dot, either, length, mixed, on, part, place, right_of, smooth, speed, sub,
+    times, unit,
 };
 use super::sprites::{Lies, MIRRORED, Of, Sprite};
+use super::ways::CarNow;
 
 /// How long what flies off a car is seen, and off a wall, in ticks.
 const HIT: f32 = 26.0;
@@ -34,18 +37,16 @@ impl Frame<'_> {
             };
             let age = self.time - shot.born as f32;
             let seed = mixed(shot.born as i32, shot.slot as i32 + 9);
-            let high = self.body(shot.slot).gun_high;
             let way = ahead(shot.angle);
             // The flash goes along with its car; the bullet has left it.
             if age < FLASHES_FOR {
-                let at = place([car.x + shot.muzzle[0], car.y + shot.muzzle[1]], high);
-                self.flash(at, way, seed);
+                self.flash(self.muzzle(shot, &car), way, seed);
             }
             if shot.born % 2 == 0 {
                 let Some(was) = self.ways[shot.slot].at(shot.born as f32) else {
                     continue;
                 };
-                let from = place([was.x + shot.muzzle[0], was.y + shot.muzzle[1]], high);
+                let from = self.muzzle(shot, &was);
                 let far = shot.far.unwrap_or(REACH) / super::space::PIXELS;
                 let head = (0.8 + age * FAST).min(far);
                 let tail = (0.8 + age * FAST - TRACE).max(0.6);
@@ -58,12 +59,23 @@ impl Frame<'_> {
         }
     }
 
+    /// Where a shot leaves its car, which is there now: the race has it as far out as the longest car's
+    /// front, so it is brought back to this one's.
+    fn muzzle(&self, shot: &Shot, car: &CarNow) -> Vec3 {
+        let body = self.body(shot.slot);
+        let high = body.gun_high;
+        let at = place([car.x + shot.muzzle[0], car.y + shot.muzzle[1]], high);
+        let way = ahead(car.angle);
+        let out = dot(sub(at, place([car.x, car.y], high)), way);
+        on(at, way, (body.head[0] + 0.1 - out).min(0.0))
+    }
+
     fn flash(&mut self, at: Vec3, way: Vec3, seed: u32) {
-        let long = 0.75 + 0.5 * part(seed, 4);
+        let long = 1.1 + 0.6 * part(seed, 4);
         let picture = FLASHES.0 + seed % FLASHES.1;
         let sprite = Sprite::new(picture, Lies::Along, Of::Heat(ROW_FIRE))
             .at(on(at, way, -0.16))
-            .along(way, long, 0.27 + 0.1 * part(seed, 5))
+            .along(way, long, 0.36 + 0.12 * part(seed, 5))
             .heat(1.15, 0.0)
             .hides(0.5)
             .with(if seed & 32 == 0 { MIRRORED } else { 0 });
@@ -71,7 +83,7 @@ impl Frame<'_> {
         // Seen from behind or ahead it is a star.
         let star = Sprite::new(BALLS.0 + seed % BALLS.1, Lies::Facing, Of::Heat(ROW_FIRE))
             .at(on(at, way, 0.1))
-            .sized(0.17 + 0.08 * part(seed, 6), part(seed, 7) * 6.0)
+            .sized(0.22 + 0.1 * part(seed, 6), part(seed, 7) * 6.0)
             .heat(1.5, 0.05)
             .hides(0.4);
         self.sprites.push(star);

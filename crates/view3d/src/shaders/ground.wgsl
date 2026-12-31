@@ -29,7 +29,7 @@ fn pixel(in: Corner) -> @location(0) vec4<f32> {
     let bright = max(dot(painted, vec3<f32>(0.2126, 0.7152, 0.0722)), 0.0001);
     let dark = 1.0 - smoothstep(0.0, 0.05, bright);
     let lifted = painted * pow(bright, LIFT - 1.0) + frame.beyond.rgb * (REST * dark);
-    let lit = lifted * (1.0 + lamps_at(in.at));
+    let lit = lifted * (1.0 + thrown_at(in.at));
     let colour = mix(lit, frame.beyond.rgb, smoothstep(0.0, ENDS, past));
     return vec4<f32>(through_air(colour, in.at), 1.0);
 }

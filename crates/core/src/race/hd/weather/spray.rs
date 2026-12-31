@@ -4,6 +4,7 @@ use super::super::moment::{Between, Piece};
 use super::super::slick::{Now, any_way, mixed, on, part, way};
 use super::super::{Hd, TIMES, quarters};
 use super::lamps::Lamps;
+use crate::world;
 
 /// How long it hangs, in ticks, and how many ticks there are from one puff to the next.
 const LASTS: u32 = 26;
@@ -41,6 +42,8 @@ impl Hd {
         let Some(water) = water.filter(|_| tick.is_multiple_of(EACH)) else {
             return;
         };
+        // For a view in 3D, with the way of its car.
+        let mut thrown = Vec::new();
         for (slot, (last, next)) in self.last.cars.iter().zip(&self.next.cars).enumerate() {
             let Some([dx, dy]) = last.step(next) else {
                 continue;
@@ -56,7 +59,14 @@ impl Hd {
                 let at = on((next.x as f32, next.y as f32), back, 13.0);
                 let aside = wheel * 5.0;
                 let at = (at.0 - back.1 * aside, at.1 + back.0 * aside / 1.2);
-                let mut puff = |at: (f32, f32), much: f32, seed: u32| {
+                let mut puff = |at: (f32, f32), much: f32, seed: u32, splash: bool| {
+                    thrown.push(world::Spray {
+                        born: 0,
+                        at: at.into(),
+                        goes: [dx as f32, dy as f32],
+                        much,
+                        splash,
+                    });
                     puffs.push(Puff {
                         at: (quarters(at.0.into()), quarters(at.1.into())),
                         much,
@@ -64,7 +74,7 @@ impl Hd {
                         seed,
                     });
                 };
-                puff(at, much, seed);
+                puff(at, much, seed, false);
                 // Out of a puddle it flies to the side too, front and back.
                 for (which, along) in [(8, 13.0), (9, -10.0)] {
                     let at = on((next.x as f32, next.y as f32), back, along);
@@ -79,11 +89,13 @@ impl Hd {
                             beside(far),
                             SPLASH * (0.4 + 0.6 * much),
                             mixed(seed as i32, which),
+                            true,
                         );
                     }
                 }
             }
         }
+        self.spray_born(thrown);
     }
 
     /// The spray that hangs over the road, but where an armed mine lies: nobody shall drive over one

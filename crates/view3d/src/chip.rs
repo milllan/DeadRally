@@ -424,6 +424,10 @@ impl Chip {
             label: None,
             source: ShaderSource::Wgsl(what.source.as_str().into()),
         });
+        // An error by itself does not say what is wrong with it.
+        for message in ready(module.get_compilation_info()).messages {
+            eprintln!("warning: a shader of the 3D view: {}", message.message);
+        }
         let layout = self
             .device
             .create_pipeline_layout(&PipelineLayoutDescriptor {

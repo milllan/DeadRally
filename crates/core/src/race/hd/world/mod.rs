@@ -266,7 +266,8 @@ impl Hd {
         );
         let pieces = &between.shown.pieces;
         let words = pieces.iter().filter_map(|piece| match piece {
-            Piece::Note(text, at, ticks) => Some((text, *at, *ticks)),
+            // Not all of them give something that can be said.
+            Piece::Note(text, at, ticks) if !text.is_empty() => Some((text, *at, *ticks)),
             _ => None,
         });
         let known = (&mut own.words, &own.palette);

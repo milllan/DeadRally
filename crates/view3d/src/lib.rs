@@ -281,6 +281,7 @@ impl View3d {
             // What is near first: what it hides need not be worked out.
             bodies.draw(pass);
             pass.set_pipeline(&pipelines.scene);
+            place.ground.bind(pass);
             place.scene.draw(pass);
             pass.set_pipeline(&pipelines.ground);
             place.ground.draw(pass);

@@ -27,24 +27,24 @@ struct Kind {
 
 const DAMAGED: [Kind; 3] = [
     Kind {
-        every: 6,
+        every: 3,
         lasts: 62.0,
-        thick: 0.26,
+        thick: 0.22,
         grows: 0.65,
         black: 0.0,
     },
     Kind {
-        every: 4,
+        every: 2,
         lasts: 80.0,
-        thick: 0.6,
-        grows: 0.95,
+        thick: 0.5,
+        grows: 1.0,
         black: 0.5,
     },
     Kind {
-        every: 3,
+        every: 2,
         lasts: 95.0,
-        thick: 0.72,
-        grows: 1.2,
+        thick: 0.68,
+        grows: 1.3,
         black: 0.92,
     },
 ];

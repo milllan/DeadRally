@@ -6,7 +6,7 @@
 use super::super::super::driving::Car;
 use super::super::super::guns;
 use super::super::Hd;
-use crate::world::{Births, Blast, Hit, Person, Puff, Shot, Spark};
+use crate::world::{Births, Blast, Hit, Person, Puff, Shot, Spark, Spray};
 
 impl Hd {
     /// Where the births go that are of the race's next frame, and the tick that is.
@@ -65,6 +65,15 @@ impl Hd {
                 born,
                 at: [x as f32, y as f32],
             });
+        }
+    }
+
+    pub(in crate::race::hd) fn spray_born(&mut self, thrown: Vec<Spray>) {
+        if let Some((births, born)) = self.births() {
+            let thrown = thrown.into_iter();
+            births
+                .spray
+                .extend(thrown.map(|spray| Spray { born, ..spray }));
         }
     }
 

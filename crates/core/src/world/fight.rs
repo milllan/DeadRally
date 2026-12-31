@@ -13,6 +13,7 @@ pub struct Births {
     pub hits: Vec<Hit>,
     pub sparks: Vec<Spark>,
     pub blasts: Vec<Blast>,
+    pub spray: Vec<Spray>,
 }
 
 /// A skidding rear tire's puff of smoke.
@@ -68,6 +69,19 @@ pub struct Blast {
     pub at: [f32; 2],
 }
 
+/// Water that a wheel has thrown up on a wet road.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Spray {
+    pub born: u32,
+    pub at: [f32; 2],
+    /// How far its car went in that tick.
+    pub goes: [f32; 2],
+    /// Up to 1 off the road, by how fast the car is, and more in a splash.
+    pub much: f32,
+    /// Whether it is a splash out of a puddle, which flies to the side.
+    pub splash: bool,
+}
+
 impl Births {
     /// Only those stay that are no older at tick `now` than a view may show them.
     pub(crate) fn forget(&mut self, now: u32) {
@@ -77,5 +91,6 @@ impl Births {
         self.hits.retain(|hit| young(hit.born, 36));
         self.sparks.retain(|spark| young(spark.born, 36));
         self.blasts.retain(|blast| young(blast.born, 140));
+        self.spray.retain(|spray| young(spray.born, 40));
     }
 }

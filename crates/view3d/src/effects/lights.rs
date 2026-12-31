@@ -1,6 +1,6 @@
 //! The light the effects throw: worked out once a frame for the ground round the view, as a small
 //! picture of it from above ([`Lights`]), which the ground, the cars, the foot of the walls, the
-//! smoke all read (`lamps_at` in `common.wgsl`). So a light costs the same whatever it
+//! smoke all read (`thrown_at` in `common.wgsl`). So a light costs the same whatever it
 //! falls on, and smoke over a fire glows.
 
 use super::space::{Vec3, right_of, smooth, times};

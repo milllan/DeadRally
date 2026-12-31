@@ -153,8 +153,13 @@ impl GroundTexture {
         sum.map(|part| part / count.max(1.0))
     }
 
-    pub fn draw(&self, pass: &mut RenderPass) {
+    /// Its pictures are those of what is drawn from now on, also for what has none.
+    pub fn bind(&self, pass: &mut RenderPass) {
         pass.set_bind_group(1, &self.skin, &[]);
+    }
+
+    pub fn draw(&self, pass: &mut RenderPass) {
+        self.bind(pass);
         pass.set_vertex_buffer(0, self.corners.slice(..));
         pass.draw(0..6, 0..1);
     }
