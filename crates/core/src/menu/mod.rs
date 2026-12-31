@@ -32,6 +32,7 @@ pub(crate) mod shop;
 mod sign_up;
 mod slots;
 pub(crate) mod sponsors;
+mod stakes;
 mod warm_up;
 
 use std::collections::VecDeque;
@@ -487,6 +488,8 @@ pub(crate) struct Menu {
     /// Whether a key goes on at once where the original waits (see
     /// [`crate::Game::set_quick_screens`]), and the stretch one has cut short, until that is over.
     pub(crate) quick_screens: bool,
+    /// Whether an HD game shows what is at stake ([`stakes`]).
+    stakes: bool,
     cut: Option<quick::Stretch>,
     /// What the player wants of the host: a race that pauses as they leave the window, and a quick
     /// startup the next time.
@@ -590,6 +593,7 @@ impl Menu {
             car_pictures: CarPictures::default(),
             quick: false,
             quick_screens: false,
+            stakes: false,
             cut: None,
             pauses_unfocused: false,
             starts_quick: false,

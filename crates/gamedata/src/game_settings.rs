@@ -8,6 +8,8 @@ use crate::Config;
 pub struct GameSettings {
     /// Whether a key goes on at once where the original waits between the shop and a race.
     pub quick_screens: bool,
+    /// Whether an HD game's screens and boards show what is at stake.
+    pub stakes: bool,
     /// Whether the game saves itself after each race.
     pub autosave: bool,
     /// Whether a race's sounds come from where they are.
@@ -24,6 +26,7 @@ impl GameSettings {
     pub fn of(config: &Config) -> GameSettings {
         GameSettings {
             quick_screens: config.quick_screens.unwrap_or(true),
+            stakes: config.stakes.unwrap_or(true),
             autosave: config.autosave.unwrap_or(true),
             stereo: config.stereo.unwrap_or(true),
             pause_unfocused: config.pause_unfocused.unwrap_or(true),
@@ -33,9 +36,10 @@ impl GameSettings {
 
     /// Each setting's key in the file, and its value there.
     #[must_use]
-    pub fn settings(&self) -> [(&'static str, String); 5] {
+    pub fn settings(&self) -> [(&'static str, String); 6] {
         [
             ("quick_screens", self.quick_screens.to_string()),
+            ("stakes", self.stakes.to_string()),
             ("autosave", self.autosave.to_string()),
             ("stereo", self.stereo.to_string()),
             ("pause_unfocused", self.pause_unfocused.to_string()),

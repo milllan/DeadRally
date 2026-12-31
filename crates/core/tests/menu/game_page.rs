@@ -6,9 +6,10 @@ use deadrally_gamedata::GameSettings;
 use super::picture::{configure_of, letters_at};
 use super::*;
 
-const PAGE: (usize, usize) = (95, 174);
+const PAGE: (usize, usize) = (95, 146);
 const ALL_ON: GameSettings = GameSettings {
     quick_screens: true,
+    stakes: true,
     autosave: true,
     stereo: true,
     pause_unfocused: true,
@@ -64,11 +65,11 @@ fn the_foot_explains_deadrallys_rows_and_no_others() {
     assert!(foot(&game) > 1);
     step(&mut game, Key::Enter);
     let mut feet = Vec::new();
-    for _ in 0..6 {
+    for _ in 0..7 {
         feet.push(foot(&game) > 1);
         step(&mut game, Key::Down);
     }
-    assert_eq!(feet, [true, true, true, true, true, false]);
+    assert_eq!(feet, [true, true, true, true, true, true, false]);
     step(&mut game, Key::Escape);
     assert!(foot(&game) > 1, "Configure's row for the page");
     step(&mut game, Key::Escape);
@@ -110,8 +111,9 @@ fn the_foot_explains_the_opponents_and_the_practice_in_hd_alone() {
 fn each_row_turns_its_own_setting_at_once() {
     let mut game = on_the_page(None);
     let mut now = ALL_ON;
-    let turns: [fn(&mut GameSettings); 5] = [
+    let turns: [fn(&mut GameSettings); 6] = [
         |now| now.quick_screens = false,
+        |now| now.stakes = false,
         |now| now.autosave = false,
         |now| now.stereo = false,
         |now| now.pause_unfocused = false,
@@ -134,10 +136,10 @@ fn each_row_turns_its_own_setting_at_once() {
     assert_eq!(letters_at(&game, PAGE, 0), "Skip Waits: Off".len());
     // The last row has nothing to turn. T in a race sets the stereo the page shows.
     assert_eq!(sound_after(&mut game, Key::Right), SILENT);
-    assert_eq!(letters_at(&game, PAGE, 2), "Stereo: Off".len());
+    assert_eq!(letters_at(&game, PAGE, 3), "Stereo: Off".len());
     game.set_stereo(true);
     run(&mut game, 3);
-    assert_eq!(letters_at(&game, PAGE, 2), "Stereo: On".len());
+    assert_eq!(letters_at(&game, PAGE, 3), "Stereo: On".len());
 }
 
 #[test]
@@ -145,6 +147,7 @@ fn the_autosave_turned_off_saves_nothing_and_takes_its_rows_away() {
     // As at a start without it, but at once; and turned on again the last save is still there.
     let played = |on: bool| {
         let mut game = on_the_page(None);
+        step(&mut game, Key::Down);
         step(&mut game, Key::Down);
         if !on {
             step(&mut game, Key::Enter);
@@ -161,6 +164,7 @@ fn the_autosave_turned_off_saves_nothing_and_takes_its_rows_away() {
     // Beside a game that never had one.
     let [mut game, off] = [Some(file), None].map(|file| {
         let mut game = on_the_page(file);
+        step(&mut game, Key::Down);
         step(&mut game, Key::Down);
         step(&mut game, Key::Enter);
         game

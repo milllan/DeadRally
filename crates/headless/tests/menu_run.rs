@@ -25,6 +25,8 @@ mod quick;
 mod shake;
 #[path = "menu_run/sharp.rs"]
 mod sharp;
+#[path = "menu_run/stakes.rs"]
+mod stakes;
 #[path = "menu_run/stereo.rs"]
 mod stereo;
 #[path = "menu_run/switch.rs"]
