@@ -123,7 +123,7 @@ fn pilot(name: &str) -> Result<Pilot, String> {
     }
 }
 
-fn rules(name: &str) -> Result<Rules, String> {
+pub(crate) fn rules(name: &str) -> Result<Rules, String> {
     match name {
         "laps" => Ok(Rules::Laps),
         "knockout" => Ok(Rules::Knockout),

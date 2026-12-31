@@ -12,6 +12,7 @@ mod books;
 mod campaign;
 mod canvas;
 mod cup;
+pub mod drives;
 mod fade;
 mod font;
 mod frame;
