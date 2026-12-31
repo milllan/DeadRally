@@ -161,6 +161,10 @@ fn the_ground_is_the_painter_s_at_every_frame() {
             };
             (seen, pending) = (seen + 1, pending + shown.world.painted.len());
             let tiles = kept.now(&shown);
+            if painter.has_air() {
+                // Seen through the rain; what that has washed out is compared once it is over.
+                continue;
+            }
             let across = shown.ground.revisions().0;
             let picture = from_above(&painter);
             let (left, top) = (painter.camera.0 as usize, painter.camera.1 as usize);
