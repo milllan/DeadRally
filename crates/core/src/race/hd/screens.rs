@@ -92,6 +92,7 @@ impl Hd {
     /// of the view from further down it and narrowed towards the middle; `from_below` as the
     /// race's end tilts it, about its bottom.
     pub(in crate::race) fn show_tilted(&mut self, factor: f64, from_below: bool) {
+        self.show_from_above();
         self.paints();
         self.screen = Screen::Tilted(factor, from_below);
         let bar = HUD * SCALE;
@@ -145,6 +146,7 @@ impl Hd {
     /// The race's other end's view of the picture painted, turned about its top left corner by
     /// the angle whose cosine and sine these are, times 1024 ([`super::outro::Spin`]).
     pub(in crate::race) fn show_turned(&mut self, (cos, sin): (i32, i32)) {
+        self.show_from_above();
         self.paints();
         self.screen = Screen::Turned((cos, sin));
         self.as_painted = false;
@@ -184,20 +186,19 @@ impl Hd {
     /// The picture painted with the pause's `tiles` over it, each a square of the box at its
     /// column and row in the box, and its place on the screen (16.16).
     pub(in crate::race) fn show_box(&mut self, tiles: &[pause::Shown]) {
-        const SIDE: usize = pause::TILE * SCALE;
         self.paints();
         self.screen = Screen::Box;
         self.tiles.clear();
         self.tiles.extend_from_slice(tiles);
         self.as_painted = false;
+        if self.world_shows() {
+            self.box_over_boards(tiles);
+            return;
+        }
         self.shown.copy(&self.picture);
         self.shown.layer.paint_as(DAY);
         for tile in tiles {
-            // To the nearest, as the original: a landed tile is a little off its place.
-            let at = |at: i32| ((i64::from(at) * i64::from(TIMES) + 0x8000) >> 16) as i32;
-            let from = (tile.column * SCALE, tile.row * SCALE);
-            let part = (&self.pause_box, from, (SIDE, SIDE));
-            self.shown.paint_part(part, (at(tile.x), at(tile.y)));
+            pause_box::put(tile, &self.pause_box, &mut self.shown);
         }
     }
 

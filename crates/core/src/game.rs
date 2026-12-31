@@ -12,6 +12,7 @@ use crate::large::MenuPictures;
 use crate::menu::Menu;
 use crate::startup::Startup;
 use crate::test_scene::TestScene;
+use crate::world::{self, Ground, Ready, Shown3d, Small, Track3d};
 use crate::{Frame, InputEvent};
 
 /// The whole game state: the original's startup sequence and then its main menu, or the M0
@@ -84,6 +85,9 @@ pub struct TrackView {
     pub sky: Option<Sky>,
     /// Whether the sounds come from where they are, when T turns that ([`Game::set_stereo`]).
     pub stereo: Option<bool>,
+    /// Whether the race can be shown in 3D ([`Game::show_world`]), when V steps through the views;
+    /// none where it never can, or V is one of the player's controls.
+    pub world: Option<Ready>,
 }
 
 #[derive(Debug)]
@@ -493,6 +497,57 @@ impl Game {
     pub fn draw_between(&mut self, fraction: f64) {
         if let Scene::Menu(menu) = &mut self.scene {
             menu.draw_between(fraction);
+        }
+    }
+
+    /// HD races get ready to give what they show as data ([`Game::show_world`]) when `on`, for a
+    /// frontend that draws it in 3D; off at the start. A race under way then makes the rest of its
+    /// ground sooner than it would, and one that starts does while it loads. To be called before each
+    /// frame: [`Game::world_ground`] has something from the call after the last of it is made.
+    pub fn prepare_world(&mut self, on: bool) {
+        if let Scene::Menu(menu) = &mut self.scene {
+            menu.prepare_world(on);
+        }
+    }
+
+    /// The track of the HD race under way and its ground as it is now, once that is ready
+    /// ([`Game::prepare_world`]): for a frontend to take it over bit by bit while the picture from
+    /// above still shows. Another race has another track.
+    #[must_use]
+    pub fn world_ground(&self) -> Option<(&Arc<Track3d>, Ground<'_>)> {
+        match &self.scene {
+            Scene::Menu(menu) => menu.world_ground(),
+            _ => None,
+        }
+    }
+
+    /// The HD race under way gives what it shows as data from now on when `on` ([`Game::world`]), in
+    /// the place of the picture from above, for which nothing is painted then; or that picture. At
+    /// once, also where it stands; but not before it is ready.
+    pub fn show_world(&mut self, on: bool) {
+        if let Scene::Menu(menu) = &mut self.scene {
+            menu.show_world(on);
+        }
+    }
+
+    /// What the HD race shows now, for a view in 3D, of the moment [`Game::draw_between`] was last
+    /// asked for; [`Game::frame`] is not painted then. None while it does not show that: not asked
+    /// for, not ready, or not such a race, by night and in the rain, in the race's intro and at its
+    /// end, in the help, and while the original's picture shows.
+    #[must_use]
+    pub fn world(&self) -> Option<Shown3d<'_>> {
+        match &self.scene {
+            Scene::Menu(menu) => menu.world(),
+            _ => None,
+        }
+    }
+
+    /// A small picture of the race under way that its world names.
+    #[must_use]
+    pub fn small_picture(&self, small: Small) -> Option<world::Picture> {
+        match &self.scene {
+            Scene::Menu(menu) => menu.small_picture(small),
+            _ => None,
         }
     }
 

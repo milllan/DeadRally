@@ -56,6 +56,7 @@ mod small_board;
 mod stains;
 mod status_bar;
 mod weather;
+mod world;
 
 use std::ops::Range;
 use std::rc::Rc;
@@ -97,6 +98,8 @@ use self::small_board::SmallBoard;
 use self::stains::Step;
 use self::status_bar::StatusBar;
 use self::weather::{Squares, Weather};
+pub use self::world::{Boards, Ground};
+use self::world::{State, ThreeD};
 
 pub(super) use self::lap_end::{GAP_ROW, MEDAL_ROWS, TIME_ROW, WITHIN_ROW};
 pub(crate) use self::letters::NoteLetters;
@@ -294,6 +297,9 @@ pub(crate) struct Hd {
     tiles: Vec<pause::Shown>,
     pause_box: Picture,
     empty_box: Picture,
+    /// Which car each driver has, and what a view in 3D is given, once there is one.
+    kinds: Vec<usize>,
+    three_d: Option<Box<ThreeD>>,
 }
 
 impl Hd {
@@ -366,6 +372,8 @@ impl Hd {
             behind: Screen::default(),
             tiles: Vec::new(),
             pause_box: Picture::new(1, 0),
+            kinds: Vec::new(),
+            three_d: None,
         }
     }
 
@@ -459,6 +467,8 @@ impl Hd {
         };
         self.next.cars.clear();
         self.next.cars.extend(cars.iter().map(Place::of));
+        self.next.states.clear();
+        self.next.states.extend(cars.iter().map(State::of));
         self.next.ghost = None;
         self.next.pieces.clear();
     }
@@ -467,6 +477,7 @@ impl Hd {
     /// who has not driven there, and no wheel's mark goes on from where it was.
     pub(super) fn put_back(&mut self) {
         self.next.cars.clear();
+        self.next.states.clear();
         (self.lead, self.original_lead) = ([0.0; 2], [0.0; 2]);
         self.steps.clear();
         self.shake.stop();

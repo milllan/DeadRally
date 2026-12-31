@@ -1,11 +1,11 @@
 //! The pause's box in an HD race: DeadRally's own frame, chequers and "DEATH RALLY", with the
 //! box's lines where the original writes them.
 
-use super::super::pause::{BOX_HEIGHT, BOX_WIDTH};
-use super::SCALE;
+use super::super::pause::{self, BOX_HEIGHT, BOX_WIDTH};
 use super::letters::{BLACK, Ink, LOGO, Letters, SMALL, at};
 use super::picture::Picture;
 use super::shapes::{ACROSS, DOWN, blend, frame, inside};
+use super::{SCALE, TIMES};
 use crate::trig::sin;
 
 /// The first line's row and column, and the rows from one to the next (0x40650C).
@@ -51,6 +51,19 @@ pub(super) fn empty(letters: &mut Letters) -> Picture {
     letters.write(&mut picture, b"DEATH", at(37, 10), LOGO, ink);
     letters.write(&mut picture, b"RALLY", at(37, 39), LOGO, ink);
     picture
+}
+
+/// A square's side.
+pub(super) const SIDE: usize = pause::TILE * SCALE;
+
+/// The square `tile` of the box in its place on `to`; where that is.
+pub(super) fn put(tile: &pause::Shown, of: &Picture, to: &mut Picture) -> (i32, i32) {
+    // To the nearest, as the original: a landed tile is a little off its place.
+    let at = |at: i32| ((i64::from(at) * i64::from(TIMES) + 0x8000) >> 16) as i32;
+    let at = (at(tile.x), at(tile.y));
+    let from = (tile.column * SCALE, tile.row * SCALE);
+    to.paint_part((of, from, (SIDE, SIDE)), at);
+    at
 }
 
 /// `lines` written into the box.

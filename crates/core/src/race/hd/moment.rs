@@ -14,6 +14,7 @@ use super::map::OnMap;
 use super::slick::Extra;
 use super::stains::Step;
 use super::status_bar::Moving;
+use super::world::State;
 use super::{Sheet, TIMES, quarters};
 use crate::trig::{cos, sin};
 
@@ -174,6 +175,11 @@ impl Place {
         usize::try_from(direction_of(self.facing)).unwrap_or(0)
     }
 
+    /// The way its picture shows it facing.
+    pub(super) fn facing(&self) -> f64 {
+        self.facing
+    }
+
     /// In quarters of the original's pixels.
     pub(super) fn quarters(&self) -> (i32, i32) {
         (quarters(self.x), quarters(self.y))
@@ -213,6 +219,8 @@ pub(super) struct Moment {
     pub(super) view: View,
     /// The cars by their place on the grid.
     pub(super) cars: Vec<Place>,
+    /// What else a view in 3D shows of them.
+    pub(super) states: Vec<State>,
     /// Where a practice's ghost is, while it shows.
     pub(super) ghost: Option<Place>,
     pub(super) pieces: Vec<Piece>,
@@ -285,6 +293,23 @@ impl<'a> Between<'a> {
         } else {
             [shown, other]
         }
+    }
+
+    /// Each car's state at the nearer tick, its speed at this moment, and the degrees it turns from the
+    /// last tick to the next.
+    pub(super) fn states(&self) -> impl Iterator<Item = (&'a State, f32, f32)> {
+        let (shown, other) = (self.shown, self.other);
+        let (forwards, part) = (if self.shown_is_next { -1.0 } else { 1.0 }, self.part);
+        shown.states.iter().enumerate().map(move |(slot, state)| {
+            let speed = other.states.get(slot).map_or(state.speed, |other| {
+                state.speed + (other.speed - state.speed) * part as f32
+            });
+            let places = shown.cars.get(slot).zip(other.cars.get(slot));
+            let turned = places.map_or(0.0, |(place, other)| {
+                (other.angle - place.angle + 540.0).rem_euclid(360.0) - 180.0
+            });
+            (state, speed, (turned * forwards) as f32)
+        })
     }
 
     /// `slide` of a picture of `sheet` in the picture's corner, in quarters of the original's

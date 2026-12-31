@@ -227,6 +227,7 @@ mod tests {
             map: Some(true),
             sky: Some(Sky::Day),
             stereo: Some(true),
+            world: None,
         };
         let text = |list: Vec<(String, bool)>| {
             let items = list.into_iter().map(|(text, lit)| {

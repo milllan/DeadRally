@@ -271,6 +271,7 @@ impl Menu {
             return self.practice_over();
         };
         let volumes = (self.config.music_volume(), self.config.effects_volume());
+        race.prepare_world(self.prepares_world);
         race.begin(&mut self.sound, volumes, &mut self.keys, rand);
         self.race = Some(race);
         Step::Race { ticks: 0 }

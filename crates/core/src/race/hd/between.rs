@@ -13,12 +13,12 @@ use std::rc::Rc;
 use super::super::cars::FRAMES;
 use super::super::marks::Stain;
 use super::effect_pictures::Effect;
-use super::field::MARGIN;
 use super::letters::{Ink, SMALL};
 use super::moment::{At, Between, Moment, Paint, Piece};
 use super::picture::Picture;
 use super::screens::Screen;
 use super::slick::{Now, Slick};
+use super::world::area;
 use super::{Arm, CAR, HEIGHT, Hd, SCALE, Sheet, Still, TIMES, Waves, quarters};
 
 impl Still {
@@ -33,7 +33,7 @@ impl Still {
 impl Hd {
     /// What a tick has painted into the track, `what`, into a picture of it whose top left is at
     /// `corner` of the track.
-    fn put(
+    pub(super) fn put(
         (effects, still): (&[Vec<Effect>], &Still),
         what: &Paint,
         to: &mut Picture,
@@ -54,15 +54,13 @@ impl Hd {
         self.wash_ground();
         let mut painted = std::mem::take(&mut self.painted);
         for what in painted.drain(..) {
-            let ((x, y), size) = match &what {
-                Paint::Mark { step, .. } => step.area(),
-                Paint::Picture { sheet, at, .. } => {
-                    let (edge, side) = (MARGIN * SCALE, (sheet.size().0 + 2 * MARGIN) * SCALE);
-                    ((at.0 - edge as i32, at.1 - edge as i32), (side, side))
-                }
-            };
+            let area = area(&what);
+            if let Some(tiles) = self.tiles() {
+                tiles.touch(area);
+            }
             if let Some(making) = &mut self.making {
                 let from = |at: i32| usize::try_from(at).unwrap_or(0);
+                let ((x, y), size) = area;
                 making.make_track(&mut self.ground, (from(x), from(y)), size);
             }
             if let Paint::Mark { step, stain, .. } = &what {
@@ -85,6 +83,7 @@ impl Hd {
         self.ticks = self.ticks.wrapping_add(1);
         self.waves = waves;
         self.moving = true;
+        self.moves_again();
         if !self.smooth {
             self.show_between(0.0);
         }
@@ -109,7 +108,10 @@ impl Hd {
         self.paints();
         self.screen = Screen::Race;
         self.as_painted = true;
-        if let Some(waves) = self.waves.take() {
+        if let Some(waves) = self
+            .waves
+            .take_if(|_| !self.three_d.as_ref().is_some_and(|own| own.shows()))
+        {
             self.waver(&waves);
             self.waves = Some(waves);
         }
@@ -172,6 +174,14 @@ impl Hd {
                 part: fraction as f32,
             }
         };
+        let in_3d = self.world_can_show();
+        self.change_to_world(in_3d);
+        if in_3d {
+            let still = Rc::clone(&self.still);
+            self.paint_world(between, fraction);
+            self.paint_boards(between, |hd, piece| hd.piece(piece, between, &still, None));
+            return;
+        }
         self.light_up(between, now);
         self.picture.layer.begin();
         self.track();

@@ -25,6 +25,8 @@ const A_TICK: usize = 2000;
 /// How far from the view, in squares, the track may show soon: a car takes a second or so there
 /// from the start.
 const SOON: usize = 4;
+/// How many ticks' shares one makes while a view in 3D waits for the whole track.
+const WANTED: usize = 3;
 
 /// A picture not all of whose squares are made.
 #[derive(Clone, Debug, PartialEq)]
@@ -238,6 +240,16 @@ impl Hd {
         let next = std::mem::take(&mut self.next);
         self.paint_moment(&Between::new(&next, &next, 0.0), 0.0);
         self.next = next;
+    }
+
+    /// All of the track made, for a race that starts with a view that sees far.
+    pub(in crate::race) fn make_all(&mut self) {
+        while self.make_far() {}
+    }
+
+    /// A larger share a tick of all of the track while a view in 3D waits for it; whether it does.
+    pub(super) fn make_wanted(&mut self) -> bool {
+        self.world_waits() && (0..WANTED).all(|_| self.make_far())
     }
 
     /// A tick's share of the pictures on the track made, and of the track round the view, as far as

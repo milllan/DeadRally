@@ -154,6 +154,7 @@ mod tests {
                         map: None,
                         sky: None,
                         stereo: None,
+                        world: None,
                     };
                     let at = list.place(track, view);
                     let foot = view.height * if in_window { 440 } else { 480 } / 480;
