@@ -63,6 +63,8 @@ pub struct Config {
     pub smart_opponents: Option<bool>,
     /// `quick_race`: whether an HD game has races without a campaign; it does when it is not given.
     pub quick_race: Option<bool>,
+    /// `todays_drive`: whether the practice offers a medal for the day; it does when it is not given.
+    pub todays_drive: Option<bool>,
     /// Human-readable notes about keys that were ignored.
     pub warnings: Vec<String>,
 }
@@ -324,7 +326,7 @@ pub fn load_config(path: &Path) -> Result<Option<Config>, ConfigError> {
             key @ ("window" | "smooth" | "nogl" | "vsync" | "wide" | "hd" | "smooth_motion"
             | "slick" | "keys" | "lap_times" | "shake" | "map" | "autosave"
             | "quick_start" | "quick_screens" | "stakes" | "pause_unfocused" | "stereo"
-            | "smart_opponents" | "quick_race") => {
+            | "smart_opponents" | "quick_race" | "todays_drive") => {
                 // Such an option is no reason to refuse the file's `data_path`.
                 let Some(on) = value.as_bool() else {
                     config.warnings.push(format!(
@@ -353,6 +355,7 @@ pub fn load_config(path: &Path) -> Result<Option<Config>, ConfigError> {
                     "stereo" => &mut config.stereo,
                     "smart_opponents" => &mut config.smart_opponents,
                     "quick_race" => &mut config.quick_race,
+                    "todays_drive" => &mut config.todays_drive,
                     _ => &mut config.vsync,
                 };
                 *slot = Some(on);

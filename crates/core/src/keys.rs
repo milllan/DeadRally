@@ -19,6 +19,7 @@ pub(crate) const M: u8 = 0x32;
 pub(crate) const N: u8 = 0x31;
 pub(crate) const R: u8 = 0x13;
 pub(crate) const P: u8 = 0x19;
+pub(crate) const T: u8 = 0x14;
 pub(crate) const F2: u8 = 0x3C;
 pub(crate) const F3: u8 = 0x3D;
 /// The joystick's codes are DirectInput's: set-1 with the extended bit.

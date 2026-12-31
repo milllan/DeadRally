@@ -19,7 +19,7 @@
 //! `DEADRALLY_DATA`, else `data_path` in the config file, else the folder the player chooses
 //! in the system's dialog, which the config file then keeps). The config file can also keep
 //! `window`, `smooth`, `nogl`, `vsync`, `wide`, `hd`, `smooth_motion`, `look_ahead`, `slick`, `panel`, `keys`, `lap_times`, `shake`, `sky`, `autosave`,
-//! `quick_start`, `quick_screens`, `stakes`, `pause_unfocused`, `stereo`, `smart_opponents` and `quick_race`. Alt+Enter toggles
+//! `quick_start`, `quick_screens`, `stakes`, `pause_unfocused`, `stereo`, `smart_opponents`, `quick_race` and `todays_drive`. Alt+Enter toggles
 //! fullscreen, F12 toggles the smoothing, closing the window quits. With `-hd`, F9 and F11 switch
 //! between the original's picture and the HD one, F7 switches the slick look on and off, F8 steps
 //! the panel and F10 the look ahead ([`switches`]), and F6 hides the list of these keys that a race
@@ -55,7 +55,7 @@ use deadrally_gamedata::{
     Config, DATA_ENV_VAR, DataSource, GameSettings, HdPicture, LOOK_AHEAD_MOST, LOOK_AHEAD_USUAL,
     LocateError, Outcome, RacePanel, Sky, config_path, load_config, locate, save_data_path,
 };
-use deadrally_gamedata::{cups, dr_cfg, practice, save_game};
+use deadrally_gamedata::{cups, dr_cfg, practice, save_game, today};
 use sdl3::Sdl;
 use sdl3::audio::{AudioFormat, AudioSpec};
 use sdl3::dialog::show_open_folder_dialog;
@@ -91,6 +91,8 @@ struct Options {
     smart_opponents: Option<bool>,
     /// Whether an HD game has races without a campaign: only the config file says.
     quick_race: bool,
+    /// Whether its practice offers a medal for the day: only the config file says too.
+    todays_drive: bool,
     /// Whether races list the keys that change their picture, and whether they show the lap times:
     /// only the config file says.
     keys: bool,
@@ -116,6 +118,7 @@ fn parse_options(args: impl IntoIterator<Item = OsString>) -> Result<Options, St
         slick: None,
         smart_opponents: None,
         quick_race: true,
+        todays_drive: true,
         keys: true,
         lap_times: true,
         shake: true,
@@ -193,6 +196,7 @@ impl Options {
             slick: self.slick.or(config.slick),
             smart_opponents: self.smart_opponents.or(config.smart_opponents),
             quick_race: config.quick_race.unwrap_or(true),
+            todays_drive: config.todays_drive.unwrap_or(true),
             keys: config.keys.unwrap_or(true),
             lap_times: config.lap_times.unwrap_or(true),
             shake: config.shake.unwrap_or(true),
@@ -344,6 +348,14 @@ fn scale_mode(width: u32, smooth: bool) -> ScaleMode {
     } else {
         ScaleMode::Nearest
     }
+}
+
+/// The player's day, by their own clock and time zone, as a number: the year, the month and the day.
+fn day() -> u32 {
+    let date = jiff::Zoned::now().date();
+    let [year, month, day] = [date.year().into(), date.month().into(), date.day().into()]
+        .map(|part: i32| part.unsigned_abs());
+    (year * 100 + month) * 100 + day
 }
 
 fn nanos(duration: Duration) -> u64 {
@@ -544,6 +556,14 @@ fn run() -> Result<(), Box<dyn Error>> {
             tell(MessageBoxFlag::WARNING, "Warning", &warning);
         }
         game.set_cups_won(won);
+    }
+    let today_path = dr_cfg_path
+        .as_deref()
+        .filter(|_| options.hd_races() && options.todays_drive)
+        .map(today::path_beside);
+    if let Some(path) = &today_path {
+        game.set_todays_drive(today::load(path));
+        game.set_today(Some(day()));
     }
     if options.wide_races() {
         // How wide is said before each tick, once there is a window; the sharp menus are to know
@@ -833,6 +853,11 @@ fn run() -> Result<(), Box<dyn Error>> {
         {
             eprintln!("warning: cannot write {}: {error}", path.display());
         }
+        if let (Some(bytes), Some(path)) = (game.take_todays_drive(), &today_path)
+            && let Err(error) = practice::save(path, &bytes)
+        {
+            eprintln!("warning: cannot write {}: {error}", path.display());
+        }
         while let Some((slot, bytes)) = game.take_saved_game() {
             match dr_cfg_path.as_deref().and_then(Path::parent) {
                 Some(dir) => {
@@ -927,6 +952,9 @@ fn run() -> Result<(), Box<dyn Error>> {
         let now = Instant::now();
         if now - last_report >= Duration::from_secs(1) {
             last_report = now;
+            if today_path.is_some() {
+                game.set_today(Some(day()));
+            }
             let queued_frames =
                 usize::try_from(stream.queued_bytes()?)? / (AUDIO_CHANNELS * BYTES_PER_SAMPLE);
             let audio = gate.report(queued_frames);

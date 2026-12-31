@@ -40,7 +40,7 @@ fn to_the_page(game: &mut Game) {
 
 /// How many letters the line at the foot has, 16 wide each and as many as the screen has room for;
 /// the original's word on the keys has one here.
-fn foot(game: &Game) -> usize {
+pub(super) fn foot(game: &Game) -> usize {
     (0..39)
         .take_while(|letter| pixel(game, (12 + 16 * letter, 455)) == SMALL[1])
         .count()

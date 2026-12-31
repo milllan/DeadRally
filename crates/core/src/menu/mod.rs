@@ -9,6 +9,7 @@
 mod adversary;
 mod autosave;
 mod configure;
+mod continues;
 mod cup;
 mod cup_page;
 mod cup_panel;
@@ -43,6 +44,7 @@ mod sign_up;
 mod slots;
 pub(crate) mod sponsors;
 mod stakes;
+mod today;
 mod warm_up;
 
 use std::collections::VecDeque;
@@ -1073,6 +1075,7 @@ impl Menu {
         self.graphics
             .panel_frame(&mut self.screen, 0, 371, 639, 109);
         self.graphics.panel_text(&mut self.screen, &self.panel);
+        self.write_foot(None);
         self.draw_main();
         self.shown = self.screen.clone();
         self.compose_palette();
