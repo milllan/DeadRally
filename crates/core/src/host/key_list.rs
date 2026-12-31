@@ -100,7 +100,7 @@ mod tests {
     use super::*;
 
     fn items(lit: bool) -> Vec<(String, bool)> {
-        ["F6 HIDE", "F7 SLICK ON", "F8 PANEL ORIGINAL", "F10 AHEAD 2"]
+        ["K KEYS", "F7 SLICK ON", "F8 PANEL ORIGINAL", "F10 AHEAD 2"]
             .map(|text| (text.to_owned(), lit && text.starts_with("F7")))
             .to_vec()
     }
@@ -121,8 +121,8 @@ mod tests {
         assert_eq!(list.picture(&items(false)).0, first, "the same list");
         let (second, picture) = list.picture(&items(true));
         let bright = there(picture);
-        // "F7 SLICK ON" are the letters 9 to 19.
-        let columns = NoteLetters::column(8) as u32..NoteLetters::column(21) as u32;
+        // "F7 SLICK ON" are the letters 8 to 18.
+        let columns = NoteLetters::column(7) as u32..NoteLetters::column(20) as u32;
         assert!(second != first && bright.len() > 500);
         assert!(bright.iter().all(|x| columns.contains(x)));
     }
@@ -150,6 +150,7 @@ mod tests {
                         practice: false,
                         retry: false,
                         ghost: None,
+                        list_key: true,
                         map: None,
                         sky: None,
                         stereo: None,

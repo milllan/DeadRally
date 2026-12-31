@@ -1,5 +1,6 @@
 //! The keys that change how an HD game looks while it runs: F7 the slick look, F8 the panel,
-//! F10 the look ahead, F9 and F11 the original's picture; and F6, which hides the list of them.
+//! F10 the look ahead, F9 and F11 the original's picture; and F6, which outside
+//! a race sets whether races begin with the list of them ([`crate::key_strip`]).
 //! Each is answered with what it is now. All but the original's picture are kept ([`crate::keeper`]),
 //! and a page in Configure changes them too. A race's own M, the map, N, the sky, and T, the stereo, are on
 //! that list as well,
@@ -78,6 +79,15 @@ impl Switches {
         lines
     }
 
+    /// The key that shows the list in the race on `track`: K, or F6 for who drives with that.
+    pub fn list_key(track: TrackView) -> Scancode {
+        if track.list_key {
+            Scancode::K
+        } else {
+            Scancode::F6
+        }
+    }
+
     fn panel_name(&self) -> String {
         self.picture.panel.name().to_uppercase()
     }
@@ -100,8 +110,9 @@ impl Switches {
         };
         // What F7 to F10, M and N change does not show in the original's picture.
         let in_hd = if self.original { "IN HD: " } else { "" };
+        let list_key = Switches::list_key(track);
         let mut list = vec![
-            (Some(Scancode::F6), "F6 HIDE".to_owned()),
+            (Some(list_key), format!("{} KEYS", list_key.name())),
             (
                 Some(Scancode::F7),
                 format!("{in_hd}F7 SLICK {}", on(self.picture.slick)),
@@ -139,13 +150,11 @@ impl Switches {
         if letters + SAVES.len() <= KeyList::room(track) {
             list.push((Some(Scancode::Insert), SAVES.to_owned()));
         }
-        // F9 is F11's other key.
-        let lit = lit.map(|key| {
-            if key == Scancode::F9 {
-                Scancode::F11
-            } else {
-                key
-            }
+        // F9 is F11's other key, and F6 the list's own.
+        let lit = lit.map(|key| match key {
+            Scancode::F9 => Scancode::F11,
+            Scancode::F6 => list_key,
+            key => key,
         });
         let list = list.into_iter();
         list.map(|(key, text)| (text, key.is_some() && key == lit))
@@ -214,6 +223,7 @@ mod tests {
             practice: false,
             retry: false,
             ghost: None,
+            list_key: true,
             map: Some(true),
             sky: Some(Sky::Day),
             stereo: Some(true),
@@ -227,7 +237,7 @@ mod tests {
         };
         assert_eq!(
             text(START.list(race, Some(Scancode::F8), None)),
-            "F6 HIDE  F7 SLICK ON  <F8 PANEL SHARP>  F10 AHEAD 2  M MAP ON  N DAY  \
+            "K KEYS  F7 SLICK ON  <F8 PANEL SHARP>  F10 AHEAD 2  M MAP ON  N DAY  \
              F11 HD  \
              T STEREO ON  INS PHOTO"
         );
@@ -254,6 +264,7 @@ mod tests {
             practice: true,
             retry: true,
             ghost: Some(true),
+            list_key: false,
             map: Some(false),
             sky: Some(Sky::Storm),
             stereo: None,
@@ -261,7 +272,7 @@ mod tests {
         };
         assert_eq!(
             text(original.list(practice, Some(Scancode::F9), Some(false))),
-            "F6 HIDE  IN HD: F7 SLICK ON  F8 PANEL SHARP  F10 AHEAD OFF  M MAP OFF  N STORM  \
+            "F6 KEYS  IN HD: F7 SLICK ON  F8 PANEL SHARP  F10 AHEAD OFF  M MAP OFF  N STORM  \
              <F11 ORIGINAL>  \
              F12 SMOOTH OFF  BACKSPACE RETRY  G GHOST ON  ESC LEAVE"
         );
