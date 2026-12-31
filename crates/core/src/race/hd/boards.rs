@@ -209,9 +209,7 @@ mod tests {
         let mut stays = smooth_or_not(384, true);
         stays.set_panel(panel);
         stick_a_sign(&mut stays, (36, 130));
-        while stays.making.is_some() {
-            stays.make_some();
-        }
+        while stays.make_far() {}
         // The track has pixels of two entries, as a mine's edge.
         for y in 0..stays.ground.height() {
             for x in (0..stays.ground.width).step_by(5) {
@@ -305,6 +303,7 @@ mod tests {
                         palette: &palette.0,
                         aspect: (4, 3),
                         layer: hd.layer(),
+                        film: None,
                     };
                     let mut rgba = vec![0; pixels.len() * 4];
                     frame.write_rgba(&mut rgba);

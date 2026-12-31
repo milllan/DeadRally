@@ -13,8 +13,12 @@ name = "deadrally"
 path = "src/main.rs"
 
 [dependencies]
+# The player's own time of day, for the names of saved pictures: the standard library has none.
+jiff = { version = "0.2", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo", "tzdb-bundle-platform"] }
 deadrally-core = { path = "../core" }
 deadrally-gamedata = { path = "../gamedata" }
+directories = "6.0.0"
+png = "0.18.1"
 # SDL3 is compiled from source and linked statically: one binary, no SDL3.dll to ship.
 sdl3 = { version = "0.20.0", features = ["build-from-source-static"] }
 

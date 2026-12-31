@@ -613,8 +613,6 @@ fn after_pause(answer: pause::Answer, first: bool) -> AfterPause {
 
 /// Escape's scancode, which pauses the race.
 const ESCAPE: u8 = 0x01;
-/// How many ticks' share of the HD picture a tick makes when the player waits for it.
-const MADE_WHEN_WAITED_FOR: u32 = 4;
 /// The channels the pauses, the help and the race's end silence (1 to 14).
 const CHANNELS: usize = 14;
 /// The race's end: past these ticks of its counter, and its call.
@@ -1431,7 +1429,7 @@ impl Race {
     /// From this wait to the next: the frame drawn onto the screen and, on the first, the
     /// intro; or the intro's next step, and once it is over the loop's next frame. In a
     /// [`Passage`] so many waits at once as `pace` says (1 as the original), as if each had been a
-    /// tick; but the intro goes no faster until the HD picture is made, which then takes less long.
+    /// tick.
     pub(crate) fn tick(
         &mut self,
         pace: u32,
@@ -1442,18 +1440,10 @@ impl Race {
         self.samples[self.sampled] = sample(keys, &self.controls, &self.pads);
         self.sampled = (self.sampled + 1) % 16;
         self.clock.tick();
-        let mut intro_pace = pace;
-        if let Some(hd) = &mut self.buffer.hd {
-            let waited_for = pace > 1 && !hd.is_made();
-            for _ in 0..if waited_for { MADE_WHEN_WAITED_FOR } else { 1 } {
-                hd.make_some();
-            }
-            if waited_for {
-                intro_pace = 1;
-            }
-        }
-        if self.clock.frame < START_FRAME {
-            self.buffer.make_bars_ahead(&self.hud);
+        let waiting = self.clock.frame < START_FRAME;
+        if pace == 1 {
+            // A tick that does the work of several has no time for more.
+            self.buffer.make_some(&self.hud, waiting);
         }
         if self.practice.is_some() && matches!(self.stage, Stage::Loop { .. } | Stage::Intro { .. })
         {
@@ -1480,7 +1470,7 @@ impl Race {
             }
             Stage::Intro { intro, ending } => {
                 let mut going = intro.wait();
-                for _ in 1..intro_pace {
+                for _ in 1..pace {
                     if going {
                         self.clock.tick();
                         going = intro.wait();
@@ -2543,6 +2533,7 @@ impl Race {
                 VIEW_HEIGHT as u32 * PIXEL_ASPECT.1,
             ),
             layer: hd.and_then(Hd::layer),
+            film: None,
         })
     }
 

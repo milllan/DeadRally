@@ -19,9 +19,33 @@ pub(crate) type Places<const P: usize> = [f32; P];
 pub(super) const SIDE: usize = 7;
 pub(super) const AROUND: usize = SIDE * SIDE;
 pub(crate) const BORDER: usize = SIDE / 2 + 1;
-/// How far from a pixel's middle its places are taken to be where there is no line, a little
-/// nearer than they are: the grain would be weaker, as a place blends more than one pixel.
-const OFF: [f32; FINEST] = [-0.32, -0.08, 0.08, 0.32];
+
+/// What the enlarging makes of a picture's grain and shades.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Manner {
+    /// How far from a pixel's middle its places are taken to be where there is no line.
+    off: [f32; FINEST],
+    /// Between which differences of colour, squared, a line begins to be followed; none follows
+    /// every one.
+    faint: Option<[f32; 2]>,
+}
+
+impl Manner {
+    /// For what was painted: the places a little nearer to the middle than they are. The grain
+    /// would be weaker, as a place blends more than one pixel.
+    pub(super) const PAINTED: Manner = Manner {
+        off: [-0.32, -0.08, 0.08, 0.32],
+        faint: None,
+    };
+    /// For a film's frames, which were rendered: shades stay smooth, and only what stands out is
+    /// a line. The grain of a road that goes by has some that change with each frame: followed,
+    /// they would crawl over it like worms.
+    pub(super) const RENDERED: Manner = Manner {
+        off: [-0.375, -0.125, 0.125, 0.375],
+        faint: Some([64.0, 400.0]),
+    };
+}
+
 /// As good as no line.
 const FAINT: f32 = 0.1;
 
@@ -52,9 +76,9 @@ fn blend<const COUNT: usize>(to: &mut [f32; COUNT], four: [&[f32; COUNT]; 4], by
 }
 
 /// The first of the four pixels in a row (of those from 2 before) that a cubic blends for each
-/// place across one, and by how much: Catmull and Rom's.
-fn cubic<const S: usize>() -> [(usize, [f32; 4]); S] {
-    let fine = OFF.map(|at| {
+/// place across one, `off` from its middle, and by how much: Catmull and Rom's.
+fn cubic<const S: usize>(off: [f32; FINEST]) -> [(usize, [f32; 4]); S] {
+    let fine = off.map(|at| {
         let (first, one) = if at < 0.0 { (0, at + 1.0) } else { (1, at) };
         let (two, three) = (one * one, one * one * one);
         let by = [
@@ -93,14 +117,20 @@ impl<'a, const S: usize, const P: usize> Sharper<'a, S, P> {
         kernels: &'a Kernels<P>,
         (pixels, width): (&'a [u16], usize),
         (colours, order): (&'a [Colour], &Order),
+        manner: Manner,
     ) -> Sharper<'a, S, P> {
         let ends = ends(pixels, width, order);
         let of = |pixel: u16| &colours[usize::from(pixel)];
         let size = (width, pixels.len() / width);
-        let lines = lines(size, |at| of(pixels[at]), |at| ends[at].map(of));
+        let lines = lines(
+            size,
+            |at| of(pixels[at]),
+            |at| ends[at].map(of),
+            manner.faint,
+        );
         Sharper {
             kernels,
-            cubic: cubic(),
+            cubic: cubic(manner.off),
             width,
             pixels,
             colours,

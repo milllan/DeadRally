@@ -17,7 +17,7 @@ Measured in a round with weapons, through the Underground Market, from the last 
 | An offer, before its question (not every round) | 70 | 0.98 | answers the question unseen | 1, and answers nothing |
 | "Prepare to race" wiped in | 43 | 0.60 | dropped | 5 |
 | It stands, then to black | 1 + 143 + 41 | 2.59 | nothing | 6 |
-| The race's intro | 176 | 2.46 | nothing; Escape held until its end pauses | 18; HD: see 3.6 |
+| The race's intro | 176 | 2.46 | nothing; Escape held until its end pauses | 18 |
 | The countdown and its lights | 190 | 2.66 | as in the race | stays |
 | The race-over box flies apart, the view tilts away | 62 + 41 | 1.44 | dropped (the Windows version keeps it) | 11 |
 | Results in | 50 | 0.70 | goes on from the first page as it is in | 5 |
@@ -37,7 +37,7 @@ So a player who presses at once saves some 15 seconds a round; 3.9 of them the o
 3. **The sign-up filling and the wait after it are one step,** as one key does for both in the original. If the sabotage's popup or an offer comes instead, the key ends there.
 4. **The preview is a page:** a press during its wipe brings it in, the next one ends it.
 5. **Escape is no longer held** once it has cut something, or it would pause the race that starts. Enter, Space and a gamepad's buttons stay held, since they may be the player's controls: who holds the accelerator through the intro starts with it.
-6. **The intro in HD** goes on at its own pace until the track's picture is made, which is spread over the intro and the countdown. A press makes four times as much of it in each tick, then the intro is over in up to 18. The longest track needs 330 ticks' work, so some 80 ticks at worst.
+6. **The intro in HD** is over in 18 ticks too (issue #76). The track's picture, which is made a little in each tick, is not waited for: the first view is made as the race loads, and the countdown goes on with the rest, nearest to the view first, and the race with what is left then ([the HD races' design](2026-12-26-hd-races-design.md), 2.24). Before, a press made four times as much in each tick and waited for all of it: on a laptop saving power, three seconds at 7 to 36 frames a second and some 130 ticks lost. The quick ticks themselves make nothing, as each does the work of ten of the intro's.
 7. **The music plays on** over what is cut short, without a jump. Where the game asks for its order, to come back to it, or sends it elsewhere, it first takes up the time nobody heard, without a sound (`Sound::pass_over`). So it comes back to the order it would have.
 8. **Left alone:** the shop's first load, the menus and the practice, which are not between races; the animations, which a key ends already; the Adversary's screen, where Enter and Escape choose; and the countdown.
 9. **The host asks** (`Game::set_quick_screens`); `quick_screens = false` in `config.toml` says no. Not part of `quick_start`: who wants the original's intro may still want this. Off in the core and `deadrally-headless`, always off as the Windows version. No text on the screens.

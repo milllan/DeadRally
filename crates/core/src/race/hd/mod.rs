@@ -619,10 +619,15 @@ pub(super) mod tests {
 
     /// The same, the movement between ticks showing when `smooth`.
     pub(super) fn smooth_or_not(columns: usize, smooth: bool) -> Hd {
+        on_track((400, 300), columns, smooth)
+    }
+
+    /// The same on a track of this size.
+    pub(super) fn on_track((width, height): (u32, u32), columns: usize, smooth: bool) -> Hd {
         let track = Image {
-            width: 400,
-            height: 300,
-            pixels: (0..400 * 300).map(|at| (at % 251) as u8).collect(),
+            width,
+            height,
+            pixels: (0..width * height).map(|at| (at % 251) as u8).collect(),
         };
         let mut palette = Palette::BLACK;
         for (index, entry) in palette.0.iter_mut().enumerate() {

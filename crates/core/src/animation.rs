@@ -1,7 +1,10 @@
 //! The original's animation player, `openAnimation` (0x4185B0): a HAF animation in the 320x200
 //! mode, its 320x120 frames from row 40 inside `FRAMES.BPK`'s letterbox, each frame's effect
 //! played on the next of six channels. The intro plays `SANIM.haf` with it (spec M1a §5.2), the
-//! Adversary's turn `ENDANI0.HAF` and the end `ENDANI.HAF` (spec M6).
+//! Adversary's turn `ENDANI0.HAF` and the end `ENDANI.HAF` (spec M6). In an HD game its frames
+//! are made sharp ([`sharp`]), each at the tick the original shows it.
+
+mod sharp;
 
 use deadrally_gamedata::assets::Picture;
 use deadrally_gamedata::haf::{Animation, FRAME_PIXELS};
@@ -10,6 +13,9 @@ use deadrally_gamedata::image::Palette;
 use crate::Frame;
 use crate::audio::Sound;
 use crate::keys::Keys;
+
+pub(crate) use self::sharp::Letterbox;
+use self::sharp::{Sharp, TIMES};
 
 /// The animation's screen: 320x200, with the frames from row 40.
 const WIDTH: u32 = 320;
@@ -21,7 +27,7 @@ const LETTERBOX_COLOURS: usize = 16;
 const EFFECT_CHANNELS: usize = 6;
 
 /// Where an animation is.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Player {
     /// The frame being waited for, and the ticks since the previous one.
     next: usize,
@@ -30,6 +36,8 @@ pub(crate) struct Player {
     effect_channel: usize,
     pixels: Vec<u8>,
     palette: Palette,
+    /// The same made sharp, in an HD game.
+    sharp: Option<Sharp>,
 }
 
 /// What a tick of the animation did.
@@ -56,7 +64,13 @@ impl Player {
             effect_channel: 1,
             pixels: letterbox.image.pixels.clone(),
             palette,
+            sharp: None,
         }
+    }
+
+    /// Shows its frames sharp, in the sharp `letterbox`; called before the first tick.
+    pub(crate) fn sharpen(&mut self, letterbox: Option<&Letterbox>) {
+        self.sharp = letterbox.map(Sharp::new);
     }
 
     /// One tick of `openAnimation`: when frame `next` is due it replaces the previous one, then
@@ -94,7 +108,11 @@ impl Player {
             }
         }
         if let Some(index) = due {
-            match animation.frame(index) {
+            let frame = match &mut self.sharp {
+                Some(sharp) => sharp.show(animation, index),
+                None => animation.frame(index),
+            };
+            match frame {
                 Ok(frame) => {
                     self.palette.0[LETTERBOX_COLOURS..]
                         .copy_from_slice(&frame.palette.0[LETTERBOX_COLOURS..]);
@@ -106,17 +124,28 @@ impl Player {
                 Err(_) => return Tick::Ended,
             }
         }
+        // The last frame is never shown.
+        if let Some(sharp) = &mut self.sharp
+            && self.next + 1 < animation.len()
+        {
+            let left = u32::from(animation.delays[self.next]) - self.waited;
+            sharp.go_on(animation, self.next, left);
+        }
         Tick::Playing
     }
 
-    pub(crate) fn frame(&self) -> Frame<'_> {
+    /// What shows now: the original's when `original`, though it is made sharp.
+    pub(crate) fn frame(&self, original: bool) -> Frame<'_> {
+        let film = self.sharp.as_ref().filter(|_| !original).map(Sharp::shown);
+        let times = if film.is_some() { TIMES as u32 } else { 1 };
         Frame {
-            width: WIDTH,
-            height: HEIGHT,
+            width: WIDTH * times,
+            height: HEIGHT * times,
             pixels: &self.pixels,
             palette: &self.palette.0,
             aspect: (4, 3),
             layer: None,
+            film,
         }
     }
 }
