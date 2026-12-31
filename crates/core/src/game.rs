@@ -12,7 +12,7 @@ use crate::large::MenuPictures;
 use crate::menu::Menu;
 use crate::startup::Startup;
 use crate::test_scene::TestScene;
-use crate::world::{self, Ground, Ready, Shown3d, Small, Track3d};
+use crate::world::{self, Boards, Ground, Ready, Shown3d, Small, Track3d};
 use crate::{Frame, InputEvent};
 
 /// The whole game state: the original's startup sequence and then its main menu, or the M0
@@ -539,6 +539,16 @@ impl Game {
     pub fn world(&self) -> Option<Shown3d<'_>> {
         match &self.scene {
             Scene::Menu(menu) => menu.world(),
+            _ => None,
+        }
+    }
+
+    /// The boards over that world, of the same moment: to be asked for after it and before the next tick.
+    /// They are painted by this call, so a frontend that has the graphics chip draw the world does it
+    /// while that is at work.
+    pub fn world_boards(&mut self) -> Option<Boards<'_>> {
+        match &mut self.scene {
+            Scene::Menu(menu) => menu.world_boards(),
             _ => None,
         }
     }

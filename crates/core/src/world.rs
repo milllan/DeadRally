@@ -139,7 +139,7 @@ pub struct Ghost {
 pub struct Person {
     /// The middle of their picture.
     pub at: [f32; 2],
-    /// What they look like ([`Shown3d::small`]).
+    /// What they look like ([`crate::Game::small_picture`]).
     pub picture: Small,
     /// Run over: what is left lies on the ground.
     pub lies: bool,
@@ -166,7 +166,6 @@ pub struct Tile {
 pub struct Shown3d<'a> {
     pub world: &'a World,
     pub ground: Ground<'a>,
-    pub boards: Boards<'a>,
 }
 
 /// Whether a race can be shown in 3D ([`crate::TrackView::world`]).
