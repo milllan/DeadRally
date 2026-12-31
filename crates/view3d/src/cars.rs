@@ -11,8 +11,8 @@ use crate::flat;
 use crate::maths::{Mat4, Vec3};
 use crate::model::{FILES, Model, Models, Wheel, simple};
 
-/// How much of a practice's ghost shows, as in the picture from above.
-const GHOST: f32 = 0.42;
+/// How much of a practice's ghost shows: one of a pixel's four samples, so that it has no grain.
+const GHOST: f32 = 0.25;
 /// The front wheels turn so far, in degrees.
 const STEERS: f64 = 24.0;
 /// How much of the light a car has left in a painted shadow.

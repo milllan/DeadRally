@@ -22,6 +22,7 @@ mod target;
 mod things;
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use deadrally_core::world::{Picture, Small, Track3d, World};
 use wgpu::{BindGroup, BindGroupDescriptor, BindGroupEntry, BindingResource};
@@ -305,6 +306,14 @@ impl View3d {
             return Err(Error::Failed("nothing was drawn".to_owned()));
         };
         target.read(&self.chip, take)
+    }
+
+    /// How long the last [`View3d::read`] waited for the chip.
+    #[must_use]
+    pub fn waited(&self) -> Duration {
+        self.target
+            .as_ref()
+            .map_or(Duration::ZERO, |target| target.waited)
     }
 
     fn numbers(&self, seen: &Seen, track: &Track3d) -> Vec<f32> {

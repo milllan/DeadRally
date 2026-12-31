@@ -67,10 +67,20 @@ pub fn view() -> View3d {
     view
 }
 
-/// What a frame came to: its picture, and how light it is all in all.
+/// What a frame came to: its picture, how light it is all in all, and the player's paint.
 pub struct Drawn {
     pub picture: Vec<u8>,
     pub light: u32,
+    pub paint: [u8; 3],
+}
+
+/// Whether a pixel is of this paint, in whatever light.
+#[allow(dead_code)]
+pub fn is_painted(pixel: [u8; 3], paint: [u8; 3]) -> bool {
+    let [pixel, paint] = [pixel, paint].map(|colour| colour.map(f32::from));
+    let dot = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let long = dot(pixel, pixel).sqrt();
+    long > 60.0 && dot(pixel, paint) > 0.985 * long * dot(paint, paint).sqrt()
 }
 
 /// The frame that shows now, if the race gives its world: as the game's own loop has it.
@@ -94,13 +104,18 @@ pub fn frame(
         left: now.world.view.left as f32 / boards.width as f32,
         elapsed: FRAME.as_secs_f32(),
     };
+    let paint = now.world.cars[now.world.view.player].paint;
     let small = |small| game.small_picture(small);
     let drawn = view.draw(now.world, &now.ground, &small, shape);
     drawn.unwrap_or_else(|error| panic!("{error}"));
     let picture = view.read(|pixels| {
-        let rows = pixels.bytes.chunks(pixels.row);
-        let rows = rows.map(|row| &row[..SIZE[0] as usize * 4]);
-        rows.collect::<Vec<_>>().concat()
+        let mut whole = vec![0; (SIZE[0] * SIZE[1] * 4) as usize];
+        let (left, across) = (pixels.left as usize * 4, SIZE[0] as usize * 4);
+        let rows = whole.chunks_mut(across);
+        for (row, from) in rows.zip(pixels.bytes.chunks(pixels.row)) {
+            row[left..].copy_from_slice(&from[..across - left]);
+        }
+        whole
     });
     let picture = picture.unwrap_or_else(|error| panic!("{error}"));
     let free = SIZE[0] as usize * 4 * 256 / 1536;
@@ -110,7 +125,11 @@ pub fn frame(
     });
     let light: Vec<u32> = pixels.collect();
     let light = light.iter().sum::<u32>() / light.len() as u32;
-    Some(Drawn { picture, light })
+    Some(Drawn {
+        picture,
+        light,
+        paint,
+    })
 }
 
 /// That frame with the boards, and the same moment from above beside it, as `NAME.png` and

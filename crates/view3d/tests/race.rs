@@ -11,7 +11,7 @@ use deadrally_core::host::Pacer;
 use deadrally_core::world::BoardsPicture;
 use deadrally_core::{Game, Key};
 
-use self::common::{FRAME, frame, game, keep, press, run, view};
+use self::common::{FRAME, frame, game, is_painted, keep, press, run, view};
 
 /// The practice of the circuit on page `page`, the first being Suburbia, from its first tick, with the
 /// game's own look, the computer at the wheel.
@@ -38,11 +38,13 @@ fn practice(page: usize) -> Game {
     panic!("no race");
 }
 
-/// Two laps of a circuit at the game's own pace: nothing fails, and no frame is black or empty.
+/// Two laps of a circuit at the game's own pace: nothing fails, no frame is black or empty, and the
+/// player's car is in the picture, in its paint, in every one of them.
 #[test]
 #[ignore = "needs game data (DEADRALLY_DATA) and a graphics chip or lavapipe"]
 fn suburbia_is_drawn_from_start_to_finish() {
     let look = std::env::var_os("DEADRALLY_LOOK").map(PathBuf::from);
+    let every = std::env::var("DEADRALLY_EVERY").map_or(75, |every| every.parse().expect("frames"));
     let page = std::env::var("DEADRALLY_PAGE").map_or(0, |page| page.parse().expect("a page"));
     let (mut view, mut game) = (view(), practice(page));
     let (mut pacer, mut boards) = (Pacer::new(), BoardsPicture::default());
@@ -58,12 +60,17 @@ fn suburbia_is_drawn_from_start_to_finish() {
         };
         shown += 1;
         if let Some(look) = &look
-            && shown % 75 == 1
+            && shown % every == 1
         {
             let name = format!("{page}-{shown:05}");
             keep(&mut game, look, &name, (&drawn.picture, &boards));
         }
         assert!(drawn.light > 15, "frame {frames} is dark: {}", drawn.light);
+        let pixels = drawn.picture.as_chunks::<4>().0.iter().step_by(3);
+        let painted = pixels
+            .filter(|&&[r, g, b, _]| is_painted([r, g, b], drawn.paint))
+            .count();
+        assert!(painted > 300, "no car in frame {frames}: {painted}");
     }
     assert!(shown > 60 * (seconds - 15), "{shown} of {frames}");
 }

@@ -39,7 +39,7 @@ pub struct Track3d {
     pub shadows: Vec<[[f32; 2]; 3]>,
     /// What each of the original's pixels is of ([`Track3d::is_wall`], [`Track3d::is_road`]), row by
     /// row.
-    pub(crate) kinds: Vec<u8>,
+    pub kinds: Vec<u8>,
 }
 
 impl Track3d {
@@ -262,8 +262,12 @@ pub struct BoardsPicture {
     pub height: usize,
     /// Clear but where there is a board.
     pub pixels: Vec<Rgba>,
-    /// The cells that have something.
+    /// The cells that have something; and of the status bar, which race's it is, in which colours, and
+    /// the number of each row of cells as it was taken over.
     pub(crate) used: Vec<bool>,
+    pub(crate) race: Option<Arc<()>>,
+    pub(crate) palette: Vec<Rgba>,
+    pub(crate) bar: Vec<u32>,
 }
 
 /// A part of a picture.
