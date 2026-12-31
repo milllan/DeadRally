@@ -17,10 +17,10 @@ use crate::model::{FLOATS, Model, Wheel};
 
 /// The numbers of a part that is drawn: where, in which paint, and in which state.
 const EACH: usize = 24;
-/// From so far away on, in metres, a model is drawn with the corners of a grid as fine as this: some two
-/// pixels of the tilted camera's picture.
+/// From so far away on, in metres, a model is drawn with fewer triangles, none of its corners missed by
+/// more than this: less than a pixel of the tilted camera's picture.
 const FAR: f32 = 12.0;
-const FINE: f32 = 0.034;
+const FINE: f32 = 0.012;
 /// So many parts there may be in a frame.
 const MOST: usize = 512;
 
@@ -184,10 +184,7 @@ impl OnChip {
                 }
             }
             let end = order.len() as u32;
-            let (fewer, fewer_order) = coarser(part, FINE);
-            let first = (corners.len() / FLOATS) as u32;
-            corners.extend(fewer);
-            order.extend(fewer_order.iter().map(|at| at + first));
+            order.extend(coarser(part, FINE).iter().map(|at| at + first));
             parts.push(Part {
                 name: part.name.clone(),
                 at: part.at,
