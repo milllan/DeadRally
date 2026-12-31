@@ -75,7 +75,7 @@ fn every_sentence_at_the_foot_fits_the_original_s_place() {
     }
     say(&game, "the game");
     step(&mut game, Key::Enter);
-    for row in 0..5 {
+    for row in 0..6 {
         for _ in 0..2 {
             say(&game, &format!("the game's row {row}"));
             step(&mut game, Key::Right);

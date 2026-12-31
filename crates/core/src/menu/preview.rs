@@ -272,6 +272,7 @@ impl Menu {
             smart: false,
             practice: None,
             lap_times: None,
+            contract: None,
         }
     }
 
@@ -365,6 +366,7 @@ impl Menu {
                 let lap = best.lap(records, record.car.clamp(0, 5) as usize);
                 lap.unwrap_or_default().map(|part| part as i32)
             }),
+            contract: self.contract_to_show(),
             ..self.race_setup(circuit, laps)
         };
         let race = crate::race::Race::new(

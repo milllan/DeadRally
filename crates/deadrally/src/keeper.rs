@@ -110,6 +110,7 @@ mod tests {
         },
         game: GameSettings {
             quick_screens: true,
+            stakes: true,
             autosave: true,
             stereo: true,
             pause_unfocused: true,

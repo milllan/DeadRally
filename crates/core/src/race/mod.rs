@@ -316,6 +316,8 @@ pub(crate) struct Race {
     lap_times: Option<LapTimes>,
     /// Every car's times ([`Race::standings`]).
     timing: Timing,
+    /// Whose board has the mark of the player's contract.
+    contract: Option<usize>,
 }
 
 /// What the original keeps in its globals from race to race, never set back: the switches
@@ -438,6 +440,9 @@ pub(crate) struct Setup {
     /// The player's best lap so far, `[0; 3]` without one, when an HD race shows the lap times
     /// (DeadRally's); none when it does not.
     pub(crate) lap_times: Option<[i32; 3]>,
+    /// The place on the grid of the driver the player has a contract on, when an HD race marks them
+    /// (DeadRally's).
+    pub(crate) contract: Option<usize>,
 }
 
 /// `recalculateCircuitImageOffset`'s lead (0x40D560): the view runs ahead of a moving car,
@@ -690,6 +695,7 @@ impl Race {
             smart,
             practice,
             lap_times,
+            contract,
         } = setup;
         let mut track = Track::load(&archives.tracks[number], number)?;
         // The scene's lights and pictures are worked out before the track is turned round
@@ -928,6 +934,7 @@ impl Race {
             watch: None,
             lap_times: lap_times.map(LapTimes::new),
             timing,
+            contract,
         };
         if smart {
             race.set_smart(rand);
@@ -1225,7 +1232,7 @@ impl Race {
         for slot in 0..self.cars.len() {
             let keys = self.cars[slot].keys[tick];
             let before = trials::gun_state(&self.cars, slot);
-            let shots = guns::fire(
+            let fired = guns::fire(
                 &mut self.cars,
                 slot,
                 keys,
@@ -1241,7 +1248,19 @@ impl Race {
             if let Some(watch) = &mut self.watch {
                 watch.fired(slot, before, trials::gun_state(&self.cars, slot));
             }
-            for (channel, effect, volume, x) in shots {
+            if let (Some(hd), Some(target)) = (&mut self.buffer.hd, fired.hurt) {
+                let ([x, y], car) = (self.gun_hits.hit, &self.cars[target]);
+                hd.hurt(hd::Hit {
+                    shooter: slot,
+                    target,
+                    spark: (x, y),
+                    // The spark's picture is 8x8.
+                    off: (x as f32 + 4.0 - car.x, y as f32 + 4.0 - car.y),
+                    angle: self.cars[slot].angle + 180.0,
+                    players: slot == self.player || target == self.player,
+                });
+            }
+            for (channel, effect, volume, x) in fired.sounds {
                 let pitch = if channel == 3 {
                     SCREAM_PITCH
                 } else {
@@ -2167,6 +2186,7 @@ impl Race {
                 medal,
                 damage_bar: self.cars[slot].handling.damage,
                 finished: self.cars[slot].finished,
+                hunted: self.contract == Some(slot),
             })
             .collect()
     }
@@ -2248,6 +2268,9 @@ impl Race {
         );
         for car in &mut self.cars {
             guns::draw_sparks(&mut self.buffer, car, &self.sparks, view, left);
+        }
+        if let Some(hd) = &mut self.buffer.hd {
+            hd.hits();
         }
         let notes = self.power_ups.draw_notes(
             &mut self.buffer,

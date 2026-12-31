@@ -8,7 +8,7 @@ use super::super::hud::{Instruments, SMALL_ROWS, Shown};
 use super::super::intro::HUD;
 use super::moment::Piece;
 use super::status_bar::Moving;
-use super::{HEIGHT, Hd, SCALE, TIMES, side_car};
+use super::{HEIGHT, Hd, SCALE, TIMES, contract, side_car};
 
 /// The status bar's columns.
 const BAR: usize = HUD * SCALE;
@@ -17,7 +17,8 @@ impl Buffer {
     /// The status bar just drawn, `left` columns of it in, for the HD race's next frame.
     pub(in crate::race) fn show_status_bar(&mut self, shown: Shown, left: i32) {
         if self.hd.is_some() {
-            let original = self.top_part(left - HUD as i32, (HUD, ORIGINAL_HEIGHT));
+            let mut original = self.top_part(left - HUD as i32, (HUD, ORIGINAL_HEIGHT));
+            contract::mark(&mut original, &shown);
             if let Some(hd) = &mut self.hd {
                 hd.status_bar(shown, original);
             }

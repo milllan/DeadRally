@@ -371,8 +371,18 @@ impl Game {
         stereo == Some(true)
     }
 
+    /// An HD game shows what is at stake from now on when `on`: the points of the races to sign up
+    /// for and how far the campaign is, the driver under contract on the race's boards, and what a
+    /// car costs after the trade-in. Off at the start. Only the picture changes.
+    pub fn set_stakes(&mut self, on: bool) {
+        self.settings.stakes = on;
+        if let Scene::Menu(menu) = &mut self.scene {
+            menu.set_stakes(on);
+        }
+    }
+
     /// All that the page "Game" in an HD game's Configure sets at once: [`Game::set_quick_screens`],
-    /// [`Game::quick_start`], [`Game::set_stereo`], whether the game saves itself
+    /// [`Game::set_stakes`], [`Game::quick_start`], [`Game::set_stereo`], whether the game saves itself
     /// ([`Game::save_itself`], which goes first and brings the last such save, also when it does
     /// not now), and whether the host lets a race pause as the player leaves its window. All off at
     /// the start; for a game that has not started yet.

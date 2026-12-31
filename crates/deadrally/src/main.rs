@@ -19,7 +19,7 @@
 //! `DEADRALLY_DATA`, else `data_path` in the config file, else the folder the player chooses
 //! in the system's dialog, which the config file then keeps). The config file can also keep
 //! `window`, `smooth`, `nogl`, `vsync`, `wide`, `hd`, `smooth_motion`, `look_ahead`, `slick`, `panel`, `keys`, `lap_times`, `shake`, `autosave`,
-//! `quick_start`, `quick_screens`, `pause_unfocused`, `stereo`, `smart_opponents` and `quick_race`. Alt+Enter toggles
+//! `quick_start`, `quick_screens`, `stakes`, `pause_unfocused`, `stereo`, `smart_opponents` and `quick_race`. Alt+Enter toggles
 //! fullscreen, F12 toggles the smoothing, closing the window quits. With `-hd`, F9 and F11 switch
 //! between the original's picture and the HD one, F7 switches the slick look on and off, F8 steps
 //! the panel and F10 the look ahead ([`switches`]), and F6 hides the list of these keys that a race

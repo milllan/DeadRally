@@ -83,6 +83,7 @@ shake = true         # false: blasts and crashes do not jolt the view of HD race
 autosave = true      # false: the game does not save itself after each race
 quick_start = true   # false: Esc skips one screen of the start, and the intro plays at full volume
 quick_screens = true # false: the waits between the races take as long as in the original
+stakes = true        # false: HD games do not show points, contracts and trade-ins
 stereo = true        # false: all of a race's sounds from the middle, as in the original
 smart_opponents = false  # true: DeadRally's own opponents
 pause_unfocused = true   # false: the race and the sound go on when you leave the window
@@ -145,6 +146,7 @@ With `-hd` "Configure" in the main menu has two more rows, each with a page of i
 | Row | What it does | In `config.toml` |
 |---|---|---|
 | Skip Waits | [a key goes on at once](#quick-screens) where the original waits before and after a race | `quick_screens` |
+| Show Stakes | [points, the driver under contract and what a car costs](#what-is-at-stake) where you need them | `stakes` |
 | Autosave | [the game saves itself](#the-automatic-save) after each race; off, "Continue" and the "Autosave" row are gone too, and the last save is kept | `autosave` |
 | Stereo | [you hear where the others are](#stereo); T in a race sets the same | `stereo` |
 | Pause When Away | [a race pauses](#leaving-the-window) when you switch to another window | `pause_unfocused` |
@@ -173,12 +175,23 @@ As you end a lap of a race, its time and the gap to your best show at the top of
 
 After the race "Your statistics" says "NEW BEST" and by how much under the best lap and the race's time when they beat your personal best. A first time says nothing: there was nothing to beat.
 
+#### What is at stake
+
+The sign-up shows the points of each race's first three places over its entries, and in the first line at the foot where your campaign stands: which race this is, how many points you are behind the leader, and in how many races you won your best campaign, if the Hall of Fame has one under your name at this difficulty.
+
+In a race with a contract from the hitman a red gun's sight on the status bar marks the driver you are paid to stop, whichever bar you have. It is crossed out once their car is a wreck. The small board (TAB) does not show it.
+
+In the shop each car says what it does to your money before you press Enter: the refund for your own car, what you then pay or get back, and what you have left or are short of.
+
+The game itself stays the same. "Show Stakes" on [the page "Game" in Configure](#the-pages-in-configure), or `stakes = false` in `config.toml`, turns it off.
+
 #### The slick look
 
 The slick look draws the effects anew, at the original's times and places. Without it (F7, `-noslick` or `slick = false`) an HD race has the original's effects, only sharper.
 
 - A wreck's fire, a mine's blast, turbo jets and muzzle flashes are drawn anew, from white over yellow to red without steps, and light the ground and the cars round them.
 - Bullets show on their way, and sparks fly where they hit.
+- A shot that hurts a car throws a short, bright spray of metal off it, which goes along with the car: plain to see for your own shots and for those that hit you, calmer where others shoot each other. Walls, wrecks and cars that have finished only spark.
 - Headlights are two soft beams. The smoke of the tires is thin and breaks up.
 - Rocks, walls and roofs have light and shade, from the side the original's own colours are lit from.
 - The race, the times and places at which all this shows, the track, the cars and the status bar stay as they are.

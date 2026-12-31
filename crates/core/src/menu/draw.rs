@@ -22,6 +22,9 @@ const CORNER_HEIGHT: usize = 20;
 const CURSOR_SIZE: usize = 20;
 pub(crate) const CURSOR_FRAMES: usize = 50;
 
+/// Where the bottom panel's first line of text goes.
+pub(crate) const PANEL_TEXT: (usize, usize) = (12, 378);
+
 /// One menu of the table at 0x4456F0 and its active rows (0x4457F0).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct MenuTable {
@@ -142,18 +145,18 @@ pub(crate) const PICTURE_MENU: MenuTable = MenuTable {
     active: [true, true, true, true, true, true, true, true, false],
 };
 
-/// DeadRally's page of the game, from Configure: five settings and previous menu. It ends where
+/// DeadRally's page of the game, from Configure: six settings and previous menu. It ends where
 /// Configure does, over it.
 pub(crate) const GAME_MENU: MenuTable = MenuTable {
     text: 11,
-    rows: 6,
+    rows: 7,
     x: 95,
-    y: 174,
+    y: 146,
     row_height: 28,
     width: 485,
-    height: 192,
+    height: 220,
     selected: 0,
-    active: [true, true, true, true, true, true, false, false, false],
+    active: [true, true, true, true, true, true, true, false, false],
 };
 
 /// How a menu is drawn: unfocused (mode 0) or focused (mode 1).
@@ -390,13 +393,16 @@ impl Graphics {
     /// (12, 378 + 15k), each in its own small font.
     pub(crate) fn panel_text(&self, screen: &mut Canvas, panel: &Panel) {
         screen.copy_rows(&self.background, 380, 89);
-        for (k, line) in panel.lines[16..].iter().enumerate() {
+        for (k, line) in panel.lines[SHOWN_FROM..].iter().enumerate() {
             if let Some(font) = self.small.get(usize::from(line.font)) {
-                font.draw(screen, &line.text, at(12, 378 + 15 * k));
+                font.draw(screen, &line.text, at(PANEL_TEXT.0, PANEL_TEXT.1 + 15 * k));
             }
         }
     }
 }
+
+/// The first of the panel's lines that shows.
+const SHOWN_FROM: usize = 16;
 
 /// One line of the bottom panel and its font (0, 1, 2: small A, B, C).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -466,6 +472,13 @@ impl Panel {
         if let Some(last) = panel.lines.last_mut() {
             last.text = text.into();
         }
+        panel
+    }
+
+    /// The panel with nothing on the first line it shows.
+    pub(crate) fn without_the_first_line(&self) -> Panel {
+        let mut panel = self.clone();
+        panel.lines[SHOWN_FROM].text.clear();
         panel
     }
 

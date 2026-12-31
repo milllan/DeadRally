@@ -45,9 +45,9 @@ const USAGE: &str = "usage:
   deadrally-headless run --ticks N
   deadrally-headless check-data [--data PATH]
   deadrally-headless dump-assets [--data PATH] [--out DIR]
-  deadrally-headless render [--data PATH] --tick T [--key-at T[:KEY[+N]]]... [--smooth] [--cfg DR.CFG] [--deadrally] [--wide WIDTHxHEIGHT] [--hd [--hd-pictures DIR] [--look-ahead N] [--slick] [--shake] [--panel original|sharp|new] [--original]] [--smart-opponents] [--quick-race] --out FILE.png
-  deadrally-headless trace [--data PATH] --tick T [--key-at T[:KEY[+N]]]... [--menus] [--cfg DR.CFG] [--wide WIDTHxHEIGHT] [--hd [--hd-pictures DIR] [--look-ahead N] [--slick] [--shake] [--panel original|sharp|new]] [--smart-opponents] [--quick-race]
-  deadrally-headless bench [--data PATH] --ticks N [--key-at T[:KEY[+N]]]... [--save SLOT:FILE]... [--cfg DR.CFG] [--wide WIDTHxHEIGHT] [--hd [--hd-pictures DIR] [--look-ahead N] [--slick] [--shake] [--panel original|sharp|new] [--hz N]] [--menus] [--smart-opponents] [--quick-race]
+  deadrally-headless render [--data PATH] --tick T [--key-at T[:KEY[+N]]]... [--smooth] [--cfg DR.CFG] [--deadrally] [--wide WIDTHxHEIGHT] [--hd [--hd-pictures DIR] [--look-ahead N] [--slick] [--shake] [--stakes] [--panel original|sharp|new] [--original]] [--smart-opponents] [--quick-race] --out FILE.png
+  deadrally-headless trace [--data PATH] --tick T [--key-at T[:KEY[+N]]]... [--menus] [--cfg DR.CFG] [--wide WIDTHxHEIGHT] [--hd [--hd-pictures DIR] [--look-ahead N] [--slick] [--shake] [--stakes] [--panel original|sharp|new]] [--smart-opponents] [--quick-race]
+  deadrally-headless bench [--data PATH] --ticks N [--key-at T[:KEY[+N]]]... [--save SLOT:FILE]... [--cfg DR.CFG] [--wide WIDTHxHEIGHT] [--hd [--hd-pictures DIR] [--look-ahead N] [--slick] [--shake] [--stakes] [--panel original|sharp|new] [--hz N]] [--menus] [--smart-opponents] [--quick-race]
   deadrally-headless motion [--data PATH] [--tick FROM] --ticks N [--hz N] [--key-at T[:KEY[+N]]]... [--save SLOT:FILE]... [--cfg DR.CFG] [--wide WIDTHxHEIGHT] [--look-ahead N]
   deadrally-headless races [--data PATH] [--seeds N] [--circuit N] [--race N] [--rank N] [--difficulty N] [--player original|smart|good|simple] [--opponents original|smart] [--even] [--season ROUNDS | --quick [--car N]] [--rows]
   deadrally-headless compare A.png B.png
@@ -460,6 +460,8 @@ fn parse(args: &[OsString]) -> Result<Command, String> {
             look.smart = true;
         } else if matches!(command, "render" | "trace" | "bench") && name == "--quick-race" {
             look.free_races = true;
+        } else if matches!(command, "render" | "trace" | "bench") && name == "--stakes" {
+            look.stakes = true;
         } else if command == "render" && name == "--original" {
             look.original = true;
         } else if matches!(command, "render" | "trace" | "bench") && name == "--slick" {
@@ -560,6 +562,9 @@ fn parse(args: &[OsString]) -> Result<Command, String> {
     }
     if look.shake && !look.hd {
         return Err("--shake is for HD races: give --hd too".into());
+    }
+    if look.stakes && !look.hd {
+        return Err("--stakes is for HD games: give --hd too".into());
     }
     if look.panel.is_some() && !look.hd {
         return Err("--panel is for HD races: give --hd too".into());
@@ -827,6 +832,8 @@ struct Look {
     shake: bool,
     panel: Option<RacePanel>,
     original: bool,
+    /// What is at stake shows ([`Game::set_stakes`]).
+    stakes: bool,
     /// The opponents drive DeadRally's own way: as its `-smartopponents` has it.
     smart: bool,
     /// The menus of an HD game have the Quick Race, and the practice without a campaign.
@@ -850,6 +857,7 @@ impl Look {
         game.set_look_ahead(self.ahead);
         game.set_slick(self.slick);
         game.set_shake(self.shake);
+        game.set_stakes(self.stakes);
         game.set_panel(self.panel.unwrap_or(RacePanel::New));
         if self.smart {
             game.set_smart_opponents(true);
@@ -1528,6 +1536,7 @@ mod tests {
                     shake: false,
                     panel: None,
                     original: false,
+                    stakes: false,
                     smart: false,
                     free_races: false,
                 },

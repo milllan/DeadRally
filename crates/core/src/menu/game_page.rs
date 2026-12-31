@@ -11,11 +11,12 @@ use super::Menu;
 /// The page's rows: those a player meets in each round first, and last the one that counts only
 /// from the next start.
 const QUICK_SCREENS_ROW: usize = 0;
-const AUTOSAVE_ROW: usize = 1;
-const STEREO_ROW: usize = 2;
-const PAUSE_ROW: usize = 3;
-const QUICK_START_ROW: usize = 4;
-const SETTINGS: usize = 5;
+const STAKES_ROW: usize = 1;
+const AUTOSAVE_ROW: usize = 2;
+const STEREO_ROW: usize = 3;
+const PAUSE_ROW: usize = 4;
+const QUICK_START_ROW: usize = 5;
+const SETTINGS: usize = 6;
 
 /// T, which turns the stereo in a race.
 const STEREO_KEY: u32 = crate::race::STEREO_KEY as u32;
@@ -25,6 +26,7 @@ pub(super) fn rows(settings: &GameSettings) -> [String; SETTINGS] {
     let row = |name: &str, on: bool| format!("{name}: {}", if on { "On" } else { "Off" });
     let mut rows = [const { String::new() }; SETTINGS];
     rows[QUICK_SCREENS_ROW] = row("Skip Waits", settings.quick_screens);
+    rows[STAKES_ROW] = row("Show Stakes", settings.stakes);
     rows[AUTOSAVE_ROW] = row("Autosave", settings.autosave);
     rows[STEREO_ROW] = row("Stereo", settings.stereo);
     rows[PAUSE_ROW] = row("Pause When Away", settings.pause_unfocused);
@@ -37,6 +39,7 @@ impl Menu {
     pub(crate) fn game_settings(&self) -> GameSettings {
         GameSettings {
             quick_screens: self.quick_screens,
+            stakes: self.stakes,
             autosave: self.saves_itself,
             stereo: self.sound.stereo == Some(true),
             pause_unfocused: self.pauses_unfocused,
@@ -48,6 +51,7 @@ impl Menu {
     /// brought along.
     pub(crate) fn begin_with(&mut self, settings: &GameSettings) {
         self.quick_screens = settings.quick_screens;
+        self.stakes = settings.stakes;
         self.turn_autosave(settings.autosave);
         self.pauses_unfocused = settings.pause_unfocused;
         self.starts_quick = settings.quick_start;
@@ -57,6 +61,7 @@ impl Menu {
     pub(super) fn turn_game_setting(&mut self, row: usize) {
         match row {
             QUICK_SCREENS_ROW => self.quick_screens = !self.quick_screens,
+            STAKES_ROW => self.stakes = !self.stakes,
             AUTOSAVE_ROW => self.turn_autosave(!self.saves_itself),
             STEREO_ROW => self.sound.stereo = Some(self.sound.stereo != Some(true)),
             PAUSE_ROW => self.pauses_unfocused = !self.pauses_unfocused,
@@ -75,6 +80,11 @@ impl Menu {
                 settings.quick_screens,
                 "Enter or Space skips the waits before and after a race.",
                 "The waits round a race are as long as in the original.",
+            ),
+            STAKES_ROW => (
+                settings.stakes,
+                "You see points, the hunted driver and a car's full cost.",
+                "Points, contracts and trade-ins show as in the original.",
             ),
             AUTOSAVE_ROW => (
                 settings.autosave,

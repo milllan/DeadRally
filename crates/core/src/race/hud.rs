@@ -170,6 +170,8 @@ pub(crate) struct Board {
     pub(crate) medal: usize,
     pub(crate) damage_bar: i32,
     pub(crate) finished: bool,
+    /// Whether the player has a contract on the driver, which only an HD race's boards show.
+    pub(crate) hunted: bool,
 }
 
 /// The player's bars and gauge.
@@ -689,6 +691,7 @@ mod tests {
             medal: 7,
             damage_bar: (100 - damage) << 10,
             finished: false,
+            hunted: false,
         }
     }
 

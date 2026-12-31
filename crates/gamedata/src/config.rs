@@ -46,6 +46,9 @@ pub struct Config {
     /// `quick_screens`: whether a key goes on at once where the original waits between the shop and
     /// a race; it does when it is not given.
     pub quick_screens: Option<bool>,
+    /// `stakes`: whether an HD game shows the races' points, how far the campaign is, the driver
+    /// under contract and what a car costs after the trade-in; it does when it is not given.
+    pub stakes: Option<bool>,
     /// `pause_unfocused`: whether a race pauses and the game is silent while its window is without
     /// the focus; so it is when it is not given.
     pub pause_unfocused: Option<bool>,
@@ -254,8 +257,8 @@ pub fn load_config(path: &Path) -> Result<Option<Config>, ConfigError> {
             },
             key @ ("window" | "smooth" | "nogl" | "vsync" | "wide" | "hd" | "smooth_motion"
             | "slick" | "keys" | "lap_times" | "shake" | "autosave" | "quick_start"
-            | "quick_screens" | "pause_unfocused" | "stereo" | "smart_opponents"
-            | "quick_race") => {
+            | "quick_screens" | "stakes" | "pause_unfocused" | "stereo"
+            | "smart_opponents" | "quick_race") => {
                 // Such an option is no reason to refuse the file's `data_path`.
                 let Some(on) = value.as_bool() else {
                     config.warnings.push(format!(
@@ -278,6 +281,7 @@ pub fn load_config(path: &Path) -> Result<Option<Config>, ConfigError> {
                     "autosave" => &mut config.autosave,
                     "quick_start" => &mut config.quick_start,
                     "quick_screens" => &mut config.quick_screens,
+                    "stakes" => &mut config.stakes,
                     "pause_unfocused" => &mut config.pause_unfocused,
                     "stereo" => &mut config.stereo,
                     "smart_opponents" => &mut config.smart_opponents,
