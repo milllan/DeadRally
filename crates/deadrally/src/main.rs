@@ -122,6 +122,8 @@ struct Options {
     bench3d: bool,
     /// The same in a fight.
     bench3d_fight: bool,
+    /// On which page of the practice, from 1 up, and under which sky.
+    bench3d_on: (usize, Sky),
     data: Option<PathBuf>,
 }
 
@@ -149,6 +151,7 @@ fn parse_options(args: impl IntoIterator<Item = OsString>) -> Result<Options, St
         camera: Camera::Above,
         bench3d: false,
         bench3d_fight: false,
+        bench3d_on: (1, Sky::Day),
         data: None,
     };
     let mut args = args.into_iter();
@@ -182,6 +185,13 @@ fn parse_options(args: impl IntoIterator<Item = OsString>) -> Result<Options, St
             Some("-novsync") => options.vsync = false,
             Some("-testscene") => options.test_scene = true,
             Some("--bench3d") => options.bench3d = true,
+            Some("--bench3d-on") => {
+                let mut next = || args.next()?.into_string().ok();
+                let page = next().and_then(|page| page.parse().ok());
+                let sky = next().and_then(|sky| Sky::named(&sky));
+                options.bench3d_on = page.zip(sky).ok_or("--bench3d-on: a page and a sky")?;
+                options.bench3d = true;
+            }
             Some("--bench3d-fight") => {
                 (options.bench3d, options.bench3d_fight) = (true, true);
             }
@@ -660,7 +670,9 @@ fn run() -> Result<(), Box<dyn Error>> {
     let mut overlay = Overlay::default();
     let models = race3d::models_dir(config_path().as_deref(), options.hd_races());
     let mut race3d = Race3d::new(models);
-    let mut bench = options.bench3d.then(|| Bench::new(options.bench3d_fight));
+    let mut bench = options
+        .bench3d
+        .then(|| Bench::new(options.bench3d_fight, options.bench3d_on));
     let mut open_pads: Vec<Gamepad> = Vec::new();
 
     let mut pacer = Pacer::new();

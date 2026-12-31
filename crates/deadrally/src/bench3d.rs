@@ -1,5 +1,6 @@
 //! `--bench3d`: how long the frames of a race take from above and in 3D, in the game's own loop, on
-//! this computer as it is now. The practice on the first circuit by day, the computer at the wheel; a
+//! this computer as it is now. The practice on the first circuit by day, or, with `--bench3d-on 2 rain`, on
+//! the circuit of its page 2 under that sky, the computer at the wheel; a
 //! while to warm up, then two laps from above, two tilted, and so on in turns, since what else the
 //! computer does changes by the minute. `--bench3d-fight` measures a Quick Race against three armed
 //! opponents instead, race after race, in turns of so many ticks. Nothing is kept in the config file. Then the numbers go to
@@ -75,6 +76,9 @@ impl Frame {
 type Numbers = [Vec<f64>; PARTS.len()];
 
 pub struct Bench {
+    /// The practice's page, from 1 up, and the sky over it.
+    page: usize,
+    sky: Sky,
     /// Warming up, or in which turn, and the lap it began in.
     turn: Option<(usize, i32)>,
     racing: bool,
@@ -153,7 +157,7 @@ fn drives(game: &Game) -> bool {
 }
 
 /// Goes from the game's start to the race, faster than it is played.
-fn enter(game: &mut Game) {
+fn enter(game: &mut Game, page: usize) {
     press(game, Key::Escape);
     run(game, 200);
     // The start menu's row above the opponents'.
@@ -162,6 +166,10 @@ fn enter(game: &mut Game) {
         run(game, 10);
     }
     run(game, 120);
+    for _ in 1..page {
+        press(game, Key::Right);
+        run(game, 2);
+    }
     press(game, Key::Enter);
     for _ in 0..600 {
         run(game, 1);
@@ -181,8 +189,10 @@ fn lap(game: &Game) -> Option<i32> {
 }
 
 impl Bench {
-    pub fn new(fight: bool) -> Bench {
+    pub fn new(fight: bool, (page, sky): (usize, Sky)) -> Bench {
         Bench {
+            page,
+            sky,
             turn: None,
             racing: false,
             fight,
@@ -211,7 +221,7 @@ impl Bench {
                     enter_fight(game);
                     self.counts_from = BEGUN;
                 } else {
-                    enter(game);
+                    enter(game, self.page);
                 }
                 (self.racing, self.ticks) = (true, 0);
             }
@@ -245,8 +255,8 @@ impl Bench {
             Some(_) => {}
         }
         let mut picture = game.hd_picture();
-        if picture.sky != Sky::Day {
-            picture.sky = Sky::Day;
+        if picture.sky != self.sky {
+            picture.sky = self.sky;
             game.set_hd_picture(picture);
         }
         let (turn, _) = self.turn?;
