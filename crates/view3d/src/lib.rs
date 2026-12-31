@@ -209,10 +209,10 @@ impl View3d {
         }
         self.bodies.clear();
         let mut stands = Vec::new();
-        let mut shadows = self.cars.take(&mut self.bodies, world);
+        let mut shadows = self.cars.take(&mut self.bodies, (world, &seen));
         shadows.extend(
             self.things
-                .take(&mut self.bodies, (world, seen.eye), &mut stands),
+                .take(&mut self.bodies, (world, &seen), &mut stands),
         );
         self.bodies.send(&self.chip);
         self.flats.take(

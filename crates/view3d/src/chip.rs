@@ -10,14 +10,14 @@ use wgpu::{
     AddressMode, Backends, BindGroup, BindGroupDescriptor, BindGroupEntry, BindGroupLayout,
     BindGroupLayoutDescriptor, BindGroupLayoutEntry, BindingResource, BindingType, BlendState,
     Buffer, BufferBindingType, BufferDescriptor, BufferUsages, ColorTargetState, ColorWrites,
-    CompareFunction, DepthBiasState, DepthStencilState, Device, DeviceDescriptor, DeviceType,
-    Extent3d, Face, FilterMode, FragmentState, Instance, InstanceDescriptor, Limits,
+    CommandEncoder, CompareFunction, DepthBiasState, DepthStencilState, Device, DeviceDescriptor,
+    DeviceType, Extent3d, Face, FilterMode, FragmentState, Instance, InstanceDescriptor, Limits,
     MipmapFilterMode, MultisampleState, Origin3d, PipelineLayoutDescriptor, PowerPreference,
     PrimitiveState, Queue, RenderPipeline, RenderPipelineDescriptor, RequestAdapterOptions,
     Sampler, SamplerBindingType, SamplerDescriptor, ShaderModuleDescriptor, ShaderSource,
-    ShaderStages, TexelCopyBufferLayout, TexelCopyTextureInfo, Texture, TextureAspect,
-    TextureDescriptor, TextureDimension, TextureFormat, TextureSampleType, TextureUsages,
-    TextureViewDimension, VertexBufferLayout, VertexState,
+    ShaderStages, TexelCopyBufferInfo, TexelCopyBufferLayout, TexelCopyTextureInfo, Texture,
+    TextureAspect, TextureDescriptor, TextureDimension, TextureFormat, TextureSampleType,
+    TextureUsages, TextureViewDimension, VertexBufferLayout, VertexState,
 };
 
 use crate::Error;
@@ -359,6 +359,37 @@ impl Chip {
             Extent3d {
                 width,
                 height,
+                depth_or_array_layers: 1,
+            },
+        );
+    }
+
+    /// A square of `side` pixels out of a buffer, whose rows are so many bytes, into a level of a texture.
+    pub fn copy(
+        &self,
+        commands: &mut CommandEncoder,
+        (from, offset, row): (&Buffer, u64, u32),
+        (texture, level, [x, y]): (&Texture, u32, [u32; 2]),
+        side: u32,
+    ) {
+        commands.copy_buffer_to_texture(
+            TexelCopyBufferInfo {
+                buffer: from,
+                layout: TexelCopyBufferLayout {
+                    offset,
+                    bytes_per_row: Some(row),
+                    rows_per_image: None,
+                },
+            },
+            TexelCopyTextureInfo {
+                texture,
+                mip_level: level,
+                origin: Origin3d { x, y, z: 0 },
+                aspect: TextureAspect::All,
+            },
+            Extent3d {
+                width: side,
+                height: side,
                 depth_or_array_layers: 1,
             },
         );

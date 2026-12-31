@@ -4,6 +4,7 @@
 use deadrally_core::world::{Car, Ghost, Track3d, World};
 
 use crate::bodies::{Bodies, Part, State};
+use crate::camera::Seen;
 use crate::chip::Chip;
 use crate::colours::light;
 use crate::effects::Body;
@@ -24,6 +25,8 @@ const ROUND: f32 = 1.38;
 const DARK: f32 = 0.72;
 /// The state of one that is burnt out, one more than the most damaged that still drives.
 const WRECK: usize = 4;
+/// Nothing of a car is further from its middle, in metres.
+const REACH: f32 = 4.0;
 /// How bright the brake lights are.
 const BRAKES: f32 = 5.0;
 /// What further than this in a frame, in metres, has been put there and not driven.
@@ -81,13 +84,15 @@ impl Cars {
     }
 
     /// The cars of `world` among the frame's `bodies`, and the shadow under each.
-    pub fn take(&mut self, bodies: &mut Bodies, world: &World) -> Vec<Vec<f32>> {
+    pub fn take(&mut self, bodies: &mut Bodies, (world, seen): (&World, &Seen)) -> Vec<Vec<f32>> {
         self.rolled.resize(world.cars.len(), Rolled::default());
         let cars = world.cars.iter().zip(&mut self.rolled);
         let cars = cars.filter(|(car, _)| car.shows);
         let mut shown: Vec<Shown> = cars
             .map(|(car, rolled)| car_shown(car, rolled, world))
             .collect();
+        // Their wheels roll on all the same.
+        shown.retain(|car| seen.shows(car.at, REACH));
         let shadows = shown.iter().map(shadow).collect();
         shown.extend(world.ghost.as_ref().map(ghost_shown));
         for car in &shown {

@@ -6,10 +6,10 @@
 use std::sync::Arc;
 
 use deadrally_core::world::{Ground, Rgba, SCALE, TILE, Tile, Track3d, World};
-use wgpu::{Texture, TextureView};
+use wgpu::{Buffer, BufferUsages, Texture, TextureView};
 
 use crate::chip::{COLOUR, Chip};
-use crate::colours::{light, smaller};
+use crate::colours::{BLOCK, ROW, light, place_of, with_copies};
 use crate::looks;
 use crate::maths::Vec3;
 
@@ -18,6 +18,8 @@ use crate::maths::Vec3;
 const LEVELS: u32 = TILE.ilog2() + 1;
 /// A pixel so much brighter or darker than at the start, of 255, is all the race's.
 const CHANGED: u32 = 24;
+/// So many tiles go to the chip in one go.
+const AT_ONCE: usize = 48;
 
 /// Where the view takes the ground's tiles from.
 pub trait Tiles {
@@ -52,6 +54,11 @@ pub struct GroundTexture {
     /// somebody takes it.
     was: Vec<Vec<u8>>,
     start: looks::Ground,
+    /// The tiles on their way to the chip and their bytes, all of them in one go: a way for each of their
+    /// copies would take longer than all else.
+    sent: Vec<usize>,
+    bytes: Vec<u8>,
+    way: Buffer,
 }
 
 impl GroundTexture {
@@ -73,6 +80,9 @@ impl GroundTexture {
                 width: size[0],
                 pixels: vec![[0; 4]; size[0] * size[1]],
             },
+            sent: Vec::new(),
+            bytes: Vec::new(),
+            way: chip.buffer((AT_ONCE * BLOCK) as u64, BufferUsages::COPY_SRC),
         }
     }
 
@@ -97,6 +107,7 @@ impl GroundTexture {
             self.put(chip, which, tiles.tile(which));
             self.kept[which] = revisions.get(which).copied().unwrap_or(0);
         }
+        self.send(chip);
         self.whole |= whole;
         whole
     }
@@ -120,6 +131,29 @@ impl GroundTexture {
                 self.kept[*which] = 0;
             }
         }
+        self.send(chip);
+    }
+
+    /// The tiles put in go to the chip.
+    fn send(&mut self, chip: &Chip) {
+        if self.sent.is_empty() {
+            return;
+        }
+        chip.queue.write_buffer(&self.way, 0, &self.bytes);
+        let mut commands = chip.device.create_command_encoder(&Default::default());
+        for (number, which) in self.sent.iter().enumerate() {
+            let place = [which % self.across, which / self.across].map(|at| (at * TILE) as u32);
+            for level in 0..LEVELS {
+                let from = (number * BLOCK + place_of(level)) as u64;
+                let at = place.map(|at| at >> level);
+                let side = TILE as u32 >> level;
+                let to = (&self.texture, level, at);
+                chip.copy(&mut commands, (&self.way, from, ROW as u32), to, side);
+            }
+        }
+        chip.queue.submit([commands.finish()]);
+        self.sent.clear();
+        self.bytes.clear();
     }
 
     fn put(&mut self, chip: &Chip, which: usize, mut pixels: Vec<Rgba>) {
@@ -139,16 +173,12 @@ impl GroundTexture {
                 pixel[3] = 255 - (off * 255 / CHANGED).min(255) as u8;
             }
         }
-        let copies = smaller(&pixels);
-        let levels = std::iter::once(&pixels).chain(&copies);
-        for (level, pixels) in (0..).zip(levels) {
-            let at = place.map(|at| at as u32 >> level);
-            let side = TILE as u32 >> level;
-            chip.put((&self.texture, level), (at[0], at[1]), (pixels, side));
+        if self.sent.len() == AT_ONCE {
+            self.send(chip);
         }
-        if let Some(&[[r, g, b, _]]) = copies.last().map(Vec::as_slice) {
-            self.means[which] = light([r, g, b]);
-        }
+        let [r, g, b, _] = with_copies(&pixels, &mut self.bytes);
+        self.sent.push(which);
+        self.means[which] = light([r, g, b]);
     }
 
     /// Whether every tile has been there once.
