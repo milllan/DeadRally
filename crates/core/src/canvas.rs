@@ -61,6 +61,11 @@ impl Canvas {
         self.large.as_ref().map(Large::pixels)
     }
 
+    /// What shows left and right of the larger picture, if it is kept for a wide screen.
+    pub(crate) fn sides(&self) -> Option<&Arc<[u8]>> {
+        self.large.as_ref().and_then(Large::sides)
+    }
+
     /// Copies the whole of `picture`, which must be 640x480.
     pub(crate) fn copy_all(&mut self, picture: &Image) {
         self.pixels.copy_from_slice(&picture.pixels);

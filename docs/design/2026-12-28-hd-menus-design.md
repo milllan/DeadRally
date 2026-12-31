@@ -1,7 +1,7 @@
 # HD menus: design
 
 - **Date:** 2026-12-28
-- **Status:** built for issue #33; the decisions below were taken while building it.
+- **Status:** built for issue #33, the wide menus (section 6) for issue #80; the decisions below were taken while building it.
 - **Scope:** beyond the original, after the [HD races](2026-12-26-hd-races-design.md): with `-hd` the screens before and after a race are sharp too. Off by default.
 
 ## 1. Goal
@@ -66,3 +66,32 @@ In one of the market's runs other work held the laptop up, with a tick of 14.3 m
 - **The player's own cars:** the same new game and the same way into a race and out of it, with a square of the driver's colour for every car: the game is the same at each tick, the square shows in all seven places in that place's colour, and not a pixel differs outside them. With made-up pictures: the results' box is emptied of the original's car, and the car stays inside its frame.
 - **The race** is not changed by the shared code: five HD frames, from the intro to the second lap, are the old build's to the last bit.
 - **By eye:** all the screens, before and after. The pictures show the game's art, so they are not in the repository.
+
+## 6. On a wide screen (issue #80)
+
+With widescreen on, the default in HD, the menus are as wide as the races: 768 of the original's columns on 16:10, 848 on 16:9, up to 21:9's 1120. A 16:9 screen has the race's black strips of a few pixels at its sides.
+
+1. **The middle is the 4:3 menu to the pixel,** but for two columns at the right end of the foot's lines, where a piece's shadow would leave a gap in a line that goes on.
+2. **What runs on** (`crates/core/src/large/sides.rs`), chosen from pictures side by side at 2560x1600:
+    - **The background's light.** It is rays from one point, (533, 360.5) in the original's pixels, so each ray goes on from there. How light it is at a height goes on level, and falls off by what it does inside the edges and to nothing at 21:9's end. Rows carried straight outward had the rays kink at the old edge, and a fade within 40 columns showed the 4:3 frame still.
+    - **The logo's streaks and gold lines** end past the edge: the brighter one is there, the longer.
+    - **The lines at the foot** go to the screen's edges, past their end pieces, which stay.
+    - **The logos, the title and the credits** are pictures whose scenes nobody has painted further. Their edges go out into black over 40 columns, those of one colour go on in it. The preview's flag goes out over 32. The first logo keeps its edges: it has black above and below it as well, and going out at two sides only it looked smeared.
+3. **In the palette's entries,** dithered as the original's background is, so every fade, pulse and colour of the background goes over the old edge as it goes over the middle. Where a palette has few dark entries of a hue, what each pixel is off goes on to its neighbours: with a fixed pattern the fades had bands.
+4. **Beside the canvas.** `Large` keeps the two sides, 240 columns each, apart from the middle. An operation that touches the left or the right edge does the same with the rows beside it, and one that does not costs nothing more. So the menus know nothing of it, and a screen that is copied, wiped or put back has the right sides. In a wipe a side turns row by row, each with the pixel it goes on from.
+5. **The frame** gives the sides out beside its pixels (`Frame::sides`), as many columns as the window has room for at that moment, so the menus follow a window that is resized. Without widescreen none are made.
+
+**What it costs,** on the build server (`bench --menus`, a new game to the sign-up, each twice):
+
+| | 4:3 | 16:10 | 16:10, 4 times the size |
+|---|---|---|---|
+| A tick with its colours, p50 | 0.55 to 0.56 ms | 0.78 ms | 3.07 to 3.19 ms |
+| p95 | 0.93 to 1.00 ms | 1.37 to 1.45 ms | 4.80 to 5.55 ms |
+| p99 | 1.55 to 1.69 ms | 1.93 to 2.81 ms | 7.06 to 9.00 ms |
+| Peak memory | 174 MB | 185 MB | 405 MB |
+
+All the pictures take 2.0 s of one thread there instead of 1.8. The player's laptop was in use and was not measured; by section 4's numbers it takes about twice as long. The server had other work: the longest single tick was 4.0 to 4.5 ms at 4:3, 6.0 and 11.7 at 16:10, 15.0 and 33.1 at 4 times.
+
+**Four times the size was looked at again** and left (2.6). In 2560x1600's own pixels, and in 1920x1080's, letters at 2 times, at 4, at 4 with harder edges, and at 2 with a sharper filter when they are scaled to the screen are hard to tell apart: magnified the edges at 4 are a little harder, the shapes are the same, since both come from the same few pixels of the original's. For that the laptop would turn 5.9 million pixels into colours at each tick instead of 1.5. Letters alone at 4 times would still need a canvas of that size, or a second one over it. Letters that are clearly crisper would have to be drawn anew.
+
+**Tests:** the middle is the 4:3 menu's at one tick in 37 of three runs, and beside every piece of background at an edge are the same colours, to 12 of 255; what goes on past an edge comes and goes with what it goes on from; F11 back and forth on a wide screen. The game's own runs are as before.

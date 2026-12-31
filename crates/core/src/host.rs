@@ -9,6 +9,8 @@ mod note;
 pub use self::focus::Focus;
 pub use self::key_list::KeyList;
 pub use self::note::{Note, NotePicture};
+use std::sync::Arc;
+
 use crate::{AUDIO_CHANNELS, AUDIO_FRAMES_PER_TICK, AUDIO_SAMPLE_RATE, Frame, Layer, TICK_NANOS};
 
 /// The most ticks a frontend runs before presenting a frame. After a stall (a dragged window,
@@ -184,6 +186,8 @@ pub struct ShownFrame {
     pixels: Vec<u8>,
     palette: Vec<[u8; 3]>,
     layer: Option<Layer>,
+    /// What was beside it: a side that changes is another one, so this one need not be copied.
+    sides: Option<Arc<[u8]>>,
 }
 
 impl ShownFrame {
@@ -194,6 +198,8 @@ impl ShownFrame {
             && self.palette == frame.palette
             && self.pixels == frame.pixels
             && self.layer.as_ref() == frame.layer
+            && self.sides.as_ref().map(Arc::as_ptr)
+                == frame.sides.map(|sides| Arc::as_ptr(sides.pixels))
         {
             return false;
         }
@@ -206,6 +212,7 @@ impl ShownFrame {
             (Some(shown), Some(layer)) => shown.clone_from(layer),
             (shown, layer) => *shown = layer.cloned(),
         }
+        self.sides = frame.sides.map(|sides| Arc::clone(sides.pixels));
         true
     }
 }
@@ -643,6 +650,7 @@ mod tests {
             aspect: (4, 3),
             layer: None,
             film: None,
+            sides: None,
         };
         let mut shown = ShownFrame::default();
         let black = palette;

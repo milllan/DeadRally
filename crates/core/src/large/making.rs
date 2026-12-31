@@ -1,6 +1,7 @@
 //! One picture made sharp.
 
 use super::shades::{Found, Look};
+use super::sides::{self, Beside};
 use super::{FOUR, Made, TIMES, WHOLE};
 use crate::sharp::{self, Blend, Original, Source, near_their_own, part};
 
@@ -32,7 +33,13 @@ impl Maker {
         Made {
             pixels: pixels.into(),
             there: source.clear.then(|| all_there.into()),
+            sides: None,
         }
+    }
+
+    /// Gives the picture made last, in `look`, what is `beside` it.
+    pub(super) fn go_on(&mut self, made: &mut Made, beside: Beside, look: &Look) {
+        sides::add(made, beside, look, &mut self.found);
     }
 
     /// `put` gets the entries at each pixel's places and how much of each is there, where any is.

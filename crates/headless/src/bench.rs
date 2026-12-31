@@ -45,7 +45,7 @@ pub fn run(game: &mut Game, ticks: u64, keys: &[Press], hz: Option<u64>) -> Stri
         let mut to_colours = |game: &Game| {
             let frame = game.frame();
             size = (frame.width, frame.height);
-            rgba.resize(frame.pixels.len() * 4, 0);
+            rgba.resize(size.0 as usize * size.1 as usize * 4, 0);
             let start = Instant::now();
             frame.write_rgba(&mut rgba);
             colours.push(start.elapsed());

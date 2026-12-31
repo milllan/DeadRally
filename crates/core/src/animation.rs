@@ -146,6 +146,7 @@ impl Player {
             aspect: (4, 3),
             layer: None,
             film,
+            sides: None,
         }
     }
 }

@@ -131,6 +131,7 @@ impl TestScene {
             aspect: self.mode.aspect(),
             layer: None,
             film: None,
+            sides: None,
         }
     }
 

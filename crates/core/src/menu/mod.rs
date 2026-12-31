@@ -735,18 +735,19 @@ impl Menu {
         {
             return frame;
         }
-        let (times, pixels) = match self.shown.large().filter(|_| !self.original) {
-            Some(pixels) => (crate::large::TIMES, pixels),
-            None => (1, self.shown.pixels()),
-        };
+        if let Some(pixels) = self.shown.large().filter(|_| !self.original) {
+            let palette = self.palette.shown();
+            return crate::large::frame(pixels, self.shown.sides(), self.wide_race, palette);
+        }
         Frame {
-            width: (WIDTH * times) as u32,
-            height: (HEIGHT * times) as u32,
-            pixels,
+            width: WIDTH as u32,
+            height: HEIGHT as u32,
+            pixels: self.shown.pixels(),
             palette: &self.palette.shown().0,
             aspect: (4, 3),
             layer: None,
             film: None,
+            sides: None,
         }
     }
 

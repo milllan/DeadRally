@@ -13,7 +13,7 @@ This is a fork of [victortrnka/DeadRally](https://github.com/victortrnka/DeadRal
 ![The same race four times: the original look, widescreen, HD, and HD with new car pictures](https://github.com/user-attachments/assets/8c23eb9f-a7ba-41c8-ac62-9f4195ac5aa0)
 
 - **[HD races](#hd-races)** (`-hd`): drawn at 4 times the size, with sharp buildings, over the whole screen.
-- **Sharp menus** with them: the original's screens at twice the size, with clean letters, frames, faces and cars.
+- **Sharp menus** with them, that fill a wide screen: the original's screens at twice the size, with clean letters, frames, faces and cars.
 - **[Widescreen races](#widescreen-races)**: more of the track, no bars at the sides. HD races are widescreen by themselves; `-wide` gives it to races in the original look.
 - **Smooth motion** in HD races: even scrolling on any screen, with less work for the computer.
 - **[A slick look](#the-slick-look)** in HD races: fire, jets, shots and blasts that light the ground, soft headlights, thin smoke, and light and shade on rocks and roofs. F7 switches it at any moment.
@@ -52,7 +52,7 @@ The 2009 version's command-line options work as they did, and DeadRally adds a f
 | `-smooth` | smooths the race and the animations when they are scaled up; F12 switches at any time |
 | `-nogl` | the original's software picture: 640x480, the race doubled, shown at a whole scale |
 | `-wide` | DeadRally's: races as wide as the screen, see [Widescreen races](#widescreen-races); HD races are so without it |
-| `-nowide` | DeadRally's: HD races in the original's 4:3 shape |
+| `-nowide` | DeadRally's: HD races and menus in the original's 4:3 shape |
 | `-hd` | DeadRally's: races drawn at 4 times the original's size, as wide as the screen, and sharp menus and films, see [HD races](#hd-races) |
 | `-nosmoothmotion` | DeadRally's: HD races show only the original's 71 steps a second, not the movement between them |
 | `-lookahead=N` | DeadRally's: how much further than the original's the view of HD races looks ahead of your car at speed: `=1` a little, `=2` as without this option, `=3` much, `=0` not at all; F10 steps through them at any time |
@@ -93,7 +93,7 @@ With `-wide` (or `wide = true` in `config.toml`) a race fills the screen: 384 of
 
 - The race itself stays the same: the same driving, opponents, damage and money, only more of it in view.
 - A race takes the shape the screen or the window has as it starts. A window resized during a race gets black bars until the next one.
-- The menus and the animations stay 4:3.
+- With HD the menus fill the screen too: what you read and choose stays where and as large as it is on a 4:3 screen, and the background's light and the lines at the foot run on to both sides. The logos, the title and the credits fade out there. In the original look the menus stay 4:3, and so do the animations.
 - With `-nogl` it does nothing: that picture is the original's 640x480 window.
 
 ### HD races
@@ -109,7 +109,7 @@ With `-hd` (or `hd = true` in `config.toml`) races are drawn at 4 times the orig
 - **[Lap times](#lap-times):** each lap ends with its time and the gap to your best.
 - **A jolt of the view,** three of the original's pixels at the most and over in the sixth part of a second, as a mine goes off near your car, as you crash hard into a wall or a car, and as you are wrecked. The status bar and all there is to read stand still.
 - **Damage that shows** on the cars: scorched paint from 40 % on, a little more at 60 and at 80 %.
-- **Sharp menus,** logos, title and credits, at twice the original's size: the same letters, frames, faces, cars and backgrounds in the same places and colours, made while the intro runs. With [your own car pictures](#your-own-car-pictures) the cars in them are yours.
+- **Sharp menus,** logos, title and credits, at twice the original's size: the same letters, frames, faces, cars and backgrounds in the same places and colours, made while the intro runs, and [as wide as the screen](#widescreen-races). With [your own car pictures](#your-own-car-pictures) the cars in them are yours.
 - **Sharp films:** the intro, the Adversary's animation and the end, at 4 times the original's size, frame by frame at the same moments: straight edges and smooth shades, and the road's grain as it was.
 
 The race itself stays the same: the same driving, opponents, damage and money. The picture is always filtered when it is scaled to the screen, so `-smooth` and F12 do not change it. With `-nogl` HD does nothing: that picture is the original's 640x480 window.
@@ -130,7 +130,7 @@ A race lists them along the foot of the track, each with what it is now, and T f
 
 #### Saving a picture
 
-With `-hd` **Insert**, or the key left of 1, saves what is on the screen, in a race, a menu or a film: a PNG named by the date and the time, in the folder `DeadRally` of your pictures folder. It has the HD picture's size, 1280x960 or as wide as the race is, without the notes and the list of keys; after F11 it is the original's picture. The game goes on meanwhile, and a note says "PICTURE SAVED", or "PICTURE NOT SAVED" when the folder cannot be written to.
+With `-hd` **Insert**, or the key left of 1, saves what is on the screen, in a race, a menu or a film: a PNG named by the date and the time, in the folder `DeadRally` of your pictures folder. It has the HD picture's size, 1280x960 or as wide as the race or the menu is, without the notes and the list of keys; after F11 it is the original's picture. The game goes on meanwhile, and a note says "PICTURE SAVED", or "PICTURE NOT SAVED" when the folder cannot be written to.
 
 #### The pages in Configure
 

@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use crate::layer::{Layer, look_up};
 
 /// The picture the core hands to a frontend: 8-bit indexed pixels, the 6-bit VGA palette they
@@ -7,7 +9,7 @@ pub struct Frame<'a> {
     pub width: u32,
     pub height: u32,
     /// Indexed pixels, row-major and tightly packed: `pixels.len() == width * height`, but for a
-    /// sharp `film`'s, which are the original's.
+    /// sharp `film`'s, which are the original's, and for those with `sides`.
     pub pixels: &'a [u8],
     /// 256 RGB entries with 6-bit components (0..=63), as on VGA hardware.
     pub palette: &'a [[u8; 3]; 256],
@@ -20,6 +22,28 @@ pub struct Frame<'a> {
     /// a film's frame made sharp, which has more colours than a palette. They follow from
     /// `pixels` and `palette`, so frames that have those alike are alike.
     pub film: Option<&'a [[u8; 4]]>,
+    /// What shows left and right of the pixels, which are the columns between: wide menus only.
+    pub sides: Option<Sides<'a>>,
+}
+
+/// The menus' picture where it runs on past the original's, on both sides of it.
+#[derive(Clone, Copy, Debug)]
+pub struct Sides<'a> {
+    /// As many rows as the frame has, each the left side's indexed pixels and then as many of the
+    /// right side's. They change seldom, and then they are others: the same ones are alike.
+    pub pixels: &'a Arc<[u8]>,
+    /// How many columns of each side show, those next to the frame's pixels.
+    pub columns: u32,
+}
+
+impl Sides<'_> {
+    /// Row `y` of a frame with `height` rows: what shows of it left and right.
+    fn row(&self, y: usize, height: usize) -> [&[u8]; 2] {
+        let columns = self.columns as usize;
+        let across = self.pixels.len() / height / 2;
+        let (left, right) = self.pixels[y * 2 * across..][..2 * across].split_at(across);
+        [&left[across - columns..], &right[..columns]]
+    }
 }
 
 impl Frame<'_> {
@@ -41,6 +65,21 @@ impl Frame<'_> {
             return;
         }
         let lut = colours(self.palette);
+        if let Some(sides) = self.sides {
+            let (width, height) = (self.width as usize, self.height as usize);
+            let columns = sides.columns as usize;
+            let rows = out.chunks_mut(width);
+            let rows = rows.zip(self.pixels.chunks(width - 2 * columns));
+            for (y, (rgba, pixels)) in rows.enumerate() {
+                let [left, right] = sides.row(y, height);
+                let (rgba_left, rgba) = rgba.split_at_mut(columns);
+                let (rgba, rgba_right) = rgba.split_at_mut(pixels.len());
+                look_up(rgba_left, left, &lut);
+                look_up(rgba, pixels, &lut);
+                look_up(rgba_right, right, &lut);
+            }
+            return;
+        }
         let ahead = self.layer.and_then(|layer| layer.ahead(self.palette));
         let (left, ahead) = ahead.unwrap_or((0, &[]));
         let width = (self.width as usize).max(1);
@@ -175,7 +214,27 @@ mod tests {
             aspect: (4, 3),
             layer: None,
             film: None,
+            sides: None,
         }
+    }
+
+    #[test]
+    fn a_wide_frame_shows_what_is_next_to_its_pixels_on_both_sides() {
+        // Cut at the wrong end, a side would show what belongs at the screen's edge at the old one.
+        let palette = std::array::from_fn(|entry| [entry as u8; 3]);
+        let sides = Arc::from([1, 2, 3, 6, 7, 8, 11, 12, 13, 16, 17, 18]);
+        let sides = Sides {
+            pixels: &sides,
+            columns: 2,
+        };
+        let frame = Frame {
+            sides: Some(sides),
+            ..frame(6, 2, &[4, 5, 14, 15], &palette)
+        };
+        let mut out = vec![0; 6 * 2 * 4];
+        frame.write_rgba(&mut out);
+        let shown = out.as_chunks::<4>().0.iter().map(|rgba| rgba[0] / 4);
+        assert!(shown.eq([2, 3, 4, 5, 6, 7, 12, 13, 14, 15, 16, 17]));
     }
 
     fn window(frame: &Frame<'_>, smooth: bool) -> Vec<[u8; 4]> {

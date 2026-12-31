@@ -6,26 +6,66 @@ use std::sync::Arc;
 
 use deadrally_gamedata::image::Image;
 
-use super::{MenuPictures, TIMES, WHOLE};
+use super::sides::ROW;
+use super::{Made, MenuPictures, TIMES, WHOLE};
 use crate::canvas::{HEIGHT, WIDTH};
 
 const LARGE_WIDTH: usize = WIDTH * TIMES;
 
 /// The menus copy whole screens to and fro: so what canvases have alike they share, and one takes a
 /// copy when something is drawn on it.
-#[derive(Clone, Debug)]
-pub(crate) struct Large {
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Layers {
     pixels: Arc<[u8]>,
     /// What lies under the soft edges, and is the same as the pixels elsewhere. The menus draw
     /// some letters again and again over themselves: mixed with what they left the last time, their
     /// edges would grow hard.
     under: Arc<[u8]>,
+}
+
+impl Layers {
+    fn of(pixels: Arc<[u8]>) -> Layers {
+        Layers {
+            under: Arc::clone(&pixels),
+            pixels,
+        }
+    }
+
+    /// The pixels and what is under them, to draw on.
+    fn both(&mut self) -> [&mut [u8]; 2] {
+        [&mut self.pixels, &mut self.under].map(Arc::make_mut)
+    }
+
+    /// Those of `other` in `places` put into the same ones.
+    fn copy(&mut self, other: &Layers, places: impl Iterator<Item = Range<usize>>) {
+        let [pixels, under] = self.both();
+        for place in places {
+            pixels[place.clone()].copy_from_slice(&other.pixels[place.clone()]);
+            under[place.clone()].copy_from_slice(&other.under[place]);
+        }
+    }
+
+    fn fill(&mut self, colour: u8, places: impl Iterator<Item = Range<usize>>) {
+        let [pixels, under] = self.both();
+        for place in places {
+            pixels[place.clone()].fill(colour);
+            under[place].fill(colour);
+        }
+    }
+}
+
+/// The larger picture of a canvas, and on a wide screen what shows beside it ([`super::sides`]):
+/// where something is drawn over a row's end, what goes on past the edge there does with it.
+#[derive(Clone, Debug)]
+pub(crate) struct Large {
+    middle: Layers,
+    sides: Option<Layers>,
     pictures: Arc<MenuPictures>,
 }
 
 impl PartialEq for Large {
     fn eq(&self, other: &Large) -> bool {
-        self.pixels == other.pixels
+        self.middle.pixels == other.middle.pixels
     }
 }
 
@@ -69,60 +109,91 @@ fn rows((x, y): (usize, usize), count: usize, width: usize) -> impl Iterator<Ite
     })
 }
 
+/// Where the side that begins past the end of a `span` is in the sides' rows, for each side it
+/// touches.
+fn beside(span: &Span) -> impl Iterator<Item = Range<usize>> + use<> {
+    let (x, y) = span.to;
+    let left = (x == 0).then_some(0..ROW / 2);
+    let right = (x + span.count == WIDTH).then_some(ROW / 2..ROW);
+    left.into_iter().chain(right).flat_map(move |side| {
+        (y * TIMES..(y + 1) * TIMES).map(move |row| row * ROW + side.start..row * ROW + side.end)
+    })
+}
+
+/// `picture`'s pixels in `from` laid over those in `to`.
+fn lay(
+    [all, all_under]: [&mut [u8]; 2],
+    to: Range<usize>,
+    (picture, from): (&Made, Range<usize>),
+    pictures: &MenuPictures,
+) {
+    let new = &picture.pixels[from.clone()];
+    let (pixels, under) = (&mut all[to.clone()], &mut all_under[to]);
+    let Some(there) = &picture.there else {
+        pixels.copy_from_slice(new);
+        under.copy_from_slice(new);
+        return;
+    };
+    let old = pixels.iter_mut().zip(under);
+    for ((&new, &there), (pixel, under)) in new.iter().zip(&there[from]).zip(old) {
+        match there {
+            0 => {}
+            WHOLE => (*pixel, *under) = (new, new),
+            part => *pixel = pictures.mix(new, *under, part),
+        }
+    }
+}
+
 impl Large {
     /// The larger picture of a canvas that shows `picture`.
     pub(crate) fn of(picture: &Image, pictures: Arc<MenuPictures>) -> Large {
         // One that nothing has been drawn on yet is black, however large.
-        let pixels = if picture.pixels.iter().all(|&pixel| pixel == 0) {
-            vec![0; LARGE_WIDTH * HEIGHT * TIMES].into()
-        } else {
-            pictures.get(picture, false).pixels
-        };
+        let blank = picture.pixels.iter().all(|&pixel| pixel == 0);
+        let made = (!blank).then(|| pictures.get(picture, false));
+        let black = |width| Arc::from(vec![0; width * HEIGHT * TIMES]);
+        let sides = made.as_ref().and_then(|made| made.sides.as_ref());
+        let sides = sides.map(|sides| Arc::clone(&sides.pixels));
+        let sides = pictures.wide().then(|| sides.unwrap_or_else(|| black(ROW)));
         Large {
-            under: Arc::clone(&pixels),
-            pixels,
+            middle: Layers::of(made.map_or_else(|| black(LARGE_WIDTH), |made| made.pixels)),
+            sides: sides.map(Layers::of),
             pictures,
         }
     }
 
     pub(crate) fn pixels(&self) -> &[u8] {
-        &self.pixels
+        &self.middle.pixels
+    }
+
+    /// What shows beside them on a wide screen.
+    pub(crate) fn sides(&self) -> Option<&Arc<[u8]>> {
+        self.sides.as_ref().map(|sides| &sides.pixels)
     }
 
     pub(crate) fn pictures(&self) -> &MenuPictures {
         &self.pictures
     }
 
-    /// The pixels and what is under them, to draw on.
-    fn both(&mut self) -> [&mut [u8]; 2] {
-        [&mut self.pixels, &mut self.under].map(Arc::make_mut)
-    }
-
     /// `image`'s `lines` drawn with the first at `offset`; `clear` where its colour 0 is.
     pub(crate) fn draw(&mut self, image: &Image, lines: Range<usize>, offset: usize, clear: bool) {
-        let pictures = Arc::clone(&self.pictures);
+        let pictures = &*self.pictures;
         let picture = pictures.get(image, clear);
-        let [all, all_under] = self.both();
+        let [all, all_under] = self.middle.both();
         let (width, first) = (image.width as usize, lines.start);
         for span in spans(offset, width, lines.len()) {
             let from = (span.from.0, first + span.from.1);
             let from = rows(from, span.count, width * TIMES);
             for (from, to) in from.zip(rows(span.to, span.count, LARGE_WIDTH)) {
-                let new = &picture.pixels[from.clone()];
-                let (pixels, under) = (&mut all[to.clone()], &mut all_under[to]);
-                let Some(there) = &picture.there else {
-                    pixels.copy_from_slice(new);
-                    under.copy_from_slice(new);
-                    continue;
-                };
-                let old = pixels.iter_mut().zip(under);
-                for ((&new, &there), (pixel, under)) in new.iter().zip(&there[from]).zip(old) {
-                    match there {
-                        0 => {}
-                        WHOLE => (*pixel, *under) = (new, new),
-                        part => *pixel = pictures.mix(new, *under, part),
-                    }
-                }
+                lay([all, all_under], to, (&picture, from), pictures);
+            }
+        }
+        if let (Some(sides), Some(beside)) = (&mut self.sides, &picture.sides) {
+            let [all, all_under] = sides.both();
+            let (first, top) = (first * TIMES, offset / WIDTH * TIMES);
+            let count = (lines.len() * TIMES).min(HEIGHT * TIMES - top);
+            for row in 0..count {
+                let [from, to] = [first + row, top + row].map(|row| row * ROW..(row + 1) * ROW);
+                lay([all, all_under], to, (beside, from), pictures);
             }
         }
     }
@@ -131,24 +202,40 @@ impl Large {
     /// same place.
     pub(crate) fn restore(&mut self, picture: &Image, offset: usize, width: usize, height: usize) {
         let picture = self.pictures.get(picture, false);
-        self.take([&picture.pixels; 2], offset, width, height);
+        let sides = picture.sides.as_ref();
+        let sides = sides.map(|sides| Layers::of(Arc::clone(&sides.pixels)));
+        let middle = Layers::of(picture.pixels);
+        self.take((&middle, sides.as_ref()), offset, (width, height));
     }
 
     /// The same from another canvas.
     pub(crate) fn copy_from(&mut self, other: &Large, offset: usize, width: usize, height: usize) {
-        self.take([&other.pixels, &other.under], offset, width, height);
+        let from = (&other.middle, other.sides.as_ref());
+        self.take(from, offset, (width, height));
     }
 
-    fn take(&mut self, from: [&Arc<[u8]>; 2], offset: usize, width: usize, height: usize) {
+    fn take(
+        &mut self,
+        (middle, sides): (&Layers, Option<&Layers>),
+        offset: usize,
+        (width, height): (usize, usize),
+    ) {
+        let sides = self.sides.as_mut().zip(sides);
         if (offset, width, height) == (0, WIDTH, HEIGHT) {
-            [self.pixels, self.under] = from.map(Arc::clone);
+            self.middle = middle.clone();
+            if let Some((to, from)) = sides {
+                *to = from.clone();
+            }
             return;
         }
-        let [pixels, under] = self.both();
-        for span in spans(offset, width, height) {
-            for row in rows(span.to, span.count, LARGE_WIDTH) {
-                pixels[row.clone()].copy_from_slice(&from[0][row.clone()]);
-                under[row.clone()].copy_from_slice(&from[1][row]);
+        let touched = spans(offset, width, height);
+        let touched = touched.flat_map(|span| rows(span.to, span.count, LARGE_WIDTH));
+        self.middle.copy(middle, touched);
+        if let Some((to, from)) = sides {
+            let mut touched = spans(offset, width, height).flat_map(|span| beside(&span));
+            // Most of what the menus copy is nowhere near an edge.
+            if let Some(first) = touched.next() {
+                to.copy(from, std::iter::once(first).chain(touched));
             }
         }
     }
@@ -159,33 +246,45 @@ impl Large {
             return;
         };
         let width = mask.width as usize;
-        let [pixels, under] = self.both();
+        let [pixels, under] = self.middle.both();
         for span in spans(offset, width, mask.height as usize) {
             let from = rows(span.from, span.count, width * TIMES);
             for (from, to) in from.zip(rows(span.to, span.count, LARGE_WIDTH)) {
                 for (at, &there) in to.zip(&cover[from]) {
                     if there > WHOLE / 2 {
-                        pixels[at] = other.pixels[at];
-                        under[at] = other.under[at];
+                        pixels[at] = other.middle.pixels[at];
+                        under[at] = other.middle.under[at];
                     }
                 }
+            }
+            // A side turns row by row, each with the pixel it goes on from.
+            let (x, y) = span.from;
+            let last = if span.to.0 == 0 {
+                x
+            } else {
+                x + span.count - 1
+            };
+            if mask.pixels[y * width + last] != 0
+                && let (Some(sides), Some(other)) = (&mut self.sides, &other.sides)
+            {
+                sides.copy(other, beside(&span));
             }
         }
     }
 
     pub(crate) fn fill(&mut self, offset: usize, width: usize, height: usize, colour: u8) {
-        let [pixels, under] = self.both();
-        for span in spans(offset, width, height) {
-            for row in rows(span.to, span.count, LARGE_WIDTH) {
-                pixels[row.clone()].fill(colour);
-                under[row].fill(colour);
-            }
+        let filled = || spans(offset, width, height);
+        let places = filled().flat_map(|span| rows(span.to, span.count, LARGE_WIDTH));
+        self.middle.fill(colour, places);
+        if let Some(sides) = self.sides.as_mut().filter(|_| width == WIDTH) {
+            sides.fill(colour, filled().flat_map(|span| beside(&span)));
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::super::sides::Beside;
     use super::super::tests::{greys, letter};
     use super::*;
     use crate::canvas::{Canvas, at};
@@ -253,5 +352,52 @@ mod tests {
         old.blit_mask(&letter(12, 12, |x, _| x < 6), &new, at(100, 100));
         assert_eq!((shown(&old, 102, 105), shown(&old, 109, 105)), (60, 9));
         assert_eq!(shown(&old, 98, 105), 9);
+    }
+
+    /// A wide screen's canvas with a background of entry 200, and the line at the foot.
+    fn wide() -> (Canvas, Image, Image) {
+        let background = letter(WIDTH, HEIGHT, |_, _| true);
+        let background = Image {
+            pixels: vec![200; background.pixels.len()],
+            ..background
+        };
+        let line = letter(WIDTH, 10, |_, y| (3..6).contains(&y));
+        let mut pictures = MenuPictures::none(&greys());
+        pictures.wide = true;
+        pictures.add_beside(&background, false, 0, Beside::Rays);
+        pictures.add_beside(&line, true, 0, Beside::Line);
+        let mut canvas = Canvas::default();
+        canvas.sharpen(&Arc::new(pictures));
+        canvas.copy_all(&background);
+        (canvas, background, line)
+    }
+
+    /// What shows left and right of row `y`, at the screen's edges and at the old ones.
+    fn beside_row(canvas: &Canvas, y: usize) -> [bool; 4] {
+        let row = &canvas.sides().unwrap()[y * TIMES * ROW..][..ROW];
+        [0, ROW / 2 - 1, ROW / 2, ROW - 1].map(|at| row[at] == 60)
+    }
+
+    /// The preview has no lines at its foot and the sign-up does: were they not taken away with
+    /// the rest, a piece of them would stay on both sides of it.
+    #[test]
+    fn what_goes_on_past_an_edge_comes_and_goes_with_what_it_goes_on_from() {
+        let (mut screen, background, line) = wide();
+        let empty = screen.clone();
+        assert_eq!(beside_row(&screen, 304), [false; 4]);
+        screen.draw(&line, at(0, 300), true);
+        assert_eq!(beside_row(&screen, 304), [true; 4], "to the screen's edges");
+        let lined = screen.clone();
+        screen.copy_from(&empty, at(100, 290), 400, 30);
+        assert_eq!(beside_row(&screen, 304), [true; 4], "nowhere near them");
+        screen.copy_from(&empty, at(0, 290), 150, 30);
+        assert_eq!(beside_row(&screen, 304), [false, false, true, true]);
+        screen.restore(&background, at(0, 290), WIDTH, 30);
+        assert_eq!(beside_row(&screen, 304), [false; 4]);
+        // The wipe.
+        screen.blit_mask(&letter(10, 15, |_, _| true), &lined, at(630, 295));
+        assert_eq!(beside_row(&screen, 304), [false, false, true, true]);
+        screen.fill(0, WIDTH, HEIGHT, 60);
+        assert_eq!(beside_row(&screen, 100), [true; 4]);
     }
 }
