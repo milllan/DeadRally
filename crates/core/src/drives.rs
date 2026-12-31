@@ -57,8 +57,10 @@ pub struct Moment {
     pub moves: bool,
     /// Whether the player has asked for the original's picture (F11).
     pub original: bool,
-    /// Where on the track the middle of the player's car is then, in the original's pixels.
+    /// Where on the track the middle of the player's car is then, in the original's pixels, and
+    /// whether it is a wreck.
     pub car: Option<[f64; 2]>,
+    pub wrecked: bool,
 }
 
 impl Moment {
@@ -396,6 +398,7 @@ impl Drive {
                 moves: way.game.track_view().is_some(),
                 original: way.original,
                 car: between(places, fraction),
+                wrecked: driven.wrecked,
             };
             let shown = viewer.show(&mut way.game, &moment);
             let shown = shown.map_err(|what| driven.fault(what))?;

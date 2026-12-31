@@ -38,6 +38,10 @@ const ORIGINAL: (u32, u32) = (384, 200);
 /// A car's picture is 40 of the original's pixels across, 160 of the HD picture's: with its middle
 /// no nearer to an edge than this most of it shows.
 const EDGE: f64 = 20.0;
+/// And within so much of its middle its own colours are to be seen, but for so many frames on end at
+/// most: the longest that a bridge or a roof hides it is 71 of them.
+const NEAR: f64 = 80.0;
+const HIDDEN: u32 = 150;
 
 /// What is asked of the command.
 struct Asked {
@@ -238,6 +242,34 @@ impl Look {
             eprintln!("warning: {error}");
         }
     }
+
+    /// Whether the player's car, its middle at `x`, `y`, is in the picture `game` has painted.
+    fn see_car(&mut self, game: &Game, [x, y]: [f64; 2], wrecked: bool) -> Result<(), String> {
+        let left = game.track_view().map_or(0.0, |view| f64::from(view.left));
+        let (right, bottom) = (f64::from(HD.0), f64::from(HD.1));
+        let across = (left + EDGE..=right - EDGE).contains(&x);
+        if !across || !(EDGE..=bottom - EDGE).contains(&y) {
+            return Err(format!("the player's car is at {x:.0}, {y:.0}"));
+        }
+        let pixels = game.frame().pixels;
+        let ramp = self.ramp..self.ramp + 10;
+        let near = |at: f64, end: f64| (at - NEAR).max(0.0) as usize..(at + NEAR).min(end) as usize;
+        let shows = near(y, bottom).any(|y| {
+            let row = &pixels[y * HD.0 as usize..][near(x, right)];
+            row.iter().any(|pixel| ramp.contains(pixel))
+        });
+        // A wreck is black.
+        self.hidden.0 = if shows || wrecked {
+            0
+        } else {
+            self.hidden.0 + 1
+        };
+        self.hidden.1 = self.hidden.1.max(self.hidden.0);
+        if self.hidden.0 > HIDDEN {
+            return Err(format!("nothing of the player's car for {HIDDEN} frames"));
+        }
+        Ok(())
+    }
 }
 
 impl Viewer for Look {
@@ -276,23 +308,8 @@ impl Viewer for Look {
         if self.size != wanted {
             return Err(format!("a frame of {:?}, not {wanted:?}", self.size));
         }
-        if let Some([x, y]) = moment.car_in_hd(game) {
-            let left = game.track_view().map_or(0.0, |view| f64::from(view.left));
-            let (right, bottom) = (f64::from(HD.0), f64::from(HD.1));
-            let across = (left + EDGE..=right - EDGE).contains(&x);
-            if !across || !(EDGE..=bottom - EDGE).contains(&y) {
-                return Err(format!("the player's car is at {x:.0}, {y:.0}"));
-            }
-            let frame = game.frame();
-            let ramp = self.ramp..self.ramp + 10;
-            let near =
-                |at: f64, end: f64| (at - 80.0).max(0.0) as usize..(at + 80.0).min(end) as usize;
-            let shows = near(y, bottom).any(|y| {
-                let row = &frame.pixels[y * HD.0 as usize..][near(x, right)];
-                row.iter().any(|pixel| ramp.contains(pixel))
-            });
-            self.hidden.0 = if shows { 0 } else { self.hidden.0 + 1 };
-            self.hidden.1 = self.hidden.1.max(self.hidden.0);
+        if let Some(car) = moment.car_in_hd(game) {
+            self.see_car(game, car, moment.wrecked)?;
         }
         Ok(Shown {
             size: self.size,
