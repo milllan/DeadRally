@@ -103,8 +103,8 @@ impl Menu {
 
     /// C on the page: the cup's in the place of the single race's, or that again.
     pub(super) fn turn_to_cup(&mut self, shows: bool) -> State {
-        self.sound(STEP_SOUND);
         self.leave_cup_over();
+        self.sound(STEP_SOUND);
         self.cup.shows = shows;
         if shows && self.cup.cup.is_none() {
             self.next_cup();
@@ -121,8 +121,9 @@ impl Menu {
         State::QuickRace(Step::Choose)
     }
 
-    /// A cup that is over makes place for the next, and its winner's music for the menus'.
-    fn leave_cup_over(&mut self) {
+    /// With the page left, a cup that is over makes place for the next, and its winner's music for the
+    /// menus'.
+    pub(super) fn leave_cup_over(&mut self) {
         if !self.cup.over() {
             return;
         }
@@ -190,11 +191,6 @@ impl Menu {
             self.next_cup();
         }
         self.turn_page()
-    }
-
-    /// The page left for the main menu.
-    pub(super) fn quick_race_page_left(&mut self) {
-        self.leave_cup_over();
     }
 
     /// The player has left a race of the cup before its end: whether it goes on without them. Home

@@ -7,7 +7,8 @@ use super::practice::{press, run, seen, without_a_game};
 use super::quick_race::{abandon, close_the_box, start, to_the_page};
 use super::*;
 
-const CAR: usize = 1;
+/// The one the good driver wins most cups with.
+const CAR: usize = 3;
 
 fn page(game: &Game) -> Vec<u8> {
     game.frame().pixels.to_vec()

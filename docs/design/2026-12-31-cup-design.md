@@ -30,7 +30,18 @@ A quarter of an hour that somebody wins. And something new to win: a cup in each
 
 `deadrally-headless races --cup --seeds 100`, a hundred cups with each car, driven by a very good driver (`good`) or a plain one that follows the road's middle without the turbo (`simple`): how many the player wins, in percent.
 
-RESULTS
+| | good, original | simple, original | good, smart | simple, smart |
+|---|---|---|---|---|
+| Vagabond | 48 | 61 | 46 | 3 |
+| Dervish | 92 | 58 | 47 | 0 |
+| Sentinel | 90 | 52 | 75 | 1 |
+| Shrieker | 96 | 38 | 86 | 13 |
+| Wraith | 89 | 15 | 66 | 2 |
+| Deliverator | 83 | 9 | 60 | 7 |
+
+By chance alone 25 % would be won. The rivals are the single race's, and four races even out its luck: who wins most of them wins nearly every cup, and who wins few hardly any. So against the original's opponents a cup is as hard as its driver is unsteady, and against the smart ones it is something to work for. Nobody has driven these cups yet; the drivers above are no people.
+
+Before the last race somebody else than the leader could still win 78 % of all these cups, with 5, 3, 1, 0 it would be 67 %. The last race changed the winner in 23 %, and decided between equal points in 8 %, against 13 % with 3, 2, 1, 0.
 
 ## 5. Tests
 

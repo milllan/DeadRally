@@ -11,6 +11,7 @@ mod autosave;
 mod configure;
 mod cup;
 mod cup_page;
+mod cup_panel;
 pub(crate) mod draw;
 mod driver_now;
 mod ending;

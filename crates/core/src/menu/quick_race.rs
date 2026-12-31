@@ -137,7 +137,7 @@ impl Menu {
                 if step + 1 < FADE_OUT_STEPS {
                     Step::Out { step: step + 1 }
                 } else {
-                    self.quick_race_page_left();
+                    self.leave_cup_over();
                     self.show_main_menu();
                     Step::MenuIn { step: 0 }
                 }
@@ -212,7 +212,8 @@ impl Menu {
         self.quick_race.result.clear();
     }
 
-    /// The race on the page's circuit, or the cup's next; without its data (as in the tests) the page again.
+    /// The race on the page's circuit, or the cup's next; without its data (as in the tests) the page
+    /// again.
     fn start_quick_race(&mut self) -> Step {
         self.quick_race.music_order = self.sound.music_order();
         self.quick_race.result = Vec::new();
