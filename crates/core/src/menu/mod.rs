@@ -1399,7 +1399,7 @@ impl Menu {
     /// The game ended (`endGame` 0x4291D0, inlined at 0x439EDA): the menus as at the start,
     /// the drivers set up afresh.
     fn end_game(&mut self) {
-        self.last_player = Some(self.campaign.player().clone());
+        self.last_player = Some(*self.campaign.player());
         let texts = &self.assets.menu.texts.campaign;
         let (new, racing) = (texts.new_game_row.clone(), texts.start_racing_row.clone());
         self.graphics.set_row(START_MENU.text, 0, new);
