@@ -10,6 +10,7 @@ mod bodies;
 mod camera;
 mod cars;
 mod chip;
+mod coarser;
 mod colours;
 mod course;
 mod effects;
@@ -207,7 +208,7 @@ impl View3d {
         if let Some(over) = self.sway.over(world, shape.elapsed, across) {
             seen.projection = over * seen.projection;
         }
-        self.bodies.clear();
+        self.bodies.begin(seen.eye);
         let mut stands = Vec::new();
         let mut shadows = self.cars.take(&mut self.bodies, (world, &seen));
         shadows.extend(
