@@ -15,11 +15,11 @@ const LASTS: f64 = 11.0;
 const LEAST: f64 = 1.0;
 const MOST: f64 = 3.0;
 /// How far from the player's car, in the original's pixels, a mine is felt.
-const NEAR: f64 = 120.0;
+pub(in crate::race) const NEAR: f64 = 120.0;
 /// How hard a car is pushed back by a crash that is felt, and by one as hard as they get, in the
 /// original's pixels a tick. The square of that hurts it: the first takes a hundredth and a half of
 /// its bar, the other six. Grazing a wall is far below.
-const HARD: f64 = 1.6;
+pub(in crate::race) const HARD: f64 = 1.6;
 const HARDEST: f64 = 3.2;
 /// Cars that ram each other crash every few ticks. The first of those is felt, and after it only
 /// one that is so much harder, until there has been none for so many ticks.

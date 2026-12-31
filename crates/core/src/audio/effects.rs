@@ -196,7 +196,7 @@ fn pan(volume: i64, panning: i64) -> (i64, i64) {
 /// `gains` (left, right) of a sound that comes from `side`, -[`UNITY`] all the way left to
 /// [`UNITY`] all the way right (DeadRally's): what one ear loses the other gains in energy, so that
 /// a sound is as loud from anywhere; at 0 they are as they were.
-fn to_side((left, right): (i64, i64), side: i64) -> (i64, i64) {
+pub(super) fn to_side((left, right): (i64, i64), side: i64) -> (i64, i64) {
     let share = |part: i64| (part.max(0) * UNITY).isqrt();
     (
         (left * share(UNITY - side)) >> 16,

@@ -20,7 +20,7 @@ const STEPS: i32 = 3;
 const FIFTH: i32 = 0x5000;
 
 /// The step a car with `left` of its damage bar shows: 0 for none.
-pub(super) fn step(left: i32) -> usize {
+pub(in crate::race) fn step(left: i32) -> usize {
     let fifths = left.max(1).saturating_add(FIFTH - 1) / FIFTH;
     (STEPS + 1 - fifths).max(0) as usize
 }

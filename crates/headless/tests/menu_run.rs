@@ -13,6 +13,8 @@ mod cup;
 mod foot;
 #[path = "menu_run/ghost.rs"]
 mod ghost;
+#[path = "menu_run/heard.rs"]
+mod heard;
 #[path = "menu_run/lap_times.rs"]
 mod lap_times;
 #[path = "menu_run/map.rs"]

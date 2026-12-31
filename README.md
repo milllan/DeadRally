@@ -26,6 +26,7 @@ This is a fork of [victortrnka/DeadRally](https://github.com/victortrnka/DeadRal
 - **[Practice](#practice)** with `-hd`: any circuit alone, a quick retry, a ghost of your best lap, the gap to it, and medals to win.
 - **[Night, rain and storm](#night-rain-and-storm)** in HD races, seen and heard: headlights, lamps and blasts that light a dark track, a wet road that mirrors them, and lightning. N steps through them; races start by day.
 - **[Stereo](#stereo)**, with HD and without: shots, horns, blasts and screams come from where they are. On by itself.
+- **[Hits you can hear](#hits-you-can-hear)** in HD races: metal when your shots hit, a duller knock when you are hit, and music that steps back for a crash. On by itself.
 - **[Quick screens](#quick-screens)**: a key ends the waits between the races. On by itself.
 - **[Smart opponents](#smart-opponents)**, if you want a fight: they drive a line, brake for bends and shoot when it hits. Off by itself, with HD and without.
 - **[A pause when you leave the window](#leaving-the-window)**: the race waits and the sound stops. On by itself.
@@ -89,6 +90,7 @@ quick_start = true   # false: Esc skips one screen of the start, and the intro p
 quick_screens = true # false: the waits between the races take as long as in the original
 stakes = true        # false: HD games do not show points, contracts and trade-ins
 stereo = true        # false: all of a race's sounds from the middle, as in the original
+hit_sounds = true    # false: hits are not heard in HD races, and the music does not give way to a crash
 smart_opponents = false  # true: DeadRally's own opponents
 pause_unfocused = true   # false: the race and the sound go on when you leave the window
 quick_race = true    # false: no "Quick Race" and no cup in the main menu, and no practice without a campaign
@@ -300,6 +302,17 @@ With `-hd`, "Practice" in the Start Racing menu lets you drive any of the 18 cir
 In a race you hear where the others are: a shot, a horn, a mine or its blast, a pick-up or a scream comes from its side of your car, never more than two thirds of the way, and as loud as before. A crash of your own, your engine, shots and horn, the announcer and the music stay in the middle, and the race itself is the same.
 
 **T** in a race switches it off and on, so that you can compare; a note says what it is now, and HD races have it on the list of keys. If you have put one of your controls on T, it stays that control. What you set is kept for the next start, as `stereo` in `config.toml`.
+
+### Hits you can hear
+
+In an HD race the guns fire all the time, and now you hear whether they do anything:
+
+- **You hit a car:** a short, quiet ring of metal from its side.
+- **You are hit:** a duller knock, from the side of whoever shoots.
+- **A car gets to a worse state,** where its paint shows more soot, or is wrecked: a crunch, deeper for a wreck, and softer the further away it is.
+- **You crash hard, a mine goes off beside you or your car is wrecked:** the music steps back a little for a second, longer for the wreck, and comes back softly.
+
+In a long burst you hear at most six hits a second, the first the loudest. The other cars' hits on each other stay silent. It is the same in every look, by day and in the rain, and the race itself does not change. The effects' volume in Configure and F3 count for these sounds too. `hit_sounds = false` in `config.toml` turns all of it off.
 
 ### Smart opponents
 
