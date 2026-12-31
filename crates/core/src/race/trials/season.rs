@@ -3,7 +3,7 @@
 
 use deadrally_gamedata::assets::Assets;
 
-use super::{Pilot, Trial, drive, grid};
+use super::{Field, Pilot, Trial, drive, grid};
 use crate::books::WRECKED;
 use crate::campaign::{Campaign, SignUp};
 use crate::menu::results::{POINTS, unplayed};
@@ -73,7 +73,11 @@ pub fn season(
             opponents,
             even: false,
         };
-        let field = (grid(assets, &campaign, difficulty), campaign.player_racer());
+        let field = Field {
+            drivers: grid(assets, &campaign, difficulty),
+            player: campaign.player_racer(),
+            money: true,
+        };
         let (raced, _) = drive(assets, &trial, field, &mut campaign.rand, |_, _, _| {});
         let outcome = raced.outcome();
         let books = campaign.settle(&outcome);

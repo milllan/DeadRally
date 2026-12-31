@@ -57,6 +57,12 @@ fn every_sentence_at_the_foot_fits_the_original_s_place() {
         assert!(ink != original.2, "{what}: nothing said");
         assert!(said.insert(ink), "{what}: said before");
     };
+    // The Quick Race, in the main menu.
+    game.set_free_races(true);
+    step(&mut game, Key::Down);
+    say(&game, "the quick race");
+    step(&mut game, Key::Up);
+    game.set_free_races(false);
     // The opponents, with no game on.
     for key in [Key::Enter, Key::Up, Key::Up] {
         step(&mut game, key);

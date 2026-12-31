@@ -1,0 +1,281 @@
+//! DeadRally's Quick Race (docs/design/2026-12-31-quick-race-design.md), from the main menu of an HD
+//! game, where the original has its multiplayer, which nobody can choose: a page for the circuit
+//! and the car ([`super::quick_race_page`]), and from it a race with guns, damage and pick-ups
+//! against three drivers whose cars fit ([`crate::rivals`]). It comes back to the page, which then
+//! has how the race ended, and Enter there races again. As with the practice the campaign knows
+//! nothing of it.
+
+use super::draw::MAIN_MENU;
+use super::personal_best::Pages;
+use super::practice::BACK_STEPS;
+use super::{CHOOSE_SOUND, FADE_IN_STEPS, FADE_OUT_STEPS, Menu, QUICK_RACE_ROW, State};
+use crate::campaign::Rand;
+use crate::keys;
+use crate::race::{Outcome, Race, Session, Setup, Standing};
+use crate::rivals::Meeting;
+
+const ROW_TEXT: &[u8] = b"Quick Race";
+/// A lap record nobody beats, so that no lap is called one: none is kept.
+const NO_RECORD: [i32; 3] = [0, 0, 1];
+/// What a pick-up's note needs to be written at all; there is no money.
+const NOTES: i32 = 1;
+/// How many ticks the race goes on for in one of ours once it is over for the player, and how many
+/// of ours at most.
+const UNSEEN: u32 = 100;
+const LONGEST: u32 = 100;
+
+/// Its waits: the menu out and the page in, the choice, the page out to the menu, which comes in,
+/// or to black before the race; the race's ticks so far; the others' way home; and the page back in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Step {
+    MenuOut { step: u32 },
+    In { step: u32 },
+    Choose,
+    Out { step: u32 },
+    MenuIn { step: u32 },
+    ToBlack { k: i32 },
+    Race { ticks: u32 },
+    OthersHome { ticks: u32 },
+    Back { step: u32 },
+}
+
+#[derive(Clone, Debug, Default)]
+pub(super) struct QuickRace {
+    /// The page and the car, as chosen last since the start.
+    pub(super) page: usize,
+    pub(super) car: usize,
+    /// How the last race with these ended, in the places on the grid.
+    pub(super) result: Vec<Standing>,
+    /// Its random numbers and switches, which go on from race to race.
+    rand: Option<Rand>,
+    session: Option<Session>,
+    music_order: usize,
+}
+
+impl Menu {
+    /// Whether the main menu has its row.
+    pub(super) fn offers_quick_race(&self) -> bool {
+        self.has_hd_extras() && self.free_races
+    }
+
+    /// The main menu's row for it, under the one that goes on with the last game.
+    pub(super) fn quick_race_row(&self) -> Option<usize> {
+        let row = QUICK_RACE_ROW + usize::from(self.continues());
+        self.offers_quick_race().then_some(row)
+    }
+
+    /// The row's text, or the original's.
+    pub(super) fn name_quick_race(&mut self, quick: bool) {
+        let text = if quick {
+            ROW_TEXT.to_vec()
+        } else {
+            self.assets.menu.texts.menus[MAIN_MENU.text][QUICK_RACE_ROW].clone()
+        };
+        self.graphics.set_row(MAIN_MENU.text, QUICK_RACE_ROW, text);
+    }
+
+    /// The row chosen.
+    pub(super) fn open_quick_race(&mut self) -> State {
+        self.compose_palette();
+        State::QuickRace(Step::MenuOut { step: 0 })
+    }
+
+    pub(super) fn quick_race_tick(&mut self, step: Step) -> State {
+        State::QuickRace(match step {
+            Step::MenuOut { step } => {
+                if step % 2 == 1 {
+                    self.update_cursor_main();
+                }
+                self.palette.fade_market(100 - 4 * i64::from(step));
+                if step + 1 < FADE_OUT_STEPS {
+                    Step::MenuOut { step: step + 1 }
+                } else {
+                    self.show_quick_race_page();
+                    Step::In { step: 0 }
+                }
+            }
+            Step::In { step } => {
+                self.palette.fade_market(4 * i64::from(step + 1));
+                if step + 1 < FADE_IN_STEPS {
+                    Step::In { step: step + 1 }
+                } else {
+                    Step::Choose
+                }
+            }
+            Step::Choose => {
+                self.palette.after_wait();
+                match self.page_key(self.quick_race.page, Pages::QuickRace) {
+                    Ok(page) => {
+                        self.quick_race.page = page;
+                        Step::Choose
+                    }
+                    Err(keys::ESCAPE) => {
+                        self.compose_for_driver();
+                        Step::Out { step: 0 }
+                    }
+                    Err(_) => {
+                        self.sound(CHOOSE_SOUND);
+                        Step::ToBlack {
+                            k: self.fade_from_here(),
+                        }
+                    }
+                }
+            }
+            Step::Out { step } => {
+                self.palette.fade_market(100 - 4 * i64::from(step));
+                if step + 1 < FADE_OUT_STEPS {
+                    Step::Out { step: step + 1 }
+                } else {
+                    self.show_main_menu();
+                    Step::MenuIn { step: 0 }
+                }
+            }
+            Step::MenuIn { step } => {
+                if step % 2 == 1 {
+                    self.update_cursor_main();
+                }
+                self.palette.fade_market(4 * i64::from(step + 1));
+                if step + 1 < FADE_IN_STEPS {
+                    Step::MenuIn { step: step + 1 }
+                } else {
+                    self.keys.take();
+                    return State::Main { second: false };
+                }
+            }
+            Step::ToBlack { k } => match self.fade_step(k) {
+                Some(k) => Step::ToBlack { k },
+                None => self.start_quick_race(),
+            },
+            Step::Race { ticks } => self.quick_race_race(ticks),
+            Step::OthersHome { ticks } => self.others_home(ticks),
+            Step::Back { step } => {
+                self.palette.fade(4 * i64::from(step + 1));
+                if step + 1 < BACK_STEPS {
+                    Step::Back { step: step + 1 }
+                } else {
+                    // What closed the race's box, or abandoned it, does not start the next.
+                    self.keys.take();
+                    self.keys.end_go_on();
+                    Step::Choose
+                }
+            }
+        })
+    }
+
+    /// The page shown under the palette as it is, the keys pressed before let go of.
+    fn show_quick_race_page(&mut self) {
+        self.keys.take();
+        self.keys.take();
+        let mut screen = std::mem::take(&mut self.screen);
+        self.draw_page_screen(&mut screen, self.quick_race.page, Pages::QuickRace);
+        self.screen = screen;
+        self.shown = self.screen.clone();
+        self.compose_for_driver();
+    }
+
+    /// The main menu under the palette as it is.
+    fn show_main_menu(&mut self) {
+        self.keys.take();
+        self.keys.end_escape();
+        self.screen.copy_all(&self.graphics.background);
+        self.draw_main();
+        self.graphics
+            .panel_frame(&mut self.screen, 0, 371, 639, 109);
+        self.write_foot(None);
+        self.shown = self.screen.clone();
+        self.compose_palette();
+    }
+
+    /// Another car, Up or Down on the page.
+    pub(super) fn step_quick_car(&mut self, down: bool) {
+        let cars = self.assets.menu.texts.hall_of_fame.cars.len();
+        let step = if down { 1 } else { cars - 1 };
+        self.quick_race.car = (self.quick_race.car + step) % cars;
+    }
+
+    /// The race on the page's circuit; without its data (as in the tests) the page again.
+    fn start_quick_race(&mut self) -> Step {
+        self.quick_race.music_order = self.sound.music_order();
+        self.quick_race.result = Vec::new();
+        let car = self.quick_race.car;
+        let meeting = Meeting::of(car);
+        let now = self.driver_now();
+        let menu = &self.assets.menu;
+        let player = (now.name, menu.copper.0[now.colour]);
+        let (drivers, player) = meeting.grid(menu, player, car);
+        let circuit = self.page_circuit(self.quick_race.page);
+        let laps = super::preview::LAPS[meeting.race];
+        let setup = Setup {
+            race: meeting.race,
+            player,
+            weapons: true,
+            smart: self.races_smart_ones(),
+            pickup_money: NOTES,
+            money: false,
+            lap_record: NO_RECORD,
+            lap_times: self.picture.lap_times.then_some([0; 3]),
+            session: self
+                .quick_race
+                .session
+                .unwrap_or(self.campaign.race_session),
+            ..self.race_setup(circuit, laps)
+        };
+        // Another race each time, by when the player starts the first.
+        let seed = self.campaign.rand.state() ^ self.ticks;
+        let rand = self.quick_race.rand.get_or_insert(Rand::new(seed));
+        let archives = &self.assets.race;
+        let Ok(mut race) = Race::new(archives, &self.car_pictures, setup, drivers, rand) else {
+            return self.quick_race_over();
+        };
+        let volumes = (self.config.music_volume(), self.config.effects_volume());
+        race.begin(&mut self.sound, volumes, &mut self.keys, rand);
+        self.race = Some(race);
+        Step::Race { ticks: 0 }
+    }
+
+    /// A tick of the race; abandoned it leads back to the page at once, over it goes on for the
+    /// others.
+    fn quick_race_race(&mut self, ticks: u32) -> Step {
+        let pace = self.race_pace();
+        let (Some(race), Some(rand)) = (&mut self.race, &mut self.quick_race.rand) else {
+            return self.quick_race_over();
+        };
+        let before = race.timer();
+        let outcome = race.tick(pace, &mut self.sound, &mut self.keys, rand);
+        self.sound.pass_over(race.timer().wrapping_sub(before) - 1);
+        race.present(self.shown.pixels_mut(), self.original);
+        self.palette.show(race.shown(), 100);
+        match outcome {
+            Outcome::Racing => return Step::Race { ticks: ticks + 1 },
+            Outcome::Over => self.quick_race.session = Some(race.session()),
+            Outcome::Aborted => {
+                self.quick_race.session = Some(race.session());
+                self.race = None;
+                return self.quick_race_over();
+            }
+        }
+        self.palette.fade(0);
+        Step::OthersHome { ticks: 0 }
+    }
+
+    /// The screen is black, and those still on their way come home or are wrecked.
+    fn others_home(&mut self, ticks: u32) -> Step {
+        let (Some(race), Some(rand)) = (&mut self.race, &mut self.quick_race.rand) else {
+            return self.quick_race_over();
+        };
+        if !race.run_on(UNSEEN, rand) && ticks < LONGEST {
+            return Step::OthersHome { ticks: ticks + 1 };
+        }
+        self.quick_race.result = race.standings();
+        self.race = None;
+        self.quick_race_over()
+    }
+
+    /// The menus' sound back where it was, and the page coming in.
+    fn quick_race_over(&mut self) -> Step {
+        self.menu_sound_back(self.quick_race.music_order);
+        self.show_quick_race_page();
+        self.palette.fade(0);
+        Step::Back { step: 0 }
+    }
+}

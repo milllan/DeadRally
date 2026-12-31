@@ -1,6 +1,7 @@
 //! The practice of an HD game, driven round Rock Zone by a driver of a few lines.
 
 use deadrally_gamedata::practice::{AS_SOLD, PracticeBest};
+use deadrally_gamedata::save_game::SaveGame;
 
 use super::*;
 
@@ -54,7 +55,8 @@ const FULL: i32 = 102_400;
 /// A lap takes less.
 const LAP: u64 = 1_600;
 
-/// What the race's trace tells of its only car.
+/// What the race's trace tells of the player's car: the only one in a practice, the last on the
+/// grid in a Quick Race.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Seen {
     pub(super) frame: i32,
@@ -63,16 +65,17 @@ pub(super) struct Seen {
     angle: f32,
     pub(super) speed: f32,
     pub(super) lap: i32,
-    damage: i32,
+    pub(super) damage: i32,
     turbo: i32,
-    finished: bool,
+    pub(super) finished: bool,
 }
 
 pub(super) fn seen(game: &Game) -> Option<Seen> {
     let trace = game.race_trace()?;
     let mut cars = trace.split(" | ");
-    let (race, car) = (cars.next()?, cars.next()?);
-    assert_eq!(cars.next(), None, "the player alone");
+    let race = cars.next()?;
+    let cars: Vec<&str> = cars.collect();
+    let car = cars.last()?;
     let find = |tag: &str| {
         let mut words = car.split(' ').filter_map(|word| word.strip_prefix(tag));
         let value =
@@ -81,7 +84,9 @@ pub(super) fn seen(game: &Game) -> Option<Seen> {
     };
     let number = |tag: &str| find(tag).parse().unwrap();
     let float = |tag: &str| f32::from_bits(u32::from_str_radix(find(tag), 16).unwrap());
-    assert_eq!((number("mn"), number("ag")), (0, 0), "no mines, no guns");
+    if cars.len() == 1 {
+        assert_eq!((number("mn"), number("ag")), (0, 0), "no mines, no guns");
+    }
     Some(Seen {
         frame: race.split(' ').next()?.parse().unwrap(),
         x: float("x"),
@@ -99,7 +104,7 @@ pub(super) fn hold(game: &mut Game, key: Key, pressed: bool) {
     game.input(InputEvent::Key { key, pressed });
 }
 
-fn press(game: &mut Game, key: Key) {
+pub(super) fn press(game: &mut Game, key: Key) {
     hold(game, key, true);
     hold(game, key, false);
 }
@@ -113,8 +118,15 @@ pub(super) fn run(game: &mut Game, ticks: u64) {
 /// The test game loaded, with damage, mines, spikes and a rocket, and left for the Start Racing
 /// menu; `config` changes its `dr.cfg` before.
 pub(super) fn game_on(config: impl FnOnce(&mut DrCfg)) -> Game {
+    game_on_from(|_| {}, config)
+}
+
+/// The same from the test game with `change` made to it.
+fn game_on_from(change: impl FnOnce(&mut SaveGame), config: impl FnOnce(&mut DrCfg)) -> Game {
     let assets = Assets::load(&located().validation).unwrap_or_else(|error| panic!("{error}"));
-    let save = armed_save(&assets.menu.texts, 60, [3, 1, 1]);
+    let mut save = SaveGame::decode(&armed_save(&assets.menu.texts, 60, [3, 1, 1]));
+    change(&mut save);
+    let save = save.encode(77);
     let mut own = assets.menu.default_config.clone();
     config(&mut own);
     let mut game = Game::with_seed(assets, own, SEED);
@@ -156,6 +168,8 @@ pub(super) fn start(game: &mut Game) {
     for _ in 0..600 {
         game.tick();
         if seen(game).is_some_and(|car| car.frame > 1) {
+            let trace = game.race_trace().expect("a race");
+            assert_eq!(trace.split(" | ").count(), 2, "the player alone");
             return;
         }
     }
@@ -212,7 +226,7 @@ impl Driver {
         panic!("no lap in {LAP} ticks: {:?}", seen(game));
     }
 
-    fn let_go(&mut self, game: &mut Game) {
+    pub(super) fn let_go(&mut self, game: &mut Game) {
         for key in [Key::Up, Key::Left, Key::Right] {
             hold(game, key, false);
         }
@@ -489,5 +503,120 @@ fn the_page_has_the_medal_of_the_best_lap_and_the_car_s_own_times() {
         }
         assert!(line(game, medal.clone()) == none, "not the borrowed car's");
         assert!(line(game, times.clone()) != own, "without the upgrades");
+    }
+}
+
+/// Before a campaign and after one there is a practice too, in the six cars as sold: the lap is the
+/// borrowed car's, and the game that is not on knows nothing of it.
+#[test]
+#[ignore = "needs game data (DEADRALLY_DATA)"]
+fn a_lap_can_be_practised_without_a_game() {
+    let mut game = without_a_game(None);
+    let before = game.campaign_trace();
+    assert!(before.is_some(), "in the menu");
+    to_the_free_page(&mut game);
+    start(&mut game);
+    let mut driver = Driver::default();
+    driver.lap(&mut game, |car| assert_eq!(car.damage, FULL));
+    driver.let_go(&mut game);
+    let file = game
+        .take_practice_best()
+        .expect("the first lap is the best");
+    let best = PracticeBest::parse(&file).expect("a whole file");
+    assert!(best.lap(CIRCUIT, AS_SOLD).is_some(), "the Vagabond as sold");
+    assert_eq!(best.lap(CIRCUIT, 0), None, "nobody's own");
+    hold(&mut game, Key::Escape, true);
+    game.tick();
+    hold(&mut game, Key::Escape, false);
+    run(&mut game, 40);
+    press(&mut game, Key::Escape);
+    run(&mut game, 300);
+    assert!(game.campaign_trace() == before, "another game");
+    assert!(game.take_saved_game().is_none() && game.take_config().is_none());
+}
+
+/// Who plays without a game is the player the main menu could go on with: the car on the page has
+/// their colour, as with that game on. Nobody known has the licence's first colour.
+#[test]
+#[ignore = "needs game data (DEADRALLY_DATA)"]
+fn without_a_game_the_car_has_the_last_player_s_colour() {
+    let colours = |game: &Game| game.frame().palette[64..96].to_vec();
+    let mut loaded = game_on(|_| {});
+    to_the_page(&mut loaded, PAGE);
+    let texts = Assets::load(&located().validation).unwrap().menu.texts;
+    let mut waiting = without_a_game(Some(autosave(&texts)));
+    to_the_free_page(&mut waiting);
+    assert_eq!(colours(&waiting), colours(&loaded));
+    let mut nobody = without_a_game(None);
+    to_the_free_page(&mut nobody);
+    assert_ne!(colours(&nobody), colours(&loaded));
+}
+
+/// A game ended, its player is still who drives: here one who was fourth, where another driver has
+/// the last place, which is the player's again once it is over.
+#[test]
+#[ignore = "needs game data (DEADRALLY_DATA)"]
+fn after_a_game_the_car_has_its_player_s_colour() {
+    let colours = |game: &Game| game.frame().palette[64..96].to_vec();
+    let fourth = |save: &mut SaveGame| {
+        let (upper, player) = save.drivers.split_at_mut(19 * 108);
+        upper[3 * 108..4 * 108].swap_with_slice(player);
+        save.driver_id = 3;
+    };
+    let mut on = game_on_from(fourth, |_| {});
+    to_the_page(&mut on, PAGE);
+    let mut ended = game_on_from(fourth, |_| {});
+    ended.set_free_races(true);
+    for key in [Key::Up, Key::Up, Key::Enter, Key::Enter] {
+        press(&mut ended, key);
+        run(&mut ended, 10);
+    }
+    for key in [Key::Up, Key::Up, Key::Enter] {
+        press(&mut ended, key);
+        run(&mut ended, 10);
+    }
+    run(&mut ended, 120);
+    assert_eq!(colours(&ended), colours(&on));
+}
+
+/// The test game as the automatic save of an earlier start.
+fn autosave(texts: &deadrally_gamedata::text::Texts) -> Vec<u8> {
+    let left_out = [b"DRAS".as_slice(), &[0; 15]].concat();
+    [test_save(texts), left_out].concat()
+}
+
+/// The main menu of an HD game that offers races without a campaign, none on; `autosave` the last
+/// one's.
+pub(super) fn without_a_game(autosave: Option<Vec<u8>>) -> Game {
+    let assets = Assets::load(&located().validation).unwrap_or_else(|error| panic!("{error}"));
+    let config = assets.menu.default_config.clone();
+    let mut game = Game::with_seed(assets, config, SEED);
+    game.set_wide_race(Some(384));
+    game.set_hd_race(true);
+    game.set_smooth_race(true);
+    game.set_free_races(true);
+    let continues = autosave.is_some();
+    game.save_itself(autosave);
+    game.quick_start();
+    press(&mut game, Key::Escape);
+    run(&mut game, 200);
+    if continues {
+        press(&mut game, Key::Down);
+        run(&mut game, 10);
+    }
+    while game.take_config().is_some() {}
+    game
+}
+
+/// From there to the practice's page of [`PAGE`].
+fn to_the_free_page(game: &mut Game) {
+    for key in [Key::Enter, Key::Up, Key::Up, Key::Enter] {
+        press(game, key);
+        run(game, 10);
+    }
+    run(game, 120);
+    for _ in 0..PAGE {
+        press(game, Key::Right);
+        run(game, 2);
     }
 }

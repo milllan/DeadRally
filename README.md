@@ -21,6 +21,7 @@ This is a fork of [victortrnka/DeadRally](https://github.com/victortrnka/DeadRal
 - **A small jolt of the view** in HD races when a mine goes off beside you, in a hard crash and as your car is wrecked.
 - **[Your own car pictures](#your-own-car-pictures)**: HD cars from a folder on your computer, on the track, in the menus and on the status bar.
 - **[Pages in Configure](#the-pages-in-configure)** with `-hd`: how the races look and what DeadRally adds round them, set in the game, explained in a line there and kept for the next start.
+- **[Quick Race](#quick-race)** with `-hd`: any circuit and any car, guns and three opponents, without a campaign, and again with one key.
 - **[Practice](#practice)** with `-hd`: any circuit alone, a quick retry, a ghost of your best lap, the gap to it, and medals to win.
 - **[Stereo](#stereo)**, with HD and without: shots, horns, blasts and screams come from where they are. On by itself.
 - **[Quick screens](#quick-screens)**: a key ends the waits between the races. On by itself.
@@ -86,6 +87,7 @@ stakes = true        # false: HD games do not show points, contracts and trade-i
 stereo = true        # false: all of a race's sounds from the middle, as in the original
 smart_opponents = false  # true: DeadRally's own opponents
 pause_unfocused = true   # false: the race and the sound go on when you leave the window
+quick_race = true    # false: no "Quick Race" in the main menu, and no practice without a campaign
 ```
 
 ### Widescreen races
@@ -135,7 +137,7 @@ With `-hd` **Insert**, or the key left of 1, saves what is on the screen, in a r
 
 #### The pages in Configure
 
-With `-hd` "Configure" in the main menu has two more rows, each with a page of its own. On these pages, and on the rows that open them, the line at the foot of the screen says in a sentence what the chosen row does. So it does for "Practice" and "Opponents" in the Start Racing menu.
+With `-hd` "Configure" in the main menu has two more rows, each with a page of its own. On these pages, and on the rows that open them, the line at the foot of the screen says in a sentence what the chosen row does. So it does for "Quick Race" in the main menu, and for "Practice" and "Opponents" in the Start Racing menu.
 
 "HD Picture" shows what is set now: the slick look, the status bar, the look ahead, the smooth motion, the list of keys, the lap times and the shake. Left and Right change a row at once, Enter steps it on, and Esc goes back. F6 to F11 work there too.
 
@@ -218,11 +220,23 @@ The new cars in these pictures are 3D models made for this fork and rendered in 
 - Only the picture changes. The cars still touch as the original's do.
 - The files are read once, when the game starts: the 13 for races take about a tenth of a second and 31 MB of memory, the 6 for the menus a few hundredths of a second and 10 MB more.
 
+### Quick Race
+
+With `-hd`, "Quick Race" in the main menu, where the original has the "Multiplayer" nobody can choose, is a race at once, with a campaign under way or without one. Left and Right choose one of the 18 circuits, Up and Down one of the six cars as they are sold, Enter races and Esc goes back.
+
+- It is a real race: guns, damage, pick-ups, wrecks, and all the keys of a race. The opponents are the original's or the [smart ones](#smart-opponents), as "Opponents" in the Start Racing menu says.
+- **The opponents** are three of the game's drivers in cars that are a match for yours, the same three for each car, so you get to know them. You start last. Nobody has mines, spikes or rocket fuel, and there is no money on the track: ammunition and repairs lie there.
+- The two cheapest cars race 4 laps and the others 5, a minute and a half or so.
+- **After the race** the page shows your place, and everybody's time and best lap. Enter races again, and the arrows choose another circuit or car. The choice stays until you close the game.
+- Esc in the race asks, as in any race; who gives up comes back to the page without a result.
+- Nothing of a campaign changes: no money, points, damage, records, personal best or saved game.
+
 ### Practice
 
-With `-hd` and a game on, "Practice" in the Start Racing menu lets you drive any of the 18 circuits or the Arena alone. Left and Right choose the circuit, Up and Down the car, Enter drives and Esc goes back.
+With `-hd`, "Practice" in the Start Racing menu lets you drive any of the 18 circuits or the Arena alone. Left and Right choose the circuit, Up and Down the car, Enter drives and Esc goes back.
 
 - **The car:** first your own with its upgrades, repaired; then the six as they are sold, without upgrades, so that you can drive one before you buy it. A borrowed car has a best lap and a ghost of its own, apart from your own car's, even if it is the same model.
+- **Without a campaign** it is there too, before your first and after your last, with the six cars as sold. You drive under the name and in the colour of the game that "Continue" would go on with, or of the last one you played.
 - There are no opponents, weapons, pick-ups or damage, the turbo is full again at the start of each lap, and the laps do not end.
 - **The ghost:** your best practice lap on that circuit with that car drives along as a see-through, pale blue car. It starts as your lap starts and is where that lap was after as long. Nothing can touch it. A better lap is the ghost from the next lap on, and it is kept for the next time you play. **G** hides it and brings it back, unless one of your controls is G.
 - **The gap:** at the end of each lap its time shows at the top of the track, and under it how far it is off your best before it: green when faster, red when slower. A quarter, half and three quarters of the way round, the gap at that place shows there for a moment, smaller.
@@ -232,6 +246,7 @@ With `-hd` and a game on, "Practice" in the Start Racing menu lets you drive any
 - **Esc** goes back to the choice of the circuit without asking. There your last five laps on that circuit with that car show, the latest first and the best of them marked, until you close the game. A lap you gave up is not among them.
 - **From the sign-up:** P drives the circuit under the cursor at once, in your own car, and Esc comes back to the sign-up as you left it: the same drivers, the same moment, the same music. Once you have signed up, P still works while the screen shows who drives.
 - **Medals:** each circuit has a gold, a silver and a bronze time for each car, and for your own car as it is upgraded now. The page shows the three times and the medal your best practice lap is worth; a lap that wins you one, or a better one, says so as it ends. Bronze is for a clean lap, gold is hard. Laps from before there were medals count. When you buy an engine or tires your car's times get faster too, so a medal can become a lesser one until you drive better.
+- **The next gold:** with a car as it is sold the page also says how many of the 19 golds you have with it, which of the others is nearest and how much your best lap there is too slow. **N** goes to that circuit. It shows in the place of your personal bests, which are there with your own car.
 - Nothing of your game changes: no money, damage, records or personal best. The best practice laps are kept in a file of their own, for all your games together.
 
 ### Stereo
@@ -289,7 +304,7 @@ These are the original's keys:
   - TAB hides the status bar; F2 and F3 switch the music and the effects; F4 and F5 the scene's pictures and the shadows.
   - Esc asks whether to abandon the race; Y does.
 - **Between the races** (DeadRally's): Enter, Space or Esc ends a wait at once, see [quick screens](#quick-screens).
-- **In a [practice](#practice)** (DeadRally's): Backspace starts again, G hides the ghost and brings it back, and Esc leaves at once; the other keys are the race's.
+- **In a [practice](#practice)** (DeadRally's): Backspace starts again, G hides the ghost and brings it back, and Esc leaves at once; the other keys are the race's. On its page N goes to the nearest gold still missing.
 - **With `-hd`** (DeadRally's): F9 or F11 switches between HD and the original's picture, F7 the slick look, F8 the status bar and F10 the look ahead, and F6 hides the list of them, see [the keys to compare](#the-keys-to-compare). [A page in Configure](#the-pages-in-configure) sets them too.
 - **Saving a picture** with `-hd` (DeadRally's): Insert, or the key left of 1, see [saving a picture](#saving-a-picture).
 - **On the sign-up** with `-hd` (DeadRally's): P opens the [practice](#practice) of the circuit under the cursor.

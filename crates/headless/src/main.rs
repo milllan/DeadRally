@@ -45,11 +45,11 @@ const USAGE: &str = "usage:
   deadrally-headless run --ticks N
   deadrally-headless check-data [--data PATH]
   deadrally-headless dump-assets [--data PATH] [--out DIR]
-  deadrally-headless render [--data PATH] --tick T [--key-at T[:KEY[+N]]]... [--smooth] [--cfg DR.CFG] [--deadrally] [--wide WIDTHxHEIGHT] [--hd [--hd-pictures DIR] [--look-ahead N] [--slick] [--shake] [--stakes] [--panel original|sharp|new] [--original]] [--smart-opponents] --out FILE.png
-  deadrally-headless trace [--data PATH] --tick T [--key-at T[:KEY[+N]]]... [--menus] [--cfg DR.CFG] [--wide WIDTHxHEIGHT] [--hd [--hd-pictures DIR] [--look-ahead N] [--slick] [--shake] [--stakes] [--panel original|sharp|new]] [--smart-opponents]
-  deadrally-headless bench [--data PATH] --ticks N [--key-at T[:KEY[+N]]]... [--save SLOT:FILE]... [--cfg DR.CFG] [--wide WIDTHxHEIGHT] [--hd [--hd-pictures DIR] [--look-ahead N] [--slick] [--shake] [--stakes] [--panel original|sharp|new] [--hz N]] [--menus] [--smart-opponents]
+  deadrally-headless render [--data PATH] --tick T [--key-at T[:KEY[+N]]]... [--smooth] [--cfg DR.CFG] [--deadrally] [--wide WIDTHxHEIGHT] [--hd [--hd-pictures DIR] [--look-ahead N] [--slick] [--shake] [--stakes] [--panel original|sharp|new] [--original]] [--smart-opponents] [--quick-race] --out FILE.png
+  deadrally-headless trace [--data PATH] --tick T [--key-at T[:KEY[+N]]]... [--menus] [--cfg DR.CFG] [--wide WIDTHxHEIGHT] [--hd [--hd-pictures DIR] [--look-ahead N] [--slick] [--shake] [--stakes] [--panel original|sharp|new]] [--smart-opponents] [--quick-race]
+  deadrally-headless bench [--data PATH] --ticks N [--key-at T[:KEY[+N]]]... [--save SLOT:FILE]... [--cfg DR.CFG] [--wide WIDTHxHEIGHT] [--hd [--hd-pictures DIR] [--look-ahead N] [--slick] [--shake] [--stakes] [--panel original|sharp|new] [--hz N]] [--menus] [--smart-opponents] [--quick-race]
   deadrally-headless motion [--data PATH] [--tick FROM] --ticks N [--hz N] [--key-at T[:KEY[+N]]]... [--save SLOT:FILE]... [--cfg DR.CFG] [--wide WIDTHxHEIGHT] [--look-ahead N]
-  deadrally-headless races [--data PATH] [--seeds N] [--circuit N] [--race N] [--rank N] [--difficulty N] [--player original|smart|good|simple] [--opponents original|smart] [--even] [--season ROUNDS] [--rows]
+  deadrally-headless races [--data PATH] [--seeds N] [--circuit N] [--race N] [--rank N] [--difficulty N] [--player original|smart|good|simple] [--opponents original|smart] [--even] [--season ROUNDS | --quick [--car N]] [--rows]
   deadrally-headless compare A.png B.png
   deadrally-headless find [--data PATH] [--key-at T[:KEY[+N]]]... [--sabotage-clock MS] [--no-ai] [--smooth] [--cfg DR.CFG] [--ticks N] SHOT.png...
   deadrally-headless render-audio [--data PATH] --startup [--key-at T[:KEY[+N]]]... [--save SLOT:FILE]... [--no-ai] [--stereo] [--cfg DR.CFG] [--seconds S] --out FILE.wav
@@ -270,7 +270,7 @@ fn main() -> ExitCode {
             menus,
         } => locate_data(data.as_deref())
             .and_then(|located| {
-                let windows = !look.smart;
+                let windows = look.as_the_windows_version();
                 started(
                     &located,
                     (seed, &saves, clock, still),
@@ -458,6 +458,8 @@ fn parse(args: &[OsString]) -> Result<Command, String> {
             look.hd = true;
         } else if matches!(command, "render" | "trace" | "bench") && name == "--smart-opponents" {
             look.smart = true;
+        } else if matches!(command, "render" | "trace" | "bench") && name == "--quick-race" {
+            look.free_races = true;
         } else if matches!(command, "render" | "trace" | "bench") && name == "--stakes" {
             look.stakes = true;
         } else if command == "render" && name == "--original" {
@@ -834,12 +836,19 @@ struct Look {
     stakes: bool,
     /// The opponents drive DeadRally's own way: as its `-smartopponents` has it.
     smart: bool,
+    /// The menus of an HD game have the Quick Race, and the practice without a campaign.
+    free_races: bool,
 }
 
 /// The screen an HD race that is not a widescreen one is shown on: 4:3.
 const HD_SCREEN: (u32, u32) = (1600, 1200);
 
 impl Look {
+    /// The Windows version has neither those opponents nor those races.
+    fn as_the_windows_version(&self) -> bool {
+        !self.smart && !self.free_races
+    }
+
     /// Shows `game` so. Gives the menus' sharp pictures, if there are any, to have them made ahead;
     /// else each is made when it first shows.
     fn set(&self, game: &mut Game) -> Result<Option<Arc<MenuPictures>>, String> {
@@ -853,6 +862,7 @@ impl Look {
         if self.smart {
             game.set_smart_opponents(true);
         }
+        game.set_free_races(self.free_races);
         if let Some(dir) = &self.pictures {
             // The game does without the folder; one named here is meant to be there.
             if !dir.is_dir() {
@@ -1011,7 +1021,12 @@ fn render(
     out: &Path,
 ) -> Result<(), String> {
     let located = locate_data(data)?;
-    let mut game = started(&located, start, cfg, !deadrally && !look.smart)?;
+    let mut game = started(
+        &located,
+        start,
+        cfg,
+        !deadrally && look.as_the_windows_version(),
+    )?;
     look.set(&mut game)?;
     play(&mut game, tick, keys, |_, _| {});
     game.show_original(look.original);
@@ -1033,7 +1048,7 @@ fn trace(
     (menus, cfg, look): (bool, Option<&Path>, Look),
 ) -> Result<(), String> {
     let located = locate_data(data)?;
-    let mut game = started(&located, start, cfg, !look.smart)?;
+    let mut game = started(&located, start, cfg, look.as_the_windows_version())?;
     look.set(&mut game)?;
     let mut last = None;
     play(&mut game, tick, keys, |done, game| {
@@ -1523,6 +1538,7 @@ mod tests {
                     original: false,
                     stakes: false,
                     smart: false,
+                    free_races: false,
                 },
                 ..
             })

@@ -343,6 +343,38 @@ fn the_sharp_films_are_the_original_s() {
     check_games(games, &[], &[], 3_000);
 }
 
+/// The Quick Race's page with another circuit and car, and the main menu again; then the practice's
+/// without a game, where N goes to the nearest gold.
+const FREE_RACES_KEYS: [(u64, Key); 14] = [
+    (130, Key::Space),
+    (1728, Key::Down),
+    (1760, Key::Enter),
+    (1850, Key::Right),
+    (1890, Key::Up),
+    (1960, Key::Down),
+    (2040, Key::Escape),
+    (2140, Key::Up),
+    (2160, Key::Enter),
+    (2200, Key::Up),
+    (2220, Key::Up),
+    (2240, Key::Enter),
+    (2400, Key::Left),
+    (2480, Key::N),
+];
+
+#[test]
+#[ignore = "needs game data (DEADRALLY_DATA)"]
+fn the_sharp_pages_of_the_races_without_a_game_read_as_in_the_original_s_letters() {
+    let mut plain = game(None, None);
+    plain.set_hd_race(true);
+    let sharp = game(None, Some(CarPictures::default()));
+    let games = [plain, sharp].map(|mut game| {
+        game.set_free_races(true);
+        game
+    });
+    check_games(games, &FREE_RACES_KEYS, &[], 2_560);
+}
+
 /// Checks that `wide` has the picture of the 4:3 screen in its middle, but for the end of the foot's
 /// lines, which go on there, and that where that is background at an edge there is no seam: beside
 /// it are the same colours. Gives how many places were compared.

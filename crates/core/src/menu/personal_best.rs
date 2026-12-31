@@ -14,6 +14,7 @@ use crate::keys;
 /// line 92), whose letters the title font has.
 const TITLE: &[u8] = b"PERSONAL BEST";
 const PRACTICE_TITLE: &[u8] = b"PRACTICE";
+const QUICK_RACE_TITLE: &[u8] = b"QUICK RACE";
 const TITLE_Y: usize = 92;
 /// What a page clears: from line 128 to the bottom, where the menus' panel is not drawn.
 const PAGE_TOP: usize = 128;
@@ -43,8 +44,10 @@ const HEADINGS_Y: usize = 302;
 const ROWS: usize = 28;
 const ROW_STEP: usize = 22;
 /// The practice's page has the medals there, and the table under them, closer together.
-const PRACTICE_TABLE: (usize, usize, usize) = (349, 26, 16);
+pub(super) const PRACTICE_TABLE: (usize, usize, usize) = (349, 26, 16);
 const HEADING_TEXT: usize = 5;
+/// The columns they are in all together.
+pub(super) const HEADINGS: (usize, usize) = (40, 604);
 /// The line joining the heading boxes, as on the records bar: its colour on its line 57
 /// between the first two boxes (column 345), 10 lines down the boxes.
 const JOIN: (usize, usize) = (345, 57);
@@ -63,10 +66,11 @@ const STEP_SOUND: u8 = 26;
 pub(super) enum Pages {
     PersonalBest,
     Practice,
+    QuickRace,
 }
 
-/// The pages' arrows: Left and Right beside the snapshot, and on the practice's Up and Down beside
-/// the car.
+/// The pages' arrows: Left and Right beside the snapshot, and but on the personal best's Up and Down
+/// beside the car.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Arrow {
     Left,
@@ -86,7 +90,7 @@ impl Menu {
     }
 
     /// A key on page `index`: Left and Right step through the circuits and the Arena, the
-    /// page drawn afresh, and on the practice's Up and Down through the cars; the page it shows,
+    /// page drawn afresh, and where there is a car Up and Down through the cars; the page it shows,
     /// or the key when Enter, keypad Enter, Space or Escape leave.
     pub(super) fn page_key(&mut self, index: usize, pages: Pages) -> Result<usize, u8> {
         if let Some((arrow, waits)) = self.lit_arrow {
@@ -99,18 +103,37 @@ impl Menu {
                 self.lit_arrow = None;
             }
         }
-        let count = self.assets.menu.texts.hall_of_fame.circuit_order.len() + 1;
+        // The Quick Race has no Arena, whose start has room for two.
+        let count = self.assets.menu.texts.hall_of_fame.circuit_order.len();
+        let count = count + usize::from(pages != Pages::QuickRace);
+        let cars = pages != Pages::PersonalBest;
         let (index, arrow) = match self.keys.take() {
             keys::LEFT | keys::PAD_LEFT => ((index + count - 1) % count, Arrow::Left),
             keys::RIGHT | keys::PAD_RIGHT => ((index + 1) % count, Arrow::Right),
-            keys::UP | keys::PAD_UP if pages == Pages::Practice => (index, Arrow::Up),
-            keys::DOWN | keys::PAD_DOWN if pages == Pages::Practice => (index, Arrow::Down),
+            keys::UP | keys::PAD_UP if cars => (index, Arrow::Up),
+            keys::DOWN | keys::PAD_DOWN if cars => (index, Arrow::Down),
             key @ (keys::ENTER | keys::SPACE | keys::ESCAPE | 0x9C) => return Err(key),
+            keys::N if pages == Pages::Practice => {
+                let Some(index) = self.next_gold(index) else {
+                    return Ok(index);
+                };
+                self.sound(STEP_SOUND);
+                let mut screen = std::mem::take(&mut self.screen);
+                self.draw_page(&mut screen, index, pages);
+                self.screen = screen;
+                self.shown = self.screen.clone();
+                self.lit_arrow = None;
+                return Ok(index);
+            }
             _ => return Ok(index),
         };
-        if let Arrow::Up | Arrow::Down = arrow {
-            self.step_ride(arrow == Arrow::Down);
+        match (arrow, pages) {
+            (Arrow::Left | Arrow::Right, _) => {}
+            (_, Pages::QuickRace) => self.step_quick_car(arrow == Arrow::Down),
+            _ => self.step_ride(arrow == Arrow::Down),
         }
+        // What the page has of the last race was another's.
+        self.quick_race.result.clear();
         self.sound(STEP_SOUND);
         let mut screen = std::mem::take(&mut self.screen);
         self.draw_page(&mut screen, index, pages);
@@ -129,11 +152,21 @@ impl Menu {
             .map_or(ARENA, |&circuit| usize::from(circuit))
     }
 
+    pub(super) fn circuit_name(&self, index: usize) -> &[u8] {
+        let texts = &self.assets.menu.texts;
+        let circuit = texts.hall_of_fame.circuits.get(self.page_circuit(index));
+        circuit.map_or_else(
+            || super::hall_of_fame::arena_name(&texts.campaign.race_kinds[crate::campaign::ARENA]),
+            Vec::as_slice,
+        )
+    }
+
     /// The title in DeadRally's title font, as "TRACK RECORDS" is lettered.
     fn draw_title(&self, canvas: &mut Canvas, pages: Pages) {
         let title = match pages {
             Pages::PersonalBest => TITLE,
             Pages::Practice => PRACTICE_TITLE,
+            Pages::QuickRace => QUICK_RACE_TITLE,
         };
         let font = &self.graphics.title;
         let half = font.width(title) / 2;
@@ -197,12 +230,7 @@ impl Menu {
         let (box_x, box_width, box_lines) = TITLE_BOX;
         let title_box = crop(bar, box_x, 0, box_width, box_lines);
         canvas.draw(&title_box, at(320 - box_width / 2, BAR_TOP), true);
-        let name = match hall.circuits.get(circuit) {
-            Some(name) => name.as_slice(),
-            None => super::hall_of_fame::arena_name(
-                &menu.texts.campaign.race_kinds[crate::campaign::ARENA],
-            ),
-        };
+        let name = self.circuit_name(index);
         let width = self.graphics.big_a.width(name);
         self.graphics
             .big_a
@@ -212,6 +240,16 @@ impl Menu {
         self.draw_arrow(canvas, Arrow::Left, false);
         self.draw_arrow(canvas, Arrow::Right, false);
         self.border(canvas, x - 25, y - 10, 178, 117);
+        match pages {
+            Pages::QuickRace => return self.draw_quick_race_boxes(canvas),
+            Pages::Practice => {
+                self.draw_practice_boxes(canvas, circuit);
+                if self.draw_golds(canvas, index) {
+                    return;
+                }
+            }
+            Pages::PersonalBest => {}
+        }
         let laps: Vec<Option<i32>> = if circuit == ARENA {
             vec![None, Some(ARENA_LAPS)]
         } else {
@@ -227,13 +265,10 @@ impl Menu {
         }
         let medium = &self.graphics.medium;
         let (headings_y, rows, step) = match pages {
-            Pages::PersonalBest => (HEADINGS_Y, ROWS, ROW_STEP),
             Pages::Practice => PRACTICE_TABLE,
+            _ => (HEADINGS_Y, ROWS, ROW_STEP),
         };
         self.draw_headings(canvas, &headings, headings_y);
-        if pages == Pages::Practice {
-            self.draw_practice_boxes(canvas, circuit);
-        }
         let best = &self.campaign.personal_best;
         for row in 0..6 {
             let car = 5 - row;

@@ -10,9 +10,11 @@ mod adversary;
 mod autosave;
 mod configure;
 pub(crate) mod draw;
+mod driver_now;
 mod ending;
 mod foot;
 mod game_page;
+mod golds;
 mod hall_of_fame;
 mod licence;
 mod market;
@@ -26,6 +28,8 @@ mod practice;
 mod practice_page;
 pub(crate) mod preview;
 mod quick;
+mod quick_race;
+mod quick_race_page;
 mod records;
 pub(crate) mod results;
 pub(crate) mod shop;
@@ -70,6 +74,8 @@ const PLAYER_COLOUR: usize = 0;
 /// The main menu's rows: 0 start, 2 configure, 3 Hall of Fame, 4 credits, 5 exit; a row lower
 /// each with DeadRally's above them (`autosave`).
 const START_ROW: usize = 0;
+/// The original's multiplayer, never active; DeadRally's Quick Race where there is one.
+const QUICK_RACE_ROW: usize = 1;
 const CONFIGURE_ROW: usize = 2;
 const HALL_OF_FAME_ROW: usize = 3;
 const CREDITS_ROW: usize = 4;
@@ -199,6 +205,8 @@ enum State {
     },
     /// DeadRally's practice, from the Start Racing menu.
     Practice(practice::Step),
+    /// DeadRally's Quick Race, from the main menu.
+    QuickRace(quick_race::Step),
     /// The race's results (M5): the first page fading in, the waits for a key after each
     /// race's page (`page` 1 to 3) and after the shop has loaded (4), the wait while it loads,
     /// and the way out, faded or not.
@@ -466,14 +474,19 @@ pub(crate) struct Menu {
     ticks: u32,
     /// The palette `drawToBlackScreen` fades from.
     saved_palette: deadrally_gamedata::image::Palette,
-    /// The race under way, or the practice's.
+    /// The race under way, or the practice's or the Quick Race's.
     race: Option<crate::race::Race>,
     practice: practice::Practice,
+    quick_race: quick_race::QuickRace,
+    /// The player of the last game ended since the start (`driver_now`).
+    last_player: Option<crate::campaign::Driver>,
     /// The columns of the widescreen races that start from now on, `None` for the original's
     /// (see [`crate::Game::set_wide_race`]).
     pub(crate) wide_race: Option<u32>,
     /// Which opponents they have, when the player can choose ([`opponents`]).
     pub(crate) smart_opponents: Option<bool>,
+    /// Whether there are races without a game on (see [`crate::Game::set_free_races`]).
+    free_races: bool,
     /// Whether they are HD ones (see [`crate::Game::set_hd_race`]).
     hd_race: bool,
     /// How HD ones look (see [`crate::Game::hd_picture`]).
@@ -585,8 +598,11 @@ impl Menu {
             saved_palette: deadrally_gamedata::image::Palette::BLACK,
             race: None,
             practice: practice::Practice::default(),
+            quick_race: quick_race::QuickRace::default(),
+            last_player: None,
             wide_race: None,
             smart_opponents: None,
+            free_races: false,
             hd_race: false,
             picture: crate::game::AT_THE_START,
             original: false,
@@ -617,7 +633,16 @@ impl Menu {
     pub(crate) fn set_hd_race(&mut self, on: bool) {
         self.hd_race = on;
         self.fit_start_menu();
+        self.fit_main_menu();
         self.fit_configure_menu();
+    }
+
+    /// Whether an HD game has races outside the campaign: the practice while no game is on, and the
+    /// Quick Race.
+    pub(crate) fn set_free_races(&mut self, on: bool) {
+        self.free_races = on;
+        self.fit_start_menu();
+        self.fit_main_menu();
     }
 
     /// Whether the game has what only DeadRally's HD one has: never as the Windows version.
@@ -698,11 +723,13 @@ impl Menu {
         race.and_then(|race| race.track_view(self.original, self.sound.stereo))
     }
 
-    /// Whether a race, or a practice's, is what shows.
+    /// Whether a race, or a practice's or a quick one, is what shows.
     pub(crate) fn racing(&self) -> bool {
         matches!(
             self.state,
-            State::Race { ticks: 1.. } | State::Practice(practice::Step::Race { ticks: 1.. })
+            State::Race { ticks: 1.. }
+                | State::Practice(practice::Step::Race { ticks: 1.. })
+                | State::QuickRace(quick_race::Step::Race { ticks: 1.. })
         )
     }
 
@@ -879,6 +906,7 @@ impl Menu {
             State::ToBlack { k } => self.fading_out(k),
             State::Race { ticks } => self.race_tick(ticks),
             State::Practice(step) => self.practice_tick(step),
+            State::QuickRace(step) => self.quick_race_tick(step),
             State::ResultsFadeIn { step } => self.results_fade_in(step),
             State::ResultsWait { page } => self.results_wait(page),
             State::ResultsLoading => self.results_loaded(),
@@ -1100,6 +1128,7 @@ impl Menu {
             keys::ESCAPE => {
                 if self.main.selected != self.main.rows - 1 {
                     self.move_highlight(None, keys::ESCAPE);
+                    self.show_foot(None);
                     self.sound(MOVE_SOUND);
                 }
             }
@@ -1109,6 +1138,7 @@ impl Menu {
             }
             key @ (keys::UP | keys::PAD_UP | keys::DOWN | keys::PAD_DOWN) => {
                 self.move_highlight(None, key);
+                self.show_foot(None);
                 self.sound(MOVE_SOUND);
             }
             _ => {}
@@ -1128,6 +1158,7 @@ impl Menu {
         };
         match row {
             START_ROW => self.submenu_pass(Submenu::Start),
+            QUICK_RACE_ROW if self.offers_quick_race() => self.open_quick_race(),
             CONFIGURE_ROW => self.submenu_pass(Submenu::Configure),
             HALL_OF_FAME_ROW => self.open_hall_of_fame(),
             CREDITS_ROW => {
@@ -1368,6 +1399,7 @@ impl Menu {
     /// The game ended (`endGame` 0x4291D0, inlined at 0x439EDA): the menus as at the start,
     /// the drivers set up afresh.
     fn end_game(&mut self) {
+        self.last_player = Some(*self.campaign.player());
         let texts = &self.assets.menu.texts.campaign;
         let (new, racing) = (texts.new_game_row.clone(), texts.start_racing_row.clone());
         self.graphics.set_row(START_MENU.text, 0, new);

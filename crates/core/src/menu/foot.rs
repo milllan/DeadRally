@@ -13,8 +13,14 @@ const PANEL_TOP: usize = 380;
 const PANEL_LINES: usize = 89;
 
 impl Menu {
-    /// What the row chosen in `menu` does, as it is set now; none for the original's own.
-    fn explained(&self, menu: Submenu) -> Option<&'static str> {
+    /// What the row chosen in `menu`, or in the main menu, does, as it is set now; none for the
+    /// original's own.
+    fn explained(&self, menu: Option<Submenu>) -> Option<&'static str> {
+        let Some(menu) = menu else {
+            let chosen = self.quick_race_row() == Some(self.main.selected);
+            return chosen
+                .then_some("Race at once: any circuit, any car, guns and three opponents.");
+        };
         let table = &self.submenus[menu.table()];
         let row = table.selected;
         if row + 1 == table.rows {
@@ -43,13 +49,13 @@ impl Menu {
         }
     }
 
-    /// The bottom panel with the word on the row chosen in `menu`, or the original's for the main
-    /// menu; none in a game without HD, whose panel stays as it is.
+    /// The bottom panel with the word on the row chosen in `menu`, or in the main menu; none in a game
+    /// without HD, whose panel stays as it is.
     pub(super) fn foot(&self, menu: Option<Submenu>) -> Option<Panel> {
         if !self.has_hd_extras() {
             return None;
         }
-        let text = menu.and_then(|menu| self.explained(menu));
+        let text = self.explained(menu);
         Some(text.map_or_else(|| self.panel.clone(), |text| self.panel.with_foot(text)))
     }
 
@@ -61,9 +67,9 @@ impl Menu {
     }
 
     /// It written and shown, as the highlight has moved in `menu`.
-    pub(super) fn show_foot(&mut self, menu: Submenu) {
+    pub(super) fn show_foot(&mut self, menu: Option<Submenu>) {
         if self.has_hd_extras() {
-            self.write_foot(Some(menu));
+            self.write_foot(menu);
             self.shown
                 .copy_from(&self.screen, at(0, PANEL_TOP), WIDTH, PANEL_LINES);
         }

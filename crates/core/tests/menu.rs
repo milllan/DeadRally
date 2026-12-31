@@ -1235,12 +1235,23 @@ fn seven_rows(game: &Game) -> Vec<u8> {
 }
 
 #[test]
-fn the_practice_has_a_row_only_with_hd_and_a_game_on() {
-    // Without HD the Start Racing menu is the original's; and there is no car to practise with
-    // before a game is on. The last row still goes back, from its new place.
+fn the_practice_has_a_row_only_with_hd() {
+    // Without HD the Start Racing menu is the original's. With it the row is there before a game is
+    // on, if the host wants it, in one and after it, and the last row goes back from its new place.
     let mut game = Game::new(assets(), common::config());
     game.set_hd_race(true);
     run(&mut game, MENU_SHOWN);
+    step(&mut game, Key::Enter);
+    let original = [BIG_A, BIG_D, BIG_D, BIG_B, BIG_D, BIG_B];
+    assert_eq!(row_fonts(&game, START), original);
+    let mut game = Game::new(assets(), common::config());
+    game.set_hd_race(true);
+    game.set_free_races(true);
+    run(&mut game, MENU_SHOWN);
+    let without_a_game = [BIG_A, BIG_D, BIG_D, BIG_B, BIG_D, BIG_B, BIG_B];
+    step(&mut game, Key::Enter);
+    assert_eq!(seven_rows(&game), without_a_game);
+    step(&mut game, Key::Escape);
     through_a_new_game(&mut game);
     assert_eq!(
         seven_rows(&game),
@@ -1251,16 +1262,12 @@ fn the_practice_has_a_row_only_with_hd_and_a_game_on() {
     step(&mut game, Key::Enter);
     assert_eq!(selected(&game), 0, "the main menu");
     step(&mut game, Key::Enter);
-    // The rows above do what they did: the second still ends the game, and the practice goes.
+    // The rows above do what they did: the second still ends the game.
     step(&mut game, Key::Down);
     step(&mut game, Key::Enter);
     step(&mut game, Key::Enter);
     run(&mut game, 4);
-    assert_eq!(
-        row_fonts(&game, START),
-        [BIG_A, BIG_D, BIG_D, BIG_B, BIG_D, BIG_B],
-        "the original's menu without a game"
-    );
+    assert_eq!(seven_rows(&game), without_a_game);
     let mut game = Game::new(assets(), common::config());
     game.set_hd_race(true);
     game.as_the_windows_version();
@@ -1393,6 +1400,169 @@ fn up_and_down_on_the_practice_s_page_change_the_car() {
     step(&mut game, Key::Up);
     step(&mut game, Key::Right);
     assert_eq!(car(&game), 5);
+}
+
+#[test]
+fn without_a_game_the_practice_has_the_six_cars_as_sold() {
+    // Nobody has a car of their own then: the first press shows the second car, not the first
+    // again. And the game that is not on knows nothing of it.
+    let mut game = Game::new(assets(), common::config());
+    game.set_hd_race(true);
+    game.set_free_races(true);
+    run(&mut game, MENU_SHOWN);
+    let traced = game.campaign_trace();
+    for key in [Key::Enter, Key::Up, Key::Up, Key::Enter] {
+        step(&mut game, key);
+    }
+    run(&mut game, 120);
+    let car = |game: &Game| i32::from(pixel(game, (100, 250)) - common::SIGN_UP - 2);
+    let mut seen = vec![car(&game)];
+    for _ in 0..6 {
+        step(&mut game, Key::Down);
+        seen.push(car(&game));
+    }
+    assert_eq!(seen, [0, 1, 2, 3, 4, 5, 0]);
+    // Without a race's data, as here, Enter comes back to the page.
+    step(&mut game, Key::Enter);
+    run(&mut game, 100);
+    step(&mut game, Key::Escape);
+    run(&mut game, 120);
+    assert_eq!(seven_rows(&game)[5], BIG_A, "back on the practice's row");
+    assert_eq!(game.campaign_trace(), traced);
+}
+
+/// The main menu of an HD game that offers races without a campaign.
+fn with_free_races() -> Game {
+    let mut game = Game::new(assets(), common::config());
+    game.set_hd_race(true);
+    game.set_free_races(true);
+    run(&mut game, MENU_SHOWN);
+    game
+}
+
+#[test]
+fn the_quick_race_has_the_row_nobody_can_choose() {
+    // Down from the first row is the Quick Race, and all others are where they were. Without HD, as
+    // the Windows version, or when the host does not offer it the menu is the original's.
+    let menu = |game: &Game| game.frame().pixels[..370 * 640].to_vec();
+    let mut original = in_windows_menu(assets());
+    let mut plain = Game::new(assets(), common::config());
+    plain.set_free_races(true);
+    let mut windows = Game::new(assets(), common::config());
+    windows.set_hd_race(true);
+    windows.set_free_races(true);
+    windows.as_the_windows_version();
+    let mut unoffered = Game::new(assets(), common::config());
+    unoffered.set_hd_race(true);
+    for game in [&mut plain, &mut windows, &mut unoffered] {
+        run(game, MENU_SHOWN);
+        assert!(menu(game) == menu(&original));
+    }
+    step(&mut original, Key::Down);
+    assert_eq!(selected(&original), 2, "past the multiplayer");
+    let mut game = with_free_races();
+    assert_eq!(
+        row_fonts(&game, MAIN),
+        [BIG_A, BIG_B, BIG_B, BIG_B, BIG_B, BIG_B]
+    );
+    let foot = |game: &Game| game.frame().pixels[453 * 640..469 * 640].to_vec();
+    let word = foot(&game);
+    step(&mut game, Key::Down);
+    assert_eq!(selected(&game), 1);
+    assert_ne!(foot(&game), word, "what it does");
+    step(&mut game, Key::Down);
+    assert_eq!(selected(&game), 2);
+    assert_eq!(foot(&game), word, "the original's again");
+}
+
+#[test]
+fn the_quick_race_s_page_leads_there_and_back() {
+    // The circuits but no Arena, the six cars; without a race's data, as here, Enter comes back to
+    // the page. Escape goes back to the main menu's row, and the choice is kept.
+    let mut game = with_free_races();
+    let traced = game.campaign_trace();
+    let open = |game: &mut Game| {
+        step(game, Key::Enter);
+        run(game, 60);
+    };
+    step(&mut game, Key::Down);
+    open(&mut game);
+    let snapshot = |game: &Game| pixel(game, (320, 230));
+    let car = |game: &Game| i32::from(pixel(game, (100, 250)) - common::SIGN_UP - 2);
+    assert_eq!((snapshot(&game), car(&game)), (SNAPSHOT, 0));
+    let last = {
+        step(&mut game, Key::Left);
+        snapshot(&game)
+    };
+    step(&mut game, Key::Right);
+    for _ in 0..17 {
+        step(&mut game, Key::Right);
+    }
+    assert_eq!(
+        snapshot(&game),
+        last,
+        "the last circuit is the first one's neighbour"
+    );
+    step(&mut game, Key::Up);
+    assert_eq!(car(&game), 5);
+    step(&mut game, Key::Enter);
+    run(&mut game, 100);
+    assert_eq!((snapshot(&game), car(&game)), (last, 5), "the page again");
+    step(&mut game, Key::Escape);
+    run(&mut game, 80);
+    assert_eq!(selected(&game), 1);
+    assert_eq!(game.campaign_trace(), traced);
+    open(&mut game);
+    assert_eq!((snapshot(&game), car(&game)), (last, 5), "as it was left");
+}
+
+#[test]
+fn n_on_the_practice_s_page_goes_to_the_nearest_gold() {
+    // With a car as it is sold N goes to the circuit whose gold has the least missing, whatever the
+    // page; once there it is no key. With the player's own car, whose times change, it never is one.
+    use deadrally_core::medals::{Goals, Medal};
+    use deadrally_gamedata::practice::{AS_SOLD, PracticeBest};
+    let order = assets().menu.texts.hall_of_fame.circuit_order.clone();
+    let mut best = PracticeBest::default();
+    for (page, more) in [(2, 90), (5, 30), (9, 0)] {
+        let circuit = usize::from(order[page]);
+        let [minutes, seconds, hundredths] = Goals::of(circuit, 0, 0, 0).time(Medal::Gold);
+        let slower = [minutes, seconds, hundredths + more];
+        best.keep_lap(circuit, AS_SOLD, slower, None);
+    }
+    let snapshot = |game: &Game| pixel(game, (320, 230));
+    let mut game = with_free_races();
+    game.set_practice_best(best);
+    for key in [Key::Enter, Key::Up, Key::Up, Key::Enter] {
+        step(&mut game, key);
+    }
+    run(&mut game, 120);
+    let first = snapshot(&game);
+    for _ in 0..5 {
+        step(&mut game, Key::Right);
+    }
+    let nearest = snapshot(&game);
+    for key in [Key::Right, Key::Right, Key::N] {
+        step(&mut game, key);
+    }
+    assert_eq!(snapshot(&game), nearest);
+    step(&mut game, Key::N);
+    assert_eq!(snapshot(&game), nearest);
+    for _ in 0..5 {
+        step(&mut game, Key::Left);
+    }
+    assert_eq!(snapshot(&game), first);
+
+    let mut game = with_free_races();
+    through_a_new_game(&mut game);
+    for key in [Key::Up, Key::Up, Key::Enter] {
+        step(&mut game, key);
+    }
+    run(&mut game, 120);
+    for key in [Key::Right, Key::N] {
+        step(&mut game, key);
+    }
+    assert_ne!(snapshot(&game), first, "N is no key");
 }
 
 #[test]

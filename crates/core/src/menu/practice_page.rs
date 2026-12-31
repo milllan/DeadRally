@@ -15,8 +15,8 @@ use crate::medals::{Goals, Medal};
 
 /// The two boxes' columns and their headings' line.
 const CAR_COLUMN: (usize, usize) = (40, 160);
-const LAPS_COLUMN: (usize, usize) = (440, 160);
-const HEADINGS_Y: usize = 176;
+pub(super) const LAPS_COLUMN: (usize, usize) = (440, 160);
+pub(super) const HEADINGS_Y: usize = 176;
 /// The car as in the shop's box, its name's strip over its picture (96 x 16 and 96 x 64); right of
 /// it, as beside the snapshot, a strip with the arrows, up over down.
 const CAR: (usize, usize) = (64, 203);
@@ -51,15 +51,17 @@ pub(super) enum Ride {
 }
 
 impl Ride {
-    /// The next one down, or up: the player's own, then the six by their price, and round again.
-    fn step(self, down: bool) -> Ride {
-        let count = AS_SOLD + 1;
+    /// The next one down, or up: the player's own if they have one, then the six by their price,
+    /// and round again.
+    fn step(self, down: bool, owns: bool) -> Ride {
+        let own = usize::from(owns);
+        let count = AS_SOLD + own;
         let place = match self {
             Ride::Own => 0,
-            Ride::AsSold(car) => car + 1,
+            Ride::AsSold(car) => car + own,
         };
         let place = (place + if down { 1 } else { count - 1 }) % count;
-        place.checked_sub(1).map_or(Ride::Own, Ride::AsSold)
+        place.checked_sub(own).map_or(Ride::Own, Ride::AsSold)
     }
 }
 
@@ -92,9 +94,11 @@ impl Menu {
         self.campaign.player().car.clamp(0, 5) as usize
     }
 
-    /// Which car the page has, and whether it is the player's own.
+    /// Which car the page has, and whether it is the player's own. Without a game they have none, and
+    /// the first car as it is sold is in its place.
     pub(super) fn practice_car(&self) -> (usize, bool) {
         match self.practice.ride {
+            Ride::Own if !self.campaign.started => (0, false),
             Ride::Own => (self.player_car(), true),
             Ride::AsSold(car) => (car, false),
         }
@@ -110,7 +114,8 @@ impl Menu {
 
     /// Up and Down on the page: another car.
     pub(super) fn step_ride(&mut self, down: bool) {
-        self.practice.ride = self.practice.ride.step(down);
+        let owns = self.campaign.started;
+        self.practice.ride = self.practice.ride.step(down, owns);
     }
 
     /// The medals' times on `circuit` with the page's car, the player's own as it is upgraded now.
@@ -156,13 +161,7 @@ impl Menu {
         } else {
             b"CAR AS SOLD:"
         };
-        let (x, width) = CAR_COLUMN;
-        self.draw_heading(canvas, heading, (x, HEADINGS_Y, width));
-        let menu = &self.assets.menu;
-        let (x, y) = CAR;
-        canvas.draw(&menu.car_names[car], at(x, y), false);
-        canvas.draw(&menu.side_cars[car], at(x, y + NAME_LINES), false);
-        self.draw_car_arrows(canvas, None);
+        self.draw_page_car(canvas, heading, car);
         self.draw_medals(canvas, circuit);
 
         let (x, width) = LAPS_COLUMN;
@@ -188,6 +187,17 @@ impl Menu {
             let word = if place == 0 { &b"LAST"[..] } else { b"" };
             row(word, LAST_Y + LAP_STEP * place, Some(lap), best);
         }
+    }
+
+    /// The box left of the snapshot with `car` in it, the arrows beside it.
+    pub(super) fn draw_page_car(&self, canvas: &mut Canvas, heading: &[u8], car: usize) {
+        let (x, width) = CAR_COLUMN;
+        self.draw_heading(canvas, heading, (x, HEADINGS_Y, width));
+        let menu = &self.assets.menu;
+        let (x, y) = CAR;
+        canvas.draw(&menu.car_names[car], at(x, y), false);
+        canvas.draw(&menu.side_cars[car], at(x, y + NAME_LINES), false);
+        self.draw_car_arrows(canvas, None);
     }
 
     /// The strip beside the car, the arrow `lit` lit.
@@ -224,13 +234,23 @@ mod tests {
         let mut ride = Ride::default();
         let mut down = Vec::new();
         for _ in 0..7 {
-            ride = ride.step(true);
+            ride = ride.step(true, true);
             down.push(ride);
         }
         let sold: Vec<_> = (0..6).map(Ride::AsSold).chain([Ride::Own]).collect();
         assert_eq!(down, sold);
-        assert_eq!(Ride::Own.step(false), Ride::AsSold(5));
-        assert_eq!(Ride::AsSold(0).step(false), Ride::Own);
+        assert_eq!(Ride::Own.step(false, true), Ride::AsSold(5));
+        assert_eq!(Ride::AsSold(0).step(false, true), Ride::Own);
+    }
+
+    /// Without a game there are the six, and the place of the player's own is the first's: every key
+    /// shows another car.
+    #[test]
+    fn without_a_game_there_are_the_six_as_sold() {
+        assert_eq!(Ride::Own.step(true, false), Ride::AsSold(1));
+        assert_eq!(Ride::Own.step(false, false), Ride::AsSold(5));
+        assert_eq!(Ride::AsSold(5).step(true, false), Ride::AsSold(0));
+        assert_eq!(Ride::AsSold(0).step(false, false), Ride::AsSold(5));
     }
 
     /// The five last laps of a circuit with a car, no other's among them, and one of them marked:

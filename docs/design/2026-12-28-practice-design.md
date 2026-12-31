@@ -58,6 +58,8 @@ A player can practise a circuit without a race of the campaign: see at each lap'
 5. **The page** shows the car as the shop does, with its name's strip and its picture, so the sharp one and the player's own pictures come by themselves; the strip beside it has the licence's up and down arrows. The heading says "YOUR CAR:" or "CAR AS SOLD:". On the right "BEST" is the best practice lap, and under it "LAST" the last five, the latest first, "<" beside the best of them. All six lines fit between the headings with times of any length the page can write.
 6. **The last laps** are in memory only, by circuit and car, those driven from the sign-up too. A lap given up with Backspace or Escape is none.
 
+7. **Without a campaign,** and the way to the next gold: see [the races without a campaign](2026-12-31-quick-race-design.md) (issue #84).
+
 ## 6. Costs
 
 - **Backspace** takes 0.6 ms of the tick it is seen in (a tick has 14), since nothing is loaded. The car shows on the grid with that tick and may drive 60 ticks after the key: 0.84 seconds.

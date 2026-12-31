@@ -5,6 +5,7 @@
 //! at the end are the same.
 
 use super::hall_of_fame::Wipe;
+use super::quick_race;
 use super::sign_up::Phase;
 use super::{Menu, State};
 use crate::race::Passage;
@@ -51,10 +52,13 @@ impl Menu {
             }
             | State::Linger { .. } => Stretch::SignedUp,
             State::OfferWait { .. } => Stretch::Offer,
-            State::PreviewWait | State::PreviewHold { .. } | State::ToBlack { .. } => {
-                Stretch::Preview
+            State::PreviewWait
+            | State::PreviewHold { .. }
+            | State::ToBlack { .. }
+            | State::QuickRace(quick_race::Step::ToBlack { .. }) => Stretch::Preview,
+            State::Race { .. } | State::QuickRace(quick_race::Step::Race { .. }) => {
+                Stretch::Race(self.race.as_ref()?.passage()?)
             }
-            State::Race { .. } => Stretch::Race(self.race.as_ref()?.passage()?),
             _ => return None,
         })
     }

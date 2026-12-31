@@ -27,9 +27,11 @@ const HELD_UP: f64 = 0.2;
 const STARTING: u32 = 100;
 
 mod alone;
+mod quick;
 mod season;
 
 pub use alone::{Alone, Hand, Lap, alone};
+pub use quick::quick;
 pub use season::{Round, season};
 
 /// Who drives a car.
@@ -126,9 +128,17 @@ pub(super) fn gun_state(cars: &[Car], slot: usize) -> (i32, i32) {
     (cars[slot].handling.weapons_bar, health)
 }
 
+/// The cars of a race in their places on the grid, the player's among them, and whether there is
+/// money to pick up.
+struct Field {
+    drivers: Vec<Driver>,
+    player: usize,
+    money: bool,
+}
+
 /// The field for `trial` as a new game's sign-up fills the race the player has entered, the
 /// player with the car of the driver whose place they take; and the player's place on the grid.
-fn field(assets: &Assets, trial: &Trial, campaign: &mut Campaign) -> (Vec<Driver>, usize) {
+fn field(assets: &Assets, trial: &Trial, campaign: &mut Campaign) -> Field {
     let texts = &assets.menu.texts;
     campaign.init_drivers(&texts.campaign.cars, &texts.campaign.driver_names);
     campaign.player_mut().set_name(b"Player");
@@ -148,10 +158,11 @@ fn field(assets: &Assets, trial: &Trial, campaign: &mut Campaign) -> (Vec<Driver
     sign_up.fill_at_once(&mut campaign.rand, &campaign.drivers);
     sign_up.sort_entrants();
     campaign.set_up_racers(&sign_up.entrants[trial.race]);
-    (
-        grid(assets, campaign, trial.difficulty),
-        campaign.player_racer(),
-    )
+    Field {
+        drivers: grid(assets, campaign, trial.difficulty),
+        player: campaign.player_racer(),
+        money: true,
+    }
 }
 
 /// The campaign's racers as the race has them, but for the Adversary, who is in none of these.
@@ -223,6 +234,7 @@ fn setup(assets: &Assets, circuit: usize, race: usize) -> Setup {
         pads: [0; 7],
         still: false,
         pickup_money: 0,
+        money: true,
         lap_record: [0; 3],
         last_lap_timed: true,
         race_record: None,
@@ -241,14 +253,19 @@ fn setup(assets: &Assets, circuit: usize, race: usize) -> Setup {
     }
 }
 
-/// Runs the race of `trial` with these drivers, the player's place on the grid with them.
+/// Runs the race of `trial` with this field.
 fn drive(
     assets: &Assets,
     trial: &Trial,
-    (drivers, player): (Vec<Driver>, usize),
+    field: Field,
     rand: &mut Rand,
     mut each: impl FnMut(&[Place], &[u8], &[[u8; 3]; 256]),
 ) -> (Race, Vec<Drive>) {
+    let Field {
+        drivers,
+        player,
+        money,
+    } = field;
     let mut drives: Vec<Drive> = drivers
         .iter()
         .enumerate()
@@ -261,6 +278,7 @@ fn drive(
         .collect();
     let setup = Setup {
         player,
+        money,
         smart: [trial.opponents, trial.player] != [Pilot::Original; 2],
         ..setup(assets, trial.circuit, trial.race)
     };
