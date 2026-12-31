@@ -10,6 +10,7 @@ use super::noise::{mixed, part};
 use super::shapes::KINDS;
 use super::stamp::Place;
 use super::{Extra, Now, Slick};
+use crate::layer::Glow;
 
 /// How long a glow shows, in ticks: the original's sparks do.
 const GLOWS: u32 = 3;
@@ -22,17 +23,20 @@ struct Kind {
     far: f32,
     wide: f32,
     bright: f32,
+    /// How bright the light is that it throws on the car and the ground as it starts.
+    light: f32,
     every: u32,
 }
 
 /// Of the player's shots, and of those that hit the player.
 const PLAYERS: Kind = Kind {
     lasts: 8,
-    pieces: 6,
-    far: 96.0,
-    wide: 2.2,
-    bright: 1.9,
-    every: 5,
+    pieces: 8,
+    far: 112.0,
+    wide: 2.5,
+    bright: 2.2,
+    light: 150.0,
+    every: 6,
 };
 /// Of the others' among themselves.
 const OTHERS: Kind = Kind {
@@ -41,6 +45,7 @@ const OTHERS: Kind = Kind {
     far: 48.0,
     wide: 1.8,
     bright: 1.0,
+    light: 0.0,
     every: 8,
 };
 
@@ -161,6 +166,11 @@ impl Hd {
             now.tick as i32 - age,
             hit.shooter as i32 * 4 + hit.target as i32,
         );
+        let light = kind.light * (1.0 - since / 4.0);
+        if light > 0.0 {
+            self.picture
+                .shine(at, 70.0, (Glow::Fire, light), &look.gives_back);
+        }
         // Fast at first, as the air stops it.
         let flown = 1.0 - left * left;
         let ramp = look.sparks.at(kind.bright * (0.25 + 0.75 * left), 0.0);
@@ -175,5 +185,85 @@ impl Hd {
             self.picture
                 .streak(on(at, way, start), on(at, way, end), kind.wide, &ramp);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::super::Sheet;
+    use super::super::super::moment::{At, Piece};
+    use super::super::super::tests::{all_of, car, frame, smooth_or_not};
+    use super::*;
+
+    fn hit(shooter: usize, players: bool) -> Hit {
+        Hit {
+            shooter,
+            target: 0,
+            spark: (196, 146),
+            off: (0.0, 0.0),
+            angle: 90.0,
+            players,
+        }
+    }
+
+    /// How many sprays start in 48 ticks in each of which these hit, and the most that show at once.
+    fn sprays(hits: &[Hit]) -> (usize, usize) {
+        let mut hd = smooth_or_not(320, true);
+        let (mut started, mut most) = (0, 0);
+        for _ in 0..48 {
+            hits.iter().for_each(|&hit| hd.hurt(hit));
+            frame(&mut hd, car((200.0, 150.0), 90.0), Hd::hits);
+            let ages = hd.next.pieces.iter().filter_map(|piece| match piece {
+                Piece::Extra(Extra::Spray(_, age)) => Some(*age),
+                _ => None,
+            });
+            let ages: Vec<i32> = ages.collect();
+            started += ages.iter().filter(|&&age| age == 0).count();
+            most = most.max(ages.len());
+            hd.show(None);
+        }
+        (started, most)
+    }
+
+    /// Guns that hit at every tick make single blows, not a glare: the player's more of them than
+    /// the others', and three cars firing at one no more than two each at a time.
+    #[test]
+    fn a_burst_of_hits_is_a_few_sprays() {
+        assert_eq!(sprays(&[hit(1, true)]), (8, 2));
+        assert_eq!(sprays(&[hit(1, false)]), (6, 1));
+        let three = [hit(1, true), hit(2, false), hit(3, false)];
+        assert_eq!(sprays(&three), (20, 4));
+    }
+
+    /// A fast car would leave its hits behind on the road, as the original's sparks are: seen from
+    /// the car they look the same at any speed. A wall's spark stays where it is.
+    #[test]
+    fn a_hit_goes_along_with_its_car() {
+        let seen = |speed: f32, hurts: bool| {
+            let mut hd = smooth_or_not(320, true);
+            all_of(&mut hd, 9);
+            hd.set_slick(true);
+            hd.enlarge_soft(Sheet::Sparks, &[60; 256], 2);
+            for tick in 0..3 {
+                let at = (200.0 + speed * tick as f32, 150.0);
+                if hurts && tick == 0 {
+                    hd.hurt(hit(1, true));
+                }
+                frame(&mut hd, car(at, 90.0), |hd| {
+                    hd.next.pieces.push(Piece::Picture {
+                        sheet: Sheet::Sparks,
+                        which: tick,
+                        at: At::Track((196 * TIMES, 146 * TIMES)),
+                    });
+                    hd.hits();
+                });
+                hd.show(None);
+            }
+            hd.draw_between(0.0);
+            hd.layer().cloned()
+        };
+        assert!(seen(0.0, true) == seen(4.0, true));
+        assert!(seen(0.0, false) != seen(4.0, false));
+        assert!(seen(0.0, true) != seen(0.0, false));
     }
 }

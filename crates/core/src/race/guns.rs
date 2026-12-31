@@ -385,5 +385,21 @@ mod tests {
             &mut rand,
         );
         assert_eq!(cars[1].handling.damage, before);
+        // The original's spark is where a car that is home was hit, but it has lost nothing.
+        cars[1].finished = true;
+        let fired = fire(
+            &mut cars,
+            0,
+            GUN,
+            431,
+            &sprites,
+            (&mask, 400, 200),
+            &mut pedestrians(),
+            0,
+            &mut shared,
+            &[0.2, 0.35],
+            &mut rand,
+        );
+        assert_eq!((cars[0].gunfire.sparks[0].0, fired.hurt), (10, None));
     }
 }
