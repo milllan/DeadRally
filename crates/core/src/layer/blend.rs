@@ -2,7 +2,7 @@
 
 use std::ops::Range;
 
-use super::sky::Dark;
+use super::dark::Dark;
 use super::under::look_up;
 use super::used::BLOCK as AT_ONCE;
 use super::{EMPTY, Layer, Pixel};
@@ -106,37 +106,31 @@ impl Layer {
         }
     }
 
-    /// Whether [`Layer::write_dark`] turns its picture into colours.
-    pub(crate) fn is_dark(&self) -> bool {
-        self.sky.is_some()
+    /// What its picture, whose palette is `colours`, is turned into colours with in the air it is
+    /// seen in; none by day.
+    pub(crate) fn dark(&self, colours: &[[u8; 4]; 256]) -> Option<Dark<'_>> {
+        self.sky.as_ref().map(|sky| Dark::new(sky, colours))
     }
 
-    /// The colours of its whole picture, `pixels`, in the air it is seen in, with the layer over
+    /// The colours of its picture's row `y`, `pixels`, in the air it is seen in, with the layer over
     /// it: all but the columns up to `left`, which are there.
     pub(crate) fn write_dark(
         &self,
+        (y, left): (usize, usize),
         rgba: &mut [[u8; 4]],
         pixels: &[u8],
-        colours: &[[u8; 4]; 256],
-        left: usize,
+        dark: &mut Dark,
     ) {
-        let Some(sky) = &self.sky else {
-            return;
-        };
-        let mut dark = Dark::new(sky, colours);
-        let rows = rgba.chunks_mut(self.width).zip(pixels.chunks(self.width));
-        for (y, (rgba, pixels)) in rows.enumerate() {
-            dark.write_row((y, left), rgba, |rgba, columns, colours| {
-                let end = columns.end;
-                self.write_row(
-                    (y, columns.start),
-                    &mut rgba[..end],
-                    &pixels[..end],
-                    colours,
-                );
-                self.lay_part(y, rgba, colours, columns);
-            });
-        }
+        dark.write_row((y, left), rgba, |rgba, columns, colours| {
+            let end = columns.end;
+            self.write_row(
+                (y, columns.start),
+                &mut rgba[..end],
+                &pixels[..end],
+                colours,
+            );
+            self.lay_part(y, rgba, colours, columns);
+        });
     }
 
     /// The colours of its picture's row `y` from column `first` on, whose entries are `pixels` and
@@ -224,6 +218,7 @@ mod tests {
                 palette,
                 aspect: (4, 3),
                 layer: Some(layer),
+                painting: None,
                 film: None,
                 sides: None,
             };

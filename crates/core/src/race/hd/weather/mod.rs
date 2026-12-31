@@ -24,9 +24,9 @@ use self::spray::Spray;
 use self::wash::Wash;
 use super::moment::{At, Between, Piece};
 use super::picture::Picture;
-use super::slick::{Extra, Now, on, smooth, way};
+use super::slick::{Extra, Now, on, way};
 use super::{HEIGHT, Hd, SCALE, Sheet, TIMES};
-use crate::layer::{Air, CELL, DAY, GROUND, Lights, OBJECT};
+use crate::layer::{Air, CELL, DAY, GROUND, OBJECT, smooth};
 
 /// How much of their day's colours show by night of what a driver has to see: the cars, the
 /// pick-ups and the people ([`crate::layer::GROUND`] and more).
@@ -34,7 +34,8 @@ const CARS: u8 = 176;
 const PICK_UPS: u8 = 200;
 const PEOPLE: u8 = 178;
 
-/// So much of every light and of the spray is not seen, in [`crate::layer::WHOLE`]ths.
+/// So much of every light and of the spray is not seen, in 64ths of a day's: the last of it would
+/// take as long as the rest, so it ends a little sooner.
 const UNSEEN: u8 = 6;
 
 /// The weather of a race, and what it is painted with.
@@ -258,21 +259,29 @@ impl Hd {
         } else {
             (0.34, 14)
         };
-        for row in 0..down as i32 {
-            let cells = (first.0..first.0 + lights.across as i32).map(|column| {
-                let Some(at) = ground.square((column, first.1 + row)) else {
-                    return [0; 4];
-                };
-                let lamp = ((u16::from(ground.lamps[at]) * painted) >> 8) as u8;
-                [lamp, lamp, lamp, 0]
-            });
-            lights.cells.extend(cells);
+        lights.lamps.clear();
+        lights.unseen = UNSEEN;
+        lights.cells.resize(down * lights.across, [0; 4]);
+        if sky.is_wet() {
+            lights.water.resize(lights.cells.len(), [0; 2]);
+        }
+        for row in 0..down {
+            // What of it is on the track, and the squares there.
+            let Some((columns, squares)) = ground.squares(first, row, lights.across) else {
+                continue;
+            };
+            let row = row * lights.across;
+            let places = row + columns.start..row + columns.end;
+            let cells = lights.cells[places.clone()].iter_mut();
+            for (cell, &lamp) in cells.zip(&ground.lamps[squares.clone()]) {
+                let lamp = (u16::from(lamp).wrapping_mul(painted) >> 8) as u8;
+                *cell = [lamp, lamp, lamp, 0];
+            }
             if sky.is_wet() {
-                let columns = first.0..first.0 + lights.across as i32;
-                lights.water.extend(columns.map(|column| {
-                    let square = ground.square((column, first.1 + row));
-                    [square.map_or(0, |at| ground.water[at]), 0]
-                }));
+                let water = lights.water[places].iter_mut();
+                for (water, &deep) in water.zip(&ground.water[squares]) {
+                    *water = [deep, 0];
+                }
             }
         }
         // On a dark road a lamp of the same strength shows less.
@@ -286,10 +295,6 @@ impl Hd {
         self.lamps_on(&mut lamps, between, more, now);
         if sky.is_wet() {
             self.show_spray(&mut lamps, between, now);
-        }
-        // The last of a light is not seen, but would take as long: it ends a little sooner.
-        for channel in lights.cells.as_flattened_mut() {
-            *channel = channel.saturating_sub(UNSEEN);
         }
         for [_, spray] in &mut lights.water {
             *spray = spray.saturating_sub(UNSEEN);
@@ -405,25 +410,27 @@ impl Hd {
         first: usize,
         from: impl Fn(i32, i32) -> Option<(i32, i32)>,
     ) {
-        let Some(lights) = self.picture.layer.lights() else {
+        let (Some(lights), Some(air)) = (self.picture.layer.lights(), self.picture.layer.air())
+        else {
             return;
         };
-        let across = self.width.div_ceil(CELL) + 2;
-        let down = HEIGHT.div_ceil(CELL) + 1;
-        let corners = (0..down * across).map(|at| {
-            let (x, y) = ((at % across * CELL) as i32, (at / across * CELL) as i32);
-            from(x, y).map_or(([0; 4], [0; 2]), |at| lights.at(at))
-        });
-        let (cells, water) = corners.unzip();
-        let shown = Lights {
-            off: (0, 0),
-            across,
-            cells,
-            water,
-        };
-        let air = self.picture.layer.air().unwrap_or_default();
         self.shown.layer.set_air(air, first);
-        *self.shown.layer.lights_mut() = shown;
+        let shown = self.shown.layer.lights_mut();
+        shown.off = (0, 0);
+        shown.across = self.width.div_ceil(CELL) + 2;
+        // As they are settled.
+        shown.lamps.clear();
+        shown.unseen = 0;
+        shown.cells.clear();
+        shown.water.clear();
+        for row in 0..HEIGHT.div_ceil(CELL) + 1 {
+            for column in 0..shown.across {
+                let place = from((column * CELL) as i32, (row * CELL) as i32);
+                let (cell, water) = place.map_or(([0; 4], [0; 2]), |at| lights.at(at));
+                shown.cells.push(cell);
+                shown.water.push(water);
+            }
+        }
     }
 }
 

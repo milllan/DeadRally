@@ -3,11 +3,11 @@
 
 use super::super::Hd;
 use super::effects::{any_way, on};
-use super::noise::{mixed, part, smooth};
+use super::noise::{mixed, part};
 use super::shapes::KINDS;
 use super::stamp::Place;
 use super::{Now, Slick};
-use crate::layer::Glow;
+use crate::layer::{Glow, smooth};
 
 /// How long it shows, in ticks: the original's.
 const BLAST: f32 = 21.0;

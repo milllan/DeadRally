@@ -3,8 +3,9 @@
 
 use std::cell::OnceCell;
 
-use super::noise::{Noise, smooth};
+use super::noise::Noise;
 use super::stamp::Stamp;
+use crate::layer::smooth;
 use crate::trig;
 
 /// A wreck's fire burns up in so many pictures and starts again.

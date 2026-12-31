@@ -304,6 +304,7 @@ mod tests {
                         palette: &palette.0,
                         aspect: (4, 3),
                         layer: hd.layer(),
+                        painting: None,
                         film: None,
                         sides: None,
                     };

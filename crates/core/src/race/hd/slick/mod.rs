@@ -21,14 +21,13 @@ mod tests;
 
 use deadrally_gamedata::image::Palette;
 
-pub(super) use self::effects::{Point, any_way, on, way};
+pub(super) use self::effects::{any_way, on, way};
 pub(in crate::race) use self::hits::Hit;
 pub(super) use self::hits::Hits;
 pub(super) use self::lights::Lights;
-pub(super) use self::noise::{Noise, mixed, part, smooth};
+pub(super) use self::noise::{Noise, mixed, part};
 use self::ramp::Ramp;
 use self::shapes::Shapes;
-pub(super) use self::stamp::TALL;
 
 /// The entry of the smoke, a warm light grey, the same on every track.
 const SMOKE: u8 = 85;

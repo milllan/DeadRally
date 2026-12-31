@@ -113,6 +113,7 @@ xattr -d com.apple.quarantine deadrally     # macOS only
 - Overflow checks are on in every profile. Write intentional wrap-around as `wrapping_*`.
 - `unsafe` is forbidden in the whole workspace.
 - `deadrally-core` must not depend on platform crates; CI's `core-purity` job checks it.
+- `Frame::rows` turns a frame into colours a few rows at a time, for a frontend to have several threads do it side by side (`crates/deadrally/src/painters.rs`); the core starts none.
 - Everything a frontend shares (pacing, audio gate, letterbox, stats) belongs in `deadrally_core::host`, not in a frontend.
 
 ## Tests

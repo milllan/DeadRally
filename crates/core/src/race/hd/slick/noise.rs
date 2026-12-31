@@ -1,5 +1,7 @@
 //! Numbers that look random, the same on every system and in every run.
 
+use crate::layer::smooth;
+
 /// A number made of two others, for each pair another.
 pub(in crate::race::hd) fn mixed(a: i32, b: i32) -> u32 {
     let mut mixed = (a as u32).wrapping_mul(0x9E37_79B1) ^ (b as u32).wrapping_mul(0x85EB_CA77);
@@ -11,12 +13,6 @@ pub(in crate::race::hd) fn mixed(a: i32, b: i32) -> u32 {
 /// The `which`th number of 0 to 1 that belongs to `seed`.
 pub(in crate::race::hd) fn part(seed: u32, which: i32) -> f32 {
     (mixed(seed as i32, which) & 0xFFFF) as f32 / 65_535.0
-}
-
-/// From 0 at `from` to 1 at `to` without a corner.
-pub(in crate::race::hd) fn smooth(from: f32, to: f32, at: f32) -> f32 {
-    let part = ((at - from) / (to - from)).clamp(0.0, 1.0);
-    part * part * (3.0 - 2.0 * part)
 }
 
 /// How many numbers there are each way before they come again, a power of 2.

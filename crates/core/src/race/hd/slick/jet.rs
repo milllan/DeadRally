@@ -4,12 +4,12 @@ use deadrally_gamedata::car_pictures::SHADOW;
 
 use super::super::moment::Between;
 use super::super::{CAR, FRAMES, Hd, Sheet};
-use super::effects::{Point, on, way};
+use super::effects::{on, way};
 use super::noise::{mixed, part};
 use super::shapes::KINDS;
-use super::stamp::{Place, TALL};
+use super::stamp::Place;
 use super::{Now, Slick};
-use crate::layer::Glow;
+use crate::layer::{Glow, Point, TALL};
 
 /// The last of the palette's black entries: the outlines of a car, and the shadow of an enlarged
 /// original one.

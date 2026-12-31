@@ -73,6 +73,7 @@ fn nothing_gets_into_the_status_bar() {
             palette: &palette,
             aspect: (4, 3),
             layer: hd.layer(),
+            painting: None,
             film: None,
             sides: None,
         };
