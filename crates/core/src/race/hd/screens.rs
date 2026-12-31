@@ -11,6 +11,7 @@ use super::super::pause;
 use super::enlarge::Enlarger;
 use super::letters::{Ink, SMALL, at};
 use super::{HEIGHT, Hd, SCALE, TIMES, pause_box};
+use crate::layer::DAY;
 use crate::sharp::Source;
 
 /// The effect power-up's waves for a frame, right of column `left` of the original's: each
@@ -116,6 +117,25 @@ impl Hd {
             let to = (bar + narrow / 2, y);
             self.shown.take(to, &self.picture, from, &columns);
         }
+        self.light_shown(bar, |x, y| {
+            let (x, y) = (x as usize, y as usize);
+            let down = if from_below {
+                HEIGHT.saturating_sub(1 + y)
+            } else {
+                y
+            };
+            let from = (down * row_step.max(0) as usize) >> 8;
+            let narrow = from * narrowing.max(0) as usize * across / (SCALE * intro::VIEW * 256);
+            let shown = across - narrow.min(across - 1);
+            let place = x.checked_sub(bar + narrow / 2)?;
+            let is_there = from < HEIGHT && place <= shown;
+            let row = if from_below {
+                HEIGHT - 1 - from.min(HEIGHT - 1)
+            } else {
+                from
+            };
+            is_there.then(|| ((bar + place * across / shown) as i32, row as i32))
+        });
     }
 
     /// The race's other end's view of the picture painted, turned about its top left corner by
@@ -143,6 +163,10 @@ impl Hd {
                 from_y += sin;
             }
         }
+        self.light_shown(0, |x, y| {
+            let place = ((x * cos - y * sin) >> 10, (x * sin + y * cos) >> 10);
+            Some(place)
+        });
     }
 
     /// The pause's box with `lines` in it.
@@ -160,6 +184,7 @@ impl Hd {
         self.tiles.extend_from_slice(tiles);
         self.as_painted = false;
         self.shown.copy(&self.picture);
+        self.shown.layer.paint_as(DAY);
         for tile in tiles {
             // To the nearest, as the original: a landed tile is a little off its place.
             let at = |at: i32| ((i64::from(at) * i64::from(TIMES) + 0x8000) >> 16) as i32;
@@ -201,6 +226,7 @@ impl Hd {
     pub(in crate::race) fn show_page(&mut self, pixels: &[u8], palette: &Palette) {
         self.screen = Screen::Other;
         self.as_painted = false;
+        self.shown.layer.forget_sky();
         self.shown.layer.clear();
         self.shown.pixels = Enlarger::new(palette).whole(Source {
             pixels,
@@ -223,6 +249,7 @@ impl Hd {
     pub(in crate::race) fn clear(&mut self) {
         self.screen = Screen::Other;
         self.as_painted = false;
+        self.shown.layer.forget_sky();
         self.shown.clear();
     }
 }

@@ -3,7 +3,7 @@
 use std::fs;
 
 use deadrally_gamedata::{
-    ConfigError, HdPicture, RacePanel, config_path, load_config, save_data_path, save_settings,
+    ConfigError, HdPicture, RacePanel, Sky, config_path, load_config, save_data_path, save_settings,
 };
 use tempfile::tempdir;
 
@@ -248,6 +248,7 @@ const PICTURE: HdPicture = HdPicture {
     lap_times: false,
     shake: false,
     map: false,
+    sky: Sky::Storm,
 };
 
 #[test]
@@ -260,7 +261,7 @@ fn settings_are_written_into_the_player_s_own_file() {
                   \npanel = 'sharp'\t# or new\nlater = [1, 2]\nslick = true";
     let after = "# my settings\n\ndata_path = \"/games/dr # 1\"  # the Steam one\nlook_ahead=3 # nice\n\
                  \npanel = \"new\"\t# or new\nlater = [1, 2]\nslick = false\nsmooth_motion = false\n\
-                 keys = false\nlap_times = false\nshake = false\nmap = false\n";
+                 keys = false\nlap_times = false\nshake = false\nmap = false\nsky = \"storm\"\n";
     for lines in ["\n", "\r\n"] {
         fs::write(&path, before.replace('\n', lines)).unwrap();
         save_settings(&path, &PICTURE.settings()).unwrap();
@@ -289,6 +290,7 @@ fn settings_written_are_read_back() {
         assert_eq!(config.lap_times, Some(false));
         assert_eq!(config.shake, Some(false));
         assert_eq!(config.map, Some(false));
+        assert_eq!((config.shake, config.sky), (Some(false), Some(Sky::Storm)));
         assert_eq!(config.panel, Some(RacePanel::New));
         assert_eq!(config.look_ahead, Some(3));
         assert_eq!(config.smooth_motion, Some(false));

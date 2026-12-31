@@ -288,7 +288,7 @@ mod tests {
             let mut picture = Picture::new(WIDTH, WIDTH);
             picture.pixels.fill(30);
             picture.paint_car((&car, 4), (39, 40));
-            assert!(picture.layer.lights().iter().all(|&light| light == 0));
+            assert!(picture.layer.lit().iter().all(|&light| light == 0));
             let dark = picture.pixels[AT];
             picture.light_lamps((&car, 4), (39, 40));
             (dark, picture)
@@ -296,7 +296,7 @@ mod tests {
         let (dark, mut picture) = braking([4, LAMP, LAMP, SHADOW]);
         assert_eq!((dark, picture.pixels[AT]), (DARK, LIT));
         assert_eq!(picture.pixels[AT - 1..AT + 3], [4, LIT, LIT, 30]);
-        let light = picture.layer.lights();
+        let light = picture.layer.lit();
         assert_eq!(light[AT..AT + 2], [BRIGHT as u8; 2]);
         for step in [1, WIDTH] {
             let away: Vec<u8> = (1..=20).map(|by| light[AT - by * step]).collect();
@@ -305,9 +305,9 @@ mod tests {
         }
         assert_eq!(picture.layer.hides()[AT + 2], SHADE);
         picture.paint_car((&[4; 4], 4), (39, 41));
-        assert_eq!(picture.layer.lights()[AT + WIDTH..][..3], [0; 3]);
+        assert_eq!(picture.layer.lit()[AT + WIDTH..][..3], [0; 3]);
         let (_, picture) = braking([4, DARK, LIT, SHADOW]);
-        assert!(picture.layer.lights().iter().all(|&light| light == 0));
+        assert!(picture.layer.lit().iter().all(|&light| light == 0));
         assert_eq!(picture.pixels[AT], DARK);
     }
 
@@ -317,7 +317,7 @@ mod tests {
         for at in [(0, 0), (-3, 5), (49, 39), (52, 20), (20, -4), (20, 44)] {
             let mut picture = Picture::new(50, 40);
             picture.light_lamps((&[LAMP], 1), at);
-            let lights = picture.layer.lights();
+            let lights = picture.layer.lit();
             let lit = |(x, y): (i32, i32)| lights[(y * 50 + x) as usize];
             let nearest = (at.0.clamp(0, 49), at.1.clamp(0, 39));
             let off = ((nearest.0 - at.0) + REACH, (nearest.1 - at.1) + REACH);

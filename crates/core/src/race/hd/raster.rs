@@ -29,6 +29,24 @@ enum Over<'a> {
     Covered,
     /// Covered, with light and shade over it.
     Lit(&'a Shading),
+    /// Covered already: how much of the light it takes in the dark.
+    Takes(&'a Shading),
+}
+
+/// The `lights` at the corners, evenly between them.
+fn evenly(corners: [Point; 3], lights: [f32; 3]) -> Shading {
+    let [a, b, c] = corners;
+    let (ux, uy, vx, vy) = (b.0 - a.0, b.1 - a.1, c.0 - a.0, c.1 - a.1);
+    let area = ux * vy - vx * uy;
+    let (u, v) = (lights[1] - lights[0], lights[2] - lights[0]);
+    let across = (u * vy - v * uy) / area;
+    let down = (v * ux - u * vx) / area;
+    // In a sliver it would change by more from pixel to pixel: that is lit all alike.
+    if across.abs() < 1.0 && down.abs() < 1.0 {
+        Shading::new(lights[0] - a.0 * across - a.1 * down, across, down)
+    } else {
+        Shading::new(lights.iter().sum::<f32>() / 3.0, 0.0, 0.0)
+    }
 }
 
 impl Picture {
@@ -69,6 +87,7 @@ impl Picture {
                     Over::Turned(table) => self.layer.turn(y, start..end, &table.turned),
                     Over::Covered => self.layer.cover(y, start..end),
                     Over::Lit(shading) => self.layer.shade(y, start..end, shading),
+                    Over::Takes(taken) => self.layer.takes(y, start..end, taken),
                 }
             }
         }
@@ -92,20 +111,16 @@ impl Picture {
     /// In `colour`, with light and shade over it that run evenly between the `lights` at the
     /// corners ([`crate::layer::Layer::shade`]).
     pub(super) fn solid(&mut self, corners: [Point; 3], colour: u8, lights: [f32; 3]) {
-        let [a, b, c] = corners;
-        let (ux, uy, vx, vy) = (b.0 - a.0, b.1 - a.1, c.0 - a.0, c.1 - a.1);
-        let area = ux * vy - vx * uy;
-        let (u, v) = (lights[1] - lights[0], lights[2] - lights[0]);
-        let across = (u * vy - v * uy) / area;
-        let down = (v * ux - u * vx) / area;
-        // In a sliver it would change by more from pixel to pixel: that is lit all alike.
-        let shading = if across.abs() < 1.0 && down.abs() < 1.0 {
-            Shading::new(lights[0] - a.0 * across - a.1 * down, across, down)
-        } else {
-            Shading::new(lights.iter().sum::<f32>() / 3.0, 0.0, 0.0)
-        };
+        let shading = evenly(corners, lights);
         let over = Over::Lit(&shading);
         self.rows(corners, (REACH, over), |_, _, pixels| pixels.fill(colour));
+    }
+
+    /// What was painted there last takes so much of the light in the dark ([`crate::layer::Layer::takes`]), evenly
+    /// between the corners.
+    pub(super) fn takes(&mut self, corners: [Point; 3], taken: [f32; 3]) {
+        let taken = evenly(corners, taken);
+        self.rows(corners, (REACH, Over::Takes(&taken)), |_, _, _| {});
     }
 
     /// Shaded evenly from the `colours` at the corners.

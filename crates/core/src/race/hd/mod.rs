@@ -55,6 +55,7 @@ mod slick;
 mod small_board;
 mod stains;
 mod status_bar;
+mod weather;
 
 use std::ops::Range;
 use std::rc::Rc;
@@ -91,6 +92,7 @@ use self::slick::{Hits, Slick};
 use self::small_board::SmallBoard;
 use self::stains::Step;
 use self::status_bar::StatusBar;
+use self::weather::{Squares, Weather};
 
 pub(super) use self::lap_end::{GAP_ROW, MEDAL_ROWS, TIME_ROW, WITHIN_ROW};
 pub(crate) use self::letters::NoteLetters;
@@ -247,6 +249,8 @@ pub(crate) struct Hd {
     jolted: (i32, i32),
     /// The shots that hurt a car whose sprays show.
     hits: Hits,
+    /// The hour and the weather.
+    weather: Weather,
     /// The enlarged pictures of the sheets, or the player's own; an empty one has not shown yet.
     sheets: Vec<Vec<Vec<u8>>>,
     /// The same of the sheets that are effects.
@@ -330,6 +334,7 @@ impl Hd {
             shake: Shake::default(),
             jolted: (0, 0),
             hits: Hits::default(),
+            weather: Weather::new(Squares::default()),
             sheets: vec![Vec::new(); SHEETS],
             effects: vec![Vec::new(); SHEETS],
             soot: Soot::new(),
@@ -359,6 +364,12 @@ impl Hd {
     /// original's enlarged; an empty one leaves the original's.
     pub(super) fn set_cars(&mut self, pictures: Vec<Vec<u8>>) {
         self.sheets[Sheet::Cars.index()] = pictures;
+    }
+
+    /// The track's picture and its mask, which tell the weather where there are lamps, walls and
+    /// puddles.
+    pub(super) fn set_ground(&mut self, track: &Image, mask: &Image, palette: &Palette) {
+        self.weather = Weather::new(Squares::new(track, mask, palette));
     }
 
     /// Its columns and rows, and the picture shown.
@@ -485,6 +496,11 @@ impl Hd {
             self.enlarge(sheet, pictures, which);
         }
         self.next.pieces.push(Piece::Picture { sheet, which, at });
+    }
+
+    /// An armed mine at this pixel of the original's track, for the race's next frame.
+    pub(super) fn mine(&mut self, (x, y): (i32, i32)) {
+        self.next.pieces.push(Piece::Mine(x, y));
     }
 
     /// What only the slick look shows, for the race's next frame.

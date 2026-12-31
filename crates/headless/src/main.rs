@@ -33,7 +33,7 @@ use deadrally_gamedata::bpa::Archive;
 use deadrally_gamedata::car_pictures::CarPictures;
 use deadrally_gamedata::dr_cfg::DrCfg;
 use deadrally_gamedata::{
-    DATA_ENV_VAR, LOOK_AHEAD_MOST, Located, Outcome, RacePanel, config_path, locate,
+    DATA_ENV_VAR, LOOK_AHEAD_MOST, Located, Outcome, RacePanel, Sky, config_path, locate,
 };
 use deadrally_gamedata::{save_game, sound};
 use sha2::{Digest, Sha256};
@@ -45,9 +45,9 @@ const USAGE: &str = "usage:
   deadrally-headless run --ticks N
   deadrally-headless check-data [--data PATH]
   deadrally-headless dump-assets [--data PATH] [--out DIR]
-  deadrally-headless render [--data PATH] --tick T [--key-at T[:KEY[+N]]]... [--smooth] [--cfg DR.CFG] [--deadrally] [--wide WIDTHxHEIGHT] [--hd [--hd-pictures DIR] [--look-ahead N] [--slick] [--shake] [--stakes] [--panel original|sharp|new] [--original]] [--smart-opponents] [--quick-race] --out FILE.png
-  deadrally-headless trace [--data PATH] --tick T [--key-at T[:KEY[+N]]]... [--menus] [--cfg DR.CFG] [--wide WIDTHxHEIGHT] [--hd [--hd-pictures DIR] [--look-ahead N] [--slick] [--shake] [--stakes] [--panel original|sharp|new]] [--smart-opponents] [--quick-race]
-  deadrally-headless bench [--data PATH] --ticks N [--key-at T[:KEY[+N]]]... [--save SLOT:FILE]... [--cfg DR.CFG] [--wide WIDTHxHEIGHT] [--hd [--hd-pictures DIR] [--look-ahead N] [--slick] [--shake] [--stakes] [--panel original|sharp|new] [--hz N]] [--menus] [--smart-opponents] [--quick-race]
+  deadrally-headless render [--data PATH] --tick T [--key-at T[:KEY[+N]]]... [--smooth] [--cfg DR.CFG] [--deadrally] [--wide WIDTHxHEIGHT] [--hd [--hd-pictures DIR] [--look-ahead N] [--slick] [--shake] [--map] [--sky day|night|rain|storm] [--stakes] [--panel original|sharp|new] [--original]] [--smart-opponents] [--quick-race] --out FILE.png
+  deadrally-headless trace [--data PATH] --tick T [--key-at T[:KEY[+N]]]... [--menus] [--cfg DR.CFG] [--wide WIDTHxHEIGHT] [--hd [--hd-pictures DIR] [--look-ahead N] [--slick] [--shake] [--map] [--sky day|night|rain|storm] [--stakes] [--panel original|sharp|new]] [--smart-opponents] [--quick-race]
+  deadrally-headless bench [--data PATH] --ticks N [--key-at T[:KEY[+N]]]... [--save SLOT:FILE]... [--cfg DR.CFG] [--wide WIDTHxHEIGHT] [--hd [--hd-pictures DIR] [--look-ahead N] [--slick] [--shake] [--map] [--sky day|night|rain|storm] [--stakes] [--panel original|sharp|new] [--hz N]] [--menus] [--smart-opponents] [--quick-race]
   deadrally-headless motion [--data PATH] [--tick FROM] --ticks N [--hz N] [--key-at T[:KEY[+N]]]... [--save SLOT:FILE]... [--cfg DR.CFG] [--wide WIDTHxHEIGHT] [--look-ahead N]
   deadrally-headless races [--data PATH] [--seeds N] [--circuit N] [--race N] [--rank N] [--difficulty N] [--player original|smart|good|simple] [--opponents original|smart] [--even] [--season ROUNDS | --quick [--car N] | --cup [--car N]] [--rows]
   deadrally-headless compare A.png B.png
@@ -470,6 +470,12 @@ fn parse(args: &[OsString]) -> Result<Command, String> {
             look.shake = true;
         } else if matches!(command, "render" | "trace" | "bench") && name == "--map" {
             look.map = true;
+        } else if matches!(command, "render" | "trace" | "bench") && name == "--sky" {
+            let value = args.next().ok_or("--sky needs a value")?;
+            look.sky = value.to_str().and_then(Sky::named);
+            if look.sky.is_none() {
+                return Err("--sky: day, night, rain or storm".into());
+            }
         } else if matches!(command, "render" | "trace" | "bench") && name == "--panel" {
             let value = args.next().ok_or("--panel needs a value")?;
             look.panel = value.to_str().and_then(RacePanel::named);
@@ -558,6 +564,9 @@ fn parse(args: &[OsString]) -> Result<Command, String> {
     }
     if look.ahead > 0 && !look.hd {
         return Err("--look-ahead is for HD races: give --hd too".into());
+    }
+    if look.sky.is_some() && !look.hd {
+        return Err("--sky is for HD races: give --hd too".into());
     }
     if look.slick && !look.hd {
         return Err("--slick is for HD races: give --hd too".into());
@@ -826,7 +835,7 @@ const KEY_NAMES: [(&str, Key); 23] = [
 
 /// How the races are shown: on a screen of the size `--wide` gives, and in HD (`--hd`), then
 /// maybe with the car pictures in a folder (`--hd-pictures`) and looking further ahead
-/// (`--look-ahead`, 1 to 3), in the slick look (`--slick`), its view jolted by blasts and crashes (`--shake`), with the map of the circuit (`--map`), with another panel (`--panel`), or switched to the original's picture at the end (`--original`), as
+/// (`--look-ahead`, 1 to 3), in the slick look (`--slick`), its view jolted by blasts and crashes (`--shake`), under another sky (`--sky`), with another panel (`--panel`), or switched to the original's picture at the end (`--original`), as
 /// F11 does in the game.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct Look {
@@ -835,6 +844,7 @@ struct Look {
     pictures: Option<PathBuf>,
     ahead: u8,
     slick: bool,
+    sky: Option<Sky>,
     shake: bool,
     map: bool,
     panel: Option<RacePanel>,
@@ -863,6 +873,7 @@ impl Look {
         game.set_hd_race(self.hd);
         game.set_look_ahead(self.ahead);
         game.set_slick(self.slick);
+        game.set_sky(self.sky.unwrap_or_default());
         game.set_shake(self.shake);
         game.set_map(self.map);
         game.set_stakes(self.stakes);
@@ -1541,6 +1552,7 @@ mod tests {
                     pictures: None,
                     ahead: 0,
                     slick: false,
+                    sky: None,
                     shake: false,
                     map: false,
                     panel: None,

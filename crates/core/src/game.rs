@@ -5,7 +5,7 @@ use deadrally_gamedata::car_pictures::CarPictures;
 use deadrally_gamedata::cups::CupsWon;
 use deadrally_gamedata::dr_cfg::DrCfg;
 use deadrally_gamedata::practice::PracticeBest;
-use deadrally_gamedata::{GameSettings, HdPicture, RacePanel};
+use deadrally_gamedata::{GameSettings, HdPicture, RacePanel, Sky};
 
 use crate::large::MenuPictures;
 use crate::menu::Menu;
@@ -53,6 +53,7 @@ pub(crate) const AT_THE_START: HdPicture = HdPicture {
     smooth_motion: false,
     keys: false,
     lap_times: false,
+    sky: Sky::Day,
 };
 
 /// Where the track shows on a moving HD race's frame ([`Game::track_view`]).
@@ -71,6 +72,8 @@ pub struct TrackView {
     pub ghost: Option<bool>,
     /// Whether the map shows, when M turns that ([`Game::set_map`]).
     pub map: Option<bool>,
+    /// The race's sky, when N turns that ([`Game::set_sky`]).
+    pub sky: Option<Sky>,
     /// Whether the sounds come from where they are, when T turns that ([`Game::set_stereo`]).
     pub stereo: Option<bool>,
 }
@@ -330,8 +333,18 @@ impl Game {
         });
     }
 
+    /// HD races have this sky from now on: day, as at the start, night, rain or storm. In a race
+    /// under way it comes at once, and N steps through them there, unless that is one of the
+    /// player's controls. Only what is seen and heard changes.
+    pub fn set_sky(&mut self, sky: Sky) {
+        self.set_hd_picture(HdPicture {
+            sky,
+            ..self.hd_picture()
+        });
+    }
+
     /// How HD races look now. The player changes it on the page an HD game has in Configure, and
-    /// the map in a race, so a host that keeps it asks after each tick.
+    /// the map and the sky in a race, so a host that keeps it asks after each tick.
     #[must_use]
     pub fn hd_picture(&self) -> HdPicture {
         match &self.scene {

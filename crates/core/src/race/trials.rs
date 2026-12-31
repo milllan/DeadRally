@@ -267,6 +267,7 @@ fn setup(assets: &Assets, circuit: usize, race: usize) -> Setup {
         slick: false,
         shake: false,
         map: false,
+        sky: deadrally_gamedata::Sky::Day,
         panel: deadrally_gamedata::RacePanel::New,
         session: Session::default(),
         smart: true,
