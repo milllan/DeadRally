@@ -32,6 +32,7 @@ fn world(faces: Vec<Face>) -> World {
     World {
         track: Arc::new(Track3d {
             number: 1,
+            reversed: false,
             palette: [[128; 3]; 256],
             kinds: Vec::new(),
             size: [ACROSS * TILE, DOWN * TILE],

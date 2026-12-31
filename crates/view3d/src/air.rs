@@ -1,7 +1,7 @@
 //! The hour and the weather as light: what the sky, the ground and all that stands on it have of it
 //! ([`Air`]), by the track and its [`Sky`].
 
-use deadrally_core::world::{Sky, Weather};
+use deadrally_core::world::{Sky, Track3d, Weather};
 
 type Rgb = [f32; 3];
 
@@ -161,10 +161,28 @@ fn grey(c: Rgb, by: f32) -> Rgb {
 /// on its buildings.
 pub const SUN: Rgb = [-0.55, 0.62, -0.56];
 
+impl Tint {
+    /// The same for a track in other colours: as bright, with some of the hue of its `land`.
+    fn over(&self, land: Land) -> Tint {
+        let hue = times(land.beyond, 1.0 / bright(land.beyond).max(1e-4));
+        let of = |c: Rgb| times(mix([1.0; 3], hue, 0.6), bright(c));
+        Tint {
+            horizon: of(self.horizon),
+            zenith: of(self.zenith),
+            glow: of(self.glow),
+        }
+    }
+}
+
 impl Air {
-    /// That of track `number` in this `weather`.
-    pub fn of(number: usize, weather: &Weather) -> Air {
-        let mut air = Air::under(weather.sky, &TINTS[number.min(TINTS.len() - 1)]);
+    /// That of `track`, whose ground is this `land`, in this `weather`.
+    pub fn of(track: &Track3d, land: Land, weather: &Weather) -> Air {
+        let tint = &TINTS[track.number.min(TINTS.len() - 1)];
+        let mut air = if track.reversed {
+            Air::under(weather.sky, &tint.over(land))
+        } else {
+            Air::under(weather.sky, tint)
+        };
         air.wet = f32::from(u8::from(weather.water.is_some()));
         air.flash = weather.flash.clamp(0.0, 1.0);
         for (what, lit) in [

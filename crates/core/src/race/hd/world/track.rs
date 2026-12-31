@@ -21,7 +21,11 @@ fn height(depth: i32) -> f32 {
 }
 
 impl Hd {
-    pub(super) fn track_3d(&self, palette: &Palette, (number, mask): (usize, &[u8])) -> Track3d {
+    pub(super) fn track_3d(
+        &self,
+        palette: &Palette,
+        (number, reversed, mask): (usize, bool, &[u8]),
+    ) -> Track3d {
         let (scene, setup) = (&self.still.scene, &self.still.setup);
         let mut faces = Vec::new();
         for (index, object) in scene.objects.iter().enumerate() {
@@ -71,6 +75,7 @@ impl Hd {
         };
         Track3d {
             number,
+            reversed,
             palette: palette.0.map(|entry| entry.map(crate::expand_6bit)),
             kinds: mask.iter().map(|kind| kind & 15).collect(),
             size: [

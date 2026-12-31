@@ -29,6 +29,8 @@ pub type Rgba = [u8; 4];
 pub struct Track3d {
     /// The original's number of the track, 0 for the Arena; the same both ways round.
     pub number: usize,
+    /// Whether it is driven the other way round, which has colours of its own.
+    pub reversed: bool,
     /// The race's colours.
     pub palette: [[u8; 3]; 256],
     /// The ground's columns and rows, in its own pixels.

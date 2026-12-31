@@ -239,7 +239,7 @@ impl View3d {
             return Err(Error::Failed("the track is not ready".to_owned()));
         };
         let number = world.track.number;
-        let air = Air::of(number, &world.weather);
+        let air = Air::of(&world.track, track.land, &world.weather);
         let was = self.was.replace(seen.eye).unwrap_or(seen.eye);
         let goes = (seen.eye - was) * (1.0 / shape.elapsed.max(0.001));
         self.shared.write(

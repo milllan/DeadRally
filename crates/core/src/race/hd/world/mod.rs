@@ -115,13 +115,13 @@ impl Hd {
     }
 
     /// The race gets ready to give its world when `on`: all of its track is made soon, and then there is
-    /// its ground to be had ([`Hd::world_ground`]). In the race's `palette`, on this `track`, its number
-    /// and its mask; to be called again and again until then.
+    /// its ground to be had ([`Hd::world_ground`]). In the race's `palette`, on this `track`, its number,
+    /// whether it is reversed, and its mask; to be called again and again until then.
     pub(in crate::race) fn prepare_world(
         &mut self,
         on: bool,
         palette: &Palette,
-        track: (usize, &[u8]),
+        track: (usize, bool, &[u8]),
     ) {
         if self.three_d.is_none() && !on {
             return;
