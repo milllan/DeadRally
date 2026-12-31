@@ -12,6 +12,7 @@ mod sheer;
 mod tiles;
 mod track;
 
+use std::rc::Rc;
 use std::sync::Arc;
 
 use deadrally_gamedata::image::Palette;
@@ -75,6 +76,8 @@ pub(super) struct ThreeD {
     /// From the first time it shows.
     world: Option<World>,
     boards: boards::Target,
+    /// The moment the world is of, while its boards are still to be painted.
+    due: Option<f64>,
 }
 
 impl ThreeD {
@@ -118,6 +121,7 @@ impl Hd {
                 ground: None,
                 world: None,
                 boards: boards::Target::new(self.width),
+                due: None,
             })
         };
         let mut own = self.three_d.take().unwrap_or_else(new);
@@ -179,9 +183,8 @@ impl Hd {
         wanted && self.making.is_some()
     }
 
-    /// The world and the boards of what shows, in the `palette` shown; none while the picture from
-    /// above does, or a page of the help.
-    pub(in crate::race) fn world(&self, palette: &Palette) -> Option<Shown3d<'_>> {
+    /// The world of what shows; none while the picture from above does, or a page of the help.
+    pub(in crate::race) fn world(&self) -> Option<Shown3d<'_>> {
         let own = self.three_d.as_ref().filter(|own| own.shows)?;
         if matches!(self.screen, Screen::Other) {
             return None;
@@ -189,8 +192,34 @@ impl Hd {
         Some(Shown3d {
             world: own.world.as_ref()?,
             ground: self.world_ground()?.1,
-            boards: own.boards.shown(!self.as_painted, palette),
         })
+    }
+
+    /// The boards over it, in the `palette` shown.
+    pub(in crate::race) fn world_boards(&mut self, palette: &Palette) -> Option<Boards<'_>> {
+        self.world()?;
+        self.paint_due_boards();
+        let own = self.three_d.as_ref()?;
+        Some(own.boards.shown(!self.as_painted, palette))
+    }
+
+    /// Paints the boards of the world's own moment if that has not been done: they are asked for when the
+    /// world is on its way to the chip, and are painted while that is at work.
+    fn paint_due_boards(&mut self) {
+        let due = self.three_d.as_mut().and_then(|own| own.due.take());
+        let Some(fraction) = due else {
+            return;
+        };
+        let (last, next) = (
+            std::mem::take(&mut self.last),
+            std::mem::take(&mut self.next),
+        );
+        let between = Between::new(&last, &next, fraction);
+        let still = Rc::clone(&self.still);
+        self.paint_boards(&between, |hd, piece| {
+            hd.piece(piece, &between, &still, None)
+        });
+        (self.last, self.next) = (last, next);
     }
 
     /// One of the race's small pictures ([`Small`]).
@@ -262,6 +291,7 @@ impl Hd {
             words: words(&between.shown.pieces),
             painted,
         });
+        own.due = Some(fraction);
         self.three_d = Some(own);
     }
 

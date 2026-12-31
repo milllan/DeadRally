@@ -156,7 +156,7 @@ fn the_ground_is_the_painter_s_at_every_frame() {
         for fraction in fractions {
             painter.draw_between(fraction);
             ours.draw_between(fraction);
-            let Some(shown) = ours.world(&grey()) else {
+            let Some(shown) = ours.world() else {
                 assert!(!ours.world_can_show());
                 continue;
             };
@@ -202,7 +202,7 @@ fn the_picture_from_above_comes_back_whole() {
         }
         plain.draw_between(0.4);
         other.draw_between(0.4);
-        assert_eq!(other.world(&grey()).is_some(), other.world_shows());
+        assert_eq!(other.world().is_some(), other.world_shows());
         if !other.world_shows() {
             assert!(from_above(&plain) == from_above(&other), "tick {tick}");
         }
@@ -236,7 +236,7 @@ fn the_boards_are_those_of_the_picture_from_above() {
     hd.prepare_world(true, &grey());
     hd.show_world(true);
     next(&mut hd, true);
-    let changed = hd.world(&grey()).unwrap().boards.write(&mut kept);
+    let changed = hd.world_boards(&grey()).unwrap().write(&mut kept);
     assert!(!changed.is_empty());
     let bar = HUD * SCALE;
     let (mut opaque, mut clear, mut alike) = (0, 0, 0);
@@ -262,10 +262,10 @@ fn the_boards_are_those_of_the_picture_from_above() {
     assert!(alike > bar * HEIGHT + opaque * 9 / 10, "{alike}");
 
     next(&mut hd, true);
-    let changed = hd.world(&grey()).unwrap().boards.write(&mut kept);
+    let changed = hd.world_boards(&grey()).unwrap().write(&mut kept);
     assert_eq!(changed, [], "nothing moves");
     next(&mut hd, false);
-    let changed = hd.world(&grey()).unwrap().boards.write(&mut kept);
+    let changed = hd.world_boards(&grey()).unwrap().write(&mut kept);
     assert!(changed.iter().all(|area| area.x >= bar && area.y < 160));
     let left = kept.pixels.iter().enumerate();
     let left = left.filter(|(at, pixel)| at % hd.width >= bar && pixel[3] > 0);
@@ -289,16 +289,18 @@ fn what_shows_the_race_otherwise_has_the_world_only_where_it_can() {
         }
         hd.draw_between(0.3);
     }
-    let first = Arc::clone(&hd.world(&grey()).expect("it moves").world.painting);
+    let first = Arc::clone(&hd.world().expect("it moves").world.painting);
     hd.stop();
     hd.open_box(&[b"PAUSED".to_vec()]);
     let tiles = pause_tiles();
     hd.show_box(&tiles);
-    let shown = hd.world(&grey()).expect("a pause");
+    let shown = hd.world().expect("a pause");
     assert_eq!(shown.world.cars[0].at, [203.0, 150.0], "the whole tick");
     assert!(!Arc::ptr_eq(&first, &shown.world.painting));
     let mut kept = BoardsPicture::default();
-    shown.boards.write(&mut kept);
+    hd.world_boards(&grey())
+        .expect("its boards")
+        .write(&mut kept);
     let opaque = kept.pixels.iter().filter(|pixel| pixel[3] == 255).count();
     assert_eq!(opaque, pause::BOX_WIDTH * pause::BOX_HEIGHT * SCALE * SCALE);
 
@@ -306,14 +308,14 @@ fn what_shows_the_race_otherwise_has_the_world_only_where_it_can() {
     for hd in [&mut hd, &mut plain] {
         hd.show_tilted(45.0, false);
     }
-    assert!(hd.world(&grey()).is_none());
+    assert!(hd.world().is_none());
     assert!(from_above(&hd) == from_above(&plain));
     hd.show_page(&[5; 384 * 200], &grey());
-    assert!(hd.world(&grey()).is_none());
+    assert!(hd.world().is_none());
     hd.move_view((&[car((206.0, 150.0), 0.0)], 0), [0.0; 2], 0, 64);
     hd.show(None);
     hd.draw_between(0.5);
-    assert!(hd.world(&grey()).is_some(), "it moves again");
+    assert!(hd.world().is_some(), "it moves again");
 }
 
 /// All of the box's tiles in their places.
@@ -359,7 +361,7 @@ fn the_world_is_where_the_picture_has_it() {
                 break;
             }
             hd.draw_between(fraction);
-            let world = hd.world(&grey()).expect("the world").world;
+            let world = hd.world().expect("the world").world;
             let car = &world.cars[0];
             let place = |axis: usize| (car.at[axis] * SCALE as f64).floor() as i32;
             let (x, y) = (

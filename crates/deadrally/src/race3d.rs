@@ -13,7 +13,7 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::sync::{Arc, Weak};
 use std::time::Instant;
 
-use deadrally_core::world::{Area, BoardsPicture, Rgba, Shown3d};
+use deadrally_core::world::{Area, BoardsPicture, Rgba};
 use deadrally_core::{Game, TrackView};
 use deadrally_gamedata::Camera;
 use deadrally_view3d::{Adapters, Models, Pixels, Shape, View, View3d};
@@ -200,8 +200,8 @@ impl<'a> Race3d<'a> {
     }
 
     /// Draws the world `game` gives for `moment`, in nanoseconds, as `camera` sees it, if it gives one
-    /// that is not in the frame yet. If that fails the race has its picture from above again, painted for this very
-    /// frame, and what to tell the player comes back.
+    /// that is not in the frame yet. If that fails the race has its picture from above again, painted
+    /// for this very frame, and what to tell the player comes back.
     pub fn draw(
         &mut self,
         game: &mut Game,
@@ -209,13 +209,12 @@ impl<'a> Race3d<'a> {
         (moment, camera): (u64, Camera),
     ) -> Result<Option<[&'static str; 2]>, Box<dyn Error>> {
         self.took = Took::default();
-        let Some(shown) = game.world() else {
+        if game.world().is_none() {
             self.drawn = Weak::new();
             self.goes = false;
             return Ok(None);
-        };
-        let aspect = game.frame().aspect;
-        let Err(error) = self.draw_shown(game, &shown, (creator, aspect), (moment, camera)) else {
+        }
+        let Err(error) = self.draw_shown(game, creator, (moment, camera)) else {
             return Ok(None);
         };
         let Some(error) = error.downcast_ref::<deadrally_view3d::Error>() else {
@@ -228,14 +227,14 @@ impl<'a> Race3d<'a> {
 
     fn draw_shown(
         &mut self,
-        game: &Game,
-        shown: &Shown3d,
-        (creator, aspect): (&'a TextureCreator<WindowContext>, (u32, u32)),
+        game: &mut Game,
+        creator: &'a TextureCreator<WindowContext>,
         (moment, camera): (u64, Camera),
     ) -> Result<(), Box<dyn Error>> {
-        let Chip::Ready(view) = &mut self.chip else {
+        let (Chip::Ready(view), Some(shown)) = (&mut self.chip, game.world()) else {
             return Ok(());
         };
+        let (aspect, columns) = (game.frame().aspect, game.frame().width.max(1));
         let start = Instant::now();
         let from = match camera {
             _ if self.comes => View::Above,
@@ -253,7 +252,6 @@ impl<'a> Race3d<'a> {
         let draws = !stands || self.photo;
         let size = [ROWS * aspect.0 / aspect.1, ROWS];
         if draws {
-            let columns = game.frame().width.max(1);
             let shape = Shape {
                 size,
                 left: shown.world.view.left as f32 / columns as f32,
@@ -271,7 +269,10 @@ impl<'a> Race3d<'a> {
 
         // While the chip is at work on that.
         let start = Instant::now();
-        let changed = shown.boards.write(&mut self.kept);
+        let boards = game.world_boards();
+        let changed = boards
+            .map(|boards| boards.write(&mut self.kept))
+            .unwrap_or_default();
         let of_boards = [self.kept.width as u32, self.kept.height as u32];
         put_boards(&mut self.boards, creator, (&self.kept, of_boards), &changed)?;
         self.took.boards = start.elapsed().as_secs_f64();

@@ -156,10 +156,11 @@ fn suburbia_is_drawn_from_start_to_finish() {
             game.show_world(whole);
         }
         game.draw_between(pacer.fraction());
-        let Some(now) = game.world() else {
+        let Some(own) = game.world_boards() else {
             continue;
         };
-        now.boards.write(&mut boards);
+        own.write(&mut boards);
+        let now = game.world().expect("it has boards");
         let shape = Shape {
             size: SIZE,
             left: now.world.view.left as f32 / boards.width as f32,

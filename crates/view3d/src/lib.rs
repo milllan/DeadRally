@@ -242,8 +242,7 @@ impl View3d {
         self.chip.sound()
     }
 
-    /// Whether the camera is on its way to another view: it moves then also while the race stands. Once
-    /// it is there from [`View::Above`]'s other side, that is as the picture from above has it.
+    /// Whether the camera is on its way to another view: it moves then also while the race stands.
     #[must_use]
     pub fn is_changing(&self) -> bool {
         self.camera.is_changing()

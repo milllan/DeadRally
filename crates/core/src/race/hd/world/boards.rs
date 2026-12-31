@@ -99,6 +99,7 @@ impl Hd {
 
     /// The boards with the pause's box over them, as [`Hd::show_box`] puts its `tiles`.
     pub(in crate::race::hd) fn box_over_boards(&mut self, tiles: &[pause::Shown]) {
+        self.paint_due_boards();
         let Some(own) = &mut self.three_d else {
             return;
         };
