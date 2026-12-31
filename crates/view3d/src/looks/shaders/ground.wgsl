@@ -1,0 +1,184 @@
+// The ground: the track's own picture, its darkest parts lifted, with a grain of its own close up,
+// and going on past the picture's sides.
+
+struct Corner {
+    @builtin(position) at: vec4f,
+    @location(0) place: vec3f,
+}
+
+@vertex
+fn corner(@builtin(vertex_index) n: u32) -> Corner {
+    // A square round the eye, as far as anything is seen.
+    let side = vec2f(f32(n == 1u || n == 2u || n == 4u), f32(n == 2u || n == 4u || n == 5u)) * 2.0 - 1.0;
+    let at = frame.eye.xz + side * 700.0;
+    var out: Corner;
+    out.place = vec3f(at.x, 0.0, at.y);
+    out.at = frame.seen * vec4f(out.place, 1.0);
+    return out;
+}
+
+// The picture at `at` (0 to 1 each way). Close up a line's side is drawn sharp: each side takes its
+// colour from a little further in, where the picture is not soft any more.
+fn painted(at: vec2f, dx: vec2f, dy: vec2f, near: f32, close: f32, rough: f32) -> vec4f {
+    let now = textureSampleGrad(ground_picture, held, at, dx, dy);
+    let own = now.rgb;
+    let edge = textureSampleGrad(ground_edges, held, at, dx, dy);
+    // The original's speckles are a hand's breadth wide: where there is nothing but them, and most
+    // where it is dark, they melt into one another close up, and the grain below takes their place.
+    let melted = textureSampleLevel(ground_picture, held, at, 4.0).rgb;
+    let lit = smoothstep(0.5, 2.5, bright(melted) / frame.ground.w);
+    // What the race has left there since the start, a tire's mark or a crater, stays.
+    let keeps = clamp(frame.grains.w * mix(0.6, 1.2, lit) + edge.y * 1.4 + (1.0 - now.a) * 6.0, 0.0, 1.0);
+    let plain = mix(own, mix(melted, own, keeps), close);
+    let much = edge.y * near;
+    let soft = clamp(fwidth(edge.x) * 0.8, 0.02, 0.5);
+    if much < 0.02 { return vec4f(plain, 0.0); }
+    let way = normalize(edge.zw * 2.0 - 1.0 + vec2f(1e-4, 0.0));
+    let step_out = way * vec2f(1.0) / vec2f(textureDimensions(ground_picture)) * 5.0;
+    let side = edge.x + (rough - 0.5) * 0.17;
+    let dark = textureSampleGrad(ground_picture, held, at - step_out * edge.x, dx, dy).rgb;
+    let light = textureSampleGrad(ground_picture, held, at + step_out * (1.0 - edge.x), dx, dy).rgb;
+    let sharp = mix(dark, light, smoothstep(0.5 - soft, 0.5 + soft, side));
+    // How much of paint this is: that keeps cleaner than the road under it.
+    return vec4f(mix(plain, sharp, much), much * smoothstep(0.5, 0.9, side));
+}
+
+// Lifts what is painted dark so that the road can be read there, and leaves what is lit.
+fn lifted_ground(c: vec3f, land: vec3f, there: f32) -> vec3f {
+    let usual = frame.ground.w;
+    // The road as bright on every track, whatever its picture has.
+    let whole = clamp(pow(0.034 / usual, 0.62), 0.85, 3.4);
+    let l = bright(c);
+    let lit = usual * 1.5;
+    let gain = clamp(pow((lit + 0.0015) / (l + 0.0015), 0.52), 1.0, 4.0);
+    // Dark paint is all hue: lifted, it is dustier.
+    var out = mix(vec3f(l), c, 1.0 - 0.10 * (gain - 1.0) / 2.6) * gain;
+    // The palette's reds have nothing else in them; in so much of it that is glaring.
+    let most = max(out.r, max(out.g, out.b));
+    let pure = smoothstep(0.78, 0.98, 1.0 - out.g / max(most, 1e-5));
+    out = mix(out, vec3f(0.74, 0.17, 0.065) * most, pure * 0.55);
+    // In what is all black there is nothing to lift: some of the ground's colour round it.
+    let missing = 1.0 - smoothstep(0.0, usual * 0.55, l);
+    out += land * missing * 0.27;
+    return out * whole;
+}
+
+// How the rings of the drops tilt the water, of one row of cells so large.
+fn rings(p: vec2f, size: f32, seed: f32) -> vec2f {
+    let cell = floor(p / size);
+    let time = frame.eye.w * 1.9 + chance(cell + seed);
+    let turn = floor(time);
+    let own = vec2f(chance(cell + seed + turn * 0.37), chance(cell.yx + seed + turn * 0.61));
+    let start = p - (cell + 0.3 + 0.4 * own) * size;
+    let far = length(start);
+    let age = time - turn;
+    let off = (far - age * size * 0.62) / (size * 0.07);
+    let wave = exp(-off * off) * sin(off * 2.4) * (1.0 - age) * (1.0 - smoothstep(size * 0.3, size * 0.5, far));
+    return start / max(far, 1e-3) * wave;
+}
+
+// The ground's colour `c` in all the light on it, `lit`, on a wet road: darker, with a little of the sky,
+// and where the race has its puddles these, which mirror it. `there` is 0 past the track's sides.
+fn wet_look(c: vec3f, lit: vec3f, at: vec3f, there: f32) -> vec3f {
+    let to = normalize(at - frame.eye.xyz);
+    let far = distance(frame.eye.xyz, at);
+    // A puddle's shore is uneven, as the road is.
+    let rough = textureSample(grain, again, at.xz * 0.13, 0).a * 0.6 + textureSample(grain, again, at.zx * 0.47 + 0.37, 0).a * 0.4;
+    let deep = water_at(at).x * there + (rough - 0.5) * 0.24;
+    let damp = smoothstep(0.27, 0.49, deep);
+    let puddle = smoothstep(0.49, 0.525, deep);
+
+    let flow = frame.eye.w * vec2f(0.05, 0.31) * min(frame.goes.w, 1.0);
+    let r1 = textureSample(grain, again, at.xz * 0.55 + flow, 1).ba - 0.5;
+    let r2 = textureSample(grain, again, at.zx * 0.83 - flow.yx, 1).ba - 0.5;
+    let calm = 1.0 / (1.0 + far * 0.05);
+    var slope = (r1 + r2) * mix(0.5, 0.10, puddle) * calm;
+    if frame.goes.w > 0.0 && puddle > 0.0 && far < 30.0 {
+        let near = 1.0 - smoothstep(14.0, 30.0, far);
+        slope += (rings(at.xz, 0.7, 1.0) + rings(at.xz + 0.31, 0.5, 7.0)) * 0.16 * near;
+    }
+    let normal = normalize(vec3f(slope.x, 1.0, slope.y));
+    let mirrored = reflect(to, normal);
+    let glance = pow(1.0 - max(-dot(to, normal), 0.0), 5.0);
+    // Water gives back more than it has to: who looks down on it has to see it.
+    let shine = mix(0.03 + 0.38 * glance, 0.30 + 0.66 * glance, puddle);
+    let sky = sky_at(normalize(vec3f(mirrored.x, abs(mirrored.y) + 0.02, mirrored.z)));
+    // And light on it from beside is a glint.
+    let glint = lamps_at(vec3f(at.x + slope.x * 5.0, 0.0, at.z + slope.y * 5.0)) * mix(0.012, 0.05, puddle);
+    return mix(c * lit * mix(0.72, 0.42, max(damp * 0.7, puddle)), sky + glint, shine);
+}
+
+fn ground_look(at: vec3f) -> vec3f {
+    let size = frame.track.xy;
+    let p = at.xz;
+    let dpx = dpdx(p);
+    let dpy = dpdy(p);
+    let place = p / size;
+    // How far past the picture's sides.
+    let past = max(max(-p, p - size), vec2f(0.0));
+    let out = length(past);
+    let held_at = clamp(place, vec2f(0.0005), vec2f(0.9995));
+    let wide = 1.0 + out * 0.9;
+    let gx = dpx / size * wide;
+    let gy = dpy / size * wide;
+
+    // How much of a grain's 256th a pixel sees: the grain's own levels fade it out.
+    let turned = vec2f(p.x * 0.8 - p.y * 0.6, p.x * 0.6 + p.y * 0.8);
+    let fine = textureSample(grain, again, p * 0.41, 0);
+    let other = textureSample(grain, again, turned * 0.153 + 0.31, 0);
+    let broad = textureSample(grain, again, turned * 0.0171, 0).a;
+    let texels = max(length(dpx), length(dpy)) * 27.0;
+    let near = 1.0 - smoothstep(0.45, 1.3, texels);
+    let picture = painted(held_at, gx, gy, near * step(out, 0.0), 1.0 - smoothstep(0.13, 0.42, texels), fine.r);
+    var c = picture.rgb;
+    let land_at = clamp(place, vec2f(0.004), vec2f(0.996));
+    let land = textureSampleLevel(ground_land, held, land_at, clamp(out * 0.25, 0.0, 6.0)).rgb;
+    c = lifted_ground(c, land, 1.0);
+
+    // Past the picture: its last pixels run out into plain land.
+    if out > 0.0 {
+        let l = clamp(pow(0.034 / frame.ground.w, 0.62), 0.85, 3.4);
+        let plain = mix(land, frame.beyond.rgb, smoothstep(6.0, 40.0, out)) * l * (0.32 + 0.45 * broad);
+        // What shines on it stays with the track.
+        c *= min(1.0, 0.05 / max(bright(c), 1e-4));
+        c = mix(c, plain, smoothstep(-0.5, 5.0, out + (broad - 0.5) * 5.0));
+    }
+
+    // Its own grain: stones in the tar, pebbles in dirt, blades in the grass.
+    let green = smoothstep(1.15, 1.6, land.g / max(max(land.r, land.b), 1e-4));
+    let clean = picture.a;
+    let amounts = frame.grains * (1.0 - 0.55 * clean) * (1.0 - green);
+    var rough = 1.0;
+    rough += (fine.r - 0.5) * 1.35 * amounts.x;
+    rough += (other.r - 0.5) * 0.8 * amounts.x;
+    // Pebbles lie in drifts.
+    let drift = amounts.y * smoothstep(0.30, 0.62, other.a) * 1.25 + amounts.y * 0.18;
+    rough += (textureSample(grain, again, turned * 0.62, 0).g - 0.5) * 1.35 * drift;
+    rough += (other.g - 0.5) * 1.3 * drift;
+    if green > 0.01 {
+        let tall = vec2f(0.52, 0.47);
+        let blades = textureSampleGrad(grain, again, p * tall, 1, dpx * tall, dpy * tall).r - 0.5;
+        let more = textureSampleGrad(grain, again, turned * 0.27, 1, dpx * 0.27, dpy * 0.27).r - 0.5;
+        rough += (blades * 1.7 + more * 1.2) * green;
+    }
+    rough *= 1.0 + (broad - 0.5) * 0.5 * (1.0 - clean);
+    // Cracks, wider ones from afar and finer ones close up.
+    let split = min(other.b, mix(1.0, fine.b, 0.5));
+    rough *= 1.0 - (1.0 - split) * 0.72 * amounts.z;
+    c *= max(rough, 0.12);
+
+    let light = painted_lamps(at);
+    let night = frame.zenith.w;
+    // By night the painted pools of light are lit by their lamps, and the rest by the sky alone.
+    let lit = frame.ground.rgb + light * night * 1.5 + lamps_at(at);
+    if frame.far.w > 0.0 {
+        return wet_look(c, lit, at, step(out, 0.0));
+    }
+    return c * lit;
+}
+
+@fragment
+fn pixel(in: Corner) -> @location(0) vec4f {
+    let c = through_air(ground_look(in.place), in.place);
+    return vec4f(unbanded(c, in.at.xy), 1.0);
+}

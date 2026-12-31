@@ -50,6 +50,8 @@ pub enum Adapters {
     Any,
 }
 
+/// All its parts are handles, so another thread can have it too.
+#[derive(Clone)]
 pub struct Chip {
     pub device: Device,
     pub queue: Queue,
@@ -93,12 +95,23 @@ pub enum Over {
 struct Drawing<'a> {
     groups: &'a [Option<&'a BindGroupLayout>],
     source: String,
+    /// The functions in it for a corner and a pixel.
+    entries: [&'a str; 2],
     vertices: &'a [VertexBufferLayout<'a>],
     /// Whether what is seen from behind is left out.
     culls: bool,
     /// Whether it leaves its depths there, if there are any.
     depth: Option<bool>,
     colour: ColorTargetState,
+}
+
+/// The same of one in the world's own pass.
+struct InWorld<'a> {
+    groups: &'a [Option<&'a BindGroupLayout>],
+    source: &'a str,
+    entries: [&'a str; 2],
+    vertices: &'a [VertexBufferLayout<'a>],
+    over: Over,
 }
 
 fn layout(device: &Device, entries: &[BindingType]) -> BindGroupLayout {
@@ -327,10 +340,34 @@ impl Chip {
         );
     }
 
+    /// The whole of a level of `texture`, so wide and high, of `bytes`, so many for `each` pixel.
+    pub fn put_level(
+        &self,
+        (texture, level): (&Texture, u32),
+        (bytes, [width, height]): (&[u8], [u32; 2]),
+        each: u32,
+    ) {
+        self.queue.write_texture(
+            TexelCopyTextureInfo {
+                mip_level: level,
+                ..texture.as_image_copy()
+            },
+            bytes,
+            TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(width * each),
+                rows_per_image: None,
+            },
+            Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+        );
+    }
+
     /// A square picture of `bytes`, `side` wide with so many of them for each pixel, into a level and a
     /// layer of `texture`.
-    // The effects' (view3d-fight).
-    #[allow(dead_code)]
     pub fn put_bytes(
         &self,
         (texture, level, layer): (&Texture, u32, u32),
@@ -414,20 +451,48 @@ impl Chip {
         vertices: &[VertexBufferLayout],
         over: Over,
     ) -> RenderPipeline {
-        let hides = over != Over::LiesOn;
-        let what = Drawing {
+        let what = InWorld {
             groups: &[Some(&self.of_frame), Some(of_thing)],
-            source: format!("{FRAME}\n{COMMON}\n{source}"),
+            source,
+            entries: ["corner", "pixel"],
             vertices,
-            culls: over == Over::Hides { one_sided: true },
+            over,
+        };
+        self.world(what)
+    }
+
+    /// The same for a shader that has only what all have in common, by its functions for a corner and a
+    /// pixel.
+    pub fn world_pipeline(
+        &self,
+        (source, entries): (&str, [&str; 2]),
+        vertices: &[VertexBufferLayout],
+        over: Over,
+    ) -> RenderPipeline {
+        self.world(InWorld {
+            groups: &[Some(&self.of_frame)],
+            source,
+            entries,
+            vertices,
+            over,
+        })
+    }
+
+    fn world(&self, what: InWorld) -> RenderPipeline {
+        let hides = what.over != Over::LiesOn;
+        self.drawing(&Drawing {
+            groups: what.groups,
+            source: format!("{FRAME}\n{COMMON}\n{}", what.source),
+            entries: what.entries,
+            vertices: what.vertices,
+            culls: what.over == Over::Hides { one_sided: true },
             depth: Some(hides),
             colour: ColorTargetState {
                 format: COLOUR,
                 blend: (!hides).then_some(BlendState::PREMULTIPLIED_ALPHA_BLENDING),
                 write_mask: ColorWrites::ALL,
             },
-        };
-        self.drawing(&what)
+        })
     }
 
     /// One that adds light to a picture without depths.
@@ -437,6 +502,7 @@ impl Chip {
         let what = Drawing {
             groups: &[Some(&self.of_view)],
             source: format!("{FRAME}\n{source}"),
+            entries: ["corner", "pixel"],
             vertices,
             culls: false,
             depth: None,
@@ -468,7 +534,7 @@ impl Chip {
                 layout: Some(&layout),
                 vertex: VertexState {
                     module: &module,
-                    entry_point: Some("corner"),
+                    entry_point: Some(what.entries[0]),
                     compilation_options: Default::default(),
                     buffers: &vertices,
                 },
@@ -489,7 +555,7 @@ impl Chip {
                 },
                 fragment: Some(FragmentState {
                     module: &module,
-                    entry_point: Some("pixel"),
+                    entry_point: Some(what.entries[1]),
                     compilation_options: Default::default(),
                     targets: &[Some(what.colour.clone())],
                 }),

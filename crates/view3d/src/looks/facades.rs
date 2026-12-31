@@ -1,0 +1,299 @@
+//! The scene's walls: which triangles are one wall, what that is a wall of, and where its windows,
+//! doors and shutters are. All from the triangles themselves, the same every time. What a wall
+//! looks like close up is `scene.wgsl`'s; here it gets a frame to draw in, in metres.
+
+use deadrally_core::world::Face;
+
+use super::objects::{Object, is_green, objects};
+use super::space::{V3, mixed, places as places_of};
+use crate::place::Place;
+
+/// What a surface is, as `scene.wgsl` has it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum Kind {
+    /// Posts, gates, lamps, signs: as the original has them, a little worn.
+    Plain = 0,
+    /// A house's wall, with a grid of [`Cell`]s.
+    House = 1,
+    /// What lies flat, on a house or anything else.
+    Roof = 2,
+    /// Uneven stone.
+    Rock = 3,
+    /// Trees and bushes.
+    Leaves = 4,
+    /// A wall too low for a house.
+    Low = 5,
+    /// Glass that shines by night: a lamp's.
+    Lamp = 6,
+    /// A house or a tree far outside the track.
+    Far = 7,
+}
+
+/// What is in a cell of a house's wall: the low three bits; the rest is chance.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum Cell {
+    Blank = 0,
+    Window = 1,
+    Door = 2,
+    Shutter = 3,
+    Vent = 4,
+    Boarded = 5,
+    /// A window with somebody in, by night.
+    Lit = 6,
+}
+
+/// A corner of the scene, as `scene.wgsl` takes it. All of a triangle but the place, the normal, the
+/// colour and the place on the wall is the same at its three corners.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Corner {
+    pub place: V3,
+    pub normal: V3,
+    pub colour: [u8; 4],
+    /// Metres to the right along its wall and up from the wall's foot, as seen from outside.
+    pub wall: [f32; 2],
+    /// How long and how high that wall is.
+    pub size: [f32; 2],
+    /// Where the first cell begins, and a cell's size.
+    pub grid: [f32; 4],
+    pub kind: Kind,
+    pub cells: [u8; 2],
+    /// Chance, the same for the whole object.
+    pub chance: u8,
+    /// The number of its first cell.
+    pub first: u32,
+}
+
+impl Corner {
+    pub const BYTES: usize = 60;
+
+    pub fn write(&self, out: &mut Vec<u8>) {
+        let mut floats = |values: &[f32]| {
+            for value in values {
+                out.extend(value.to_le_bytes());
+            }
+        };
+        floats(&self.place);
+        floats(&self.wall);
+        floats(&self.size);
+        floats(&self.grid);
+        let byte = |v: f32| (v.clamp(-1.0, 1.0) * 127.0).round() as i8 as u8;
+        out.extend([
+            byte(self.normal[0]),
+            byte(self.normal[1]),
+            byte(self.normal[2]),
+            0,
+        ]);
+        out.extend(self.colour);
+        out.extend([self.kind as u8, self.cells[0], self.cells[1], self.chance]);
+        out.extend(self.first.to_le_bytes());
+    }
+}
+
+/// The scene ready to be drawn.
+#[derive(Clone, Debug, Default)]
+pub struct Walls {
+    /// Three for each triangle.
+    pub corners: Vec<Corner>,
+    /// Every wall's cells, row after row from its foot.
+    pub cells: Vec<u8>,
+    /// The corners in lumps that hang together, to be drawn nearest first: where each ends.
+    pub ends: Vec<usize>,
+}
+
+impl Walls {
+    pub fn new(faces: &[Face], place: Place) -> Walls {
+        let places: Vec<[V3; 3]> = faces.iter().map(places_of).collect();
+        let objects = objects(faces, &places);
+        let mut walls = Walls::default();
+        for object in &objects {
+            walls.object(object, &objects, (faces, &places), place);
+            walls.ends.push(walls.corners.len());
+        }
+        walls
+    }
+
+    fn object(
+        &mut self,
+        object: &Object,
+        all: &[Object],
+        (faces, places): (&[Face], &[[V3; 3]]),
+        place: Place,
+    ) {
+        let is_house = object.is_house(place);
+        let rough = object.is_rough(places);
+        let chance = (mixed(object.index as u32, 7) & 255) as u8;
+        let normals = object.soft_normals(places);
+        let usual = object.usual_colour((faces, places), false);
+        let (leaves, grown) = (
+            object.usual_colour((faces, places), true),
+            object.grown((faces, places)),
+        );
+        let grows = !matches!(place, Place::Works);
+        for (number, group) in object.groups.iter().enumerate() {
+            let size = group.size();
+            let mut cells = ([0u8; 2], [0.0f32; 4], self.cells.len() as u32);
+            let is_trunk = |&face: &usize| {
+                let [r, g, _] = faces[face].colours[0];
+                r > 20 && u32::from(r) * 5 > u32::from(g) * 6
+            };
+            let leafy = grows
+                && (group.faces.iter().all(|&face| is_green(&faces[face]))
+                    || grown > 0.25 && !group.faces.iter().any(is_trunk));
+            let stone = matches!(place, Place::Rock | Place::Desert | Place::Jungle);
+            let kind = if leafy {
+                Kind::Leaves
+            } else if group.stands() && is_house && size[0] > 1.2 {
+                if let Some((grid, count)) = layout(size) {
+                    let seed = mixed(object.index as u32 * 64 + number as u32, 91);
+                    let made = object.cells(group, (grid, count), (all, places), (place, seed));
+                    self.cells.extend(made);
+                    cells = (count.map(|n| n as u8), grid, cells.2);
+                }
+                Kind::House
+            } else if rough && stone {
+                Kind::Rock
+            } else if group.normal[1] > 0.8 && group.area > 2.5 {
+                Kind::Roof
+            } else if group.stands() && size[0] > 1.5 && object.top < 4.5 {
+                Kind::Low
+            } else {
+                Kind::Plain
+            };
+            for &face in &group.faces {
+                for k in 0..3 {
+                    let at = places[face][k];
+                    let soft = matches!(kind, Kind::Rock | Kind::Leaves) || rough;
+                    let normal = if soft {
+                        normals[object.faces.binary_search(&face).unwrap_or(0)][k]
+                    } else {
+                        group.normal
+                    };
+                    let [r, g, b] =
+                        not_black(faces[face].colours[k], if leafy { leaves } else { usual });
+                    self.corners.push(Corner {
+                        place: at,
+                        normal,
+                        colour: [r, g, b, 255],
+                        wall: group.on(at),
+                        size,
+                        grid: cells.1,
+                        kind,
+                        cells: cells.0,
+                        chance,
+                        first: cells.2,
+                    });
+                }
+            }
+        }
+    }
+}
+
+/// A grid of cells for a wall so large, if it has room for any: where it begins, a cell's size, and
+/// how many there are.
+fn layout([long, high]: [f32; 2]) -> Option<([f32; 4], [usize; 2])> {
+    /// A storey, a window with the wall beside it, and the least a wall keeps free at its ends.
+    const STOREY: f32 = 3.1;
+    const WINDOW: f32 = 2.5;
+    const END: f32 = 0.45;
+    let rows = (high / STOREY).round().max(1.0);
+    let columns = ((long - 2.0 * END) / WINDOW).round().max(1.0);
+    if high < 1.7 || long < 2.0 {
+        return None;
+    }
+    let cell = [(long - 2.0 * END) / columns, high / rows];
+    let grid = [END, 0.0, cell[0], cell[1]];
+    Some((
+        grid,
+        [columns.min(255.0) as usize, rows.min(255.0) as usize],
+    ))
+}
+
+/// The original has parts of its walls all black, which from above are only gaps between roofs:
+/// from the street they are the same wall in the dark.
+fn not_black(colour: [u8; 3], usual: [f32; 3]) -> [u8; 3] {
+    if colour.iter().any(|&part| part > 13) {
+        return colour;
+    }
+    std::array::from_fn(|k| colour[k].max((usual[k] * 0.42) as u8))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::space::{ACROSS, DOWN};
+    use super::*;
+
+    /// A box of so many metres with its low corner at (`x`, 0, `z`): four walls and a roof.
+    fn block(object: usize, [x, z]: [f32; 2], [wide, high, deep]: [f32; 3]) -> Vec<Face> {
+        let at = |k: usize, up: f32| {
+            let (dx, dz) = [(0.0, 0.0), (wide, 0.0), (wide, deep), (0.0, deep)][k % 4];
+            [(x + dx) / ACROSS, (z + dz) / DOWN, up * 6.75 / 200.0]
+        };
+        let face = |corners| Face {
+            corners,
+            colours: [[60, 50, 40]; 3],
+            object,
+        };
+        let mut faces: Vec<Face> = (0..4)
+            .flat_map(|k| {
+                let four = [at(k + 1, 0.0), at(k, 0.0), at(k, high), at(k + 1, high)];
+                [
+                    face([four[0], four[1], four[2]]),
+                    face([four[0], four[2], four[3]]),
+                ]
+            })
+            .collect();
+        faces.push(face([at(0, high), at(3, high), at(2, high)]));
+        faces.push(face([at(0, high), at(2, high), at(1, high)]));
+        faces
+    }
+
+    fn what(cells: &[u8]) -> Vec<u8> {
+        cells.iter().map(|cell| cell & 7).collect()
+    }
+
+    /// A house has windows; the same thing as low as a garden wall, or as thin as one, has not.
+    #[test]
+    fn only_what_is_as_large_as_a_house_has_windows() {
+        let walls = |size| Walls::new(&block(0, [10.0, 10.0], size), Place::City);
+        let house = walls([14.0, 9.3, 12.0]);
+        assert!(
+            house
+                .corners
+                .iter()
+                .any(|corner| corner.kind == Kind::House)
+        );
+        let is_window = |cell: &u8| [Cell::Window as u8, Cell::Lit as u8].contains(cell);
+        assert!(what(&house.cells).iter().filter(|&c| is_window(c)).count() > 8);
+        let low = walls([14.0, 1.4, 12.0]);
+        assert!(low.cells.is_empty());
+        assert!(low.corners.iter().any(|corner| corner.kind == Kind::Low));
+        let thin = walls([14.0, 9.3, 0.8]);
+        assert!(!what(&thin.cells).iter().any(is_window));
+    }
+
+    /// Where two houses touch, neither looks into the other's bricks; and the same scene has the same
+    /// windows every time.
+    #[test]
+    fn a_window_looks_out() {
+        let mut faces = block(0, [10.0, 10.0], [14.0, 9.3, 12.0]);
+        faces.extend(block(1, [24.5, 5.0], [14.0, 12.4, 22.0]));
+        let walls = Walls::new(&faces, Place::City);
+        assert_eq!(walls.cells, Walls::new(&faces, Place::City).cells);
+        let mut shut = 0;
+        for corner in &walls.corners {
+            if corner.kind == Kind::House && corner.normal[0] > 0.9 && corner.place[0] < 24.1 {
+                let first = corner.first as usize;
+                let count = usize::from(corner.cells[0]) * usize::from(corner.cells[1]);
+                assert!(
+                    what(&walls.cells[first..first + count])
+                        .iter()
+                        .all(|&c| c == 0)
+                );
+                shut += 1;
+            }
+        }
+        assert_eq!(shut, 6);
+    }
+}

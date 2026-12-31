@@ -49,10 +49,14 @@ fn colour(light: [f32; 3]) -> Rgba {
 }
 
 /// Smaller and smaller copies of a tile, each half as large as the last, down to one pixel; the tile
-/// itself is not among them. Tiles lie on a grid of their own size, so no copy's pixel has something
+/// itself is not among them. The fourth part of its pixels is a number and no light. Tiles lie on a grid of their own size, so no copy's pixel has something
 /// of two tiles, and each tile can be put in alone.
 pub fn smaller(tile: &[Rgba]) -> Vec<Vec<Rgba>> {
-    let mut last: Vec<[f32; 3]> = tile.iter().map(|&[r, g, b, _]| light([r, g, b])).collect();
+    let part = |&[r, g, b, own]: &Rgba| {
+        let [r, g, b] = light([r, g, b]);
+        [r, g, b, f32::from(own)]
+    };
+    let mut last: Vec<[f32; 4]> = tile.iter().map(part).collect();
     let mut side = TILE;
     let mut all = Vec::new();
     while side > 1 {
@@ -63,8 +67,12 @@ pub fn smaller(tile: &[Rgba]) -> Vec<Vec<Rgba>> {
             let four = four.map(|(across, down)| last[(y + down) * side + x + across]);
             std::array::from_fn(|k| four.iter().map(|pixel| pixel[k]).sum::<f32>() / 4.0)
         };
-        let next: Vec<[f32; 3]> = (0..half * half).map(mean).collect();
-        all.push(next.iter().map(|&light| colour(light)).collect());
+        let next: Vec<[f32; 4]> = (0..half * half).map(mean).collect();
+        let pixel = |&[r, g, b, own]: &[f32; 4]| {
+            let [r, g, b, _] = colour([r, g, b]);
+            [r, g, b, (own + 0.5) as u8]
+        };
+        all.push(next.iter().map(pixel).collect());
         (last, side) = (next, half);
     }
     all
@@ -135,12 +143,12 @@ mod tests {
         let all = smaller(&tile);
         assert_eq!(all.len(), 6);
         assert_eq!(all[5], [[188, 188, 188, 255]]);
-        let plain = smaller(&[[30, 90, 200, 255]; TILE * TILE]);
+        let plain = smaller(&[[30, 90, 200, 70]; TILE * TILE]);
         assert!(
             plain
                 .iter()
                 .flatten()
-                .all(|&pixel| pixel == [30, 90, 200, 255])
+                .all(|&pixel| pixel == [30, 90, 200, 70])
         );
     }
 }

@@ -274,6 +274,11 @@ impl Air {
         }
     }
 
+    /// Whether the road is.
+    pub fn is_wet(&self) -> bool {
+        self.wet > 0.0
+    }
+
     /// Its part of the shaders' numbers, on track `number` with this `land` (`shaders/frame.wgsl`).
     pub fn rows(&self, number: usize, land: Land) -> [[f32; 4]; 13] {
         let with = |[r, g, b]: Rgb, fourth: f32| [r, g, b, fourth];

@@ -4,8 +4,8 @@
 // The light that fires, shots and the cars' lamps throw, from above.
 @group(0) @binding(1) var lamps: texture_2d<f32>;
 @group(0) @binding(2) var lamps_soft: sampler;
-// The track's ground as it is now, with its smaller copies down to a pixel a tile; its alpha is how much
-// of it has changed since the start.
+// The track's ground as it is now, with its smaller copies down to a pixel a tile; its alpha is 1 less
+// how much of it has changed since the start.
 @group(0) @binding(3) var ground_picture: texture_2d<f32>;
 // Of the ground as it was at the start: the sides of its lines, the light of its painted lamps, and its
 // colour without light (`looks/maps.rs`).

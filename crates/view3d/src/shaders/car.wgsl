@@ -41,10 +41,12 @@ fn corner(
     return out;
 }
 
-// What the car's body mirrors: the sky, bright overhead, and the ground.
-fn mirrored(way: vec3<f32>) -> vec3<f32> {
-    let sky = mix(vec3<f32>(0.55, 0.60, 0.66), vec3<f32>(1.0, 1.05, 1.15), smoothstep(0.0, 0.8, way.y));
-    return mix(frame.beyond.rgb * 0.6, sky, smoothstep(-0.12, 0.12, way.y));
+// What the car's body mirrors from `at`: a sky as bright as its light, and the ground.
+fn mirrored(way: vec3<f32>, at: vec3<f32>) -> vec3<f32> {
+    let sky = sky_at(way) + frame.above.rgb * mix(0.6, 1.5, smoothstep(0.0, 0.8, way.y));
+    let around = at + vec3<f32>(way.x, 0.0, way.z) * 3.0;
+    let ground = frame.beyond.rgb * frame.ground.rgb * 0.6;
+    return mix(ground, sky, smoothstep(-0.12, 0.12, way.y)) + painted_lamps(around) * 0.5;
 }
 
 @fragment
@@ -61,15 +63,16 @@ fn pixel(in: Corner, @builtin(front_facing) front: bool) -> Pixel {
     let half_way = normalize(to_eye + to_sun);
 
     let sun = max(dot(way, to_sun), 0.0) * in.state.x;
-    let around = mix(0.28, 0.52, way.y * 0.5 + 0.5) * mix(0.75, 1.0, in.state.x);
+    let around = mix(frame.below.rgb, frame.above.rgb, way.y * 0.5 + 0.5) * mix(0.75, 1.0, in.state.x);
+    let lamps = painted_lamps(in.at) * (0.65 + 0.65 * way.y) + lamps_on(in.at);
     let shine = mix(220.0, 6.0, sqrt(rough));
     let spark = pow(max(dot(way, half_way), 0.0), shine) * (1.0 - rough) * 1.6 * in.state.x;
     let edge = pow(1.0 - max(dot(way, to_eye), 0.0), 5.0);
     let gives_back = mix(vec3<f32>(0.04 + 0.5 * edge) * (1.0 - rough), base, metal);
-    let around_it = mirrored(reflect(-to_eye, way)) * mix(0.6, 1.0, in.state.x);
+    let around_it = mirrored(reflect(-to_eye, way), in.at) * mix(0.6, 1.0, in.state.x);
 
-    var colour = base * (1.0 - metal) * (around + sun * 0.8);
-    colour += gives_back * around_it + vec3<f32>(spark);
+    var colour = base * (1.0 - metal) * (around + frame.key.rgb * sun + lamps);
+    colour += gives_back * around_it + frame.key.rgb * spark;
     // The red glass at its tail.
     let red = own.r > 0.25 && own.g < own.r * 0.35 && own.b < own.r * 0.35 && own.a < 0.5;
     if red && in.along < 0.0 {
