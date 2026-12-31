@@ -14,6 +14,14 @@ use deadrally_gamedata::{DATA_ENV_VAR, HdPicture, RacePanel, Sky, locate};
 use deadrally_view3d::{Adapters, Models, Shape, View, View3d};
 
 const SIZE: [u32; 2] = [1536, 960];
+/// The views, and how many frames each shows for before the next.
+const VIEWS: [(&str, View); 4] = [
+    ("tilted", View::Tilted),
+    ("chase", View::Chase),
+    ("bonnet", View::Bonnet),
+    ("above", View::Above),
+];
+const FOR: u32 = 200;
 const FRAME: Duration = Duration::from_nanos(16_666_667);
 
 fn press(game: &mut Game, key: Key) {
@@ -125,15 +133,15 @@ fn suburbia_is_drawn_from_start_to_finish() {
     let look = std::env::var_os("DEADRALLY_LOOK").map(PathBuf::from);
     let every = std::env::var("DEADRALLY_EVERY").map_or(75, |every| every.parse().expect("frames"));
     let page = std::env::var("DEADRALLY_PAGE").map_or(0, |page| page.parse().expect("a page"));
-    let seen_from = match std::env::var("DEADRALLY_VIEW").as_deref() {
-        Ok("chase") => View::Chase,
-        Ok("bonnet") => View::Bonnet,
-        _ => View::Tilted,
-    };
     let mut view = View3d::new(Adapters::Any, &models).unwrap_or_else(|error| panic!("{error}"));
     println!("on {}", view.name());
     let mut game = practice(page);
     let (mut pacer, mut boards) = (Pacer::new(), BoardsPicture::default());
+    // Each view for a while, and in between from one to the next, as V has it; or one of them.
+    let one = std::env::var("DEADRALLY_VIEW").ok();
+    let one = one.and_then(|name| VIEWS.into_iter().find(|(known, _)| *known == name));
+    let views = one.map_or(VIEWS.to_vec(), |one| vec![one]);
+    let views: Vec<View> = views.into_iter().map(|(_, view)| view).collect();
     let (mut frames, mut shown) = (0u32, 0u32);
     let seconds = if look.is_some() { 26 } else { 45 };
     while frames < 60 * seconds {
@@ -156,7 +164,7 @@ fn suburbia_is_drawn_from_start_to_finish() {
             size: SIZE,
             left: now.world.view.left as f32 / boards.width as f32,
             elapsed: FRAME.as_secs_f32(),
-            view: seen_from,
+            view: views[(frames / FOR) as usize % views.len()],
         };
         let small = |small| game.small_picture(small);
         let paint = now.world.cars[0].paint;
@@ -203,10 +211,7 @@ fn suburbia_is_drawn_from_start_to_finish() {
         let painted = pixels
             .filter(|&&[r, g, b, _]| is_painted([r, g, b], paint))
             .count();
-        assert!(
-            painted > 300 || seen_from == View::Bonnet,
-            "no car in frame {frames}: {painted}"
-        );
+        assert!(painted > 300, "no car in frame {frames}: {painted}");
     }
     assert!(shown > 60 * (seconds - 15), "{shown} of {frames}");
 }

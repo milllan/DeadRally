@@ -198,8 +198,7 @@ pub struct Camera {
     going: Option<Going>,
     /// None from above.
     rig: Option<Rig>,
-    /// Where it was as it left the last view, and how much of the change is over and how long that takes.
-    left: Option<(Round, f32, f32)>,
+    left: Option<Left>,
     /// The last frame's.
     now: Option<Round>,
 }
@@ -234,7 +233,12 @@ impl Camera {
             } else {
                 0.0
             };
-            (now, 0.0, CHANGE + longer)
+            Left {
+                from: now,
+                part: 0.0,
+                takes: CHANGE + longer,
+                turn: None,
+            }
         });
         // The new view starts as the old one looks, so that a change does not whirl.
         self.rig = self.rig.take().filter(|_| view != View::Above);
@@ -266,11 +270,10 @@ impl Camera {
             let rig = self.rig.get_or_insert_with(new);
             rig.follow(&going, cameras, moment)
         };
-        if let Some((from, part, takes)) = &mut self.left {
-            *part += moment.time / *takes;
-            let to = Round::new(&pose, &going);
-            pose = from.to(&to, level(*part)).pose(&going);
-            if *part >= 1.0 {
+        if let Some(left) = &mut self.left {
+            left.part += moment.time / left.takes;
+            pose = left.on_the_way(&Round::new(&pose, &going)).pose(&going);
+            if left.part >= 1.0 {
                 self.left = None;
             }
         }
@@ -281,6 +284,26 @@ impl Camera {
             pose.eye = between(at, pose.eye, cameras.circuit.free(at, pose.eye));
         }
         pose.shot(&going, moment.bar)
+    }
+}
+
+/// The view it comes from.
+#[derive(Clone, Copy, Debug)]
+struct Left {
+    /// Where it was as it left that, how much of the change is over and how long it takes.
+    from: Round,
+    part: f32,
+    takes: f32,
+    /// How far it has to turn in all: the short way as it began, and on from there.
+    turn: Option<f32>,
+}
+
+impl Left {
+    fn on_the_way(&mut self, to: &Round) -> Round {
+        let turn = turned(self.from.yaw, to.yaw);
+        let turn = self.turn.map_or(turn, |was| was + turned(was, turn));
+        self.turn = Some(turn);
+        self.from.to(to, turn, level(self.part))
     }
 }
 
@@ -308,14 +331,14 @@ impl Round {
         }
     }
 
-    /// `part` of the way to another.
-    fn to(&self, to: &Round, part: f32) -> Round {
+    /// `part` of the way to another, which is `turn` round from here.
+    fn to(&self, to: &Round, turn: f32, part: f32) -> Round {
         let mix = |a: f32, b: f32| a + (b - a) * part;
         let (a, b) = (&self.pose, &to.pose);
         Round {
             at: between(self.at, to.at, part),
             far: mix(self.far, to.far),
-            yaw: self.yaw + turned(self.yaw, to.yaw) * part,
+            yaw: self.yaw + turn * part,
             pose: Pose {
                 down: mix(a.down, b.down),
                 lens: mix(a.lens, b.lens),

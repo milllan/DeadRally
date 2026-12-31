@@ -20,10 +20,12 @@ const ABOVE: f32 = 200.0 / 6.75;
 const ABOVE_SEES: f32 = 0.6;
 /// The fastest the arm goes from the usual to the steep one or back, in ways a second.
 const FASTEST_LIFT: f32 = 1.6;
+/// So much higher in the picture the car is at no distance at all.
+const HIGHER: f32 = 0.2;
 /// It looks out for buildings the arm would be in so many seconds on.
-const SOON: [f32; 5] = [0.0, 0.1, 0.2, 0.3, 0.4];
+const SOON: [f32; 8] = [0.0, 0.05, 0.1, 0.16, 0.22, 0.29, 0.36, 0.44];
 /// So fast it comes nearer to the car for one it sees coming, in arms a second.
-const GLIDES: f32 = 2.5;
+const GLIDES: f32 = 1.6;
 
 /// Where a camera is and looks.
 #[derive(Clone, Copy, Debug)]
@@ -109,6 +111,8 @@ pub(super) struct Rig {
     over: f32,
     /// How much of its arm it has: less than 1 where a building would have the eye.
     long: f32,
+    /// The same gently, for how far down it looks.
+    near: f32,
 }
 
 impl Rig {
@@ -121,6 +125,7 @@ impl Rig {
             lift: 0.0,
             over: 0.0,
             long: 1.0,
+            near: 1.0,
         };
         rig.lift = rig.rail(going, cameras);
         rig
@@ -129,7 +134,7 @@ impl Rig {
     /// Another view goes on from here.
     pub(super) fn becomes(&mut self, view: View) {
         self.view = view;
-        (self.lift, self.over, self.long) = (0.0, 0.0, 1.0);
+        (self.lift, self.over, self.long, self.near) = (0.0, 0.0, 1.0, 1.0);
     }
 
     fn rail(&self, going: &Going, cameras: &Cameras) -> f32 {
@@ -167,7 +172,10 @@ impl Rig {
         };
         if tuning.has_arm() {
             let arm = self.arm(going, tuning, circuit, time);
+            // From near by the car is large: higher in the picture all of it shows.
+            self.near += (self.long - self.near) * eased(time, 0.2);
             let row = mix(tuning.row) + tuning.row_steep * self.lift.max(0.0);
+            let row = row - (1.0 - self.near) * HIGHER;
             let under = ((2.0 * row - 1.0) * high).atan();
             pose.down = (arm[1] - MIDDLE).atan2(arm[0]) - under;
             pose.eye = self.reach((going, yaw), arm, circuit, time);
@@ -211,12 +219,10 @@ impl Rig {
         let at = going.place();
         let (car, eye) = ([at[0], at[1], ROOF], eye(at, yaw, arm));
         let frees = self.frees(going, arm, circuit);
-        let soon = frees
-            .iter()
-            .zip(SOON)
-            .map(|(free, soon)| free + soon * GLIDES);
+        let least = frees.into_iter().fold(1.0, f32::min);
         let long = self.long + (1.0 - self.long) * eased(time, 0.4);
-        self.long = soon.fold(long, f32::min);
+        self.long = long.min(least.max(self.long - GLIDES * time));
+        self.long = self.long.min(frees[0]);
         self.long *= circuit.free(car, between(car, eye, self.long));
         between(car, eye, self.long)
     }
