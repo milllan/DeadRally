@@ -125,8 +125,8 @@ impl Weather {
         for frame in out.as_chunks_mut::<2>().0 {
             let quick = if under > self.under { 0.004 } else { 0.000_08 };
             self.under += (under - self.under) * quick;
-            // Half there in a third of a second.
-            self.now += (rain - self.now) * 0.00005;
+            // Half there in a third of a second; gone sooner, as the race is or its picture.
+            self.now += (rain - self.now) * if rain == 0.0 { 0.0003 } else { 0.00005 };
             let mut ears = self.rain_falls();
             // A thunder nobody hears any more goes with the rain.
             let there = if rain == 0.0 { self.now.min(1.0) } else { 1.0 };
