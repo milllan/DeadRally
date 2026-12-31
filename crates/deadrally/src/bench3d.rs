@@ -21,6 +21,8 @@ const WARM_UP: u32 = 720;
 const PRACTICE: (usize, i32) = (6, 2);
 /// The same in a race of four cars, which has only so many laps.
 const RACE: (usize, i32) = (4, 1);
+/// It is over as well once the race has stood for so many ticks.
+const BOX: u32 = 360;
 /// After a change of view the first frames are left out: they are the change's.
 const LEFT_OUT: u32 = 30;
 /// A frame this long after the last one, in milliseconds, is late on a screen of 60 Hz.
@@ -80,6 +82,7 @@ pub struct Bench {
     turn: Option<(usize, i32)>,
     racing: bool,
     ticks: u32,
+    stood: u32,
     since_change: u32,
     numbers: [Numbers; 2],
     presented: Option<Instant>,
@@ -147,6 +150,7 @@ impl Bench {
             turn: None,
             racing: false,
             ticks: 0,
+            stood: 0,
             since_change: 0,
             numbers: Default::default(),
             presented: None,
@@ -176,6 +180,15 @@ impl Bench {
             return Some(Camera::Tilted);
         }
         let now = lap(game)?;
+        // The box at a race's end stands for good.
+        self.stood = if game.track_view().is_some() {
+            0
+        } else {
+            self.stood + ticks
+        };
+        if self.stood > BOX {
+            return None;
+        }
         match self.turn {
             None => self.turn = Some((0, now)),
             Some((turn, began)) if now >= began + self.plan.1 => {

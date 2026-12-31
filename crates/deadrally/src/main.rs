@@ -766,7 +766,13 @@ fn run() -> Result<(), Box<dyn Error>> {
                         }
                         _ => Race3d::NO_CHIP.map(str::to_owned).to_vec(),
                     };
-                    overlay.answer(key, &lines.iter().map(String::as_str).collect::<Vec<_>>());
+                    // The list has the view's name, and nothing of why it does not show yet.
+                    let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+                    if lines.len() > 1 {
+                        overlay.answer_beside(key, &lines);
+                    } else {
+                        overlay.answer(key, &lines);
+                    }
                     // As K does.
                     if let Some(key) = keymap::key(key) {
                         game.input(InputEvent::Key { key, pressed: true });

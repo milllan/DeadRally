@@ -8,6 +8,7 @@ use super::super::tests::{alone, bar, car, on_track, shown, smooth_or_not};
 use super::super::{HEIGHT, SCALE};
 use super::*;
 use crate::Frame;
+use crate::race::pause;
 use crate::race::told::{LapEnd, Told};
 use crate::trig::{cos, sin};
 use crate::world::{BoardsPicture, Rgba, TILE};
@@ -291,17 +292,15 @@ fn what_shows_the_race_otherwise_has_the_world_only_where_it_can() {
     let first = Arc::clone(&hd.world(&grey()).expect("it moves").world.painting);
     hd.stop();
     hd.open_box(&[b"PAUSED".to_vec()]);
-    let tile = pause_tile();
-    hd.show_box(&[tile]);
+    let tiles = pause_tiles();
+    hd.show_box(&tiles);
     let shown = hd.world(&grey()).expect("a pause");
     assert_eq!(shown.world.cars[0].at, [203.0, 150.0], "the whole tick");
     assert!(!Arc::ptr_eq(&first, &shown.world.painting));
     let mut kept = BoardsPicture::default();
     shown.boards.write(&mut kept);
-    assert_eq!(
-        kept.pixels.iter().filter(|pixel| pixel[3] == 255).count(),
-        16 * 16
-    );
+    let opaque = kept.pixels.iter().filter(|pixel| pixel[3] == 255).count();
+    assert_eq!(opaque, pause::BOX_WIDTH * pause::BOX_HEIGHT * SCALE * SCALE);
 
     plain.stop();
     for hd in [&mut hd, &mut plain] {
@@ -317,13 +316,19 @@ fn what_shows_the_race_otherwise_has_the_world_only_where_it_can() {
     assert!(hd.world(&grey()).is_some(), "it moves again");
 }
 
-fn pause_tile() -> crate::race::pause::Shown {
-    crate::race::pause::Shown {
-        column: 8,
-        row: 8,
-        x: 150 << 16,
-        y: 90 << 16,
-    }
+/// All of the box's tiles in their places.
+fn pause_tiles() -> Vec<pause::Shown> {
+    let columns = (0..pause::BOX_WIDTH).step_by(pause::TILE);
+    let tiles = columns.flat_map(|column| {
+        let rows = (0..pause::BOX_HEIGHT).step_by(pause::TILE);
+        rows.map(move |row| pause::Shown {
+            column,
+            row,
+            x: (89 + column as i32) << 16,
+            y: (64 + row as i32) << 16,
+        })
+    });
+    tiles.collect()
 }
 
 /// The world's places are those the picture from above has: the view's corner takes a car's place to

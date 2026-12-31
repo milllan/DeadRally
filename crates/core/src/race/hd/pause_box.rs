@@ -53,17 +53,14 @@ pub(super) fn empty(letters: &mut Letters) -> Picture {
     picture
 }
 
-/// A square's side.
-pub(super) const SIDE: usize = pause::TILE * SCALE;
-
-/// The square `tile` of the box in its place on `to`; where that is.
-pub(super) fn put(tile: &pause::Shown, of: &Picture, to: &mut Picture) -> (i32, i32) {
+/// The square `tile` of the box in its place on `to`.
+pub(super) fn put(tile: &pause::Shown, of: &Picture, to: &mut Picture) {
+    const SIDE: usize = pause::TILE * SCALE;
     // To the nearest, as the original: a landed tile is a little off its place.
     let at = |at: i32| ((i64::from(at) * i64::from(TIMES) + 0x8000) >> 16) as i32;
     let at = (at(tile.x), at(tile.y));
     let from = (tile.column * SCALE, tile.row * SCALE);
     to.paint_part((of, from, (SIDE, SIDE)), at);
-    at
 }
 
 /// `lines` written into the box.

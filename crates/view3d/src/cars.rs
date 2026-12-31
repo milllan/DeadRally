@@ -25,7 +25,7 @@ const SHADED: f32 = 0.45;
 /// further that reaches, and how dark it is.
 const HALF: [f32; 2] = [2.0, 0.85];
 const ROUND: f32 = 1.8;
-const DARK: f32 = 0.8;
+const DARK: f32 = 0.93;
 /// How far the light throws it, for each metre that goes along the ground.
 const AWAY: f32 = 0.8;
 /// The numbers of one that is drawn: where, in which paint, and in which state.

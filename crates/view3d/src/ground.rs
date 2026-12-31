@@ -14,6 +14,8 @@ use crate::maths::Vec3;
 /// The levels of the texture: a tile's own, and its copies down to one pixel. There are none beyond
 /// that, for which tiles would have to be mixed.
 const LEVELS: u32 = TILE.ilog2() + 1;
+/// The levels a tile gets for a single frame: tire marks under the cars, which are near.
+const FOR_A_FRAME: u32 = 4;
 /// How far the ground goes on past the track, in metres: further than anything is seen.
 const PAST: f32 = 700.0;
 
@@ -89,7 +91,8 @@ impl GroundTexture {
             changed.truncate(most);
         }
         for which in changed {
-            self.put(chip, which, &tiles.tile(which));
+            let mean = self.put(chip, which, &tiles.tile(which), LEVELS);
+            self.means[which] = mean.unwrap_or_default();
             self.kept[which] = revisions.get(which).copied().unwrap_or(0);
         }
         self.whole |= whole;
@@ -111,22 +114,24 @@ impl GroundTexture {
         self.take(chip, tiles, near, most);
         for Tile { which, pixels } in &world.painted {
             if *which < self.kept.len() {
-                self.put(chip, *which, pixels);
+                self.put(chip, *which, pixels, FOR_A_FRAME);
                 self.kept[*which] = 0;
             }
         }
     }
 
-    fn put(&mut self, chip: &Chip, which: usize, pixels: &[Rgba]) {
+    /// Puts a tile into the first so many `levels`; its light all in all, with all of them.
+    fn put(&self, chip: &Chip, which: usize, pixels: &[Rgba], levels: u32) -> Option<[f32; 3]> {
         let place = [which % self.across, which / self.across].map(|at| (at * TILE) as u32);
-        let copies = smaller(pixels);
-        let levels = std::iter::once(pixels).chain(copies.iter().map(Vec::as_slice));
-        for (level, pixels) in (0..).zip(levels) {
+        let copies = smaller(pixels, levels as usize - 1);
+        let all = std::iter::once(pixels).chain(copies.iter().map(Vec::as_slice));
+        for (level, pixels) in (0..).zip(all) {
             let at = (place[0] >> level, place[1] >> level);
             chip.put((&self.texture, level), at, (pixels, TILE as u32 >> level));
         }
-        if let Some(&[[r, g, b, _]]) = copies.last().map(Vec::as_slice) {
-            self.means[which] = light([r, g, b]);
+        match copies.last()?.as_slice() {
+            &[[r, g, b, _]] => Some(light([r, g, b])),
+            _ => None,
         }
     }
 

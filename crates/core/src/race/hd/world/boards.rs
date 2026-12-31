@@ -12,7 +12,7 @@ use super::super::field::MARGIN;
 use super::super::moment::{Between, Piece};
 use super::super::picture::Picture;
 use super::super::{HEIGHT, Hd, SCALE, Sheet, pause_box};
-use super::sheer::{CELL, Sheer};
+use super::sheer::{CELL, NOTHING, Sheer};
 use crate::frame::colours;
 use crate::race::hud::SMALL_ROWS;
 use crate::race::intro::HUD;
@@ -72,15 +72,15 @@ impl Hd {
             paint(self, piece);
             match piece {
                 Piece::StatusBar(..) => {
-                    sheer.cover_of(of, (0, 0), (self.left as usize, HEIGHT));
+                    sheer.cover(of, (0, 0), (self.left as usize, HEIGHT));
                 }
                 Piece::SmallBoard(..) => {
-                    sheer.cover_of(of, (0, 0), (bar, SMALL_ROWS * SCALE));
+                    sheer.cover(of, (0, 0), (bar, SMALL_ROWS * SCALE));
                 }
                 Piece::Picture { sheet, at, .. } => {
                     let (width, height) = sheet.size();
                     let at = self.top_left(*sheet, *at, between);
-                    sheer.cover_of(of, at, (width * SCALE, height * SCALE));
+                    sheer.cover(of, at, (width * SCALE, height * SCALE));
                 }
                 _ => {}
             }
@@ -108,8 +108,8 @@ impl Hd {
         under_box.picture.copy(&painted.picture);
         under_box.whole.clone_from(&painted.whole);
         for tile in tiles {
-            let at = pause_box::put(tile, &self.pause_box, &mut under_box.picture);
-            under_box.cover(at, (pause_box::SIDE, pause_box::SIDE));
+            // The box has none of the clear entry, so it hides what it covers without a word of it.
+            pause_box::put(tile, &self.pause_box, &mut under_box.picture);
         }
     }
 }
@@ -204,6 +204,10 @@ impl Boards<'_> {
         if !known {
             kept.bar = vec![0; down];
         }
+        // Whether what the pixels are made of tells whether they are the same.
+        let as_before = kept.whole == self.sheer.whole && kept.palette == self.palette;
+        kept.whole.clone_from(&self.sheer.whole);
+        kept.made_of.resize(width * height, NOTHING);
         kept.race = self.bar.map(|bar| Arc::clone(&bar.race));
         kept.palette.clear();
         kept.palette.extend_from_slice(&self.palette);
@@ -231,8 +235,15 @@ impl Boards<'_> {
                 };
                 let mut other = false;
                 for y in top..top + area.height {
-                    let mut colours = [[0; 4]; CELL.0];
-                    let colours = &mut colours[..area.width];
+                    let (mut colours, mut made_of) = ([[0; 4]; CELL.0], [[0; 4]; CELL.0]);
+                    let (colours, made_of) =
+                        (&mut colours[..area.width], &mut made_of[..area.width]);
+                    self.sheer.made_of((x, y), made_of);
+                    let before = &mut kept.made_of[y * width + x..][..area.width];
+                    if as_before && *before == *made_of {
+                        continue;
+                    }
+                    before.copy_from_slice(made_of);
                     if used {
                         self.sheer.row((x, y), &self.palette, colours);
                     }

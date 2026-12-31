@@ -6,11 +6,15 @@ use std::sync::LazyLock;
 
 use deadrally_core::world::{Picture, Rgba, TILE};
 
-/// So many steps from dark to light, to go back by.
+/// So many steps from dark to light, to go back by; and a tile's light is counted in sixteenths of
+/// those.
 const STEPS: usize = 4096;
+const PARTS: usize = 16;
 
 struct Tables {
     light: [f32; 256],
+    /// The same in whole parts.
+    parts: [u16; 256],
     byte: Vec<u8>,
 }
 
@@ -24,15 +28,18 @@ static TABLES: LazyLock<Tables> = LazyLock::new(|| {
         };
         (part * 255.0 + 0.5) as u8
     };
+    let light: [f32; 256] = std::array::from_fn(|byte| {
+        let part = byte as f32 / 255.0;
+        if part <= 0.040_45 {
+            part / 12.92
+        } else {
+            ((part + 0.055) / 1.055).powf(2.4)
+        }
+    });
+    let most = ((STEPS - 1) * PARTS) as f32;
     Tables {
-        light: std::array::from_fn(|byte| {
-            let part = byte as f32 / 255.0;
-            if part <= 0.040_45 {
-                part / 12.92
-            } else {
-                ((part + 0.055) / 1.055).powf(2.4)
-            }
-        }),
+        light,
+        parts: light.map(|light| (light * most + 0.5) as u16),
         byte: (0..STEPS).map(byte).collect(),
     }
 });
@@ -48,23 +55,38 @@ fn colour(light: [f32; 3]) -> Rgba {
     [r, g, b, 255]
 }
 
-/// Smaller and smaller copies of a tile, each half as large as the last, down to one pixel; the tile
+/// Smaller and smaller copies of a tile, `count` of them, each half as large as the last; the tile
 /// itself is not among them. Tiles lie on a grid of their own size, so no copy's pixel has something
 /// of two tiles, and each tile can be put in alone.
-pub fn smaller(tile: &[Rgba]) -> Vec<Vec<Rgba>> {
-    let mut last: Vec<[f32; 3]> = tile.iter().map(|&[r, g, b, _]| light([r, g, b])).collect();
+pub fn smaller(tile: &[Rgba], count: usize) -> Vec<Vec<Rgba>> {
+    let tables = &*TABLES;
+    let part = |&[r, g, b, _]: &Rgba| [r, g, b].map(|byte| tables.parts[usize::from(byte)]);
+    let mut last: Vec<[u16; 3]> = tile.iter().map(part).collect();
     let mut side = TILE;
-    let mut all = Vec::new();
-    while side > 1 {
+    let mut all = Vec::with_capacity(count);
+    for _ in 0..count {
         let half = side / 2;
-        let mean = |at: usize| {
-            let (x, y) = (at % half * 2, at / half * 2);
-            let four = [(0, 0), (1, 0), (0, 1), (1, 1)];
-            let four = four.map(|(across, down)| last[(y + down) * side + x + across]);
-            std::array::from_fn(|k| four.iter().map(|pixel| pixel[k]).sum::<f32>() / 4.0)
-        };
-        let next: Vec<[f32; 3]> = (0..half * half).map(mean).collect();
-        all.push(next.iter().map(|&light| colour(light)).collect());
+        let mut next = Vec::with_capacity(half * half);
+        for two in last.chunks_exact(2 * side) {
+            let (above, below) = two.split_at(side);
+            let pairs = above
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .zip(below.as_chunks::<2>().0);
+            next.extend(pairs.map(|([a, b], [c, d])| -> [u16; 3] {
+                std::array::from_fn(|k| {
+                    let four: u32 = [a, b, c, d].map(|pixel| u32::from(pixel[k])).iter().sum();
+                    ((four + 2) / 4) as u16
+                })
+            }));
+        }
+        let byte = |part: u16| tables.byte[(usize::from(part) + PARTS / 2) / PARTS];
+        let pixels = next.iter().map(|light| {
+            let [r, g, b] = light.map(byte);
+            [r, g, b, 255]
+        });
+        all.push(pixels.collect());
         (last, side) = (next, half);
     }
     all
@@ -132,10 +154,10 @@ mod tests {
         let tile: Vec<Rgba> = (0..TILE * TILE)
             .map(|at| [[0, 0, 0, 255], [255; 4]][(at % TILE + at / TILE) % 2])
             .collect();
-        let all = smaller(&tile);
+        let all = smaller(&tile, 6);
         assert_eq!(all.len(), 6);
         assert_eq!(all[5], [[188, 188, 188, 255]]);
-        let plain = smaller(&[[30, 90, 200, 255]; TILE * TILE]);
+        let plain = smaller(&[[30, 90, 200, 255]; TILE * TILE], 6);
         assert!(
             plain
                 .iter()

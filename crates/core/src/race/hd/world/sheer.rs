@@ -10,6 +10,8 @@ use crate::frame::colours;
 use crate::world::{self, Area, Rgba};
 
 const CLEAR: u8 = 255;
+/// What a clear pixel is made of ([`Sheer::made_of`]).
+pub(super) const NOTHING: [u8; 4] = [CLEAR, 0, 0, 0];
 /// The cells such a picture is looked at in.
 pub(super) const CELL: (usize, usize) = (64, 32);
 
@@ -44,14 +46,9 @@ impl Sheer {
         self.whole.clear();
     }
 
-    /// Nothing at all shows through from (`x`, `y`) on, so far as that is in the picture.
-    pub(super) fn cover(&mut self, (x, y): (i32, i32), size: (usize, usize)) {
-        let of = (self.picture.width, self.picture.height());
-        self.cover_of(of, (x, y), size);
-    }
-
-    /// The same while its picture, `of` this size, is lent to the painters.
-    pub(super) fn cover_of(
+    /// Nothing at all shows through from (`x`, `y`) on, so far as that is in its picture, `of` this size,
+    /// which is lent to the painters.
+    pub(super) fn cover(
         &mut self,
         of: (usize, usize),
         (x, y): (i32, i32),
@@ -108,12 +105,26 @@ impl Sheer {
             let row = &self.picture.pixels[y * width..][..width];
             for (cell, used) in used.iter_mut().enumerate().skip(first / CELL.0) {
                 let columns = cell * CELL.0..((cell + 1) * CELL.0).min(width);
-                // All of them compared, which the compiler does many at a time.
-                let other = |sum: u8, &pixel: &u8| sum | (pixel ^ CLEAR);
-                *used |= row[columns].iter().fold(0, other) != 0;
+                let clear = &[CLEAR; CELL.0][..columns.len()];
+                *used = *used || row[columns] != *clear;
             }
             for (at, line) in self.picture.layer.parts(y, first..width) {
                 used[at / CELL.0] |= line.iter().any(|&over| over != [0; 3]);
+            }
+        }
+    }
+
+    /// What these pixels from (`x`, `y`) on are made of, each its entry and what is over it: as quick to
+    /// have as their colours are slow.
+    pub(super) fn made_of(&self, (x, y): (usize, usize), out: &mut [[u8; 4]]) {
+        let columns = x..x + out.len();
+        let row = &self.picture.pixels[y * self.picture.width..][columns.clone()];
+        for (out, &pixel) in out.iter_mut().zip(row) {
+            *out = [pixel, 0, 0, 0];
+        }
+        for (first, line) in self.picture.layer.parts(y, columns) {
+            for (out, over) in out[first - x..].iter_mut().zip(line) {
+                out[1..].copy_from_slice(over);
             }
         }
     }
