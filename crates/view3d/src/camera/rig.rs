@@ -20,6 +20,8 @@ const ABOVE: f32 = 200.0 / 6.75;
 const ABOVE_SEES: f32 = 0.6;
 /// The fastest the arm goes from the usual to the steep one or back, in ways a second.
 const FASTEST_LIFT: f32 = 1.6;
+/// From this speed on, in metres a second, the view from the car is of the road and not of its nose.
+const DRIVES: f32 = 12.0;
 /// So much higher in the picture the car is at no distance at all.
 const HIGHER: f32 = 0.2;
 /// It looks out for buildings the arm would be in so many seconds on.
@@ -148,11 +150,13 @@ impl Rig {
         let time = moment.race;
         let tuning = cameras.tuning(self.view);
         let circuit = &cameras.circuit;
-        let aim = going.aim(
-            &circuit.road,
-            tuning.leads_by(going.speed),
-            self.turning.yaw,
-        );
+        let road = (&circuit.road, tuning.leads_by(going.speed));
+        let mut aim = going.aim(road.0, road.1, self.turning.yaw);
+        if !tuning.has_arm() {
+            // In the car it looks over the nose until that goes somewhere.
+            let part = (going.speed / DRIVES).min(1.0);
+            aim = going.heading + turned(going.heading, aim) * part;
+        }
         self.turning.follow(aim, tuning, time);
         let yaw = self.turning.yaw;
         let lift = (self.rail(going, cameras) - self.lift) * eased(time, 0.12);
