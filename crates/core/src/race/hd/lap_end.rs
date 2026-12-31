@@ -12,7 +12,7 @@ pub(in crate::race) const TIME_ROW: i32 = 8;
 pub(in crate::race) const GAP_ROW: i32 = 17;
 pub(in crate::race) const WITHIN_ROW: i32 = 18;
 /// A medal's without a gap over it, and with one.
-pub(in crate::race) const MEDAL_ROWS: [i32; 2] = [18, 30];
+pub(in crate::race) const MEDAL_ROWS: [i32; 2] = [18, 31];
 
 fn ink(tone: Tone) -> Ink {
     // The turbo bar's green and red, and the light of each at the top.

@@ -458,7 +458,7 @@ mod tests {
     /// over it.
     #[test]
     fn the_medal_stands_under_what_else_shows() {
-        for (gap, row) in [(None, 18), (Some(-38), 30)] {
+        for (gap, row) in [(None, 18), (Some(-38), 31)] {
             let rows = |medal| {
                 let mut practice = practice([0; 3]);
                 let told = LapEnd {
