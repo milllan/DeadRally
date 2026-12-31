@@ -85,6 +85,8 @@ fn giving_up_goes_on_and_leaving_is_asked() {
     let traced = game.campaign_trace();
     to_the_cup(&mut game);
     let first = page(&game);
+    let colours = |game: &Game| game.frame().palette[64..96].to_vec();
+    let mine = colours(&game);
     let mut pages = vec![first.clone()];
     for race in 0..4 {
         give_up(&mut game);
@@ -93,8 +95,10 @@ fn giving_up_goes_on_and_leaving_is_asked() {
         pages.push(after);
     }
     assert!(game.take_cups_won().is_none());
+    assert_ne!(colours(&game), mine, "the winner's car");
     press(&mut game, Key::Enter);
     run(&mut game, 20);
+    assert_eq!(colours(&game), mine, "the player's again");
     let second = page(&game);
     assert!(!pages.contains(&second), "other circuits");
 

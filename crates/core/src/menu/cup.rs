@@ -109,7 +109,15 @@ impl Menu {
         if shows && self.cup.cup.is_none() {
             self.next_cup();
         }
+        self.turn_page()
+    }
+
+    /// The page as it is now, at once, with its driver's colour: a winner's may have shown.
+    fn turn_page(&mut self) -> State {
         self.show_quick_race_page();
+        for entries in [64..96, 176..183] {
+            self.palette.show_composed(entries);
+        }
         State::QuickRace(Step::Choose)
     }
 
@@ -147,8 +155,7 @@ impl Menu {
                 if self.cup.over() {
                     self.leave_cup_over();
                     self.sound(CHOOSE_SOUND);
-                    self.show_quick_race_page();
-                    return choose;
+                    return self.turn_page();
                 }
                 self.sound(CHOOSE_SOUND);
                 let driver = self.quick_race_driver();
@@ -182,8 +189,7 @@ impl Menu {
         if answer == Some(true) {
             self.next_cup();
         }
-        self.show_quick_race_page();
-        State::QuickRace(Step::Choose)
+        self.turn_page()
     }
 
     /// The page left for the main menu.

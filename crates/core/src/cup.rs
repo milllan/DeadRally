@@ -3,11 +3,10 @@
 //! menus play it ([`crate::menu`]), and `deadrally-headless races --cup` runs many of them.
 
 use crate::campaign::Rand;
+use crate::menu::results::POINTS;
 
 pub(crate) const RACES: usize = 4;
 const DRIVERS: usize = 4;
-/// The points of the four places, wrecked or not.
-pub(crate) const POINTS: [i32; DRIVERS] = [5, 3, 1, 0];
 
 /// A race's places, in the places on the grid.
 pub(crate) type Places = [i32; DRIVERS];
@@ -71,8 +70,10 @@ impl Cup {
     }
 }
 
+/// The points of a place, wrecked or not: those of the campaign's hard race.
 pub(crate) fn points(place: i32) -> i32 {
-    POINTS[(place - 1) as usize]
+    let [.., hard] = POINTS;
+    hard.get(place as usize - 1).copied().unwrap_or(0)
 }
 
 #[cfg(test)]
