@@ -468,6 +468,8 @@ fn parse(args: &[OsString]) -> Result<Command, String> {
             look.slick = true;
         } else if matches!(command, "render" | "trace" | "bench") && name == "--shake" {
             look.shake = true;
+        } else if matches!(command, "render" | "trace" | "bench") && name == "--map" {
+            look.map = true;
         } else if matches!(command, "render" | "trace" | "bench") && name == "--panel" {
             let value = args.next().ok_or("--panel needs a value")?;
             look.panel = value.to_str().and_then(RacePanel::named);
@@ -562,6 +564,9 @@ fn parse(args: &[OsString]) -> Result<Command, String> {
     }
     if look.shake && !look.hd {
         return Err("--shake is for HD races: give --hd too".into());
+    }
+    if look.map && !look.hd {
+        return Err("--map is for HD races: give --hd too".into());
     }
     if look.stakes && !look.hd {
         return Err("--stakes is for HD games: give --hd too".into());
@@ -793,7 +798,7 @@ struct Press {
 }
 
 /// The keys `--key-at T:KEY` can name; `T` alone presses Space.
-const KEY_NAMES: [(&str, Key); 22] = [
+const KEY_NAMES: [(&str, Key); 23] = [
     ("space", Key::Space),
     ("ctrl", Key::LeftCtrl),
     ("alt", Key::LeftAlt),
@@ -811,6 +816,7 @@ const KEY_NAMES: [(&str, Key); 22] = [
     ("e", Key::E),
     ("i", Key::I),
     ("l", Key::L),
+    ("m", Key::M),
     ("o", Key::O),
     ("p", Key::P),
     ("r", Key::R),
@@ -820,7 +826,7 @@ const KEY_NAMES: [(&str, Key); 22] = [
 
 /// How the races are shown: on a screen of the size `--wide` gives, and in HD (`--hd`), then
 /// maybe with the car pictures in a folder (`--hd-pictures`) and looking further ahead
-/// (`--look-ahead`, 1 to 3), in the slick look (`--slick`), its view jolted by blasts and crashes (`--shake`), with another panel (`--panel`), or switched to the original's picture at the end (`--original`), as
+/// (`--look-ahead`, 1 to 3), in the slick look (`--slick`), its view jolted by blasts and crashes (`--shake`), with the map of the circuit (`--map`), with another panel (`--panel`), or switched to the original's picture at the end (`--original`), as
 /// F11 does in the game.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct Look {
@@ -830,6 +836,7 @@ struct Look {
     ahead: u8,
     slick: bool,
     shake: bool,
+    map: bool,
     panel: Option<RacePanel>,
     original: bool,
     /// What is at stake shows ([`Game::set_stakes`]).
@@ -857,6 +864,7 @@ impl Look {
         game.set_look_ahead(self.ahead);
         game.set_slick(self.slick);
         game.set_shake(self.shake);
+        game.set_map(self.map);
         game.set_stakes(self.stakes);
         game.set_panel(self.panel.unwrap_or(RacePanel::New));
         if self.smart {
@@ -1534,6 +1542,7 @@ mod tests {
                     ahead: 0,
                     slick: false,
                     shake: false,
+                    map: false,
                     panel: None,
                     original: false,
                     stakes: false,

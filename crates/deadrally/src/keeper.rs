@@ -107,6 +107,7 @@ mod tests {
             keys: true,
             lap_times: true,
             shake: true,
+            map: true,
         },
         game: GameSettings {
             quick_screens: true,

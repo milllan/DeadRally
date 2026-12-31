@@ -763,6 +763,7 @@ impl Menu {
     fn step(&mut self) {
         self.ticks = self.ticks.wrapping_add(1);
         self.state = self.run();
+        self.keep_map();
     }
 
     /// The original's ticks since the menus took over ([`crate::Game::ticks_gone_by`]).

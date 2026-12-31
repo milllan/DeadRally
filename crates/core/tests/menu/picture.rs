@@ -15,6 +15,7 @@ const START_PICTURE: HdPicture = HdPicture {
     keys: true,
     lap_times: true,
     shake: true,
+    map: true,
 };
 
 /// A game in Configure, HD or not, as DeadRally or as the Windows version.

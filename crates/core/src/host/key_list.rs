@@ -150,6 +150,7 @@ mod tests {
                         practice: false,
                         retry: false,
                         ghost: None,
+                        map: None,
                         stereo: None,
                     };
                     let at = list.place(track, view);

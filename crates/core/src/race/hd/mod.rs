@@ -36,6 +36,7 @@ mod letter_shapes;
 mod letters;
 mod lines;
 mod making;
+mod map;
 mod moment;
 mod original_boards;
 mod painter;
@@ -80,6 +81,7 @@ use self::effect_pictures::Effect;
 use self::enlarge::Enlarger;
 use self::letters::Letters;
 use self::making::{Making, StuckOn};
+use self::map::TrackMap;
 use self::moment::{Moment, Paint, Piece, Place, View};
 use self::original_boards::OriginalBoards;
 use self::picture::Picture;
@@ -258,6 +260,9 @@ pub(crate) struct Hd {
     which_stuck_on: Vec<Option<usize>>,
     /// What of the track and of those is still to be made.
     making: Option<Box<Making>>,
+    /// The map of the circuit, and whether it shows.
+    track_map: Option<TrackMap>,
+    map_on: bool,
     letters: Letters,
     status_bar: StatusBar,
     /// Whether the picture painted last has all of it, and its rows that have changed since its
@@ -333,6 +338,8 @@ impl Hd {
             which_stuck_on,
             making: Some(Box::new(making)),
             empty_box: pause_box::empty(&mut letters),
+            track_map: None,
+            map_on: false,
             letters,
             status_bar: StatusBar::default(),
             bar_stays: false,

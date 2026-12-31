@@ -38,6 +38,8 @@ pub struct Config {
     pub shake: Option<bool>,
     /// `lap_times`: whether HD races show each lap's time and its gap to the best.
     pub lap_times: Option<bool>,
+    /// `map`: whether HD races show a small map of the circuit.
+    pub map: Option<bool>,
     /// `autosave`: whether the game saves itself after each race; it does when it is not given.
     pub autosave: Option<bool>,
     /// `quick_start`: whether one Escape leads past the intro and the logos to the main menu, and
@@ -131,12 +133,14 @@ pub struct HdPicture {
     pub lap_times: bool,
     /// Whether blasts and crashes jolt their view.
     pub shake: bool,
+    /// Whether they show a small map of the circuit.
+    pub map: bool,
 }
 
 impl HdPicture {
     /// Each setting's key in the file, and its value there.
     #[must_use]
-    pub fn settings(&self) -> [(&'static str, String); 7] {
+    pub fn settings(&self) -> [(&'static str, String); 8] {
         [
             ("slick", self.slick.to_string()),
             ("panel", format!("\"{}\"", self.panel.name())),
@@ -145,6 +149,7 @@ impl HdPicture {
             ("keys", self.keys.to_string()),
             ("lap_times", self.lap_times.to_string()),
             ("shake", self.shake.to_string()),
+            ("map", self.map.to_string()),
         ]
     }
 }
@@ -256,8 +261,8 @@ pub fn load_config(path: &Path) -> Result<Option<Config>, ConfigError> {
                 }
             },
             key @ ("window" | "smooth" | "nogl" | "vsync" | "wide" | "hd" | "smooth_motion"
-            | "slick" | "keys" | "lap_times" | "shake" | "autosave" | "quick_start"
-            | "quick_screens" | "stakes" | "pause_unfocused" | "stereo"
+            | "slick" | "keys" | "lap_times" | "shake" | "map" | "autosave"
+            | "quick_start" | "quick_screens" | "stakes" | "pause_unfocused" | "stereo"
             | "smart_opponents" | "quick_race") => {
                 // Such an option is no reason to refuse the file's `data_path`.
                 let Some(on) = value.as_bool() else {
@@ -278,6 +283,7 @@ pub fn load_config(path: &Path) -> Result<Option<Config>, ConfigError> {
                     "keys" => &mut config.keys,
                     "lap_times" => &mut config.lap_times,
                     "shake" => &mut config.shake,
+                    "map" => &mut config.map,
                     "autosave" => &mut config.autosave,
                     "quick_start" => &mut config.quick_start,
                     "quick_screens" => &mut config.quick_screens,

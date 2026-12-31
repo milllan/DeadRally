@@ -428,6 +428,8 @@ pub(crate) struct Setup {
     pub(crate) slick: bool,
     /// Whether its view is jolted ([`Race::set_shake`]).
     pub(crate) shake: bool,
+    /// Whether it shows the map ([`Race::set_map`]).
+    pub(crate) map: bool,
     /// Which panel an HD race starts with ([`Race::set_panel`]).
     pub(crate) panel: RacePanel,
     /// What the last race left in the original's globals.
@@ -646,6 +648,8 @@ const SHADOWS_KEY: u8 = 0x3F;
 const PAUSE_KEY: u8 = 0x19;
 /// T, which turns the stereo (DeadRally's).
 pub(crate) const STEREO_KEY: u8 = 0x14;
+/// M, which hides the map of an HD race and brings it back (DeadRally's).
+const MAP_KEY: u8 = 0x32;
 /// The status bar slides away 2 pixels a tick and back 4 (0x417497).
 const SLIDE_OUT: i32 = 2;
 const SLIDE_IN: i32 = 4;
@@ -690,6 +694,7 @@ impl Race {
             look_ahead,
             slick,
             shake,
+            map,
             panel,
             session,
             smart,
@@ -799,6 +804,11 @@ impl Race {
             let car = drivers[player].car;
             let own = (car, car_pictures.from_the_side(car));
             hd.set_status_bar_car(&hud.damage, player, own);
+            let grid = (cars[0].x, cars[0].y, cars[0].angle);
+            if let Some(course) = smart::course(&track, grid) {
+                hd.set_course(&course, laps::Zones::of(&track).finish(&course));
+            }
+            hd.set_map(map);
         }
         let music = sound::load_music(&archives.musics, &format!("TR{number}-MUS.CMF"))
             .map_err(RaceError::Sound)?;
@@ -1365,11 +1375,7 @@ impl Race {
             let squeal = (slot == self.player).then_some(&mut self.squeal);
             marks::roll(car, keys, &mut track, rand, squeal, self.weapons);
         }
-        let zones = laps::Zones {
-            map: &self.track.zones.pixels,
-            width: self.track.zones.width as i32,
-            count: self.track.info.zones,
-        };
+        let zones = laps::Zones::of(&self.track);
         let race = laps::Race {
             player: self.player,
             laps: self.laps,
@@ -1751,6 +1757,11 @@ impl Race {
             sound.set_effects_volume(if on { self.volumes.1 } else { 0 });
         }
         self.ghost_key(keys);
+        if let Some(on) = self.map()
+            && self.asked(MAP_KEY, keys)
+        {
+            self.set_map(!on);
+        }
         if let Some(on) = self.stereo_key(sound.stereo)
             && self.asked(STEREO_KEY, keys)
         {
@@ -1761,6 +1772,11 @@ impl Race {
             return;
         }
         self.draw_pass(sound, keys, rand);
+    }
+
+    /// Whether an HD race's map shows; none where there is none to show.
+    pub(crate) fn map(&self) -> Option<bool> {
+        self.buffer.hd.as_ref().and_then(|hd| hd.map())
     }
 
     /// Whether the `stereo` a host has turned on or off is on, where T turns it: not where it is the
@@ -2289,6 +2305,9 @@ impl Race {
             let at = (left, self.clock.between);
             lap_times.draw(&mut self.buffer, &self.hud, at, &notes);
         }
+        if let Some(hd) = &mut self.buffer.hd {
+            hd.cars_on_map(&self.cars);
+        }
         if self.clock.frame < 290 {
             let event = self
                 .semaphore
@@ -2598,6 +2617,13 @@ impl Race {
         }
     }
 
+    /// An HD race shows its map from now on when `on`.
+    pub(crate) fn set_map(&mut self, on: bool) {
+        if let Some(hd) = &mut self.buffer.hd {
+            hd.set_map(on);
+        }
+    }
+
     /// An HD race shows the slick look from now on when `on`, or the usual one.
     pub(crate) fn set_slick(&mut self, on: bool) {
         if let Some(hd) = &mut self.buffer.hd {
@@ -2624,7 +2650,8 @@ impl Race {
         let hd = self.buffer.hd.as_ref();
         let hd = hd.filter(|_| matches!(self.stage, Stage::Loop { .. }))?;
         // A key of the player's own stays that.
-        let free = |key: u8| self.practice.is_some() && !self.controls.contains(&u32::from(key));
+        let own = |key: u8| self.controls.contains(&u32::from(key));
+        let free = |key: u8| self.practice.is_some() && !own(key);
         Some(TrackView {
             left: hd.view_left(original)? as u32,
             columns: (self.buffer.layout().width * hd::SCALE) as u32,
@@ -2632,6 +2659,7 @@ impl Race {
             practice: self.practice.is_some(),
             retry: free(practice::RETRY_KEY),
             ghost: free(practice::GHOST_KEY).then(|| self.ghost_shows()),
+            map: self.map().filter(|_| !own(MAP_KEY)),
             stereo: self.stereo_key(stereo),
         })
     }

@@ -122,6 +122,17 @@ fn motion(car: &Car) -> (Vector, Vector) {
     ([f(car.x), f(car.y) * TALL], towards([0.0, 0.0], going).0)
 }
 
+/// The way round `track` from the `grid` (a place on it and the angle a car has there), in the
+/// middle of the road: places a few pixels of the track's picture apart, the last before the first.
+/// `None` where the guide does not lead round.
+pub(super) fn course(
+    track: &deadrally_gamedata::race::Track,
+    grid: (f32, f32, f32),
+) -> Option<Vec<[f64; 2]>> {
+    let road = line::road(track, grid)?;
+    Some(road.iter().map(|&[x, y]| [x, y / TALL]).collect())
+}
+
 impl Smart {
     /// The opponents of a race on `track` in their places on the grid; `None` where the guide does
     /// not lead round the track.

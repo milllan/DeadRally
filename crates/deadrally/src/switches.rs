@@ -1,7 +1,7 @@
 //! The keys that change how an HD game looks while it runs: F7 the slick look, F8 the panel,
 //! F10 the look ahead, F9 and F11 the original's picture; and F6, which hides the list of them.
 //! Each is answered with what it is now. All but the original's picture are kept ([`crate::keeper`]),
-//! and a page in Configure changes them too. A race's own T, the stereo, is on that list as well,
+//! and a page in Configure changes them too. A race's own M, the map, and T, the stereo, are on that list as well,
 //! and where there is room Insert, which saves a picture ([`crate::snapshots`]).
 
 use deadrally_core::host::KeyList;
@@ -61,8 +61,17 @@ impl Switches {
             }
         };
         game.set_hd_picture(self.picture);
+        if key == Scancode::F6 {
+            vec![line]
+        } else {
+            self.shows_in_hd(line)
+        }
+    }
+
+    /// `line` on a part of the HD picture; and, while the original's shows, that it is only there.
+    pub fn shows_in_hd(&self, line: String) -> Vec<String> {
         let mut lines = vec![line];
-        if self.original && key != Scancode::F6 {
+        if self.original {
             lines.push("SHOWS IN HD".to_owned());
         }
         lines
@@ -88,7 +97,7 @@ impl Switches {
             0 => "OFF".to_owned(),
             strength => strength.to_string(),
         };
-        // What F7 to F10 change does not show in the original's picture.
+        // What F7 to F10 and M change does not show in the original's picture.
         let in_hd = if self.original { "IN HD: " } else { "" };
         let mut list = vec![
             (Some(Scancode::F6), "F6 HIDE".to_owned()),
@@ -101,11 +110,14 @@ impl Switches {
                 format!("F8 PANEL {}", self.panel_name()),
             ),
             (Some(Scancode::F10), format!("F10 AHEAD {ahead}")),
-            (
-                Some(Scancode::F11),
-                format!("F11 PICTURE {}", self.picture()),
-            ),
         ];
+        if let Some(map) = track.map {
+            list.push((Some(Scancode::M), format!("M MAP {}", on(map))));
+        }
+        list.push((
+            Some(Scancode::F11),
+            format!("F11 PICTURE {}", self.picture()),
+        ));
         if let Some(smooth) = smooth {
             list.push((Some(Scancode::F12), format!("F12 SMOOTH {}", on(smooth))));
         }
@@ -153,6 +165,7 @@ mod tests {
             keys: true,
             lap_times: true,
             shake: true,
+            map: true,
         },
         original: false,
     };
@@ -198,6 +211,7 @@ mod tests {
             practice: false,
             retry: false,
             ghost: None,
+            map: Some(true),
             stereo: Some(true),
         };
         let text = |list: Vec<(String, bool)>| {
@@ -209,7 +223,7 @@ mod tests {
         };
         assert_eq!(
             text(START.list(race, Some(Scancode::F8), None)),
-            "F6 HIDE  F7 SLICK ON  <F8 PANEL SHARP>  F10 AHEAD 2  F11 PICTURE HD  \
+            "F6 HIDE  F7 SLICK ON  <F8 PANEL SHARP>  F10 AHEAD 2  M MAP ON  F11 PICTURE HD  \
              T STEREO ON  INS PHOTO"
         );
         // On a 4:3 screen it would make the whole list smaller.
@@ -229,12 +243,13 @@ mod tests {
             practice: true,
             retry: true,
             ghost: Some(true),
+            map: Some(false),
             stereo: None,
             ..race
         };
         assert_eq!(
             text(original.list(practice, Some(Scancode::F9), Some(false))),
-            "F6 HIDE  IN HD: F7 SLICK ON  F8 PANEL SHARP  F10 AHEAD OFF  <F11 PICTURE ORIGINAL>  \
+            "F6 HIDE  IN HD: F7 SLICK ON  F8 PANEL SHARP  F10 AHEAD OFF  M MAP OFF  <F11 PICTURE ORIGINAL>  \
              F12 SMOOTH OFF  BACKSPACE RETRY  G GHOST ON  ESC LEAVE"
         );
     }
