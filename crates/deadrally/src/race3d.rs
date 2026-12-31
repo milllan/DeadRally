@@ -15,7 +15,8 @@ use std::time::Instant;
 
 use deadrally_core::world::{Area, BoardsPicture, Rgba, Shown3d};
 use deadrally_core::{Game, TrackView};
-use deadrally_view3d::{Adapters, Models, Pixels, Shape, View3d};
+use deadrally_gamedata::Camera;
+use deadrally_view3d::{Adapters, Models, Pixels, Shape, View, View3d};
 use sdl3::keyboard::Scancode;
 use sdl3::pixels::PixelFormat;
 use sdl3::rect::Rect;
@@ -44,9 +45,15 @@ pub struct Race3d<'a> {
     frame: Option<(Texture<'a>, [u32; 2])>,
     boards: Option<Texture<'a>>,
     kept: BoardsPicture,
-    /// Which painting of the world is in the frame, and the moment that was.
+    /// Which painting of the world is in the frame and from where it is seen, and the moment of the
+    /// last frame.
     drawn: Weak<()>,
+    from: View,
     at: u64,
+    /// The camera flies down from the picture from above, once there is a frame to begin with; and up
+    /// to it again, which shows when it is there.
+    comes: bool,
+    goes: bool,
     /// The player wants a picture of the next one; and that.
     photo: bool,
     taken: Option<Photo>,
@@ -80,7 +87,10 @@ impl<'a> Race3d<'a> {
             boards: None,
             kept: BoardsPicture::default(),
             drawn: Weak::new(),
+            from: View::Above,
             at: 0,
+            comes: false,
+            goes: false,
             photo: false,
             taken: None,
             took: Took::default(),
@@ -101,6 +111,20 @@ impl<'a> Race3d<'a> {
         matches!(self.chip, Chip::Ready(_))
     }
 
+    /// The player has gone from one view to the next.
+    pub fn step(&mut self, from: Camera, to: Camera) {
+        self.goes = to == Camera::Above && self.shows();
+        // One that is still on its way up turns round there.
+        let comes = self.comes || from == Camera::Above;
+        self.comes = comes && to.is_3d() && !self.shows();
+    }
+
+    /// Whether the race is to be drawn in 3D for `camera`: for the one from above until that is
+    /// reached.
+    pub fn wants(&self, camera: Camera) -> bool {
+        camera.is_3d() || self.goes
+    }
+
     /// Before each frame is painted: gets the race and the chip ready while it is `wanted`, and has the
     /// race give its world once they are. What to tell the player if that is not to be.
     pub fn prepare(&mut self, game: &mut Game, wanted: bool) -> Option<[&'static str; 2]> {
@@ -111,6 +135,8 @@ impl<'a> Race3d<'a> {
         let mut problem = None;
         if wanted {
             problem = self.start();
+        } else {
+            (self.comes, self.goes) = (false, false);
         }
         game.prepare_world(wanted);
         let whole = match (&mut self.chip, game.world_ground()) {
@@ -173,22 +199,23 @@ impl<'a> Race3d<'a> {
         ["3D VIEW FAILED", "THE NEXT RACE TRIES AGAIN"]
     }
 
-    /// Draws the world `game` gives for `moment`, in nanoseconds, if it gives one that is not in the
-    /// frame yet. If that fails the race has its picture from above again, painted for this very
+    /// Draws the world `game` gives for `moment`, in nanoseconds, as `camera` sees it, if it gives one
+    /// that is not in the frame yet. If that fails the race has its picture from above again, painted for this very
     /// frame, and what to tell the player comes back.
     pub fn draw(
         &mut self,
         game: &mut Game,
         creator: &'a TextureCreator<WindowContext>,
-        moment: u64,
+        (moment, camera): (u64, Camera),
     ) -> Result<Option<[&'static str; 2]>, Box<dyn Error>> {
         self.took = Took::default();
         let Some(shown) = game.world() else {
             self.drawn = Weak::new();
+            self.goes = false;
             return Ok(None);
         };
         let aspect = game.frame().aspect;
-        let Err(error) = self.draw_shown(game, &shown, (creator, aspect), moment) else {
+        let Err(error) = self.draw_shown(game, &shown, (creator, aspect), (moment, camera)) else {
             return Ok(None);
         };
         let Some(error) = error.downcast_ref::<deadrally_view3d::Error>() else {
@@ -204,14 +231,25 @@ impl<'a> Race3d<'a> {
         game: &Game,
         shown: &Shown3d,
         (creator, aspect): (&'a TextureCreator<WindowContext>, (u32, u32)),
-        moment: u64,
+        (moment, camera): (u64, Camera),
     ) -> Result<(), Box<dyn Error>> {
         let Chip::Ready(view) = &mut self.chip else {
             return Ok(());
         };
         let start = Instant::now();
-        // In a pause the world stands, and its frame with it: only the boards move.
-        let stands = std::ptr::eq(self.drawn.as_ptr(), Arc::as_ptr(&shown.world.painting));
+        let from = match camera {
+            _ if self.comes => View::Above,
+            Camera::Above => View::Above,
+            Camera::Tilted => View::Tilted,
+            Camera::Chase => View::Chase,
+            Camera::Bonnet => View::Bonnet,
+        };
+        // In a pause the world stands, and its frame with it: only the boards move, and the camera from
+        // one view to another.
+        let stands = std::ptr::eq(self.drawn.as_ptr(), Arc::as_ptr(&shown.world.painting))
+            && self.from == from
+            && !view.is_changing();
+        let elapsed = moment.saturating_sub(std::mem::replace(&mut self.at, moment));
         let draws = !stands || self.photo;
         let size = [ROWS * aspect.0 / aspect.1, ROWS];
         if draws {
@@ -219,12 +257,15 @@ impl<'a> Race3d<'a> {
             let shape = Shape {
                 size,
                 left: shown.world.view.left as f32 / columns as f32,
-                elapsed: moment.saturating_sub(self.at) as f32 / 1e9,
+                elapsed: elapsed as f32 / 1e9,
+                view: from,
             };
             let small = |small| game.small_picture(small);
             view.draw(shown.world, &shown.ground, &small, shape)?;
-            self.at = moment;
             self.drawn = Arc::downgrade(&shown.world.painting);
+            self.from = from;
+            self.comes = false;
+            self.goes &= view.is_changing();
         }
         self.took.draw = start.elapsed().as_secs_f64();
 

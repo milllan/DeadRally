@@ -8,6 +8,7 @@ use wgpu::{BindGroup, Buffer, BufferUsages, IndexFormat, RenderPass, RenderPipel
 use wgpu::{VertexBufferLayout, VertexStepMode, vertex_attr_array};
 
 use crate::SUN;
+use crate::bonnet::with_bonnet;
 use crate::chip::{COLOUR, Chip, Over, PLAIN, bytes};
 use crate::colours::{copies_of, light};
 use crate::flat;
@@ -52,6 +53,8 @@ struct Rolled {
 
 pub struct Cars {
     models: Vec<OnChip>,
+    /// Where the player's eye is in each.
+    seats: Vec<[f32; 2]>,
     /// By the car's number.
     which: Vec<usize>,
     each: Buffer,
@@ -109,27 +112,43 @@ struct Shown {
 
 impl Cars {
     pub fn new(chip: &Chip, models: &Models) -> Cars {
-        let mut on_chip = vec![OnChip::new(chip, &simple::car())];
-        let which = models.0.iter().map(|model| {
-            model.as_ref().map_or(0, |model| {
-                on_chip.push(OnChip::new(chip, model));
-                on_chip.len() - 1
-            })
-        });
+        let (mut on_chip, mut seats) = (Vec::new(), Vec::new());
+        let mut add = |model: &Model| {
+            let (model, seat) = with_bonnet(model);
+            on_chip.push(OnChip::new(chip, &model));
+            seats.push(seat);
+            on_chip.len() - 1
+        };
+        let simple = add(&simple::car());
+        let which = models.0.iter();
+        let which = which.map(|model| model.as_ref().map_or(simple, &mut add));
         Cars {
             which: which.collect(),
             models: on_chip,
+            seats,
             each: chip.buffer((MOST * EACH * 4) as u64, BufferUsages::VERTEX),
             rolled: Vec::new(),
             drawn: Vec::new(),
         }
     }
 
-    /// The cars of `world`, and the shadow under each.
-    pub fn take(&mut self, chip: &Chip, world: &World) -> Vec<Vec<f32>> {
+    fn model(&self, kind: usize) -> usize {
+        self.which.get(kind).copied().unwrap_or(0)
+    }
+
+    /// Where the player's eye is in the car of this number: so far before its middle, and so high.
+    pub fn seat(&self, kind: usize) -> [f32; 2] {
+        self.seats[self.model(kind)]
+    }
+
+    /// The cars of `world`, and the shadow under each. Where the camera is in the player's, only the
+    /// bonnet of that, at `bonnet`.
+    pub fn take(&mut self, chip: &Chip, world: &World, bonnet: Option<Vec3>) -> Vec<Vec<f32>> {
         self.rolled.resize(world.cars.len(), Rolled::default());
         let cars = world.cars.iter().zip(&mut self.rolled);
         let cars = cars.filter(|(car, _)| car.shows);
+        let own = world.cars.get(world.view.player);
+        let own = own.zip(bonnet).map(|(car, _)| Vec3::on_track(car.at));
         let mut shown: Vec<Shown> = cars
             .map(|(car, rolled)| car_shown(car, rolled, &world.track))
             .collect();
@@ -138,9 +157,15 @@ impl Cars {
         let mut numbers = Vec::new();
         self.drawn.clear();
         for car in &shown {
-            let model = self.which.get(car.kind).copied().unwrap_or(0);
-            let body = Mat4::model(car.ahead, car.at);
-            for (part, (_, at, wheel)) in self.models[model].parts.iter().enumerate() {
+            let model = self.model(car.kind);
+            let is_own = own == Some(car.at);
+            let body = Mat4::model(car.ahead, bonnet.filter(|_| is_own).unwrap_or(car.at));
+            let parts = &self.models[model].parts;
+            for (part, (_, at, wheel)) in parts.iter().enumerate() {
+                // The bonnet is the last.
+                if is_own != (part + 1 == parts.len()) {
+                    continue;
+                }
                 if self.drawn.len() == MOST {
                     break;
                 }
@@ -158,6 +183,8 @@ impl Cars {
 
     pub fn draw(&self, pass: &mut RenderPass) {
         pass.set_vertex_buffer(1, self.each.slice(..));
+        // What is drawn after the cars has any skin, also where none of them shows.
+        pass.set_bind_group(1, &self.models[0].skin, &[]);
         for &(model, part, each) in &self.drawn {
             let model = &self.models[model];
             pass.set_bind_group(1, &model.skin, &[]);

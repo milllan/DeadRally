@@ -1,0 +1,390 @@
+//! What a player would notice, on a circuit of two straights and two half rounds.
+
+use std::f32::consts::{FRAC_PI_2, PI};
+
+use super::road::{far, heading};
+use super::*;
+
+const FRAME: f32 = 1.0 / 60.0;
+/// The straights lie this far to either side of the middle and are twice this long.
+const BEND: f32 = 20.0;
+const LONG: f32 = 50.0;
+
+/// Up on the right, round to the left, down on the left and round again, a metre a point.
+fn road() -> Vec<[f32; 2]> {
+    let up = (0..100).map(|i| [BEND, i as f32 - LONG]);
+    let down = (0..100).map(|i| [-BEND, LONG - i as f32]);
+    let round = |from: f32| {
+        (0..63).map(move |i| {
+            let a = from + PI * i as f32 / 63.0;
+            [
+                BEND * a.cos(),
+                if from == 0.0 { LONG } else { -LONG } + BEND * a.sin(),
+            ]
+        })
+    };
+    up.chain(round(0.0)).chain(down).chain(round(PI)).collect()
+}
+
+/// A house without a floor, its walls and roof facing outwards.
+fn house([x0, y0]: [f32; 2], [x1, y1]: [f32; 2], high: f32) -> Vec<solid::Triangle> {
+    let c = |x, y, z| [x, y, z];
+    let quads = [
+        [
+            c(x0, y0, 0.0),
+            c(x1, y0, 0.0),
+            c(x1, y0, high),
+            c(x0, y0, high),
+        ],
+        [
+            c(x1, y0, 0.0),
+            c(x1, y1, 0.0),
+            c(x1, y1, high),
+            c(x1, y0, high),
+        ],
+        [
+            c(x1, y1, 0.0),
+            c(x0, y1, 0.0),
+            c(x0, y1, high),
+            c(x1, y1, high),
+        ],
+        [
+            c(x0, y1, 0.0),
+            c(x0, y0, 0.0),
+            c(x0, y0, high),
+            c(x0, y1, high),
+        ],
+        [
+            c(x0, y0, high),
+            c(x1, y0, high),
+            c(x1, y1, high),
+            c(x0, y1, high),
+        ],
+    ];
+    quads
+        .iter()
+        .flat_map(|&[a, b, c, d]| [[a, b, c], [a, c, d]])
+        .collect()
+}
+
+fn cameras(objects: Vec<Vec<solid::Triangle>>) -> Cameras {
+    Cameras::new(Circuit::new(objects, road()))
+}
+
+fn on_road(cameras: &Cameras, metres: f32, speed: f32) -> Car {
+    let road = &cameras.circuit.road;
+    let along = metres / road.step;
+    Car {
+        at: road.at(along),
+        heading: road.heading(along),
+        speed,
+        put: false,
+    }
+}
+
+fn looks(shot: &Shot) -> f32 {
+    heading([0, 1].map(|k| shot.target[k] - shot.eye[k]))
+}
+
+/// Whether `at` is in a picture 1.6 times as wide as high.
+fn shows(shot: &Shot, at: [f32; 3]) -> bool {
+    let into = solid::less(shot.target, shot.eye);
+    let right = solid::cross(into, shot.up);
+    let up = solid::cross(right, into);
+    let off = solid::less(at, shot.eye);
+    let part = |axis: [f32; 3]| solid::dot(off, axis) / solid::dot(axis, axis).sqrt();
+    let half = part(into) * (shot.lens / 2.0).tan();
+    half > 0.0 && part(right).abs() < half && part(up).abs() < half / ACROSS
+}
+
+const ACROSS: f32 = 1.6;
+
+/// The race and the player's time gone by for so long.
+fn moment(car: &Car, time: f32) -> Moment {
+    Moment {
+        car: *car,
+        race: time,
+        time,
+        above: car.at,
+        seat: [0.45, 1.4],
+        across: ACROSS,
+        bar: 0.0,
+    }
+}
+
+const VIEWS: [View; 3] = [View::Tilted, View::Chase, View::Bonnet];
+
+/// The car whirls round at a full turn a second while it slides on up the straight.
+#[test]
+fn a_spin_turns_the_car_and_not_the_view() {
+    let cameras = cameras(Vec::new());
+    for view in VIEWS {
+        let mut camera = Camera::new(view);
+        for i in 0..60 {
+            let mut car = on_road(&cameras, 20.0 + 25.0 * FRAME * i as f32, 25.0);
+            car.heading = TAU * i as f32 * FRAME;
+            let turned = turned(0.0, looks(&camera.follow(&moment(&car, FRAME), &cameras)));
+            assert!(turned.abs() < 0.05, "{view:?} frame {i}: {turned}");
+        }
+    }
+}
+
+#[test]
+fn a_bend_is_looked_into_before_the_car_is_there() {
+    let cameras = cameras(Vec::new());
+    for view in VIEWS {
+        let mut camera = Camera::new(view);
+        let mut turned = 0.0;
+        for i in 0..240 {
+            let car = on_road(&cameras, 25.0 * FRAME * i as f32, 25.0);
+            turned = looks(&camera.follow(&moment(&car, FRAME), &cameras));
+        }
+        // Where the straight ends: to the left.
+        assert!(turned > 0.05 && turned < 0.8, "{view:?}: {turned}");
+    }
+}
+
+/// On the grid again: at once as if it had always been there, not flying over the track.
+#[test]
+fn a_car_put_elsewhere_has_its_camera_there_at_once() {
+    let cameras = cameras(Vec::new());
+    for view in VIEWS {
+        let mut camera = Camera::new(view);
+        for i in 0..200 {
+            camera.follow(
+                &moment(&on_road(&cameras, 20.0 * FRAME * i as f32, 20.0), FRAME),
+                &cameras,
+            );
+        }
+        let put = Car {
+            put: true,
+            ..on_road(&cameras, 210.0, 0.0)
+        };
+        let there = camera.follow(&moment(&put, FRAME), &cameras);
+        assert_eq!(
+            there,
+            Camera::new(view).follow(&moment(&put, FRAME), &cameras)
+        );
+    }
+}
+
+/// A high house at the outside of the bend, where the arm swings to, and one within it.
+#[test]
+fn the_eye_is_never_in_a_house_and_the_car_never_lost() {
+    let outside = house([28.0, 45.0], [45.0, 85.0], 30.0);
+    let inside = house([-11.0, 30.0], [11.0, 60.0], 30.0);
+    let cameras = cameras(vec![outside, inside]);
+    for view in VIEWS {
+        let mut camera = Camera::new(view);
+        for i in 0..600 {
+            let mut car = on_road(&cameras, 25.0 * FRAME * i as f32, 25.0);
+            // Over the whole road's width.
+            car.at[0] += 5.0 * (i as f32 * 0.05).sin();
+            let shot = camera.follow(&moment(&car, FRAME), &cameras);
+            let [x, y, _] = shot.eye;
+            let within = |a: [f32; 2], b: [f32; 2]| x > a[0] && x < b[0] && y > a[1] && y < b[1];
+            assert!(
+                !within([28.0, 45.0], [45.0, 85.0]) && !within([-11.0, 30.0], [11.0, 60.0]),
+                "{view:?} frame {i}: {:?}",
+                shot.eye
+            );
+            let body = [car.at[0], car.at[1], MIDDLE];
+            assert!(
+                shows(&shot, body) || shot.hides_car,
+                "{view:?} frame {i}: {shot:?}"
+            );
+        }
+    }
+}
+
+/// A roof over the whole width of the straight, open at both ends, only seen from above.
+#[test]
+fn the_chase_goes_under_a_roof_with_the_car() {
+    let roof = house([10.0, -20.0], [30.0, 20.0], 3.6);
+    let cameras = cameras(vec![roof[8..].to_vec()]);
+    let mut camera = Camera::new(View::Chase);
+    for i in 0..200 {
+        let car = on_road(&cameras, 25.0 * FRAME * i as f32, 25.0);
+        let eye = camera.follow(&moment(&car, FRAME), &cameras).eye;
+        assert!(
+            eye[2] < 3.55 || !(-20.0..20.0).contains(&eye[1]),
+            "frame {i}: {eye:?}"
+        );
+    }
+}
+
+/// The frames come as they like: one in thirty takes as long as seven.
+#[test]
+fn late_frames_have_the_same_camera() {
+    let cameras = cameras(Vec::new());
+    for view in VIEWS {
+        let (mut even, mut late) = (Camera::new(view), Camera::new(view));
+        let mut waited = 0.0;
+        for i in 0..900 {
+            let car = on_road(&cameras, 25.0 * FRAME * i as f32, 25.0);
+            let a = even.follow(&moment(&car, FRAME), &cameras);
+            waited += FRAME;
+            if !(3..9).contains(&(i % 30)) {
+                let b = late.follow(&moment(&car, waited), &cameras);
+                waited = 0.0;
+                let off = turned(looks(&a), looks(&b)).to_degrees();
+                assert!(off.abs() < 3.0, "{view:?} frame {i}: {off}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_car_that_goes_the_other_way_round_is_believed_soon() {
+    let cameras = cameras(Vec::new());
+    for view in VIEWS {
+        let mut camera = Camera::new(view);
+        camera.follow(&moment(&on_road(&cameras, 60.0, 0.0), FRAME), &cameras);
+        let mut turned = 0.0;
+        for i in 0..170 {
+            let mut car = on_road(&cameras, 60.0 - 15.0 * FRAME * i as f32, 15.0);
+            car.heading += PI;
+            turned = looks(&camera.follow(&moment(&car, FRAME), &cameras));
+        }
+        assert!(super::turned(PI, turned).abs() < 0.1, "{view:?}: {turned}");
+    }
+}
+
+/// From each view to each: no jump on the way, and there after the change.
+#[test]
+fn a_change_of_view_goes_there_without_a_jump() {
+    let cameras = cameras(Vec::new());
+    for from in VIEWS {
+        for to in VIEWS.into_iter().filter(|&to| to != from) {
+            let mut camera = Camera::new(from);
+            let car = |i: usize| on_road(&cameras, 25.0 * FRAME * i as f32, 25.0);
+            let mut last = camera.follow(&moment(&car(0), FRAME), &cameras);
+            let mut straight = Camera::new(to);
+            for i in 1..200 {
+                if i == 60 {
+                    camera.show(to);
+                }
+                let shot = camera.follow(&moment(&car(i), FRAME), &cameras);
+                let step = far([shot.eye[1], shot.eye[2]], [last.eye[1], last.eye[2]]);
+                assert!(step < 1.5, "{from:?} to {to:?} frame {i}: {step}");
+                last = shot;
+                let there = straight.follow(&moment(&car(i), FRAME), &cameras);
+                assert!(i < 60 || i < 110 || far3(there.eye, shot.eye) < 0.2, "{i}");
+            }
+        }
+    }
+}
+
+/// A track whose guide leads nowhere has no road: the camera goes by the car.
+#[test]
+fn without_a_road_it_follows_the_car() {
+    let cameras = Cameras::new(Circuit::new(Vec::new(), Vec::new()));
+    let mut camera = Camera::new(View::Chase);
+    let mut shot = None;
+    for i in 0..60 {
+        let at = [-20.0 * FRAME * i as f32, 0.0];
+        let car = Car {
+            at,
+            heading: FRAC_PI_2,
+            speed: 20.0,
+            put: false,
+        };
+        shot = Some(camera.follow(&moment(&car, FRAME), &cameras));
+    }
+    assert!((looks(&shot.unwrap()) - FRAC_PI_2).abs() < 0.02);
+}
+
+/// From the picture from above: the first frame is that very picture, so that none jumps, and the one
+/// it ends with again.
+#[test]
+fn from_above_and_back_there_is_no_jump() {
+    let cameras = cameras(Vec::new());
+    for view in VIEWS {
+        let mut camera = Camera::new(View::Above);
+        // Down on the left, where the car looks the other way than the picture.
+        let car = |i: usize| on_road(&cameras, 170.0 + 20.0 * FRAME * i as f32, 20.0);
+        let above = |shot: &Shot, i: usize| {
+            let [x, y] = car(i).at;
+            far3(shot.eye, [x, y, 200.0 / 6.75]) < 1e-3
+                && far3(shot.target, [x, y, 200.0 / 6.75 - 10.0]) < 1e-3
+                && far3(shot.up, [0.0, 1.0, 0.0]) < 1e-3
+        };
+        let mut last = camera.follow(&moment(&car(0), FRAME), &cameras);
+        assert!(above(&last, 0));
+        for i in 1..240 {
+            match i {
+                2 => camera.show(view),
+                120 => camera.show(View::Above),
+                _ => {}
+            }
+            let shot = camera.follow(&moment(&car(i), FRAME), &cameras);
+            assert!(far3(shot.eye, last.eye) < 1.6, "{view:?} frame {i}");
+            assert!(far3(shot.up, last.up) < 0.15, "{view:?} frame {i}");
+            last = shot;
+        }
+        assert!(above(&last, 239) && !camera.is_changing(), "{view:?}");
+    }
+}
+
+/// V twice in a row: from where the camera is, not from where the first change would have ended.
+#[test]
+fn a_change_in_the_middle_of_another_does_not_jump() {
+    let cameras = cameras(Vec::new());
+    let mut camera = Camera::new(View::Tilted);
+    let car = |i: usize| on_road(&cameras, 25.0 * FRAME * i as f32, 25.0);
+    let mut last = camera.follow(&moment(&car(0), FRAME), &cameras);
+    for i in 1..120 {
+        match i {
+            30 => camera.show(View::Chase),
+            45 => camera.show(View::Bonnet),
+            _ => {}
+        }
+        let shot = camera.follow(&moment(&car(i), FRAME), &cameras);
+        assert!(far3(shot.eye, last.eye) < 1.6, "frame {i}");
+        last = shot;
+    }
+}
+
+/// In a pause nothing moves, but for a change of the view the player asks for in it.
+#[test]
+fn in_a_pause_only_a_change_goes_on() {
+    let cameras = cameras(Vec::new());
+    let mut camera = Camera::new(View::Tilted);
+    // In a bend, where it would still turn.
+    let car = |i: usize| on_road(&cameras, 60.0 + 25.0 * FRAME * i as f32, 25.0);
+    for i in 0..100 {
+        camera.follow(&moment(&car(i), FRAME), &cameras);
+    }
+    let paused = Moment {
+        race: 0.0,
+        ..moment(&car(99), FRAME)
+    };
+    let before = camera.follow(&paused, &cameras);
+    for _ in 0..60 {
+        assert_eq!(camera.follow(&paused, &cameras), before);
+    }
+    camera.show(View::Chase);
+    for _ in 0..60 {
+        camera.follow(&paused, &cameras);
+    }
+    let after = camera.follow(&paused, &cameras);
+    assert!(after.eye[2] < 8.0 && !camera.is_changing(), "{after:?}");
+}
+
+/// A wall that comes up behind the car on its way round a corner: the camera glides in front of it.
+#[test]
+fn the_chase_glides_before_a_wall_it_sees_coming() {
+    let cameras = cameras(vec![house([21.0, 30.0], [45.0, 50.0], 30.0)]);
+    let mut camera = Camera::new(View::Chase);
+    let mut last: Option<f32> = None;
+    for i in 0..400 {
+        let mut car = on_road(&cameras, 20.0 * FRAME * i as f32, 20.0);
+        // Along the road's outer side.
+        car.at[0] -= if car.at[1] > 25.0 { 0.0 } else { 2.0 };
+        let shot = camera.follow(&moment(&car, FRAME), &cameras);
+        let far = far3(shot.eye, [car.at[0], car.at[1], MIDDLE]);
+        if let Some(last) = last.replace(far) {
+            assert!((far - last).abs() < 0.8, "frame {i}: {last} to {far}");
+        }
+    }
+}

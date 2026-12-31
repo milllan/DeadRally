@@ -26,7 +26,7 @@
 //! keys at a race's foot ([`overlay`]), which fades some seconds after the start ([`key_strip`]). Insert, or the key left of 1, saves a picture ([`snapshots`]).
 //! A page in Configure sets the same but the original's picture, a second one the rest of the game,
 //! and what is set either way is kept in the config file ([`keeper`]). In a race T turns the stereo and N the sky,
-//! and V steps through the views, of which one is in 3D ([`race3d`]); `--bench3d` measures how long its frames take
+//! and V steps through the views, of which three are in 3D ([`race3d`]); `--bench3d` measures how long its frames take
 //! ([`bench3d`]).
 //! One stats line per second goes to stdout.
 
@@ -655,7 +655,8 @@ fn run() -> Result<(), Box<dyn Error>> {
     let mut overlay = Overlay::default();
     let models = race3d::models_dir(config_path().as_deref(), options.hd_races());
     let mut race3d = Race3d::new(models);
-    let mut bench = options.bench3d.map(Bench::new);
+    let bench = options.bench3d;
+    let mut bench = bench.map(|race| Bench::new(race, options.camera));
     let mut open_pads: Vec<Gamepad> = Vec::new();
 
     let mut pacer = Pacer::new();
@@ -762,7 +763,10 @@ fn run() -> Result<(), Box<dyn Error>> {
                     strip.answer();
                     let lines = match game.track_view() {
                         Some(track) if !race3d.is_out() => {
-                            switches.step_view(&mut game, track, race3d.is_ready())
+                            let from = switches.picture.camera;
+                            let lines = switches.step_view(&mut game, track, race3d.is_ready());
+                            race3d.step(from, switches.picture.camera);
+                            lines
                         }
                         _ => Race3d::NO_CHIP.map(str::to_owned).to_vec(),
                     };
@@ -995,13 +999,14 @@ fn run() -> Result<(), Box<dyn Error>> {
             break 'running;
         }
 
-        let wants_3d = switches.picture.camera.is_3d() && options.hd_races() && !switches.original;
+        let camera = switches.picture.camera;
+        let wants_3d = race3d.wants(camera) && options.hd_races() && !switches.original;
         let part_start = Instant::now();
         let mut problem = race3d.prepare(&mut game, wants_3d);
         game.draw_between(pacer.fraction());
         frame_took.painted = part_start.elapsed().as_secs_f64();
         problem = race3d
-            .draw(&mut game, &texture_creator, moment)?
+            .draw(&mut game, &texture_creator, (moment, camera))?
             .or(problem);
         frame_took.drew(race3d.took);
         if let Some(lines) = problem {

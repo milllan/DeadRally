@@ -33,6 +33,7 @@ fn world(faces: Vec<Face>) -> World {
             faces,
             signs: Vec::new(),
             shadows: Vec::new(),
+            road: Vec::new(),
         }),
         painting: Arc::new(()),
         ticks: 0.0,
@@ -73,6 +74,7 @@ fn drawn(view: &mut View3d, world: &World, ground: &Plain) -> Vec<[u8; 3]> {
         size: SIZE,
         left: 0.0,
         elapsed: 0.016,
+        view: deadrally_view3d::View::Tilted,
     };
     view.draw(world, ground, &|_| None, shape).expect("drawn");
     let pixels = view.read(|pixels| {

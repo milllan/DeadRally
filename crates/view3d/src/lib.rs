@@ -5,6 +5,7 @@
 //! above.
 #![forbid(unsafe_code)]
 
+mod bonnet;
 mod camera;
 mod cars;
 mod chip;
@@ -25,7 +26,7 @@ use deadrally_core::world::{Picture, Small, Track3d, World};
 use wgpu::{BindGroup, BindGroupDescriptor, BindGroupEntry, Buffer, BufferUsages, RenderPipeline};
 use wgpu::{Texture, TextureFormat};
 
-use self::camera::{Seen, Tilted};
+use self::camera::{Cameras, Follower, Seen};
 use self::cars::Cars;
 use self::chip::{Chip, bytes};
 use self::flat::Flats;
@@ -34,6 +35,7 @@ use self::maths::Vec3;
 use self::scene::Scene;
 use self::target::Target;
 
+pub use self::camera::View;
 pub use self::chip::Adapters;
 pub use self::error::Error;
 pub use self::ground::Tiles;
@@ -45,12 +47,13 @@ const TILES: usize = 32;
 /// The way to the light: from up and to the left, as the original has it on its buildings.
 const SUN: Vec3 = Vec3([-0.46, 0.74, -0.49]);
 /// The numbers of a frame that the shaders get.
-const FRAME: usize = 16 + 6 * 4;
+const FRAME: usize = 16 + 7 * 4;
 
 /// A race's things on the chip.
 struct Place {
     ground: GroundTexture,
     scene: Scene,
+    cameras: Cameras,
 }
 
 pub struct View3d {
@@ -62,7 +65,7 @@ pub struct View3d {
     cars: Cars,
     flats: Flats,
     place: Option<Place>,
-    camera: Tilted,
+    camera: Follower,
     target: Option<Target>,
 }
 
@@ -83,6 +86,8 @@ pub struct Shape {
     pub left: f32,
     /// The seconds since the last one.
     pub elapsed: f32,
+    /// From where the race is seen.
+    pub view: View,
 }
 
 impl View3d {
@@ -117,7 +122,7 @@ impl View3d {
             of_frame,
             blank,
             place: None,
-            camera: Tilted::default(),
+            camera: Follower::new(View::Tilted),
             target: None,
             chip,
         };
@@ -156,11 +161,12 @@ impl View3d {
         if !self.place.as_ref().is_some_and(same) {
             self.place = None;
             self.flats.forget();
-            self.camera = Tilted::default();
+            self.camera = Follower::new(View::Tilted);
         }
         self.place.get_or_insert_with(|| Place {
             ground: GroundTexture::new(&self.chip, track, &self.blank),
             scene: Scene::new(&self.chip, track, &self.blank),
+            cameras: camera::cameras(track),
         })
     }
 
@@ -188,11 +194,17 @@ impl View3d {
         let left = shape.left.clamp(0.0, 0.9);
         let (chip, place) = self.parts(&world.track);
         place.ground.take_frame(chip, tiles, world, TILES);
-        let Some(seen) = self.camera.follow(world, shape.elapsed, across, left) else {
+        let Some(place) = &self.place else {
+            return Err(Error::Failed("there is no track".to_owned()));
+        };
+        let how = (shape.view, shape.elapsed);
+        let seat = |kind| self.cars.seat(kind);
+        let of = (world, &place.cameras);
+        let Some(seen) = self.camera.follow(of, how, seat, (across, left)) else {
             // A race with nobody in it is not begun yet.
             return Err(Error::Failed("there is no car to look at".to_owned()));
         };
-        let shadows = self.cars.take(&self.chip, world);
+        let shadows = self.cars.take(&self.chip, world, seen.bonnet());
         let people = (world.people.as_slice(), seen.eye);
         self.flats
             .take((&self.chip, &self.blank), &shadows, people, picture);
@@ -230,6 +242,13 @@ impl View3d {
         self.chip.sound()
     }
 
+    /// Whether the camera is on its way to another view: it moves then also while the race stands. Once
+    /// it is there from [`View::Above`]'s other side, that is as the picture from above has it.
+    #[must_use]
+    pub fn is_changing(&self) -> bool {
+        self.camera.is_changing()
+    }
+
     /// Waits for the picture drawn last and gives it to `take`.
     ///
     /// # Errors
@@ -259,7 +278,9 @@ impl View3d {
         let [across, down] = track.metres();
         let mut numbers = seen.projection.0.as_flattened().to_vec();
         numbers.extend(four(seen.eye.0));
-        numbers.extend(four(seen.car.0));
+        let [x, y, z] = seen.car.0;
+        numbers.extend([x, y, z, seen.see_through]);
+        numbers.extend(four(seen.before.0));
         numbers.extend(four(SUN.unit().0));
         numbers.extend(four(far_colour(beyond)));
         numbers.extend(four(beyond));

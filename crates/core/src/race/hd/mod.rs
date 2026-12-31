@@ -299,6 +299,8 @@ pub(crate) struct Hd {
     empty_box: Picture,
     /// Which car each driver has, and what a view in 3D is given, once there is one.
     kinds: Vec<usize>,
+    /// The way round the track, in the original's pixels.
+    course: Vec<[f32; 2]>,
     three_d: Option<Box<ThreeD>>,
 }
 
@@ -373,6 +375,7 @@ impl Hd {
             tiles: Vec::new(),
             pause_box: Picture::new(1, 0),
             kinds: Vec::new(),
+            course: Vec::new(),
             three_d: None,
         }
     }
