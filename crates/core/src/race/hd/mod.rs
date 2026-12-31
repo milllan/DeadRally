@@ -299,7 +299,7 @@ pub(crate) struct Hd {
     pause_box: Picture,
     empty_box: Picture,
     /// Which car each driver has, and what a view in 3D is given, once there is one.
-    kinds: Vec<usize>,
+    kinds: Vec<(usize, bool)>,
     three_d: Option<Box<ThreeD>>,
     /// What was born in the last ticks, for that view.
     births: Births,

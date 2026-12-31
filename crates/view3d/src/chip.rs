@@ -35,8 +35,11 @@ const LARGEST: u32 = 8192;
 /// How many of a texture's pixels are looked at where it is seen at a slant.
 const SLANT: u16 = 8;
 
-/// What every shader begins with.
+/// What every shader begins with, what those have besides that draw the world, and those of a thing
+/// with pictures of its own.
+const FRAME: &str = include_str!("shaders/frame.wgsl");
 const COMMON: &str = include_str!("shaders/common.wgsl");
+const THING: &str = include_str!("shaders/thing.wgsl");
 
 /// Which adapters will do.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -56,6 +59,8 @@ pub struct Chip {
     fault: Arc<Mutex<Option<String>>>,
     /// What the shaders get: the view of the frame, and a thing's own pictures.
     pub of_frame: BindGroupLayout,
+    /// The view of the frame alone, for what is drawn before there is the effects' light.
+    pub of_view: BindGroupLayout,
     pub of_thing: BindGroupLayout,
     clamped: Sampler,
     mirrored: Sampler,
@@ -81,6 +86,32 @@ pub enum Over {
     Hides { one_sided: bool },
     /// It is see-through, its colour already less by as much, and lies on what is there.
     LiesOn,
+}
+
+/// What a pipeline is made of.
+struct Drawing<'a> {
+    groups: &'a [Option<&'a BindGroupLayout>],
+    source: String,
+    vertices: &'a [VertexBufferLayout<'a>],
+    /// Whether what is seen from behind is left out.
+    culls: bool,
+    /// Whether it leaves its depths there, if there are any.
+    depth: Option<bool>,
+    colour: ColorTargetState,
+}
+
+fn layout(device: &Device, entries: &[BindingType]) -> BindGroupLayout {
+    let entries = (0..).zip(entries);
+    let entries = entries.map(|(binding, &ty)| BindGroupLayoutEntry {
+        binding,
+        visibility: ShaderStages::VERTEX_FRAGMENT,
+        ty,
+        count: None,
+    });
+    device.create_bind_group_layout(&BindGroupLayoutDescriptor {
+        label: None,
+        entries: &entries.collect::<Vec<_>>(),
+    })
 }
 
 impl Chip {
@@ -135,46 +166,43 @@ impl Chip {
             sampler(AddressMode::ClampToEdge),
             sampler(AddressMode::MirrorRepeat),
         );
-        let layout = |entries: &[BindingType]| {
-            let entries = (0..)
-                .zip(entries)
-                .map(|(binding, &ty)| BindGroupLayoutEntry {
-                    binding,
-                    visibility: ShaderStages::VERTEX_FRAGMENT,
-                    ty,
-                    count: None,
-                });
-            device.create_bind_group_layout(&BindGroupLayoutDescriptor {
-                label: None,
-                entries: &entries.collect::<Vec<_>>(),
-            })
-        };
-        let picture = BindingType::Texture {
-            sample_type: TextureSampleType::Float { filterable: true },
-            view_dimension: TextureViewDimension::D2,
-            multisampled: false,
-        };
-        let of_frame = layout(&[BindingType::Buffer {
+        let view = BindingType::Buffer {
             ty: BufferBindingType::Uniform,
             has_dynamic_offset: false,
             min_binding_size: None,
-        }]);
-        let of_thing = layout(&[
-            picture,
-            picture,
-            BindingType::Sampler(SamplerBindingType::Filtering),
-        ]);
+        };
+        let picture = Chip::picture(TextureViewDimension::D2);
+        let of_view = layout(&device, &[view]);
+        let of_frame = layout(&device, &[view, picture, Chip::SOFT]);
+        let of_thing = layout(&device, &[picture, picture, Chip::SOFT]);
         let chip = Chip {
             name: format!("{} ({:?})", info.name, info.backend),
             device,
             queue,
             fault,
             of_frame,
+            of_view,
             of_thing,
             clamped,
             mirrored,
         };
         chip.sound().map(|()| chip)
+    }
+
+    /// How soft pictures are read.
+    pub const SOFT: BindingType = BindingType::Sampler(SamplerBindingType::Filtering);
+
+    /// A picture for a shader, or several as large on each other.
+    pub fn picture(view_dimension: TextureViewDimension) -> BindingType {
+        BindingType::Texture {
+            sample_type: TextureSampleType::Float { filterable: true },
+            view_dimension,
+            multisampled: false,
+        }
+    }
+
+    pub fn layout(&self, entries: &[BindingType]) -> BindGroupLayout {
+        layout(&self.device, entries)
     }
 
     /// Whether all has gone well so far.
@@ -203,23 +231,43 @@ impl Chip {
         buffer
     }
 
-    pub fn texture(
+    pub fn texture(&self, size: [u32; 2], kind: (u32, TextureFormat)) -> Texture {
+        self.texture_for(size, kind, TextureUsages::COPY_DST)
+    }
+
+    /// One that something else than pixels gets into.
+    pub fn texture_for(
         &self,
         [width, height]: [u32; 2],
+        kind: (u32, TextureFormat),
+        usage: TextureUsages,
+    ) -> Texture {
+        self.layers([width, height, 1], kind, usage)
+    }
+
+    /// So many square pictures on each other.
+    pub fn textures(&self, side: u32, count: u32, kind: (u32, TextureFormat)) -> Texture {
+        self.layers([side, side, count], kind, TextureUsages::COPY_DST)
+    }
+
+    fn layers(
+        &self,
+        [width, height, layers]: [u32; 3],
         (levels, format): (u32, TextureFormat),
+        usage: TextureUsages,
     ) -> Texture {
         self.device.create_texture(&TextureDescriptor {
             label: None,
             size: Extent3d {
                 width,
                 height,
-                depth_or_array_layers: 1,
+                depth_or_array_layers: layers,
             },
             mip_level_count: levels,
             sample_count: 1,
             dimension: TextureDimension::D2,
             format,
-            usage: TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST,
+            usage: TextureUsages::TEXTURE_BINDING | usage,
             view_formats: &[],
             texture_binding_view_dimension: None,
         })
@@ -253,24 +301,67 @@ impl Chip {
         );
     }
 
+    /// A square picture of `bytes`, `side` wide with so many of them for each pixel, into a level and a
+    /// layer of `texture`.
+    pub fn put_bytes(
+        &self,
+        (texture, level, layer): (&Texture, u32, u32),
+        (bytes, side): (&[u8], u32),
+        each: u32,
+    ) {
+        self.queue.write_texture(
+            TexelCopyTextureInfo {
+                texture,
+                mip_level: level,
+                origin: Origin3d {
+                    x: 0,
+                    y: 0,
+                    z: layer,
+                },
+                aspect: TextureAspect::All,
+            },
+            bytes,
+            TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(side * each),
+                rows_per_image: None,
+            },
+            Extent3d {
+                width: side,
+                height: side,
+                depth_or_array_layers: 1,
+            },
+        );
+    }
+
     /// A thing's two pictures for its shader, going on past their sides in the mirror or not at all.
     pub fn skin(&self, first: &Texture, second: &Texture, mirrored: bool) -> BindGroup {
-        let [first, second] = [first, second].map(|one| one.create_view(&Default::default()));
+        self.skin_of(&self.of_thing, &[first, second], mirrored)
+    }
+
+    /// The same for a thing with more pictures, which come after how the first two are read.
+    pub fn skin_of(
+        &self,
+        layout: &BindGroupLayout,
+        pictures: &[&Texture],
+        mirrored: bool,
+    ) -> BindGroup {
+        let views = pictures
+            .iter()
+            .map(|one| one.create_view(&Default::default()));
+        let views: Vec<_> = views.collect();
         let sampler = if mirrored {
             &self.mirrored
         } else {
             &self.clamped
         };
-        let resources = [
-            BindingResource::TextureView(&first),
-            BindingResource::TextureView(&second),
-            BindingResource::Sampler(sampler),
-        ];
+        let mut resources: Vec<_> = views.iter().map(BindingResource::TextureView).collect();
+        resources.insert(2, BindingResource::Sampler(sampler));
         let entries = (0..).zip(resources);
         let entries = entries.map(|(binding, resource)| BindGroupEntry { binding, resource });
         self.device.create_bind_group(&BindGroupDescriptor {
             label: None,
-            layout: &self.of_thing,
+            layout,
             entries: &entries.collect::<Vec<_>>(),
         })
     }
@@ -283,19 +374,64 @@ impl Chip {
         vertices: &[VertexBufferLayout],
         over: Over,
     ) -> RenderPipeline {
+        let source = format!("{THING}\n{source}");
+        self.pipeline_with(&self.of_thing, &source, vertices, over)
+    }
+
+    /// The same for a shader that has other things in its group 1.
+    pub fn pipeline_with(
+        &self,
+        of_thing: &BindGroupLayout,
+        source: &str,
+        vertices: &[VertexBufferLayout],
+        over: Over,
+    ) -> RenderPipeline {
+        let hides = over != Over::LiesOn;
+        let what = Drawing {
+            groups: &[Some(&self.of_frame), Some(of_thing)],
+            source: format!("{FRAME}\n{COMMON}\n{source}"),
+            vertices,
+            culls: over == Over::Hides { one_sided: true },
+            depth: Some(hides),
+            colour: ColorTargetState {
+                format: COLOUR,
+                blend: (!hides).then_some(BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                write_mask: ColorWrites::ALL,
+            },
+        };
+        self.drawing(&what)
+    }
+
+    /// One that adds light to a picture without depths.
+    pub fn light_pipeline(&self, source: &str, vertices: &[VertexBufferLayout]) -> RenderPipeline {
+        let what = Drawing {
+            groups: &[Some(&self.of_view)],
+            source: format!("{FRAME}\n{source}"),
+            vertices,
+            culls: false,
+            depth: None,
+            colour: ColorTargetState {
+                format: TextureFormat::Rgba16Float,
+                blend: Some(BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                write_mask: ColorWrites::ALL,
+            },
+        };
+        self.drawing(&what)
+    }
+
+    fn drawing(&self, what: &Drawing) -> RenderPipeline {
         let module = self.device.create_shader_module(ShaderModuleDescriptor {
             label: None,
-            source: ShaderSource::Wgsl(format!("{COMMON}\n{source}").into()),
+            source: ShaderSource::Wgsl(what.source.as_str().into()),
         });
         let layout = self
             .device
             .create_pipeline_layout(&PipelineLayoutDescriptor {
                 label: None,
-                bind_group_layouts: &[Some(&self.of_frame), Some(&self.of_thing)],
+                bind_group_layouts: what.groups,
                 immediate_size: 0,
             });
-        let vertices: Vec<_> = vertices.iter().cloned().map(Some).collect();
-        let hides = over != Over::LiesOn;
+        let vertices: Vec<_> = what.vertices.iter().cloned().map(Some).collect();
         self.device
             .create_render_pipeline(&RenderPipelineDescriptor {
                 label: None,
@@ -307,29 +443,25 @@ impl Chip {
                     buffers: &vertices,
                 },
                 primitive: PrimitiveState {
-                    cull_mode: (over == Over::Hides { one_sided: true }).then_some(Face::Back),
+                    cull_mode: what.culls.then_some(Face::Back),
                     ..Default::default()
                 },
-                depth_stencil: Some(DepthStencilState {
+                depth_stencil: what.depth.map(|written| DepthStencilState {
                     format: DEPTH,
-                    depth_write_enabled: Some(hides),
+                    depth_write_enabled: Some(written),
                     depth_compare: Some(CompareFunction::LessEqual),
                     stencil: Default::default(),
                     bias: DepthBiasState::default(),
                 }),
                 multisample: MultisampleState {
-                    count: SAMPLES,
+                    count: what.depth.map_or(1, |_| SAMPLES),
                     ..Default::default()
                 },
                 fragment: Some(FragmentState {
                     module: &module,
                     entry_point: Some("pixel"),
                     compilation_options: Default::default(),
-                    targets: &[Some(ColorTargetState {
-                        format: COLOUR,
-                        blend: (!hides).then_some(BlendState::PREMULTIPLIED_ALPHA_BLENDING),
-                        write_mask: ColorWrites::ALL,
-                    })],
+                    targets: &[Some(what.colour.clone())],
                 }),
                 multiview_mask: None,
                 cache: None,

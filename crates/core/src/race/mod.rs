@@ -872,7 +872,7 @@ impl Race {
         let sprites = cars::sprites(&archives.engine, &looks, reversed)?;
         if let Some(hd) = &mut buffer.hd {
             hd.set_cars(cars::own_pictures(car_pictures, (&looks, player), reversed));
-            hd.set_kinds(looks.iter().map(|&(car, _)| car).collect());
+            hd.set_kinds(looks.clone());
             let car = drivers[player].car;
             let own = (car, car_pictures.from_the_side(car));
             hd.set_status_bar_car(&hud.damage, player, own);

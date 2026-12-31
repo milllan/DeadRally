@@ -3,10 +3,10 @@
 use std::sync::mpsc;
 
 use wgpu::{
-    Buffer, BufferUsages, Color, Extent3d, LoadOp, MapMode, Operations, PollType, RenderPass,
-    RenderPassColorAttachment, RenderPassDepthStencilAttachment, RenderPassDescriptor, StoreOp,
-    TexelCopyBufferInfo, TexelCopyBufferLayout, Texture, TextureDescriptor, TextureDimension,
-    TextureFormat, TextureUsages,
+    Buffer, BufferUsages, Color, CommandEncoder, Extent3d, LoadOp, MapMode, Operations, PollType,
+    RenderPass, RenderPassColorAttachment, RenderPassDepthStencilAttachment, RenderPassDescriptor,
+    StoreOp, TexelCopyBufferInfo, TexelCopyBufferLayout, Texture, TextureDescriptor,
+    TextureDimension, TextureFormat, TextureUsages,
 };
 
 use crate::Error;
@@ -67,17 +67,17 @@ impl Target {
         }
     }
 
-    /// Draws a frame, all of colour `far` before `draw` draws into it from column `left` on.
+    /// Draws a frame after what the `commands` have already, all of colour `far` before `draw` draws into it from column `left` on.
     pub fn draw(
         &mut self,
         chip: &Chip,
+        mut commands: CommandEncoder,
         (far, left): ([f32; 3], u32),
         draw: impl FnOnce(&mut RenderPass),
     ) {
         let [samples, depths, picture] = [&self.samples, &self.depths, &self.picture]
             .map(|texture| texture.create_view(&Default::default()));
         let [r, g, b] = far.map(f64::from);
-        let mut commands = chip.device.create_command_encoder(&Default::default());
         {
             let mut pass = commands.begin_render_pass(&RenderPassDescriptor {
                 color_attachments: &[Some(RenderPassColorAttachment {

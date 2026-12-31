@@ -1,4 +1,8 @@
-// The cars: clean and glossy, in their drivers' colours.
+// What moves: the cars, clean and glossy in their drivers' colours or shot to pieces, the people, and
+// what lies on the track.
+@group(1) @binding(3) var worn: texture_2d<f32>;
+@group(1) @binding(4) var worn_finish: texture_2d<f32>;
+
 struct Corner {
     @builtin(position) place: vec4<f32>,
     @location(0) at: vec3<f32>,
@@ -6,8 +10,8 @@ struct Corner {
     @location(2) on: vec2<f32>,
     @location(3) @interpolate(flat) paint: vec4<f32>,
     @location(4) @interpolate(flat) state: vec4<f32>,
-    // Along the car, ahead.
-    @location(5) along: f32,
+    // On the car itself.
+    @location(5) own: vec3<f32>,
 }
 
 struct Pixel {
@@ -26,7 +30,8 @@ fn corner(
     @location(6) origin: vec4<f32>,
     // Its driver's colour, and how much of the car shows.
     @location(7) paint: vec4<f32>,
-    // How much of the light it is in, and whether it brakes.
+    // How much of the light it is in, how bright its lamps are, how damaged it is (4 is burnt out), and
+    // whether there are pictures of that.
     @location(8) state: vec4<f32>,
 ) -> Corner {
     let placed = mat4x4<f32>(x, y, z, origin);
@@ -37,7 +42,7 @@ fn corner(
     out.on = on;
     out.paint = paint;
     out.state = state;
-    out.along = at.x;
+    out.own = at;
     return out;
 }
 
@@ -47,10 +52,33 @@ fn mirrored(way: vec3<f32>) -> vec3<f32> {
     return mix(frame.beyond.rgb * 0.6, sky, smoothstep(-0.12, 0.12, way.y));
 }
 
+// Hills and hollows, one to a metre or so, from 0 to 1.
+fn uneven(p: vec3<f32>) -> f32 {
+    let a = sin(p.x * 3.1 + 1.7 * sin(p.z * 2.3 + 0.6)) * sin(p.z * 3.7 + 1.3 * sin(p.y * 4.1));
+    let b = sin(p.x * 8.3 + 2.0 * sin(p.y * 7.1)) * sin(p.z * 9.1 + p.y * 6.0);
+    return clamp(0.5 + 0.36 * a + 0.2 * b, 0.0, 1.0);
+}
+
 @fragment
 fn pixel(in: Corner, @builtin(front_facing) front: bool) -> Pixel {
-    let own = textureSample(first, soft, in.on);
-    let finish = textureSample(second, soft, in.on);
+    var own = textureSample(first, soft, in.on);
+    var finish = textureSample(second, soft, in.on);
+    let damage = in.state.z;
+    let own_worn = textureSample(worn, soft, in.on);
+    let finish_worn = textureSample(worn_finish, soft, in.on);
+    if in.state.w > 0.5 && damage > 0.5 {
+        let from = 1.0 - damage / 3.0;
+        let shows = smoothstep(from - 0.05, from + 0.05, finish_worn.r + 0.02);
+        own = mix(own, own_worn, shows);
+        finish = vec4<f32>(finish.r, mix(finish.gb, finish_worn.gb, shows), 1.0);
+    }
+    if in.state.w < 0.5 && damage > 0.5 {
+        // Soot, more of it at each step and at the front first; a wreck has nothing else.
+        let much = damage * 0.17 + 0.1 * clamp(in.own.x * 0.5, -1.0, 1.0);
+        let soot = select(smoothstep(1.02 - much, 1.12 - much, uneven(in.own) + 0.42), 0.95, damage > 3.5);
+        own = mix(own, vec4<f32>(0.012, 0.010, 0.009, 0.0), soot * 0.9);
+        finish = vec4<f32>(finish.r * (1.0 - soot), mix(finish.g, 0.9, soot), finish.b * (1.0 - soot), 1.0);
+    }
     let rough = clamp(finish.g, 0.08, 1.0);
     let metal = finish.b;
     let base = mix(own.rgb, in.paint.rgb, own.a);
@@ -70,11 +98,7 @@ fn pixel(in: Corner, @builtin(front_facing) front: bool) -> Pixel {
 
     var colour = base * (1.0 - metal) * (around + sun * 0.8);
     colour += gives_back * around_it + vec3<f32>(spark);
-    // The red glass at its tail.
-    let red = own.r > 0.25 && own.g < own.r * 0.35 && own.b < own.r * 0.35 && own.a < 0.5;
-    if red && in.along < 0.0 {
-        colour += vec3<f32>(2.2, 0.12, 0.06) * in.state.y;
-    }
+    colour += base * lamps_on(in.at) + own.rgb * (finish.r * in.state.y);
 
     var out: Pixel;
     out.colour = vec4<f32>(through_air(colour, in.at), 1.0);

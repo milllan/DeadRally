@@ -5,32 +5,42 @@
 //! above.
 #![forbid(unsafe_code)]
 
+mod bodies;
 mod camera;
 mod cars;
 mod chip;
 mod colours;
+mod effects;
 mod error;
 mod flat;
 mod ground;
 mod maths;
 mod model;
 mod scene;
+mod sway;
 mod target;
+mod things;
 
 use std::sync::Arc;
 
 use deadrally_core::world::{Picture, Small, Track3d, World};
-use wgpu::{BindGroup, BindGroupDescriptor, BindGroupEntry, Buffer, BufferUsages, RenderPipeline};
-use wgpu::{Texture, TextureFormat};
+use wgpu::{BindGroup, BindGroupDescriptor, BindGroupEntry, BindingResource};
+use wgpu::{
+    Buffer, BufferUsages, FilterMode, RenderPipeline, SamplerDescriptor, Texture, TextureFormat,
+};
 
+use self::bodies::Bodies;
 use self::camera::{Seen, Tilted};
 use self::cars::Cars;
 use self::chip::{Chip, bytes};
+use self::effects::{Air, Earth, Effects, Lamps, light_corner};
 use self::flat::Flats;
 use self::ground::{GroundTexture, Metres};
 use self::maths::Vec3;
 use self::scene::Scene;
+use self::sway::Sway;
 use self::target::Target;
+use self::things::Things;
 
 pub use self::chip::Adapters;
 pub use self::error::Error;
@@ -43,12 +53,14 @@ const TILES: usize = 32;
 /// The way to the light: from up and to the left, as the original has it on its buildings.
 const SUN: Vec3 = Vec3([-0.46, 0.74, -0.49]);
 /// The numbers of a frame that the shaders get.
-const FRAME: usize = 16 + 6 * 4;
+const FRAME: usize = 16 + 10 * 4;
 
 /// A race's things on the chip.
 struct Place {
     ground: GroundTexture,
     scene: Scene,
+    /// What the effects know of it, from the first frame on.
+    earth: Option<Earth>,
 }
 
 pub struct View3d {
@@ -56,8 +68,14 @@ pub struct View3d {
     pipelines: Pipelines,
     frame: Buffer,
     of_frame: BindGroup,
+    of_view: BindGroup,
     blank: Texture,
+    bodies: Bodies,
     cars: Cars,
+    things: Things,
+    lamps: Lamps,
+    effects: Effects,
+    sway: Sway,
     flats: Flats,
     place: Option<Place>,
     camera: Tilted,
@@ -67,7 +85,6 @@ pub struct View3d {
 struct Pipelines {
     ground: RenderPipeline,
     scene: RenderPipeline,
-    cars: RenderPipeline,
     flat: RenderPipeline,
 }
 
@@ -92,27 +109,50 @@ impl View3d {
     pub fn new(adapters: Adapters, models: &Models) -> Result<View3d, Error> {
         let chip = Chip::find(adapters)?;
         let frame = chip.buffer(FRAME as u64 * 4, BufferUsages::UNIFORM);
-        let of_frame = chip.device.create_bind_group(&BindGroupDescriptor {
-            label: None,
-            layout: &chip.of_frame,
-            entries: &[BindGroupEntry {
-                binding: 0,
-                resource: frame.as_entire_binding(),
-            }],
+        let lamps = Lamps::new(&chip);
+        let soft = chip.device.create_sampler(&SamplerDescriptor {
+            mag_filter: FilterMode::Linear,
+            min_filter: FilterMode::Linear,
+            ..Default::default()
         });
+        let resources = [
+            frame.as_entire_binding(),
+            BindingResource::TextureView(&lamps.picture),
+            BindingResource::Sampler(&soft),
+        ];
+        let entries = (0..).zip(resources);
+        let entries: Vec<_> = entries
+            .map(|(binding, resource)| BindGroupEntry { binding, resource })
+            .collect();
+        let group = |layout, entries| {
+            let label = None;
+            chip.device.create_bind_group(&BindGroupDescriptor {
+                label,
+                layout,
+                entries,
+            })
+        };
+        let of_frame = group(&chip.of_frame, &entries);
+        let of_view = group(&chip.of_view, &entries[..1]);
         let blank = chip.texture([1, 1], (1, TextureFormat::Rgba8Unorm));
         chip.put((&blank, 0), (0, 0), (&[[255; 4]], 1));
+        let mut bodies = Bodies::new(&chip);
         let view = View3d {
             pipelines: Pipelines {
                 ground: ground::pipeline(&chip),
                 scene: scene::pipeline(&chip),
-                cars: cars::pipeline(&chip),
                 flat: flat::pipeline(&chip),
             },
-            cars: Cars::new(&chip, models),
+            cars: Cars::new(&chip, &mut bodies, models),
+            things: Things::new(&chip, &mut bodies, models),
+            bodies,
+            effects: Effects::new(&chip),
+            lamps,
+            sway: Sway::default(),
             flats: Flats::new(&chip),
             frame,
             of_frame,
+            of_view,
             blank,
             place: None,
             camera: Tilted::default(),
@@ -154,11 +194,14 @@ impl View3d {
         if !self.place.as_ref().is_some_and(same) {
             self.place = None;
             self.flats.forget();
+            self.effects.forget();
+            self.sway = Sway::default();
             self.camera = Tilted::default();
         }
         self.place.get_or_insert_with(|| Place {
             ground: GroundTexture::new(&self.chip, track, &self.blank),
             scene: Scene::new(&self.chip, track, &self.blank),
+            earth: None,
         })
     }
 
@@ -186,14 +229,24 @@ impl View3d {
         let left = shape.left.clamp(0.0, 0.9);
         let (chip, place) = self.parts(&world.track);
         place.ground.take_frame(chip, tiles, world, TILES);
-        let Some(seen) = self.camera.follow(world, shape.elapsed, across, left) else {
+        let Some(mut seen) = self.camera.follow(world, shape.elapsed, across, left) else {
             // A race with nobody in it is not begun yet.
             return Err(Error::Failed("there is no car to look at".to_owned()));
         };
-        let shadows = self.cars.take(&self.chip, world);
-        let people = (world.people.as_slice(), seen.eye);
-        self.flats
-            .take((&self.chip, &self.blank), &shadows, people, picture);
+        if let Some(over) = self.sway.over(world, shape.elapsed, across) {
+            seen.projection = over * seen.projection;
+        }
+        self.bodies.clear();
+        let mut stands = Vec::new();
+        let mut shadows = self.cars.take(&mut self.bodies, world);
+        shadows.extend(self.things.take(&mut self.bodies, world, &mut stands));
+        self.bodies.send(&self.chip);
+        self.flats.take(
+            (&self.chip, &self.blank),
+            &shadows,
+            (stands, seen.eye),
+            (world, picture),
+        );
         let numbers = self.numbers(&seen, &world.track);
         self.chip
             .queue
@@ -206,17 +259,27 @@ impl View3d {
         {
             self.target = Some(Target::new(&self.chip, shape.size));
         }
-        let (Some(target), Some(place)) = (&mut self.target, &self.place) else {
+        let (Some(target), Some(place)) = (&mut self.target, &mut self.place) else {
             return Err(Error::Failed("there is nothing to draw on".to_owned()));
         };
         let far = far_colour(place.ground.beyond());
         let (of_frame, pipelines) = (&self.of_frame, &self.pipelines);
-        let (cars, flats) = (&self.cars, &self.flats);
-        target.draw(&self.chip, (far, (left * width as f32) as u32), |pass| {
+        let earth = place.earth;
+        let earth = earth.unwrap_or_else(|| Earth::new(&world.track, place.ground.means()));
+        place.earth = Some(earth);
+        let mut commands = self.chip.device.create_command_encoder(&Default::default());
+        self.effects.take(
+            (&self.chip, &self.lamps),
+            (&mut commands, &self.of_view),
+            (world, &place.ground, earth),
+            (&seen, &self.cars.bodies(&self.bodies, world)),
+        );
+        let (bodies, flats, effects) = (&self.bodies, &self.flats, &self.effects);
+        let left = (left * width as f32) as u32;
+        target.draw(&self.chip, commands, (far, left), |pass| {
             pass.set_bind_group(0, of_frame, &[]);
             // What is near first: what it hides need not be worked out.
-            pass.set_pipeline(&pipelines.cars);
-            cars.draw(pass);
+            bodies.draw(pass);
             pass.set_pipeline(&pipelines.scene);
             place.scene.draw(pass);
             pass.set_pipeline(&pipelines.ground);
@@ -224,6 +287,9 @@ impl View3d {
             pass.set_pipeline(&pipelines.flat);
             flats.draw(pass);
             place.scene.draw_signs(pass);
+            effects.draw(pass);
+            pass.set_pipeline(&pipelines.flat);
+            flats.draw_written(pass);
         });
         self.chip.sound()
     }
@@ -254,6 +320,13 @@ impl View3d {
         numbers.extend(four(far_colour(beyond)));
         numbers.extend(four(beyond));
         numbers.extend(four([across, down, 0.0]));
+        let ahead = (seen.to - seen.eye).unit();
+        let right = ahead.cross(Vec3::UP).unit();
+        numbers.extend(four(right.0));
+        numbers.extend(four(right.cross(ahead).0));
+        numbers.extend(four(Air::DAY.light));
+        let [x, z] = light_corner(seen);
+        numbers.extend(four([x, z, 1.0 / effects::METRES]));
         numbers
     }
 }

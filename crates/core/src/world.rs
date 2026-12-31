@@ -27,6 +27,8 @@ pub type Rgba = [u8; 4];
 pub struct Track3d {
     /// The original's number of the track, 0 for the Arena; the same both ways round.
     pub number: usize,
+    /// The race's colours.
+    pub palette: [[u8; 3]; 256],
     /// The ground's columns and rows, in its own pixels.
     pub size: [usize; 2],
     /// The buildings, rocks and lamps.
@@ -165,6 +167,8 @@ pub struct Car {
     pub shows: bool,
     /// Its driver's colour.
     pub paint: [u8; 3],
+    /// Whether it has spikes on its front.
+    pub spikes: bool,
 }
 
 /// A practice's ghost: the player's car as it was.
@@ -207,7 +211,8 @@ pub struct Pickup {
 /// What a power-up has given, written over its place for a while.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Word {
-    /// The same one as long as it is the same word.
+    pub text: Vec<u8>,
+    /// How it is written.
     pub picture: Arc<Picture>,
     /// Where the power-up was.
     pub at: [f32; 2],

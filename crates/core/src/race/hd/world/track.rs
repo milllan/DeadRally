@@ -71,6 +71,7 @@ impl Hd {
         };
         Track3d {
             number,
+            palette: palette.0.map(|entry| entry.map(crate::expand_6bit)),
             kinds: mask.iter().map(|kind| kind & 15).collect(),
             size: [
                 self.ground.width,

@@ -1,23 +1,5 @@
-// The frame's view, which every shader gets.
-struct Frame {
-    // From the world to the picture.
-    seen: mat4x4<f32>,
-    // Where the camera is, and the middle of the player's car; each with a 1.
-    eye: vec4<f32>,
-    car: vec4<f32>,
-    // The way to the light.
-    sun: vec4<f32>,
-    // The colour far away, and what the ground comes to past the track.
-    far: vec4<f32>,
-    beyond: vec4<f32>,
-    // The track's size in metres.
-    track: vec4<f32>,
-}
-
-@group(0) @binding(0) var<uniform> frame: Frame;
-@group(1) @binding(0) var first: texture_2d<f32>;
-@group(1) @binding(1) var second: texture_2d<f32>;
-@group(1) @binding(2) var soft: sampler;
+@group(0) @binding(1) var lamps: texture_2d<f32>;
+@group(0) @binding(2) var lamps_soft: sampler;
 
 // From where on the air is seen, in metres from the camera, and where nothing else is.
 const AIR: vec2<f32> = vec2<f32>(60.0, 320.0);
@@ -26,9 +8,27 @@ const AIR: vec2<f32> = vec2<f32>(60.0, 320.0);
 const WAY: f32 = 1.5;
 const LEFT: f32 = 0.25;
 
+fn air_before(at: vec3<f32>) -> f32 {
+    return smoothstep(AIR.x, AIR.y, distance(at, frame.eye.xyz));
+}
+
 fn through_air(colour: vec3<f32>, at: vec3<f32>) -> vec3<f32> {
-    let part = smoothstep(AIR.x, AIR.y, distance(at, frame.eye.xyz));
-    return mix(colour, frame.far.rgb, part);
+    return mix(colour, frame.far.rgb, air_before(at));
+}
+
+// The light that fires, shots and lamps throw on the road at a place: it comes from near the ground,
+// so it goes out up a wall.
+fn lamps_at(at: vec3<f32>) -> vec3<f32> {
+    let on = (at.xz - frame.lit.xy) * frame.lit.z;
+    let side = min(min(on.x, on.y), min(1.0 - on.x, 1.0 - on.y));
+    let up = clamp(1.0 - at.y * 0.16, 0.0, 1.0);
+    return textureSampleLevel(lamps, lamps_soft, on, 0.0).rgb * smoothstep(0.0, 0.04, side) * up * up;
+}
+
+// The same on what is paler than a road: the lamps are as strong as one needs that swallows most of
+// their light.
+fn lamps_on(at: vec3<f32>) -> vec3<f32> {
+    return lamps_at(at) * 0.3;
 }
 
 // How much shows of what is at `at`: less where it hides the player's car.

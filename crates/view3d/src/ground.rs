@@ -135,6 +135,11 @@ impl GroundTexture {
         self.whole
     }
 
+    /// Each tile's light all in all.
+    pub fn means(&self) -> &[[f32; 3]] {
+        &self.means
+    }
+
     /// The light of the ground along the track's sides, all in all: what it goes on as past them.
     pub fn beyond(&self) -> [f32; 3] {
         let down = self.means.len() / self.across;

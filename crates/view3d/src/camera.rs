@@ -36,6 +36,8 @@ pub struct Tilted {
 pub struct Seen {
     pub projection: Mat4,
     pub eye: Vec3,
+    /// What it looks at.
+    pub to: Vec3,
     /// The middle of the player's car.
     pub car: Vec3,
 }
@@ -70,6 +72,7 @@ impl Tilted {
         Some(Seen {
             projection: projection * Mat4::look(eye, to),
             eye,
+            to,
             car: at + Vec3::UP * CAR,
         })
     }

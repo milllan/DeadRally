@@ -80,8 +80,8 @@ pub(super) struct ThreeD {
     /// that.
     flat: bool,
     palette: Palette,
-    /// Which car each driver has.
-    kinds: Vec<usize>,
+    /// Which car each driver has, and whether with spikes.
+    kinds: Vec<(usize, bool)>,
     /// From when all of the track is made.
     ground: Option<(Arc<Track3d>, Tiles)>,
     /// From the first time it shows.
@@ -109,8 +109,8 @@ impl PartialEq for ThreeD {
 }
 
 impl Hd {
-    /// Which car each driver has.
-    pub(in crate::race) fn set_kinds(&mut self, kinds: Vec<usize>) {
+    /// Which car each driver has, and whether with spikes.
+    pub(in crate::race) fn set_kinds(&mut self, kinds: Vec<(usize, bool)>) {
         self.kinds = kinds;
     }
 
@@ -303,8 +303,10 @@ impl Hd {
         let car =
             |(slot, (place, (state, speed, turned))): (usize, (&Place, (&State, f32, f32)))| {
                 let paint = RAMPS[slot % RAMPS.len()] + OWN;
+                let (kind, spikes) = own.kinds.get(slot).copied().unwrap_or_default();
                 world::Car {
-                    kind: own.kinds.get(slot).copied().unwrap_or(0),
+                    kind,
+                    spikes,
                     at: [place.x, place.y],
                     angle: place.angle,
                     facing: place.facing(),
@@ -336,6 +338,7 @@ impl Hd {
         }
         let of = |at: i32| at as f32 / TIMES as f32;
         Word {
+            text: text.to_vec(),
             picture: Arc::clone(&known[text]),
             at: [of(x), of(y - (ticks >> 1)) + 10.0],
             risen: 1.0 - ticks as f32 / NOTE_TICKS as f32,
@@ -350,7 +353,7 @@ impl Hd {
         let place = between.ghost?;
         let player = between.shown.view.player;
         Some(world::Ghost {
-            kind: own.kinds.get(player).copied().unwrap_or(0),
+            kind: own.kinds.get(player).map_or(0, |kind| kind.0),
             at: [place.x, place.y],
             angle: place.angle,
             shows,
