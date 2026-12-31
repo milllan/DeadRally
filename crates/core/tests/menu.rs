@@ -1565,6 +1565,99 @@ fn n_on_the_practice_s_page_goes_to_the_nearest_gold() {
     assert_ne!(snapshot(&game), first, "N is no key");
 }
 
+/// The circuit's page, 18 for the Arena's, and the car that the page with all medals has chosen, by
+/// their pictures.
+fn chosen(game: &Game) -> (usize, usize) {
+    let circuit = pixel(game, (450, 160)) - SNAPSHOT;
+    let order = assets().menu.texts.hall_of_fame.circuit_order.clone();
+    let page = order.iter().position(|&other| other == circuit);
+    let car = pixel(game, (560, 160)) - common::SIGN_UP - 2;
+    (page.unwrap_or(order.len()), usize::from(car))
+}
+
+#[test]
+fn m_on_the_practice_s_page_leads_to_all_medals_and_escape_back() {
+    // The frame starts on the page's place, and the arrows go on past every edge. Without a race's
+    // data, as here, Enter comes back to the table, where it was. Escape shows the practice's page
+    // as it was left, whatever was chosen and driven meanwhile.
+    let mut game = with_free_races();
+    for key in [Key::Enter, Key::Up, Key::Up, Key::Enter] {
+        step(&mut game, key);
+    }
+    run(&mut game, 120);
+    for key in [Key::Right, Key::Right, Key::Down] {
+        step(&mut game, key);
+    }
+    run(&mut game, 20);
+    let page = game.frame().pixels.to_vec();
+    step(&mut game, Key::M);
+    assert_eq!(chosen(&game), (2, 1));
+    let to = |game: &mut Game, keys: &[Key]| {
+        for &key in keys {
+            step(game, key);
+        }
+        chosen(game)
+    };
+    assert_eq!(to(&mut game, &[Key::Left, Key::Left]), (2, 5));
+    assert_eq!(to(&mut game, &[Key::Down, Key::Right]), (3, 0));
+    assert_eq!(to(&mut game, &[Key::Up; 4]), (18, 0), "the Arena");
+    step(&mut game, Key::Enter);
+    run(&mut game, 100);
+    assert_eq!(chosen(&game), (18, 0), "the table again");
+    step(&mut game, Key::Escape);
+    run(&mut game, 20);
+    assert!(game.frame().pixels == page, "as it was left");
+}
+
+#[test]
+fn a_gold_won_from_the_table_leads_to_the_nearest_one_still_missing() {
+    // "One more gold": back from the race the frame is on the next, so that Enter drives it. With no
+    // gold won it stays, to try again; and one that was there before is none won. The host's file
+    // stands in for the lap, since there is no race's data here.
+    use deadrally_core::medals::{Goals, Medal};
+    use deadrally_gamedata::practice::{AS_SOLD, PracticeBest};
+    let order = assets().menu.texts.hall_of_fame.circuit_order.clone();
+    let laps = |laps: &[(usize, usize, u32)]| {
+        let mut best = PracticeBest::default();
+        for &(page, car, more) in laps {
+            let circuit = usize::from(order[page]);
+            let [minutes, seconds, hundredths] = Goals::of(circuit, car, 0, 0).time(Medal::Gold);
+            let slower = [minutes, seconds, hundredths + more];
+            best.keep_lap(circuit, AS_SOLD + car, slower, None);
+        }
+        best
+    };
+    let drive = |game: &mut Game, best: PracticeBest| {
+        step(game, Key::Enter);
+        run(game, 5);
+        game.set_practice_best(best);
+        run(game, 95);
+        chosen(game)
+    };
+    let mut game = with_free_races();
+    game.set_practice_best(laps(&[(4, 2, 90), (9, 5, 30), (7, 1, 0)]));
+    for key in [Key::Enter, Key::Up, Key::Up, Key::Enter] {
+        step(&mut game, key);
+    }
+    run(&mut game, 120);
+    for key in [Key::M, Key::N] {
+        step(&mut game, key);
+    }
+    assert_eq!(chosen(&game), (9, 5), "the nearest of all cars");
+    let slower = laps(&[(4, 2, 90), (9, 5, 10), (7, 1, 0)]);
+    assert_eq!(drive(&mut game, slower), (9, 5), "too slow yet");
+    let won = laps(&[(4, 2, 90), (9, 5, 0), (7, 1, 0)]);
+    assert_eq!(drive(&mut game, won.clone()), (4, 2), "one more");
+    for _ in 0..5 {
+        step(&mut game, Key::Down);
+    }
+    for _ in 0..3 {
+        step(&mut game, Key::Right);
+    }
+    assert_eq!(chosen(&game), (9, 5));
+    assert_eq!(drive(&mut game, won), (9, 5), "had before");
+}
+
 #[test]
 fn an_empty_slot_loads_nothing() {
     // Choosing an empty slot only sounds; the slots stay.

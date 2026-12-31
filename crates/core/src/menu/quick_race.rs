@@ -8,6 +8,7 @@
 use super::draw::MAIN_MENU;
 use super::personal_best::Pages;
 use super::practice::BACK_STEPS;
+use super::rematch::{Rival, Word};
 use super::{CHOOSE_SOUND, FADE_IN_STEPS, FADE_OUT_STEPS, Menu, QUICK_RACE_ROW, State};
 use crate::campaign::Rand;
 use crate::keys;
@@ -55,6 +56,9 @@ pub(super) struct QuickRace {
     pub(super) rules: Rules,
     /// How the last race with these ended, in the places on the grid.
     pub(super) result: Vec<Standing>,
+    /// Who is to be beaten since a race lost, and what the page says of them after the last one.
+    pub(super) rival: Option<Rival>,
+    pub(super) word: Option<Word>,
     /// Its random numbers and switches, which go on from race to race.
     rand: Option<Rand>,
     session: Option<Session>,
@@ -321,6 +325,7 @@ impl Menu {
         if self.cup.shows {
             self.cup_race_over(standings);
         } else {
+            self.meet_again(&standings);
             self.quick_race.result = standings;
         }
         self.quick_race_over()

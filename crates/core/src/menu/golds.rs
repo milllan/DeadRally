@@ -18,14 +18,14 @@ const LINE_STEP: usize = 24;
 /// least missing, its page and the hundredths its best lap is too slow; none where no lap is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Golds {
-    won: usize,
-    all: usize,
-    nearest: Option<(usize, Option<u32>)>,
+    pub(super) won: usize,
+    pub(super) all: usize,
+    pub(super) nearest: Option<(usize, Option<u32>)>,
 }
 
 /// From each page's best lap, `[0; 3]` without one, and its times. The nearest is the one with the
 /// fewest hundredths missing; those never driven come last, in the pages' order.
-fn golds(pages: impl Iterator<Item = (Option<[u32; 3]>, Goals)>) -> Golds {
+pub(super) fn golds(pages: impl Iterator<Item = (Option<[u32; 3]>, Goals)>) -> Golds {
     let missing: Vec<Option<Option<u32>>> = pages
         .map(|(lap, goals)| {
             let gold = in_hundredths(goals.time(Medal::Gold));
@@ -40,6 +40,14 @@ fn golds(pages: impl Iterator<Item = (Option<[u32; 3]>, Goals)>) -> Golds {
         all: missing.len(),
         nearest: still.min_by_key(|(_, missing)| missing.unwrap_or(u32::MAX)),
     }
+}
+
+/// What is missing to a gold, in hundredths, where there is a lap.
+pub(super) fn missing_text(missing: Option<u32>) -> Vec<u8> {
+    missing.map_or(b"NOT DRIVEN YET".to_vec(), |missing| {
+        let (seconds, hundredths) = (missing / 100, missing % 100);
+        format!("{seconds}.{hundredths:02} SECONDS TOO SLOW").into_bytes()
+    })
 }
 
 impl Menu {
@@ -74,10 +82,7 @@ impl Menu {
             None => vec![b"NONE IS MISSING".to_vec()],
             Some((page, missing)) => {
                 let name = self.circuit_name(page).to_ascii_uppercase();
-                let missing = missing.map_or(b"NOT DRIVEN YET".to_vec(), |missing| {
-                    let (seconds, hundredths) = (missing / 100, missing % 100);
-                    format!("{seconds}.{hundredths:02} SECONDS TOO SLOW").into_bytes()
-                });
+                let missing = missing_text(missing);
                 let key: &[u8] = if page == index {
                     b"ENTER DRIVES IT"
                 } else {
