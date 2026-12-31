@@ -168,6 +168,8 @@ pub(super) fn start(game: &mut Game) {
     for _ in 0..600 {
         game.tick();
         if seen(game).is_some_and(|car| car.frame > 1) {
+            let trace = game.race_trace().expect("a race");
+            assert_eq!(trace.split(" | ").count(), 2, "the player alone");
             return;
         }
     }
