@@ -237,6 +237,7 @@ fn setup(assets: &Assets, circuit: usize, race: usize) -> Setup {
         smart: true,
         practice: None,
         lap_times: None,
+        contract: None,
     }
 }
 

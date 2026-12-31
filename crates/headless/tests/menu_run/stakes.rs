@@ -1,14 +1,15 @@
 //! What is at stake in an HD game (docs/design/2026-12-31-stakes-design.md): it changes nothing but
 //! the picture, there only its own places, and says what the game then does.
 
+use deadrally_gamedata::RacePanel;
 use deadrally_gamedata::image::Image;
 use deadrally_gamedata::save_game::SaveGame;
 
 use super::sharp::press;
+use super::switch::colours;
 use super::*;
 
-/// The run whose sign-up brings the hitman, and the ticks its sign-up and its shop are in at.
-const HIT_SEED: u32 = 106;
+/// The tick a sign-up is in at.
 const SIGN_UP: u64 = 2_560;
 /// A driver's numbers in a saved game, by their place there.
 const RACES: usize = 17;
@@ -28,13 +29,13 @@ fn save(numbers: &[(usize, i32)]) -> Vec<u8> {
 
 /// An HD game with `save`, what is at stake shown or not, and `won` campaigns in the Hall of Fame:
 /// the name, the races and the difficulty.
-fn game(save: &[u8], on: bool, won: &[(&[u8], i32, u32)]) -> Game {
+fn game(save: &[u8], seed: u32, on: bool, won: &[(&[u8], i32, u32)]) -> Game {
     let assets = Assets::load(&located().validation).unwrap_or_else(|error| panic!("{error}"));
     let mut config = assets.menu.default_config.clone();
     for &(name, races, difficulty) in won {
         config.add_to_hall_of_fame(name, races, difficulty);
     }
-    let mut game = Game::with_seed(assets, config, HIT_SEED);
+    let mut game = Game::with_seed(assets, config, seed);
     game.set_saved_games(vec![Some(save.to_vec())]);
     game.set_hd_race(true);
     game.set_stakes(on);
@@ -116,7 +117,7 @@ fn the_sign_up_says_what_each_race_brings_and_where_the_campaign_stands() {
     ] {
         let save = save(&[(POINTS, points), (RACES, races)]);
         let [plain, shown] = [false, true].map(|on| {
-            let mut game = game(&save, on, won);
+            let mut game = game(&save, SEED, on, won);
             play(&mut game, &OFFER_KEYS, SIGN_UP);
             game.frame().pixels.to_vec()
         });
@@ -127,4 +128,142 @@ fn the_sign_up_says_what_each_race_brings_and_where_the_campaign_stands() {
         write(&mut meant, line, (12, 378));
         assert!(shown == meant, "{line}");
     }
+}
+
+/// The game with the player's record at `place` among the drivers, as after races that sorted them.
+fn ranked(file: &[u8], place: usize) -> Vec<u8> {
+    let mut save = SaveGame::decode(file);
+    for byte in 0..108 {
+        save.drivers.swap(PLAYER * 108 + byte, place * 108 + byte);
+    }
+    save.driver_id = place as u8;
+    save.encode(77)
+}
+
+/// The way to a race with the hitman's deal taken, or not.
+fn to_the_race(taken: bool) -> Vec<(u64, Key)> {
+    let (&(at, _), before) = RACE_START_KEYS.split_last().expect("keys");
+    let no: &[_] = &[(at - 20, Key::Right)];
+    [before, if taken { &[] } else { no }, &[(at, Key::Enter)]].concat()
+}
+
+/// The damage bars of a race's cars, by their places on the grid.
+fn bars(trace: &str) -> Vec<i32> {
+    let bars = trace.split(" dm").skip(1);
+    let bars = bars.map(|bar| bar.split(' ').next().and_then(|bar| bar.parse().ok()));
+    bars.map(|bar| bar.expect("a damage bar")).collect()
+}
+
+/// The middle of the mark on a board, and as far as it goes, in the original's pixels: made sharp,
+/// those round it have something of it.
+const MIDDLE: (usize, usize) = (57, 24);
+const REACH: (usize, usize) = (8, 7);
+
+#[test]
+#[ignore = "needs game data (DEADRALLY_DATA)"]
+fn the_driver_under_contract_is_marked_and_crossed_out_as_a_wreck() {
+    // The best car's guns on standing cars: the victim on each of the three boards wrecked, then
+    // another car wrecked instead, and the player in the middle of the grid, whose board is first
+    // all the same. The race is the one without the mark at every tick, on every panel nothing else
+    // of the picture differs, and what F11 shows does not at all.
+    let best_car = save(&[(4, 5), (12, 45_000), (0, 0), (1, 0), (2, 0)]);
+    let sorted = ranked(&best_car, 14);
+    // The seed, how long the car turns before it shoots, the victim's board and place on the grid,
+    // and whether the shots are for them.
+    let runs = [
+        (&best_car, (106, 85, 2, 2, true)),
+        (&best_car, (198, 55, 1, 1, true)),
+        (&best_car, (420, 75, 3, 3, true)),
+        (&best_car, (106, 95, 2, 2, false)),
+        (&sorted, (198, 0, 2, 1, false)),
+    ];
+    std::thread::scope(|scope| {
+        for (file, run) in runs {
+            scope.spawn(move || check_the_mark(file, run));
+        }
+    });
+}
+
+fn check_the_mark(file: &[u8], (seed, turn, board, slot, hit): (u32, u64, usize, usize, bool)) {
+    let mut games = [true, true, true, false].map(|on| {
+        let mut game = game(file, seed, on, &[]);
+        game.keep_opponents_still();
+        game
+    });
+    for (game, panel) in games.iter_mut().zip(RacePanel::ALL) {
+        game.set_panel(panel);
+    }
+    let held = [(3_360, Key::Left, turn), (3_625, Key::LeftCtrl, 600)];
+    let keys = to_the_race(true);
+    let (mut whole, mut crossed, mut wreck) = (0, 0, false);
+    for done in 0..4_030 {
+        let states = games.each_mut().map(|game| {
+            press(game, (&keys, &held), done);
+            game.tick();
+            let mut sound = Vec::new();
+            game.take_audio(&mut sound);
+            (sound, game.race_trace(), game.campaign_trace())
+        });
+        for state in &states[1..] {
+            assert!(states[0] == *state, "another game at tick {done}");
+        }
+        let Some(race) = &states[0].1 else {
+            continue;
+        };
+        // A tick's boards are drawn before its shots hit.
+        let wrecked = std::mem::replace(&mut wreck, bars(race)[slot] <= 0);
+        // The status bar is in, and one tick in so many compared.
+        if done < 3_330 || done % 23 != 0 {
+            continue;
+        }
+        let [marked @ .., plain] = &mut games;
+        for (game, panel) in marked.iter_mut().zip(RacePanel::ALL) {
+            plain.set_panel(panel);
+            let width = game.frame().width as usize;
+            let [one, other] = [&*game, &*plain].map(|game| colours(&game.frame()));
+            let (one, other) = (one.as_chunks::<4>().0, other.as_chunks::<4>().0);
+            let middle = (MIDDLE.0, 72 + 32 * board + MIDDLE.1);
+            let mut count = 0;
+            for at in (0..one.len()).filter(|&at| one[at] != other[at]) {
+                let (x, y) = (at % width / 4, at / width / 4);
+                let near = x.abs_diff(middle.0) <= REACH.0 && y.abs_diff(middle.1) <= REACH.1;
+                assert!(near, "{panel:?}, tick {done}: ({x}, {y})");
+                count += 1;
+            }
+            assert!(count > 200, "{panel:?}, tick {done}: no mark");
+            let dot = one[(middle.1 * 4 + 2) * width + middle.0 * 4 + 2];
+            let is_white = dot[1] > 100;
+            assert!(
+                dot[0] > 100 && is_white == wrecked,
+                "{panel:?}, tick {done}: {dot:?}"
+            );
+        }
+        for game in &mut games {
+            game.show_original(true);
+        }
+        let plain = games[3].frame().pixels.to_vec();
+        assert!(games[..3].iter().all(|game| game.frame().pixels == plain));
+        for game in &mut games {
+            game.show_original(false);
+        }
+        whole += u32::from(!wrecked);
+        crossed += u32::from(wrecked);
+    }
+    assert!(
+        whole > 5 && (crossed > 1) == hit,
+        "{seed}: {whole} {crossed}"
+    );
+}
+
+#[test]
+#[ignore = "needs game data (DEADRALLY_DATA)"]
+fn a_deal_turned_down_marks_nobody() {
+    let keys = to_the_race(false);
+    let [shown, plain] = [true, false].map(|on| {
+        let mut game = game(&save(&[]), 106, on, &[]);
+        play(&mut game, &keys, 3_500);
+        assert!(game.race_trace().is_some());
+        game.frame().pixels.to_vec()
+    });
+    assert!(shown == plain);
 }

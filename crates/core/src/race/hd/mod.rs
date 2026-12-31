@@ -20,6 +20,7 @@ mod bar_ahead;
 mod between;
 mod blank;
 mod boards;
+mod contract;
 mod cutout;
 mod damage;
 mod dial;
@@ -689,6 +690,7 @@ pub(super) mod tests {
             medal: 7 * slot,
             damage_bar: 102_400,
             finished: false,
+            hunted: false,
         };
         Shown {
             instruments: Instruments {

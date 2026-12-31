@@ -24,3 +24,11 @@ Which race to enter, whom to hunt and which car to buy decide a campaign. The ga
 4. **The race's number** counts as the Hall of Fame does: the races driven, and the one that comes. A round without a race does not count there either.
 5. **Points to the leader** are to be level with them. Who is level reads "Level with the leader": the Adversary wants more than that.
 6. **The best campaign** is the shortest in the Hall of Fame under the player's name, in capitals or not, at the difficulty of this game. Without one the line ends before it.
+
+## 4. The contract
+
+1. **A gun's sight** in red stands on the board of the driver the hitman pays for, in the box of their place, right of the digit and under its "st". That corner is empty for all four places. A name has up to ten letters there and fills its row, and between the laps there is no room.
+2. **Crossed out** in white as the car is a wreck, over the board's own cross, which ends beside it. The board's strokes say that the car is out, the sight's that the contract is done.
+3. **Who it is** the race is told by the place on the grid, found as the books find it after the race. So it is right whatever the order of the boards, also when the player is not first on the grid.
+4. **On all three panels.** For the original's boards and the sharp ones it is seven rows of the original's pixels, put into the HD picture's copy of the bar and made sharp with it; the new panel draws it as it draws its flag. The original's own picture, which F11 shows, knows nothing of it.
+5. **Not on the small board** (TAB). It was tried there: between "DAMAGE" and the number there are seven columns, and a red sight in them, beside a red word, reads as something about the player's own car. That board names nobody.

@@ -6,6 +6,7 @@ use super::Menu;
 use super::draw::{PANEL_TEXT, Panel};
 use super::results::POINTS;
 use super::sign_up::COLUMN;
+use crate::campaign::Racer;
 use crate::canvas::{Canvas, at};
 
 /// The races' points stand between the upper corners of the boxes for their entries, as far above
@@ -51,6 +52,15 @@ impl Menu {
         let (x, y) = PANEL_TEXT;
         self.graphics
             .write_text(canvas, self.standing().as_bytes(), at(x, y));
+    }
+
+    /// The place on the grid of the driver the hitman pays for, for the race's boards to mark, as
+    /// the books look for them after it; none without such a deal.
+    pub(super) fn contract_to_show(&self) -> Option<usize> {
+        let campaign = &self.campaign;
+        let hunted = |racer: &Racer| racer.driver == campaign.hit_victim;
+        let marks = self.shows_stakes() && campaign.hit > 0;
+        marks.then(|| campaign.racers.iter().rposition(hunted))?
     }
 
     /// Which race of the campaign comes, counted as the Hall of Fame counts them; how many points
