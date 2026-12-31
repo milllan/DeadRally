@@ -54,7 +54,8 @@ const FULL: i32 = 102_400;
 /// A lap takes less.
 const LAP: u64 = 1_600;
 
-/// What the race's trace tells of its only car.
+/// What the race's trace tells of the player's car: the only one in a practice, the last on the
+/// grid in a Quick Race.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Seen {
     pub(super) frame: i32,
@@ -63,16 +64,17 @@ pub(super) struct Seen {
     angle: f32,
     pub(super) speed: f32,
     pub(super) lap: i32,
-    damage: i32,
+    pub(super) damage: i32,
     turbo: i32,
-    finished: bool,
+    pub(super) finished: bool,
 }
 
 pub(super) fn seen(game: &Game) -> Option<Seen> {
     let trace = game.race_trace()?;
     let mut cars = trace.split(" | ");
-    let (race, car) = (cars.next()?, cars.next()?);
-    assert_eq!(cars.next(), None, "the player alone");
+    let race = cars.next()?;
+    let cars: Vec<&str> = cars.collect();
+    let car = cars.last()?;
     let find = |tag: &str| {
         let mut words = car.split(' ').filter_map(|word| word.strip_prefix(tag));
         let value =
@@ -81,7 +83,9 @@ pub(super) fn seen(game: &Game) -> Option<Seen> {
     };
     let number = |tag: &str| find(tag).parse().unwrap();
     let float = |tag: &str| f32::from_bits(u32::from_str_radix(find(tag), 16).unwrap());
-    assert_eq!((number("mn"), number("ag")), (0, 0), "no mines, no guns");
+    if cars.len() == 1 {
+        assert_eq!((number("mn"), number("ag")), (0, 0), "no mines, no guns");
+    }
     Some(Seen {
         frame: race.split(' ').next()?.parse().unwrap(),
         x: float("x"),
@@ -99,7 +103,7 @@ pub(super) fn hold(game: &mut Game, key: Key, pressed: bool) {
     game.input(InputEvent::Key { key, pressed });
 }
 
-fn press(game: &mut Game, key: Key) {
+pub(super) fn press(game: &mut Game, key: Key) {
     hold(game, key, true);
     hold(game, key, false);
 }
@@ -212,7 +216,7 @@ impl Driver {
         panic!("no lap in {LAP} ticks: {:?}", seen(game));
     }
 
-    fn let_go(&mut self, game: &mut Game) {
+    pub(super) fn let_go(&mut self, game: &mut Game) {
         for key in [Key::Up, Key::Left, Key::Right] {
             hold(game, key, false);
         }

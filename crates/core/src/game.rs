@@ -226,9 +226,10 @@ impl Game {
         }
     }
 
-    /// An HD game has its practice without a game on too, in the six cars as they are sold, when
-    /// `on`. Off at the start: there is then none before a game is on, and never one as the Windows
-    /// version.
+    /// An HD game has races without a game on when `on`: its practice, in the six cars as they are
+    /// sold, and the Quick Race, in the main menu's row for the multiplayer. Off at the start, when
+    /// that is the original's and there is no practice before a game is on; and always as the
+    /// Windows version.
     pub fn set_free_races(&mut self, on: bool) {
         self.free_races = on;
         if let Scene::Menu(menu) = &mut self.scene {

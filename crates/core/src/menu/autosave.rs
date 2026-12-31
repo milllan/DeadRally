@@ -8,7 +8,7 @@ use deadrally_gamedata::save_game::{AUTOSAVE_SLOT, SLOTS, SaveGame};
 
 use super::draw::{CONTINUE_MENU, MAIN_MENU, MenuTable, SLOTS_MENU};
 use super::slots::{playable, player_of};
-use super::{Menu, State, Submenu};
+use super::{Menu, QUICK_RACE_ROW, State, Submenu};
 use crate::campaign::{Campaign, Driver, LastCircuits};
 
 /// The name in the file, and before the driver's on the row.
@@ -175,16 +175,18 @@ impl Menu {
 
     /// Gives the main menu the row that goes on with the automatic save, while there is one and no
     /// game is on, and takes it away otherwise: the menu is then the original's. The highlight
-    /// stays on the row it is on.
+    /// stays on the row it is on. And its second row is the Quick Race while there is one.
     pub(super) fn fit_main_menu(&mut self) {
-        let row = self.main.selected;
-        let row = row.saturating_sub(usize::from(self.continues()));
+        let quick = self.offers_quick_race();
+        self.name_quick_race(quick);
+        let (row, continues) = (self.main.selected, self.continues());
         let driver = self.autosave_driver();
         let Some(driver) = driver.filter(|_| !self.campaign.started) else {
             self.main = MenuTable {
-                selected: row,
+                selected: row.saturating_sub(usize::from(continues)),
                 ..MAIN_MENU
             };
+            self.main.active[QUICK_RACE_ROW] = quick;
             return;
         };
         self.set_driver_row(&CONTINUE_MENU, 0, CONTINUE, &driver);
@@ -193,9 +195,10 @@ impl Menu {
             self.graphics.set_row(CONTINUE_MENU.text, row + 1, text);
         }
         self.main = MenuTable {
-            selected: row + 1,
+            selected: row + usize::from(!continues),
             ..CONTINUE_MENU
         };
+        self.main.active[QUICK_RACE_ROW + 1] = quick;
     }
 
     /// The main menu's row: the automatic save's game, and its shop at once.

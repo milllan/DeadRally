@@ -15,6 +15,7 @@ const CIRCUITS: usize = 18;
 /// from the middle and the hard one from near the top.
 const FIELDS: [(usize, usize); 3] = [(20, 0), (10, 1), (3, 2)];
 const SEEDS: u32 = 10;
+const CARS: usize = 6;
 
 struct Races {
     data: Option<PathBuf>,
@@ -29,6 +30,9 @@ struct Races {
     rows: bool,
     /// Whole campaigns of at most so many races in the place of single races.
     season: Option<usize>,
+    /// Or the Quick Race's, with each car or with one.
+    quick: bool,
+    car: Option<usize>,
 }
 
 fn parse(args: &[OsString]) -> Result<Races, String> {
@@ -44,6 +48,8 @@ fn parse(args: &[OsString]) -> Result<Races, String> {
         even: false,
         rows: false,
         season: None,
+        quick: false,
+        car: None,
     };
     let mut args = args.iter().map(|arg| arg.to_string_lossy().into_owned());
     while let Some(name) = args.next() {
@@ -53,6 +59,10 @@ fn parse(args: &[OsString]) -> Result<Races, String> {
         }
         if name == "--rows" {
             races.rows = true;
+            continue;
+        }
+        if name == "--quick" {
+            races.quick = true;
             continue;
         }
         let value = args.next().ok_or(format!("{name} needs a value"))?;
@@ -67,6 +77,7 @@ fn parse(args: &[OsString]) -> Result<Races, String> {
             "--seeds" => races.seeds = within(1, 10_000)? as u32,
             "--rank" => races.rank = Some(within(2, 20)?),
             "--race" => races.race = Some(within(1, 3)? - 1),
+            "--car" => races.car = Some(within(1, CARS)? - 1),
             "--season" => races.season = Some(within(1, 1000)?),
             "--difficulty" => races.difficulty = Some(within(0, 2)?),
             "--player" => races.player = pilot(&value)?,
@@ -122,6 +133,10 @@ pub fn main(args: &[OsString]) -> Result<ExitCode, String> {
     let assets = Assets::load(&located.validation).map_err(|error| error.to_string())?;
     if let Some(rounds) = races.season {
         seasons(&assets, &races, rounds);
+        return Ok(ExitCode::SUCCESS);
+    }
+    if races.quick {
+        quick(&assets, &races);
         return Ok(ExitCode::SUCCESS);
     }
     let trials = races.trials();
@@ -193,6 +208,50 @@ fn seasons(assets: &Assets, races: &Races, most: usize) {
                 println!("  {round:?}");
             }
         }
+    }
+}
+
+/// Quick Races with each of the cars, and how often the player's driver wins: whether the rivals are
+/// a fair match for it.
+fn quick(assets: &Assets, races: &Races) {
+    let pilots = (races.player, races.opponents);
+    let circuits = races.trials().into_iter().map(|trial| trial.circuit);
+    let circuits: std::collections::BTreeSet<usize> = circuits.collect();
+    println!("car  races  won %  place  wrecked %  behind s  the others wrecked %  lap s  race s");
+    for car in races.car.map_or(0..CARS, |car| car..car + 1) {
+        let starts: Vec<(usize, u32)> = circuits
+            .iter()
+            .flat_map(|&circuit| (1..=races.seeds).map(move |seed| (circuit, seed)))
+            .collect();
+        let raced = in_parallel(&starts, |&(circuit, seed)| {
+            trials::quick(assets, (circuit, car), pilots, seed)
+        });
+        let of = |player: bool| -> Vec<&Drive> {
+            let drives = raced.iter().flatten();
+            drives.filter(|drive| drive.player == player).collect()
+        };
+        let mean = |drives: &[&Drive], of: &dyn Fn(&Drive) -> f64| {
+            drives.iter().map(|drive| of(drive)).sum::<f64>() / drives.len() as f64
+        };
+        let share = |drives: &[&Drive], of: &dyn Fn(&Drive) -> bool| {
+            100.0 * mean(drives, &|drive| f64::from(u8::from(of(drive))))
+        };
+        let (mine, others) = (of(true), of(false));
+        let mut home = mine.clone();
+        home.retain(|drive| drive.behind.is_some());
+        let time = |drive: &Drive| seconds(drive.laps.iter().sum::<u32>().into());
+        println!(
+            "{:>3}  {:>5}  {:>5.0}  {:>5.2}  {:>9.0}  {:>8.1}  {:>20.0}  {:>5.2}  {:>6.0}",
+            car + 1,
+            mine.len(),
+            share(&mine, &|drive| drive.place == 1),
+            mean(&mine, &|drive| drive.place.into()),
+            share(&mine, &|drive| drive.damage >= 100),
+            mean(&home, &|drive| seconds(drive.behind.unwrap_or(0).into())),
+            share(&others, &|drive| drive.damage >= 100),
+            mean(&home, &|drive| time(drive) / drive.laps.len() as f64),
+            mean(&home, &time),
+        );
     }
 }
 

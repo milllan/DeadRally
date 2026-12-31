@@ -21,7 +21,7 @@ pub(super) const PRACTICE_ROW: usize = START_MENU.rows - 1;
 /// The level the player's car is set up for (0x4330A5).
 const PLAYER_LEVEL: usize = 3;
 /// The page, or the sign-up, comes back after a race in so many waits, 4 % each.
-const BACK_STEPS: u32 = 25;
+pub(super) const BACK_STEPS: u32 = 25;
 
 /// The practice's waits: the menu out and a page in, the choice, the page out to the menu or to
 /// black before the race, the race's ticks so far, and the page back in after it.

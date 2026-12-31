@@ -111,7 +111,7 @@ impl Menu {
             }
             key @ (keys::UP | keys::PAD_UP | keys::DOWN | keys::PAD_DOWN) => {
                 self.move_highlight(Some(menu), key);
-                self.show_foot(menu);
+                self.show_foot(Some(menu));
                 self.sound(MOVE_SOUND);
                 State::Submenu {
                     menu,

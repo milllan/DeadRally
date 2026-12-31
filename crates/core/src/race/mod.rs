@@ -33,6 +33,7 @@ mod raster;
 mod scene;
 mod semaphore;
 mod smart;
+mod timing;
 mod told;
 pub mod trials;
 mod waver;
@@ -61,6 +62,8 @@ use self::lap_times::LapTimes;
 use self::practice::Practice;
 pub(crate) use self::practice::Start as PracticeStart;
 use self::raster::ftol;
+use self::timing::Timing;
+pub(crate) use self::timing::{End, Standing};
 
 /// The race buffer's shown size in the original, and the window rows it is doubled into from.
 const VIEW_WIDTH: usize = buffer::WIDTH;
@@ -311,6 +314,8 @@ pub(crate) struct Race {
     watch: Option<Box<trials::Watch>>,
     /// DeadRally's lap times, in a race that shows them.
     lap_times: Option<LapTimes>,
+    /// Every car's times ([`Race::standings`]).
+    timing: Timing,
 }
 
 /// What the original keeps in its globals from race to race, never set back: the switches
@@ -400,6 +405,8 @@ pub(crate) struct Setup {
     /// The opponents kept still (the reference runner's `--no-ai`).
     pub(crate) still: bool,
     pub(crate) pickup_money: i32,
+    /// Whether money lies on the track; DeadRally's Quick Race has ammunition and repairs there.
+    pub(crate) money: bool,
     pub(crate) lap_record: [i32; 3],
     /// Whether the player's lap after another car has finished is timed: DeadRally's, as
     /// the original loses it.
@@ -668,6 +675,7 @@ impl Race {
             pads,
             still,
             pickup_money,
+            money,
             lap_record,
             last_lap_timed,
             race_record,
@@ -743,7 +751,7 @@ impl Race {
             None => track.info.power_ups.as_slice(),
             Some(_) => &[],
         };
-        let power_ups = power_ups::PowerUps::new(&mut track.image, spots, obstacles, rand);
+        let power_ups = power_ups::PowerUps::new(&mut track.image, (spots, money), obstacles, rand);
         let cars: Vec<Car> = drivers
             .iter()
             .enumerate()
@@ -828,6 +836,7 @@ impl Race {
         if let (Some(practice), Some(hd)) = (&practice, &mut buffer.hd) {
             hd.set_ghost(practice.ghost_shades());
         }
+        let timing = Timing::new(&cars);
         let mut race = Race {
             track,
             drivers,
@@ -918,6 +927,7 @@ impl Race {
             opening: told::Teller::default(),
             watch: None,
             lap_times: lap_times.map(LapTimes::new),
+            timing,
         };
         if smart {
             race.set_smart(rand);
@@ -1353,6 +1363,7 @@ impl Race {
         };
         let (lap, clock) = (self.cars[self.player].lap, self.laps_state.lap_clock);
         let mut calls = laps::check(&mut self.cars, &zones, &mut self.laps_state, &race);
+        self.timing.check(&self.cars);
         if let Some(practice) = &mut self.practice {
             calls.clear();
             practice.check(lap, &mut self.cars[self.player], &self.laps_state);
@@ -2277,6 +2288,9 @@ impl Race {
         }
         self.clock.between = self.clock.ticks - self.clock.seen;
         self.clock.seen = self.clock.ticks;
+        if self.clock.frame > START_FRAME {
+            self.timing.go_on(self.clock.between);
+        }
         // 0x41425D: the race's and the lap's clocks run from the start to the finish.
         if self.clock.frame > START_FRAME && !self.cars[self.player].finished {
             self.laps_state.race_clock += self.clock.between;

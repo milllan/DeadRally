@@ -29,7 +29,7 @@ const HATCH_SIZE: (usize, usize) = (100, 91);
 const LAPS_AT: (usize, usize) = (269, 358);
 const PRIZE_RIGHT: (usize, usize) = (619, 358);
 /// The laps of the easy, medium and hard race (0x432630, 0x4326FA, 0x4327BF).
-const LAPS: [i32; 3] = [4, 5, 6];
+pub(crate) const LAPS: [i32; 3] = [4, 5, 6];
 /// The Arena (0x4327CE): its picture, the last of the circuits' (`TSHAPE19`), its track
 /// (`TR0`, never turned round), its laps; and the circuit whose lap records it reads and
 /// writes in the Windows version, the byte after the three races' circuits (0x46126F), which
@@ -257,6 +257,7 @@ impl Menu {
             pads: std::array::from_fn(|control| self.config.pad(control)),
             still: self.campaign.still_opponents,
             pickup_money: 0,
+            money: true,
             lap_record: [0; 3],
             last_lap_timed: !self.campaign.windows_version,
             race_record: None,

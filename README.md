@@ -21,6 +21,7 @@ This is a fork of [victortrnka/DeadRally](https://github.com/victortrnka/DeadRal
 - **A small jolt of the view** in HD races when a mine goes off beside you, in a hard crash and as your car is wrecked.
 - **[Your own car pictures](#your-own-car-pictures)**: HD cars from a folder on your computer, on the track, in the menus and on the status bar.
 - **[Pages in Configure](#the-pages-in-configure)** with `-hd`: how the races look and what DeadRally adds round them, set in the game, explained in a line there and kept for the next start.
+- **[Quick Race](#quick-race)** with `-hd`: any circuit and any car, guns and three opponents, without a campaign, and again with one key.
 - **[Practice](#practice)** with `-hd`: any circuit alone, a quick retry, a ghost of your best lap, the gap to it, and medals to win.
 - **[Stereo](#stereo)**, with HD and without: shots, horns, blasts and screams come from where they are. On by itself.
 - **[Quick screens](#quick-screens)**: a key ends the waits between the races. On by itself.
@@ -85,7 +86,7 @@ quick_screens = true # false: the waits between the races take as long as in the
 stereo = true        # false: all of a race's sounds from the middle, as in the original
 smart_opponents = false  # true: DeadRally's own opponents
 pause_unfocused = true   # false: the race and the sound go on when you leave the window
-quick_race = true    # false: no practice without a campaign
+quick_race = true    # false: no "Quick Race" in the main menu, and no practice without a campaign
 ```
 
 ### Widescreen races
@@ -135,7 +136,7 @@ With `-hd` **Insert**, or the key left of 1, saves what is on the screen, in a r
 
 #### The pages in Configure
 
-With `-hd` "Configure" in the main menu has two more rows, each with a page of its own. On these pages, and on the rows that open them, the line at the foot of the screen says in a sentence what the chosen row does. So it does for "Practice" and "Opponents" in the Start Racing menu.
+With `-hd` "Configure" in the main menu has two more rows, each with a page of its own. On these pages, and on the rows that open them, the line at the foot of the screen says in a sentence what the chosen row does. So it does for "Quick Race" in the main menu, and for "Practice" and "Opponents" in the Start Racing menu.
 
 "HD Picture" shows what is set now: the slick look, the status bar, the look ahead, the smooth motion, the list of keys, the lap times and the shake. Left and Right change a row at once, Enter steps it on, and Esc goes back. F6 to F11 work there too.
 
@@ -205,6 +206,17 @@ The new cars in these pictures are 3D models made for this fork and rendered in 
 - A file that cannot be used gets a warning when the game starts, and that car keeps the original's pictures.
 - Only the picture changes. The cars still touch as the original's do.
 - The files are read once, when the game starts: the 13 for races take about a tenth of a second and 31 MB of memory, the 6 for the menus a few hundredths of a second and 10 MB more.
+
+### Quick Race
+
+With `-hd`, "Quick Race" in the main menu, where the original has the "Multiplayer" nobody can choose, is a race at once, with a campaign under way or without one. Left and Right choose one of the 18 circuits, Up and Down one of the six cars as they are sold, Enter races and Esc goes back.
+
+- It is a real race: guns, damage, pick-ups, wrecks, and all the keys of a race. The opponents are the original's or the [smart ones](#smart-opponents), as "Opponents" in the Start Racing menu says.
+- **The opponents** are three of the game's drivers in cars that are a match for yours, the same three for each car, so you get to know them. You start last. Nobody has mines, spikes or rocket fuel, and there is no money on the track: ammunition and repairs lie there.
+- The two cheapest cars race 4 laps and the others 5, a minute and a half or so.
+- **After the race** the page shows your place, and everybody's time and best lap. Enter races again, and the arrows choose another circuit or car. The choice stays until you close the game.
+- Esc in the race asks, as in any race; who gives up comes back to the page without a result.
+- Nothing of a campaign changes: no money, points, damage, records, personal best or saved game.
 
 ### Practice
 

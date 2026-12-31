@@ -1431,6 +1431,91 @@ fn without_a_game_the_practice_has_the_six_cars_as_sold() {
     assert_eq!(game.campaign_trace(), traced);
 }
 
+/// The main menu of an HD game that offers races without a campaign.
+fn with_free_races() -> Game {
+    let mut game = Game::new(assets(), common::config());
+    game.set_hd_race(true);
+    game.set_free_races(true);
+    run(&mut game, MENU_SHOWN);
+    game
+}
+
+#[test]
+fn the_quick_race_has_the_row_nobody_can_choose() {
+    // Down from the first row is the Quick Race, and all others are where they were. Without HD, as
+    // the Windows version, or when the host does not offer it the menu is the original's.
+    let menu = |game: &Game| game.frame().pixels[..370 * 640].to_vec();
+    let mut original = in_windows_menu(assets());
+    let mut plain = Game::new(assets(), common::config());
+    plain.set_free_races(true);
+    let mut windows = Game::new(assets(), common::config());
+    windows.set_hd_race(true);
+    windows.set_free_races(true);
+    windows.as_the_windows_version();
+    let mut unoffered = Game::new(assets(), common::config());
+    unoffered.set_hd_race(true);
+    for game in [&mut plain, &mut windows, &mut unoffered] {
+        run(game, MENU_SHOWN);
+        assert!(menu(game) == menu(&original));
+    }
+    step(&mut original, Key::Down);
+    assert_eq!(selected(&original), 2, "past the multiplayer");
+    let mut game = with_free_races();
+    assert_eq!(
+        row_fonts(&game, MAIN),
+        [BIG_A, BIG_B, BIG_B, BIG_B, BIG_B, BIG_B]
+    );
+    let foot = |game: &Game| game.frame().pixels[453 * 640..469 * 640].to_vec();
+    let word = foot(&game);
+    step(&mut game, Key::Down);
+    assert_eq!(selected(&game), 1);
+    assert_ne!(foot(&game), word, "what it does");
+    step(&mut game, Key::Down);
+    assert_eq!(selected(&game), 2);
+    assert_eq!(foot(&game), word, "the original's again");
+}
+
+#[test]
+fn the_quick_race_s_page_leads_there_and_back() {
+    // The circuits but no Arena, the six cars; without a race's data, as here, Enter comes back to
+    // the page. Escape goes back to the main menu's row, and the choice is kept.
+    let mut game = with_free_races();
+    let traced = game.campaign_trace();
+    let open = |game: &mut Game| {
+        step(game, Key::Enter);
+        run(game, 60);
+    };
+    step(&mut game, Key::Down);
+    open(&mut game);
+    let snapshot = |game: &Game| pixel(game, (320, 230));
+    let car = |game: &Game| i32::from(pixel(game, (100, 250)) - common::SIGN_UP - 2);
+    assert_eq!((snapshot(&game), car(&game)), (SNAPSHOT, 0));
+    let last = {
+        step(&mut game, Key::Left);
+        snapshot(&game)
+    };
+    step(&mut game, Key::Right);
+    for _ in 0..17 {
+        step(&mut game, Key::Right);
+    }
+    assert_eq!(
+        snapshot(&game),
+        last,
+        "the last circuit is the first one's neighbour"
+    );
+    step(&mut game, Key::Up);
+    assert_eq!(car(&game), 5);
+    step(&mut game, Key::Enter);
+    run(&mut game, 100);
+    assert_eq!((snapshot(&game), car(&game)), (last, 5), "the page again");
+    step(&mut game, Key::Escape);
+    run(&mut game, 80);
+    assert_eq!(selected(&game), 1);
+    assert_eq!(game.campaign_trace(), traced);
+    open(&mut game);
+    assert_eq!((snapshot(&game), car(&game)), (last, 5), "as it was left");
+}
+
 #[test]
 fn an_empty_slot_loads_nothing() {
     // Choosing an empty slot only sounds; the slots stay.

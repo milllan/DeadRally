@@ -15,8 +15,8 @@ use crate::medals::{Goals, Medal};
 
 /// The two boxes' columns and their headings' line.
 const CAR_COLUMN: (usize, usize) = (40, 160);
-const LAPS_COLUMN: (usize, usize) = (440, 160);
-const HEADINGS_Y: usize = 176;
+pub(super) const LAPS_COLUMN: (usize, usize) = (440, 160);
+pub(super) const HEADINGS_Y: usize = 176;
 /// The car as in the shop's box, its name's strip over its picture (96 x 16 and 96 x 64); right of
 /// it, as beside the snapshot, a strip with the arrows, up over down.
 const CAR: (usize, usize) = (64, 203);
@@ -161,13 +161,7 @@ impl Menu {
         } else {
             b"CAR AS SOLD:"
         };
-        let (x, width) = CAR_COLUMN;
-        self.draw_heading(canvas, heading, (x, HEADINGS_Y, width));
-        let menu = &self.assets.menu;
-        let (x, y) = CAR;
-        canvas.draw(&menu.car_names[car], at(x, y), false);
-        canvas.draw(&menu.side_cars[car], at(x, y + NAME_LINES), false);
-        self.draw_car_arrows(canvas, None);
+        self.draw_page_car(canvas, heading, car);
         self.draw_medals(canvas, circuit);
 
         let (x, width) = LAPS_COLUMN;
@@ -193,6 +187,17 @@ impl Menu {
             let word = if place == 0 { &b"LAST"[..] } else { b"" };
             row(word, LAST_Y + LAP_STEP * place, Some(lap), best);
         }
+    }
+
+    /// The box left of the snapshot with `car` in it, the arrows beside it.
+    pub(super) fn draw_page_car(&self, canvas: &mut Canvas, heading: &[u8], car: usize) {
+        let (x, width) = CAR_COLUMN;
+        self.draw_heading(canvas, heading, (x, HEADINGS_Y, width));
+        let menu = &self.assets.menu;
+        let (x, y) = CAR;
+        canvas.draw(&menu.car_names[car], at(x, y), false);
+        canvas.draw(&menu.side_cars[car], at(x, y + NAME_LINES), false);
+        self.draw_car_arrows(canvas, None);
     }
 
     /// The strip beside the car, the arrow `lit` lit.
