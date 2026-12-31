@@ -74,6 +74,8 @@ pub struct TrackView {
     pub retry: bool,
     /// Whether that shows its ghost, when G hides it and brings it back.
     pub ghost: Option<bool>,
+    /// Whether K is none of the player's controls, so that it can show the list of the keys.
+    pub list_key: bool,
     /// Whether the map shows, when M turns that ([`Game::set_map`]).
     pub map: Option<bool>,
     /// The race's sky, when N turns that ([`Game::set_sky`]).

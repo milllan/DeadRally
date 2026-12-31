@@ -79,7 +79,7 @@ smooth_motion = true
 look_ahead = true    # or false, or 1 to 3
 slick = true
 panel = "sharp"      # or "original" or "new"
-keys = true          # the list of keys in HD races
+keys = true          # HD races begin with a list of their keys
 lap_times = true     # each lap's time and gap in HD races
 map = true           # the small map of the circuit in HD races
 shake = true         # false: blasts and crashes do not jolt the view of HD races
@@ -134,9 +134,9 @@ These work at any moment, in a pause, behind the help and in the menus too, and 
 | **F7** | the slick look on and off |
 | **F8** | the status bar: the original's made sharp, a new one, the original's own pixels |
 | **F10** | how far the view looks ahead: off, 1, 2 or 3 |
-| **F6** | hides the list of these keys, and brings it back |
+| **K** or **F6** | in a race, shows the list of these keys and hides it again |
 
-A race lists them along the foot of the track, each with what it is now, M for [the map](#the-map), N for the [sky](#night-rain-and-storm) and T for the [stereo](#stereo); the one you press lights up. In a practice it has Backspace, G and Esc too. Elsewhere, or with the list hidden, a short note at the bottom right says it. Only the picture changes. What you set with F6, F7, F8, F10, M and N is kept for the next start; F9 and F11 are not, so a start always shows HD. With HD on the F keys cannot drive the car; without it they are keys like any other.
+A race begins with a list of them along the foot of the track, which fades after ten seconds; K brings it back, and then it stays until you press K again. It says what each is now, M for [the map](#the-map), N for the [sky](#night-rain-and-storm) and T for the [stereo](#stereo); the one you press lights up. If you drive with K, F6 does it. In a practice it has Backspace, G and Esc too. Elsewhere, or with the list hidden, a short note at the bottom right says it. Only the picture changes. What you set with F7, F8, F10, M and N is kept for the next start; F9 and F11 are not, so a start always shows HD. With `keys = false`, "List of Keys" on the page in Configure or F6 outside a race, races begin without the list, and K still shows it. With HD on the F keys cannot drive the car; without it they are keys like any other.
 
 #### Saving a picture
 
@@ -172,7 +172,7 @@ On [the page "HD Picture" in Configure](#the-pages-in-configure), in `config.tom
 | The sharp status bar | `panel = "original"` or `"new"` | `-panel=original` or `-panel=new` |
 | The smooth movement | `smooth_motion = false` | `-nosmoothmotion` |
 | The whole screen | `wide = false` | `-nowide` |
-| The list of keys | `keys = false` | |
+| The list of keys as a race begins | `keys = false` | |
 | The lap times | `lap_times = false` | |
 | The jolts of the view | `shake = false` | |
 | The map | `map = false`, or M in a race: it is not on the page | |
@@ -353,7 +353,7 @@ These are the original's keys:
   - Esc asks whether to abandon the race; Y does.
 - **Between the races** (DeadRally's): Enter, Space or Esc ends a wait at once, see [quick screens](#quick-screens).
 - **In a [practice](#practice)** (DeadRally's): Backspace starts again, G hides the ghost and brings it back, and Esc leaves at once; the other keys are the race's. On its page N goes to the nearest gold still missing, T to today's drive, and M shows all medals.
-- **With `-hd`** (DeadRally's): F9 or F11 switches between HD and the original's picture, F7 the slick look, F8 the status bar and F10 the look ahead, and F6 hides the list of them, see [the keys to compare](#the-keys-to-compare). [A page in Configure](#the-pages-in-configure) sets them too.
+- **With `-hd`** (DeadRally's): F9 or F11 switches between HD and the original's picture, F7 the slick look, F8 the status bar and F10 the look ahead, and K shows the list of them in a race, see [the keys to compare](#the-keys-to-compare). [A page in Configure](#the-pages-in-configure) sets them too.
 - **Saving a picture** with `-hd` (DeadRally's): Insert, or the key left of 1, see [saving a picture](#saving-a-picture).
 - **On the sign-up** with `-hd` (DeadRally's): P opens the [practice](#practice) of the circuit under the cursor.
 - **In the shop:** F2 saves the game to the quicksave slot and F3 loads it.
