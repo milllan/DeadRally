@@ -137,16 +137,22 @@ fn strip(track: &Track, point: &Point) -> Option<(f64, f64)> {
     Some((first.into(), strip.next_back().unwrap_or(first).into()))
 }
 
+/// The road's middle round `track` from the grid, evenly spaced; `None` if the guide does not lead
+/// round it.
+pub(super) fn road(track: &Track, (x, y, angle): (f32, f32, f32)) -> Option<Vec<Vector>> {
+    let start = [f64::from(x), f64::from(y) * TALL];
+    let points = follow(track, start, facing(angle))?;
+    let mut points = evened(&points);
+    for _ in 0..SMOOTHINGS {
+        points = smoothed(&points);
+    }
+    Some(evened(&points))
+}
+
 impl Line {
     /// The line round `track` from the grid; `None` if the guide does not lead round it.
-    pub(super) fn new(track: &Track, (x, y, angle): (f32, f32, f32)) -> Option<Line> {
-        let start = [f64::from(x), f64::from(y) * TALL];
-        let points = follow(track, start, facing(angle))?;
-        let mut points = evened(&points);
-        for _ in 0..SMOOTHINGS {
-            points = smoothed(&points);
-        }
-        let points = evened(&points);
+    pub(super) fn new(track: &Track, grid: (f32, f32, f32)) -> Option<Line> {
+        let points = road(track, grid)?;
         let count = points.len();
         let mut line: Vec<Point> = (0..count)
             .map(|i| {

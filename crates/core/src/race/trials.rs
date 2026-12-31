@@ -244,6 +244,7 @@ fn setup(assets: &Assets, circuit: usize, race: usize) -> Setup {
         look_ahead: 0,
         slick: false,
         shake: false,
+        map: false,
         panel: deadrally_gamedata::RacePanel::New,
         session: Session::default(),
         smart: true,

@@ -44,6 +44,7 @@ pub struct Game {
 pub(crate) const AT_THE_START: HdPicture = HdPicture {
     slick: false,
     shake: false,
+    map: false,
     panel: RacePanel::New,
     look_ahead: 0,
     smooth_motion: false,
@@ -65,6 +66,8 @@ pub struct TrackView {
     pub retry: bool,
     /// Whether that shows its ghost, when G hides it and brings it back.
     pub ghost: Option<bool>,
+    /// Whether the map shows, when M turns that ([`Game::set_map`]).
+    pub map: Option<bool>,
     /// Whether the sounds come from where they are, when T turns that ([`Game::set_stereo`]).
     pub stereo: Option<bool>,
 }
@@ -303,6 +306,16 @@ impl Game {
         });
     }
 
+    /// HD races show a small map of the circuit from now on when `on`: its course with the finish
+    /// line, and where the cars are. Off at the start. In a race under way it comes at once, and M
+    /// turns it there, unless that is one of the player's controls. Only the picture changes.
+    pub fn set_map(&mut self, on: bool) {
+        self.set_hd_picture(HdPicture {
+            map: on,
+            ..self.hd_picture()
+        });
+    }
+
     /// HD races show this panel at their left from now on, and the small board that goes with it:
     /// the original's own, that made sharp, or the one drawn anew, as at the start. In a race under
     /// way it comes at once. Only the picture changes.
@@ -313,8 +326,8 @@ impl Game {
         });
     }
 
-    /// How HD races look now. The player changes it on the page an HD game has in Configure, so a
-    /// host that keeps it asks after each tick.
+    /// How HD races look now. The player changes it on the page an HD game has in Configure, and
+    /// the map in a race, so a host that keeps it asks after each tick.
     #[must_use]
     pub fn hd_picture(&self) -> HdPicture {
         match &self.scene {

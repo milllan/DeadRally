@@ -267,6 +267,7 @@ impl Menu {
             look_ahead: self.picture.look_ahead,
             slick: self.picture.slick,
             shake: self.picture.shake,
+            map: self.picture.map,
             panel: self.picture.panel,
             session: self.campaign.race_session,
             smart: false,

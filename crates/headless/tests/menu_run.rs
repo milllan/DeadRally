@@ -13,6 +13,8 @@ mod foot;
 mod ghost;
 #[path = "menu_run/lap_times.rs"]
 mod lap_times;
+#[path = "menu_run/map.rs"]
+mod map;
 #[path = "menu_run/opponents.rs"]
 mod opponents;
 #[path = "menu_run/panel.rs"]

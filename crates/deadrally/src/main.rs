@@ -96,6 +96,7 @@ struct Options {
     keys: bool,
     lap_times: bool,
     shake: bool,
+    map: bool,
     panel: Option<RacePanel>,
     vsync: bool,
     test_scene: bool,
@@ -117,6 +118,7 @@ fn parse_options(args: impl IntoIterator<Item = OsString>) -> Result<Options, St
         keys: true,
         lap_times: true,
         shake: true,
+        map: true,
         panel: None,
         vsync: true,
         test_scene: false,
@@ -192,6 +194,7 @@ impl Options {
             keys: config.keys.unwrap_or(true),
             lap_times: config.lap_times.unwrap_or(true),
             shake: config.shake.unwrap_or(true),
+            map: config.map.unwrap_or(true),
             panel: self.panel.or(config.panel),
             vsync: self.vsync && config.vsync.unwrap_or(true),
             ..self
@@ -220,6 +223,7 @@ impl Options {
             keys: self.keys,
             lap_times: self.lap_times,
             shake: self.shake,
+            map: self.map,
         }
     }
 
@@ -775,7 +779,13 @@ fn run() -> Result<(), Box<dyn Error>> {
         while let Some(line) = snapshots.answer() {
             overlay.answer_beside(Scancode::Insert, &[line]);
         }
-        // The pages in Configure may have changed them.
+        // The pages in Configure may have changed them, and M in a race the map.
+        let map = game.hd_picture().map;
+        if map != switches.picture.map {
+            let lines = switches.shows_in_hd(format!("MAP {}", switches::on(map)));
+            let lines = lines.iter().map(String::as_str);
+            overlay.answer(Scancode::M, &lines.collect::<Vec<_>>());
+        }
         switches.picture = game.hd_picture();
         let settings = game.game_settings();
         if settings.stereo != kept.game.stereo && game.is_racing() {
@@ -1034,6 +1044,7 @@ mod tests {
             assert_eq!(now.keys, config.keys != Some(false));
             assert_eq!(now.lap_times, config.lap_times != Some(false));
             assert_eq!(now.shake, config.shake != Some(false));
+            assert_eq!(now.map, config.map != Some(false));
             (now.slick, now.look_ahead, now.panel.name())
         };
         let (none, mut kept) = (Config::default(), Config::default());
@@ -1043,6 +1054,7 @@ mod tests {
         (kept.slick, kept.look_ahead) = (Some(false), Some(1));
         (kept.panel, kept.keys) = (Some(RacePanel::New), Some(false));
         (kept.lap_times, kept.shake) = (Some(false), Some(false));
+        kept.map = Some(false);
         assert_eq!(look(&["-hd"], &kept), (false, 1, "new"));
         let list = ["-hd", "-slick", "-lookahead", "-panel=sharp"];
         assert_eq!(look(&list, &kept), (true, 2, "sharp"));
