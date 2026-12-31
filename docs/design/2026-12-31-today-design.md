@@ -28,7 +28,7 @@ The day after, a player remembers what they were fighting for; and with ten minu
 
 `crates/core/src/medals/today.rs`. All lengths of time are in the unit the medals are made of: the room of a circuit, 100 % being what a plain driver loses there. Gold may take 25 %, silver 60 %, bronze 110 %.
 
-1. **The next medal up:** where the player has a silver the gold, with a bronze the silver, with none the bronze; or the silver, if their usual lap with that car would win it. So a gold is offered only where they have the silver.
+1. **The next medal up:** where the player has a silver the gold, with a bronze the silver, with none the bronze; or, at a place never driven, the silver, if their usual lap with that car would win it. So a gold is offered only where they have the silver.
 2. **What they can be expected to drive** there is their best lap at the place, or their usual one with that car if it is better or there is none: the middle one of their best laps with it on all circuits.
 3. **Within reach** is a medal at most 35 % of the room away from that, as far as silver is from gold: 5 to 12 % of a lap, by the circuit.
 4. **A car never driven** comes only for a bronze, and only on a circuit where they have a medal with the next cheaper or dearer car. The Vagabond's bronze is always within reach: it is for a clean lap in the slowest car. So who begins gets that.
@@ -39,8 +39,8 @@ Sixty days in a row of three made-up players are a test, which prints them (`car
 
 | | new, wins each | half way, wins every other | eight golds missing, wins one in ten |
 |---|---|---|---|
-| none to bronze | 41 | 26 | 0 |
-| none to silver | 0 | 12 | 8 |
+| none to bronze | 41 | 29 | 0 |
+| none to silver | 0 | 9 | 8 |
 | bronze to silver | 15 | 13 | 3 |
 | silver to gold | 4 | 9 | 49 |
 | different places | 41 | 48 | 8 |

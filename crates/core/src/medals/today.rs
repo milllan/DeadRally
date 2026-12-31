@@ -59,16 +59,16 @@ fn step(
     usual: Option<u32>,
 ) -> Option<(u32, Drive)> {
     let medal = |car: usize| Goals::of(circuit, car, 0, 0).won(laps(circuit, car)?);
+    let own = laps(circuit, car).map(|lap| room(circuit, car, lap));
     let next = match medal(car) {
         Some(Medal::Gold) => return None,
         Some(Medal::Silver) => Medal::Gold,
         Some(Medal::Bronze) => Medal::Silver,
-        // Who usually drives silver in it is not sent for a bronze; and nobody for a gold where
-        // they have no medal yet.
-        None if usual.is_some_and(|usual| usual <= ROOM[1]) => Medal::Silver,
+        // Who usually drives silver in it is not sent for a bronze to a circuit new to them; and
+        // nobody for a gold where they have no medal yet.
+        None if own.is_none() && usual.is_some_and(|usual| usual <= ROOM[1]) => Medal::Silver,
         None => Medal::Bronze,
     };
-    let own = laps(circuit, car).map(|lap| room(circuit, car, lap));
     let expected = own.into_iter().chain(usual).min();
     let missing = match expected {
         // A clean lap in the slowest car wins it.
@@ -170,6 +170,13 @@ mod tests {
                 let had = has(car);
                 assert!(had < Some(medal), "{drive:?} is won");
                 assert!(medal < Medal::Gold || had == Some(Medal::Silver));
+                if laps[circuit][car].is_some() && had.is_none() {
+                    assert_eq!(
+                        medal,
+                        Medal::Bronze,
+                        "{drive:?} after a lap too slow for that"
+                    );
+                }
                 if !laps.iter().any(|laps| laps[car].is_some()) && car > 0 {
                     assert_eq!(medal, Medal::Bronze, "{drive:?} in a new car");
                     let next = [car - 1, (car + 1).min(AS_SOLD - 1)];
