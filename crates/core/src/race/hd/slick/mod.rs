@@ -9,6 +9,7 @@ mod blast;
 mod effects;
 mod ground;
 mod guns;
+mod hits;
 mod jet;
 mod lights;
 mod noise;
@@ -20,6 +21,8 @@ mod tests;
 
 use deadrally_gamedata::image::Palette;
 
+pub(in crate::race) use self::hits::Hit;
+pub(super) use self::hits::Hits;
 pub(super) use self::lights::Lights;
 use self::ramp::Ramp;
 use self::shapes::Shapes;
@@ -37,6 +40,9 @@ pub(in crate::race) enum Extra {
     Blast((i32, i32), i32),
     /// A shot of the car in this place on the grid: its muzzle, and what it hit, if anything.
     Shot(usize, (i32, i32), Option<(i32, i32)>),
+    /// A shot that has hurt a car, its glow and its spray, and the ticks since then.
+    Glow(Hit, i32),
+    Spray(Hit, i32),
 }
 
 /// The moment that is painted, in ticks since the race began.

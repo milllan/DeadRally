@@ -6,7 +6,7 @@ use super::super::super::pause;
 use super::super::moment::{At, Piece};
 use super::super::tests::{all_of, car, frame, smooth_or_not};
 use super::super::{Arm, Hd, SCALE, Sheet, TIMES};
-use super::Extra;
+use super::{Extra, Hit};
 
 /// A burning, shooting car with its turbo on beside a blast and a puff of smoke, at `at`.
 fn everything(at: (f32, f32)) -> Hd {
@@ -33,6 +33,14 @@ fn everything(at: (f32, f32)) -> Hd {
             };
             let sparks = At::Track((beside(-60).0 * TIMES, place.1 * TIMES));
             let fire = At::Car(0, Arm::MIDDLE);
+            let hit = Hit {
+                shooter: 1,
+                target: 0,
+                spark: place,
+                off: (-12.0, 0.0),
+                angle: 270.0,
+                players: true,
+            };
             hd.headlight(0, [190.0, 170.0].map(|degrees| Arm { degrees, ..arm }));
             hd.next.pieces.extend([
                 picture(Sheet::Fire, fire),
@@ -42,6 +50,8 @@ fn everything(at: (f32, f32)) -> Hd {
                 Piece::Extra(Extra::Blast(beside(-125), 6)),
                 Piece::Extra(Extra::Shot(0, place, Some(beside(-140)))),
                 Piece::Extra(Extra::Shot(0, place, None)),
+                Piece::Extra(Extra::Glow(hit, 1)),
+                Piece::Extra(Extra::Spray(hit, 4)),
             ]);
         });
     }
