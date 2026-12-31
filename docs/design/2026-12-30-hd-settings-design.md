@@ -1,7 +1,7 @@
 # The page for the HD picture: design
 
 - **Date:** 2026-12-30
-- **Status:** built for issue #49; the aim is the owner's, the decisions of section 3 were taken while building it.
+- **Status:** built for issue #49, and since #81 with [a second page and a line that explains the rows](2026-12-31-menu-help-design.md); the aim is the owner's, the decisions of section 3 were taken while building it.
 - **Scope:** beyond the original, after the [HD races](2026-12-26-hd-races-design.md) and [menus](2026-12-28-hd-menus-design.md): how HD races look is set in the game, on a page in Configure or with the keys, and kept for the next start.
 
 ## 1. Goal

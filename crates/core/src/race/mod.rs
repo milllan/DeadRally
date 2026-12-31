@@ -633,7 +633,7 @@ const PICTURES_KEY: u8 = 0x3E;
 const SHADOWS_KEY: u8 = 0x3F;
 const PAUSE_KEY: u8 = 0x19;
 /// T, which turns the stereo (DeadRally's).
-const STEREO_KEY: u8 = 0x14;
+pub(crate) const STEREO_KEY: u8 = 0x14;
 /// The status bar slides away 2 pixels a tick and back 4 (0x417497).
 const SLIDE_OUT: i32 = 2;
 const SLIDE_IN: i32 = 4;

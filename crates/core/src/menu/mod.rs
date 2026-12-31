@@ -11,11 +11,14 @@ mod autosave;
 mod configure;
 pub(crate) mod draw;
 mod ending;
+mod foot;
+mod game_page;
 mod hall_of_fame;
 mod licence;
 mod market;
 mod new_best;
 mod opponents;
+mod pages;
 pub(crate) mod palette;
 mod personal_best;
 mod picture;
@@ -41,8 +44,8 @@ use deadrally_gamedata::dr_cfg::DrCfg;
 use deadrally_gamedata::save_game::AUTOSAVE_SLOT;
 
 use self::draw::{
-    CONFIGURE_MENU, CURSOR_FRAMES, Focus, Graphics, KEYBOARD_MENU, MAIN_MENU, MenuTable, PAD_MENU,
-    PICTURE_MENU, POPUP_FILL, Panel, SLOTS_MENU, START_MENU,
+    CONFIGURE_MENU, CURSOR_FRAMES, Focus, GAME_MENU, Graphics, KEYBOARD_MENU, MAIN_MENU, MenuTable,
+    PAD_MENU, PICTURE_MENU, POPUP_FILL, Panel, SLOTS_MENU, START_MENU,
 };
 use self::palette::MenuPalette;
 use crate::animation::Player;
@@ -380,8 +383,9 @@ enum Submenu {
     /// The saved games' slots (menu 5), to load from or to save into.
     Load,
     Save,
-    /// DeadRally's page of the HD picture, from Configure.
+    /// DeadRally's pages of the HD picture and of the game, from Configure.
     Picture,
+    Game,
 }
 
 impl Submenu {
@@ -390,6 +394,7 @@ impl Submenu {
         match self {
             Submenu::Load | Submenu::Save => 4,
             Submenu::Picture => 5,
+            Submenu::Game => 6,
             other => other as usize,
         }
     }
@@ -408,9 +413,9 @@ pub(crate) struct Menu {
     pub(crate) sound: Sound,
     audio: Vec<i16>,
     main: MenuTable,
-    /// Start, Configure, Define Keyboard, Define Gamepad, the slots and DeadRally's page of the
-    /// HD picture, by [`Submenu::table`].
-    submenus: [MenuTable; 6],
+    /// Start, Configure, Define Keyboard, Define Gamepad, the slots and DeadRally's pages, by
+    /// [`Submenu::table`].
+    submenus: [MenuTable; 7],
     panel: Panel,
     /// How the player's last race ended, what the results show of it, and the count of the
     /// results' blinking line (0x456BE4).
@@ -451,8 +456,8 @@ pub(crate) struct Menu {
     slot_files: Vec<Option<Vec<u8>>>,
     save_slot: usize,
     written_slots: VecDeque<(usize, Vec<u8>)>,
-    /// Whether the game saves itself after each race ([`crate::Game::save_itself`]), and whether
-    /// the shop after one is still to come.
+    /// Whether the game saves itself after each race ([`crate::Game::save_itself`]; the player can
+    /// turn it off and on), and whether the shop after one is still to come.
     saves_itself: bool,
     autosave_due: bool,
     shop: shop::Shop,
@@ -483,6 +488,10 @@ pub(crate) struct Menu {
     /// [`crate::Game::set_quick_screens`]), and the stretch one has cut short, until that is over.
     pub(crate) quick_screens: bool,
     cut: Option<quick::Stretch>,
+    /// What the player wants of the host: a race that pauses as they leave the window, and a quick
+    /// startup the next time.
+    pauses_unfocused: bool,
+    starts_quick: bool,
 }
 
 /// How a game starts: the seed of its random numbers, the saved games' files, the
@@ -534,6 +543,7 @@ impl Menu {
                 PAD_MENU,
                 SLOTS_MENU,
                 PICTURE_MENU,
+                GAME_MENU,
             ],
             panel,
             outcome: crate::books::Outcome::default(),
@@ -581,6 +591,8 @@ impl Menu {
             quick: false,
             quick_screens: false,
             cut: None,
+            pauses_unfocused: false,
+            starts_quick: false,
         }
     }
 
@@ -683,7 +695,7 @@ impl Menu {
     }
 
     /// Whether a race, or a practice's, is what shows.
-    fn racing(&self) -> bool {
+    pub(crate) fn racing(&self) -> bool {
         matches!(
             self.state,
             State::Race { ticks: 1.. } | State::Practice(practice::Step::Race { ticks: 1.. })
@@ -1021,6 +1033,7 @@ impl Menu {
     /// A pass of `mainMenu`'s loop without the fade: drawn, shown, waiting for a key.
     fn main_pass(&mut self) -> State {
         self.draw_main();
+        self.write_foot(None);
         self.shown = self.screen.clone();
         State::Main { second: false }
     }
@@ -1238,6 +1251,9 @@ impl Menu {
             Focus::Focused,
             self.cursor,
         );
+        if let Some(panel) = self.foot(Some(Submenu::Start)) {
+            self.graphics.panel_text(&mut back, &panel);
+        }
         self.back = back;
         State::Wipe {
             wipe: hall_of_fame::Wipe::StartMenu,

@@ -231,10 +231,11 @@ fn the_sharp_configure_and_hall_of_fame_are_the_original_s() {
 
 /// Configure of an HD game down to its row for the HD picture, that page with each row changed, and
 /// the way back.
-const PICTURE_KEYS: [(u64, Key); 21] = [
+const PICTURE_KEYS: [(u64, Key); 22] = [
     (130, Key::Space),
     (1728, Key::Down),
     (1760, Key::Enter),
+    (1810, Key::Up),
     (1840, Key::Up),
     (1880, Key::Up),
     (1920, Key::Enter),
@@ -255,15 +256,37 @@ const PICTURE_KEYS: [(u64, Key); 21] = [
     (2880, Key::Escape),
 ];
 
+/// The same with the page of the game, over Configure.
+const GAME_KEYS: [(u64, Key); 16] = [
+    (130, Key::Space),
+    (1728, Key::Down),
+    (1760, Key::Enter),
+    (1840, Key::Up),
+    (1880, Key::Up),
+    (1920, Key::Enter),
+    (2000, Key::Left),
+    (2080, Key::Down),
+    (2120, Key::Right),
+    (2200, Key::Down),
+    (2240, Key::Enter),
+    (2320, Key::Down),
+    (2360, Key::Left),
+    (2440, Key::Down),
+    (2480, Key::Right),
+    (2560, Key::Escape),
+];
+
 #[test]
 #[ignore = "needs game data (DEADRALLY_DATA)"]
-fn the_sharp_page_for_the_hd_picture_reads_as_in_the_original_s_letters() {
-    // DeadRally's own row and page: every letter there must be one the game's fonts have, and
-    // nothing of the page may be left on the menus behind it.
-    let mut plain = game(None, None);
-    plain.set_hd_race(true);
-    let sharp = game(None, Some(CarPictures::default()));
-    check_games([plain, sharp], &PICTURE_KEYS, &[], 3_020);
+fn the_sharp_pages_of_configure_read_as_in_the_original_s_letters() {
+    // DeadRally's own rows, pages and sentences at the foot: every letter there must be one the
+    // game's fonts have, and nothing of a page may be left on the menus behind it.
+    for (keys, ticks) in [(&PICTURE_KEYS[..], 3_020), (&GAME_KEYS[..], 2_720)] {
+        let mut plain = game(None, None);
+        plain.set_hd_race(true);
+        let sharp = game(None, Some(CarPictures::default()));
+        check_games([plain, sharp], keys, &[], ticks);
+    }
 }
 
 #[test]

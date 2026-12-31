@@ -459,7 +459,9 @@ impl Menu {
             self.cursor,
         );
         self.graphics.panel_frame(&mut screen, 0, 371, 639, 109);
-        self.graphics.panel_text(&mut screen, &self.panel);
+        let panel = self.foot(Some(Submenu::Start));
+        let panel = panel.as_ref().unwrap_or(&self.panel);
+        self.graphics.panel_text(&mut screen, panel);
         self.screen = screen;
         self.shown = self.screen.clone();
         self.compose_palette();
