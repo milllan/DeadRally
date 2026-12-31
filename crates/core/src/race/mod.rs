@@ -1368,6 +1368,9 @@ impl Race {
             if let Some(watch) = &mut self.watch {
                 watch.fired(slot, before, trials::gun_state(&self.cars, slot));
             }
+            if let (Some(hd), Some(shot)) = (&mut self.buffer.hd, &fired.shot) {
+                hd.fired(&self.cars[slot], shot, fired.hurt.is_some());
+            }
             if let (Some(hd), Some(target)) = (&mut self.buffer.hd, fired.hurt) {
                 let ([x, y], car) = (self.gun_hits.hit, &self.cars[target]);
                 hd.hurt(hd::Hit {
@@ -2894,18 +2897,17 @@ impl Race {
     }
 
     /// Whether an HD race can give its world for a view in 3D ([`crate::Game::world`]); none for one
-    /// that never can. So far only a practice has all in it that such a view shows.
+    /// that never can.
     fn world_ready(&self) -> Option<Ready> {
-        let hd = self.buffer.hd.as_ref();
-        hd.filter(|_| self.practice.is_some())
-            .map(|hd| hd.world_ready())
+        self.buffer.hd.as_ref().map(|hd| hd.world_ready())
     }
 
     /// An HD race gets ready to give its world when `on`, if it ever can.
     pub(crate) fn prepare_world(&mut self, on: bool) {
         let on = on && self.world_ready().is_some();
         if let Some(hd) = &mut self.buffer.hd {
-            hd.prepare_world(on, &self.palette);
+            let mask = &self.track.mask.pixels;
+            hd.prepare_world(on, &self.palette, (self.number, mask));
         }
     }
 

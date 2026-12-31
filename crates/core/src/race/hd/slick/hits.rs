@@ -11,6 +11,7 @@ use super::shapes::KINDS;
 use super::stamp::Place;
 use super::{Extra, Now, Slick};
 use crate::layer::{Glow, Point};
+use crate::world;
 
 /// How long a glow shows, in ticks: the original's sparks do.
 const GLOWS: u32 = 3;
@@ -93,6 +94,15 @@ impl Hd {
             at: now,
             sprays,
             hit,
+        });
+        self.hit_born(world::Hit {
+            born: now,
+            target: hit.target,
+            off: hit.off.into(),
+            // That is the way the car drives, not the other one.
+            angle: (hit.angle + 180.0) % 360.0,
+            players: hit.players,
+            sprays,
         });
     }
 

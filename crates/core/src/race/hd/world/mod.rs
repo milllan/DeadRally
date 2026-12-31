@@ -8,20 +8,23 @@
 //! view that sees far.
 
 mod boards;
+mod fight;
 mod tiles;
 mod track;
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use deadrally_gamedata::image::Palette;
 
 use super::super::RAMPS;
 use super::super::driving::Car;
+use super::super::power_ups::NOTE_TICKS;
 use super::moment::{At, Between, Piece, Place};
 use super::screens::Screen;
 use super::{Hd, Sheet, TIMES, damage};
-use crate::race::ghost;
-use crate::world::{self, Person, Ready, Shown3d, Small, Track3d, World};
+use crate::race::{ghost, lit};
+use crate::world::{self, Pickup, Picture, Ready, Shown3d, Small, Track3d, Word, World};
 
 pub use self::boards::Boards;
 pub use self::tiles::Ground;
@@ -37,17 +40,27 @@ pub(super) struct State {
     pub(super) speed: f32,
     braking: bool,
     damage: i32,
+    /// The tick it was wrecked in.
+    wrecked_at: Option<u32>,
+    lit: bool,
+    jet: bool,
     shows: bool,
     /// The degrees it can turn in a tick.
     turns: f32,
 }
 
 impl State {
-    pub(super) fn of(car: &Car) -> State {
+    /// That of `car` in tick `now`, `before` the one of the last.
+    pub(super) fn of(car: &Car, before: Option<&State>, now: u32) -> State {
+        let handling = &car.handling;
+        let wrecked = before.and_then(|state| state.wrecked_at).or(Some(now));
         State {
             speed: car.speed,
             braking: car.braking,
-            damage: car.handling.damage,
+            damage: handling.damage,
+            wrecked_at: wrecked.filter(|_| handling.damage <= 0),
+            lit: lit(car),
+            jet: handling.rocket_used && handling.turbo > 0 && handling.rocket != 0,
             shows: car.shows(),
             turns: car.handling.steering,
         }
@@ -74,6 +87,8 @@ pub(super) struct ThreeD {
     /// From the first time it shows.
     world: Option<World>,
     boards: boards::Target,
+    /// The pictures of what the power-ups have given so far.
+    words: BTreeMap<Vec<u8>, Arc<Picture>>,
 }
 
 impl ThreeD {
@@ -100,9 +115,14 @@ impl Hd {
     }
 
     /// The race gets ready to give its world when `on`: all of its track is made soon, and then there is
-    /// its ground to be had ([`Hd::world_ground`]). In the race's `palette`; to be called again and
-    /// again until then.
-    pub(in crate::race) fn prepare_world(&mut self, on: bool, palette: &Palette) {
+    /// its ground to be had ([`Hd::world_ground`]). In the race's `palette`, on this `track`, its number
+    /// and its mask; to be called again and again until then.
+    pub(in crate::race) fn prepare_world(
+        &mut self,
+        on: bool,
+        palette: &Palette,
+        track: (usize, &[u8]),
+    ) {
         if self.three_d.is_none() && !on {
             return;
         }
@@ -117,12 +137,13 @@ impl Hd {
                 ground: None,
                 world: None,
                 boards: boards::Target::new(self.width),
+                words: BTreeMap::new(),
             })
         };
         let mut own = self.three_d.take().unwrap_or_else(new);
         own.wanted = on;
         if on && own.ground.is_none() && self.making.is_none() {
-            let track = Arc::new(self.track_3d(&own.palette));
+            let track = Arc::new(self.track_3d(&own.palette, track));
             own.ground = Some((track, Tiles::new(&self.ground)));
         }
         self.three_d = Some(own);
@@ -194,8 +215,7 @@ impl Hd {
 
     /// One of the race's small pictures ([`Small`]).
     pub(in crate::race) fn small(&self, small: Small, palette: &Palette) -> world::Picture {
-        let sheet = [Sheet::Pedestrians, Sheet::Splats(0), Sheet::Splats(1)]
-            [usize::from(small.sheet).min(2)];
+        let sheet = SMALL[usize::from(small.sheet).min(SMALL.len() - 1)];
         boards::small(self, sheet, usize::from(small.which), palette)
     }
 
@@ -244,6 +264,15 @@ impl Hd {
             |what, to, corner| Hd::put((&self.effects, &self.still), what, to, corner),
             (&self.ground, &own.palette),
         );
+        let pieces = &between.shown.pieces;
+        let words = pieces.iter().filter_map(|piece| match piece {
+            Piece::Note(text, at, ticks) => Some((text, *at, *ticks)),
+            _ => None,
+        });
+        let known = (&mut own.words, &own.palette);
+        let words: Vec<Word> = words
+            .map(|(text, at, ticks)| Hd::word((&mut *known.0, known.1), text, at, ticks))
+            .collect();
         own.world = Some(World {
             track: Arc::clone(track),
             painting: Arc::clone(&self.painting),
@@ -257,8 +286,12 @@ impl Hd {
             },
             cars: self.cars_3d(&own, between),
             ghost: self.ghost_3d(&own, between),
-            people: people(&between.shown.pieces),
-            words: words(&between.shown.pieces),
+            people: between.shown.people.clone(),
+            pickups: pickups(pieces),
+            mines: mines(pieces),
+            births: self.births.clone(),
+            words,
+            sways: self.waves.is_some(),
             painted,
         });
         self.three_d = Some(own);
@@ -280,11 +313,33 @@ impl Hd {
                     braking: state.braking,
                     damage: damage::step(state.damage),
                     wrecked: state.damage <= 0,
+                    wrecked_at: state.wrecked_at,
+                    lit: state.lit,
+                    jet: state.jet,
                     shows: state.shows,
                     paint: colour(&own.palette, paint),
                 }
             };
         cars.map(car).collect()
+    }
+
+    /// What a power-up gave, `text` at `at` of the view from above for `ticks` more: that has it rising
+    /// up the track's picture.
+    fn word(
+        (known, palette): (&mut BTreeMap<Vec<u8>, Arc<Picture>>, &Palette),
+        text: &[u8],
+        (x, y): (i32, i32),
+        ticks: i32,
+    ) -> Word {
+        if !known.contains_key(text) {
+            known.insert(text.to_vec(), Arc::new(boards::word(text, palette)));
+        }
+        let of = |at: i32| at as f32 / TIMES as f32;
+        Word {
+            picture: Arc::clone(&known[text]),
+            at: [of(x), of(y - (ticks >> 1)) + 10.0],
+            risen: 1.0 - ticks as f32 / NOTE_TICKS as f32,
+        }
     }
 
     fn ghost_3d(&self, own: &ThreeD, between: &Between) -> Option<world::Ghost> {
@@ -309,43 +364,49 @@ fn colour(palette: &Palette, entry: usize) -> [u8; 3] {
     palette.0[entry & 0xFF].map(crate::expand_6bit)
 }
 
-/// The people among the frame's `pieces`, and what is left of some.
-fn people(pieces: &[Piece]) -> Vec<Person> {
-    let person = |piece: &Piece| {
-        let Piece::Picture {
-            sheet,
-            which,
-            at: At::Track((x, y)),
-        } = piece
-        else {
-            return None;
-        };
-        let number = match sheet {
-            Sheet::Pedestrians => 0,
-            Sheet::Splats(kind) => 1 + kind.min(&1),
-            _ => return None,
-        };
-        let middle = |at: i32, side: usize| at as f32 / TIMES as f32 + side as f32 / 2.0;
-        let (width, height) = sheet.size();
-        Some(Person {
-            at: [middle(*x, width), middle(*y, height)],
-            picture: Small {
-                sheet: number as u8,
-                which: *which as u16,
-            },
-            lies: number > 0,
-        })
-    };
-    pieces.iter().filter_map(person).collect()
+/// The sheets a view in 3D has pictures of ([`Small`]).
+const SMALL: [Sheet; 4] = [
+    Sheet::Pedestrians,
+    Sheet::Splats(0),
+    Sheet::Splats(1),
+    Sheet::PowerUps,
+];
+
+impl Small {
+    pub(in crate::race) fn of(sheet: Sheet, which: usize) -> Small {
+        let place = SMALL.iter().position(|known| *known == sheet);
+        Small {
+            sheet: place.unwrap_or(0) as u8,
+            which: which as u16,
+        }
+    }
 }
 
-fn words(pieces: &[Piece]) -> Vec<(Vec<u8>, [f32; 2])> {
-    let of = |at: i32| at as f32 / TIMES as f32;
-    let words = pieces.iter().filter_map(|piece| match piece {
-        Piece::Note(text, (x, y)) => Some((text.clone(), [of(*x), of(*y)])),
+fn pickups(pieces: &[Piece]) -> Vec<Pickup> {
+    let pickups = pieces.iter().filter_map(|piece| match piece {
+        Piece::Picture {
+            sheet: Sheet::PowerUps,
+            which,
+            at: At::Track((x, y)),
+        } => {
+            let side = Sheet::PowerUps.size().0 as f32;
+            Some(Pickup {
+                at: [x, y].map(|at| *at as f32 / TIMES as f32 + side / 2.0),
+                kind: which + 1,
+                picture: Small::of(Sheet::PowerUps, *which),
+            })
+        }
         _ => None,
     });
-    words.collect()
+    pickups.collect()
+}
+
+fn mines(pieces: &[Piece]) -> Vec<[f32; 2]> {
+    let mines = pieces.iter().filter_map(|piece| match piece {
+        Piece::Mine(x, y) => Some([*x as f32, *y as f32]),
+        _ => None,
+    });
+    mines.collect()
 }
 
 #[cfg(test)]
