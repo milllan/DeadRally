@@ -2,6 +2,8 @@
 //! DeadRally added it says in a sentence what that does, in the place and the letters of the
 //! original's word on the keys, which stands there on all the others.
 
+use std::borrow::Cow;
+
 use super::draw::Panel;
 use super::pages::{GAME_ROW, PICTURE_ROW};
 use super::practice::PRACTICE_ROW;
@@ -13,13 +15,21 @@ const PANEL_TOP: usize = 380;
 const PANEL_LINES: usize = 89;
 
 impl Menu {
-    /// What the row chosen in `menu`, or in the main menu, does, as it is set now; none for the
-    /// original's own.
-    fn explained(&self, menu: Option<Submenu>) -> Option<&'static str> {
+    /// What the row chosen in `menu`, or in the main menu, does, as it is set now, or which game it
+    /// goes on with; none for the original's own.
+    fn explained(&self, menu: Option<Submenu>) -> Option<Cow<'static, str>> {
         let Some(menu) = menu else {
+            if let Some(line) = self.continue_explained() {
+                return Some(line.into());
+            }
             let chosen = self.quick_race_row() == Some(self.main.selected);
-            return chosen.then_some("One race or a cup of four, at once, in any car, with guns.");
+            let text = "One race or a cup of four, at once, in any car, with guns.";
+            return chosen.then_some(text.into());
         };
+        self.row_explained(menu).map(Cow::Borrowed)
+    }
+
+    fn row_explained(&self, menu: Submenu) -> Option<&'static str> {
         let table = &self.submenus[menu.table()];
         let row = table.selected;
         if row + 1 == table.rows {
@@ -55,7 +65,7 @@ impl Menu {
             return None;
         }
         let text = self.explained(menu);
-        Some(text.map_or_else(|| self.panel.clone(), |text| self.panel.with_foot(text)))
+        Some(text.map_or_else(|| self.panel.clone(), |text| self.panel.with_foot(&text)))
     }
 
     /// It written into the screen buffer.

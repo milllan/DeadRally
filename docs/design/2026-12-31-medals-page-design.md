@@ -2,6 +2,7 @@
 
 - **Date:** 2026-12-31
 - **Status:** built for issue #96, with the word on who won a Quick Race; the aim is the owner's, the decisions of section 3 were taken while building it.
+- **Since then:** a diamond marks [today's drive](2026-12-31-today-design.md), where T goes.
 - **Scope:** beyond the original, in HD games, after the [medals](2026-12-30-medals-design.md) and the way to the next gold ([races without a campaign](2026-12-31-quick-race-design.md), 2.4).
 
 ## 1. Goal

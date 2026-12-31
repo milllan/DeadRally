@@ -207,6 +207,22 @@ fn the_hits_can_be_silenced_in_the_file() {
 }
 
 #[test]
+fn todays_drive_can_be_turned_off_in_the_file() {
+    // Whoever wants no word of it says so once.
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("config.toml");
+    for (text, todays_drive) in [
+        ("hd = true\n", None),
+        ("todays_drive = false\n", Some(false)),
+    ] {
+        fs::write(&path, text).unwrap();
+        let config = load_config(&path).unwrap().unwrap();
+        assert_eq!(config.todays_drive, todays_drive);
+        assert!(config.warnings.is_empty(), "{:?}", config.warnings);
+    }
+}
+
+#[test]
 fn how_far_races_look_ahead_is_kept_in_the_file() {
     // `true` for whoever only wants it on, a number for whoever has tried them; a wrong one is
     // named and does not stop the game.

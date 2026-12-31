@@ -4,6 +4,7 @@
 //! `deadrally-headless medals` and kept in the source).
 
 mod laps;
+pub mod today;
 
 use deadrally_gamedata::dr_cfg::ARENA;
 use deadrally_gamedata::save_game::in_hundredths;
@@ -48,6 +49,15 @@ pub enum Medal {
 impl Medal {
     pub const ALL: [Medal; 3] = [Medal::Gold, Medal::Silver, Medal::Bronze];
 
+    /// Its place in [`Medal::ALL`].
+    pub fn place(self) -> usize {
+        match self {
+            Medal::Gold => 0,
+            Medal::Silver => 1,
+            Medal::Bronze => 2,
+        }
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             Medal::Gold => "GOLD",
@@ -55,6 +65,16 @@ impl Medal {
             Medal::Bronze => "BRONZE",
         }
     }
+}
+
+/// How much of the circuit's room, in percent, a lap of `time` takes with `car` as it is sold.
+fn room(circuit: usize, car: usize, time: [u32; 3]) -> u32 {
+    let Track { plain, fastest } = Track::of(circuit);
+    let fastest = u64::from(fastest[car][0][0]);
+    let slower = u64::from(in_hundredths(time)).saturating_sub(fastest);
+    // Rounded up: a hundredth over a medal's time is not within its room.
+    let room = (slower * 100_000).div_ceil(fastest * u64::from(*plain));
+    room.min(u64::from(u32::MAX)) as u32
 }
 
 /// The times for gold, silver and bronze in hundredths: a lap as fast wins it.
@@ -74,8 +94,7 @@ impl Goals {
     }
 
     pub fn time(self, medal: Medal) -> [u32; 3] {
-        let place = Medal::ALL.iter().position(|&other| other == medal);
-        let time = self.0[place.unwrap_or(0)];
+        let time = self.0[medal.place()];
         [time / 6000, time / 100 % 60, time % 100]
     }
 

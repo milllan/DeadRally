@@ -857,6 +857,9 @@ struct Look {
     free_races: bool,
 }
 
+/// The day it is for them, always.
+const TODAY: u32 = 20_261_231;
+
 /// The screen an HD race that is not a widescreen one is shown on: 4:3.
 const HD_SCREEN: (u32, u32) = (1600, 1200);
 
@@ -882,6 +885,7 @@ impl Look {
             game.set_smart_opponents(true);
         }
         game.set_free_races(self.free_races);
+        game.set_today(self.free_races.then_some(TODAY));
         if let Some(dir) = &self.pictures {
             // The game does without the folder; one named here is meant to be there.
             if !dir.is_dir() {

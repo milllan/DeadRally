@@ -31,6 +31,7 @@ pub mod s3m;
 pub mod save_game;
 pub mod sound;
 pub mod text;
+pub mod today;
 pub mod track;
 mod validate;
 pub mod xm;

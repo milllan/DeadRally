@@ -5,6 +5,7 @@ use deadrally_gamedata::car_pictures::CarPictures;
 use deadrally_gamedata::cups::CupsWon;
 use deadrally_gamedata::dr_cfg::DrCfg;
 use deadrally_gamedata::practice::PracticeBest;
+use deadrally_gamedata::today::TodaysDrive;
 use deadrally_gamedata::{GameSettings, HdPicture, RacePanel, Sky};
 
 use crate::large::MenuPictures;
@@ -41,6 +42,9 @@ pub struct Game {
     practice_best: PracticeBest,
     /// The cups won, the same way (see [`Game::set_cups_won`]).
     cups_won: CupsWon,
+    /// The day and its drive, the same way (see [`Game::set_today`]).
+    today: Option<u32>,
+    todays_drive: Option<TodaysDrive>,
 }
 
 /// How HD races look until the host says otherwise.
@@ -119,6 +123,8 @@ impl Game {
             car_pictures: CarPictures::default(),
             practice_best: PracticeBest::default(),
             cups_won: CupsWon::default(),
+            today: None,
+            todays_drive: None,
         }
     }
 
@@ -527,6 +533,35 @@ impl Game {
         }
     }
 
+    /// The day, a number of the host's that is another each day: the practice of an HD game offers one
+    /// medal for it, a step up from what the player has, and another one the next day. None at the
+    /// start, and then it offers none. A game that runs past midnight has the new day's from the next
+    /// time the practice opens, so a host may tell the day as often as it likes.
+    pub fn set_today(&mut self, day: Option<u32>) {
+        self.today = day;
+        if let Scene::Menu(menu) = &mut self.scene {
+            menu.set_today(day);
+        }
+    }
+
+    /// The drive offered last, as the host found it: while its day is not over it stays.
+    pub fn set_todays_drive(&mut self, drive: Option<TodaysDrive>) {
+        if let Scene::Menu(menu) = &mut self.scene {
+            menu.set_todays_drive(drive);
+        } else {
+            self.todays_drive = drive;
+        }
+    }
+
+    /// The file of the drive for today ([`TodaysDrive::parse`]) to write, when one has been chosen
+    /// since the last call.
+    pub fn take_todays_drive(&mut self) -> Option<Vec<u8>> {
+        match &mut self.scene {
+            Scene::Menu(menu) => menu.take_todays_drive(),
+            _ => None,
+        }
+    }
+
     /// The M0 test scene, which needs no game data: `-testscene`, headless runs and CI.
     #[must_use]
     pub fn test_scene() -> Game {
@@ -542,6 +577,8 @@ impl Game {
             car_pictures: CarPictures::default(),
             practice_best: PracticeBest::default(),
             cups_won: CupsWon::default(),
+            today: None,
+            todays_drive: None,
         }
     }
 
@@ -573,6 +610,8 @@ impl Game {
             menu.begin_with(&self.settings);
             menu.set_practice_best(std::mem::take(&mut self.practice_best));
             menu.set_cups_won(self.cups_won);
+            menu.set_today(self.today);
+            menu.set_todays_drive(self.todays_drive);
             menu.set_picture(self.picture);
             menu.original = self.original;
             menu.car_pictures = std::mem::take(&mut self.car_pictures);

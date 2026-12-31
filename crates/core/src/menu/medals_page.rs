@@ -1,7 +1,7 @@
 //! DeadRally's page with all medals (docs/design/2026-12-31-medals-page-design.md): M on the
 //! practice's page leads to it and Escape back there. The arrows move a frame over the circuits and
 //! the six cars as they are sold, Enter drives the place it is on as the practice's page does, and N
-//! goes to the nearest gold still missing. What it shows is drawn in [`super::medals_table`].
+//! goes to the nearest gold still missing, T to today's drive ([`super::today`]). What it shows is drawn in [`super::medals_table`].
 
 use deadrally_gamedata::practice::AS_SOLD;
 
@@ -88,6 +88,10 @@ impl Menu {
             keys::N => match self.all_golds().1 {
                 Some((nearest, _)) if nearest != (page, car) => nearest,
                 _ => return Step::Choose,
+            },
+            keys::T => match self.todays_place(Some((page, car))) {
+                Some(todays) => todays,
+                None => return Step::Choose,
             },
             keys::ENTER | keys::SPACE | 0x9C => {
                 self.practice.medals.had_gold = self.medal_at((page, car)) == Some(Medal::Gold);

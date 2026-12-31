@@ -130,11 +130,15 @@ impl Menu {
         }
     }
 
-    /// The player of the automatic save, while there is one to go on with.
-    pub(super) fn autosave_driver(&self) -> Option<Driver> {
+    /// The automatic save, while there is one to go on with: the file [`Menu::continue_game`] loads.
+    pub(super) fn autosave_file(&self) -> Option<&[u8]> {
         let file = self.slot_files[AUTOSAVE_SLOT].as_deref();
-        let file = file.filter(|_| self.saves_itself);
-        file.and_then(|file| player_of(&SaveGame::decode(file)))
+        file.filter(|_| self.saves_itself)
+    }
+
+    /// Its player.
+    pub(super) fn autosave_driver(&self) -> Option<Driver> {
+        player_of(&SaveGame::decode(self.autosave_file()?))
     }
 
     /// Gives the slots to load from a row for the automatic save while there is one; without one,

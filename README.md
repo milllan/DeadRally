@@ -94,6 +94,7 @@ hit_sounds = true    # false: hits are not heard in HD races, and the music does
 smart_opponents = false  # true: DeadRally's own opponents
 pause_unfocused = true   # false: the race and the sound go on when you leave the window
 quick_race = true    # false: no "Quick Race" and no cup in the main menu, and no practice without a campaign
+todays_drive = true  # false: the practice offers no medal for the day
 ```
 
 ### Widescreen races
@@ -293,6 +294,7 @@ With `-hd`, "Practice" in the Start Racing menu lets you drive any of the 18 cir
 - **Medals:** each circuit has a gold, a silver and a bronze time for each car, and for your own car as it is upgraded now. The page shows the three times and the medal your best practice lap is worth; a lap that wins you one, or a better one, says so as it ends. Bronze is for a clean lap, gold is hard. Laps from before there were medals count. When you buy an engine or tires your car's times get faster too, so a medal can become a lesser one until you drive better.
 - **The next gold:** with a car as it is sold the page also says how many of the 19 golds you have with it, which of the others is nearest and how much your best lap there is too slow. **N** goes to that circuit. It shows in the place of your personal bests, which are there with your own car.
 - **All medals:** **M** shows all 114 on one page, the circuits down and the six cars as sold across, each place in gold, silver, bronze or dark, with the golds and the cups won with each car under it. The arrows go to any place, and the right side says your best lap there, the times and what is missing. Enter drives it at once and Esc in the practice comes back to the table. The nearest gold still missing has a blue mark, and N goes there. When you win a gold, you come back on the next nearest. Esc goes back to the practice's page.
+- **Today's drive:** one medal you have not won yet, another one each day. It is a step up from what you have with that car or on that circuit, so never a gold where you have no silver. The practice's page says which at the top left, the page with all medals marks it with a white diamond, and **T** goes there on both; Enter drives it. It stays the same until midnight, also after a restart, and once you have won it the pages say it is done. Nothing is lost if you leave it. `todays_drive = false` in `config.toml` turns it off.
 - Nothing of your game changes: no money, damage, records or personal best. The best practice laps are kept in a file of their own, for all your games together.
 
 ### Stereo
@@ -331,7 +333,7 @@ After each race the game saves itself, as you come back to the shop, and nothing
 
 ### A quick start
 
-- **Go on at once:** while no game is on and there is an [automatic save](#the-automatic-save), the main menu has "Continue" with your driver's name at the top, already chosen. Enter, and you are in the shop of that game.
+- **Go on at once:** while no game is on and there is an [automatic save](#the-automatic-save), the main menu has "Continue" with your driver's name at the top, already chosen. Enter, and you are in the shop of that game. With `-hd` the line at the foot says how it stands: your car, your rank, the races you have won and the points to the leader. "Show Stakes" turns that off with [the rest](#what-is-at-stake).
 - **One Esc** in the intro, at a logo or at the title leads straight to the main menu. Any other key goes one screen on, as in the original.
 - **The intro** plays at the volumes set in Configure. The original always plays it at full volume. `quick_start = false` in `config.toml` brings back that and the original's Esc.
 
@@ -341,7 +343,7 @@ Between the shop and a race, and on the way back, the original makes you wait: f
 
 ### Where DeadRally keeps its files
 
-DeadRally keeps `config.toml` in its own folder. Next to it are `dr.cfg`, with the volumes, the keys and the Hall of Fame, the saved games `DR.SG0` to `DR.SG7`, [the automatic save](#the-automatic-save) `DR.SG8`, `practice.dat` with your best [practice](#practice) laps and how you drove them (4 KB or so for each circuit and car), `cups.dat` with the number of [cups](#cup) won with each car, and the folder `hd` if you make one for [your own car pictures](#your-own-car-pictures).
+DeadRally keeps `config.toml` in its own folder. Next to it are `dr.cfg`, with the volumes, the keys and the Hall of Fame, the saved games `DR.SG0` to `DR.SG7`, [the automatic save](#the-automatic-save) `DR.SG8`, `practice.dat` with your best [practice](#practice) laps and how you drove them (4 KB or so for each circuit and car), `cups.dat` with the number of [cups](#cup) won with each car, `today.dat` with [today's drive](#practice), and the folder `hd` if you make one for [your own car pictures](#your-own-car-pictures).
 
 | System | Folder |
 |---|---|
@@ -363,7 +365,7 @@ These are the original's keys:
   - TAB hides the status bar; F2 and F3 switch the music and the effects; F4 and F5 the scene's pictures and the shadows.
   - Esc asks whether to abandon the race; Y does.
 - **Between the races** (DeadRally's): Enter, Space or Esc ends a wait at once, see [quick screens](#quick-screens).
-- **In a [practice](#practice)** (DeadRally's): Backspace starts again, G hides the ghost and brings it back, and Esc leaves at once; the other keys are the race's. On its page N goes to the nearest gold still missing and M shows all medals.
+- **In a [practice](#practice)** (DeadRally's): Backspace starts again, G hides the ghost and brings it back, and Esc leaves at once; the other keys are the race's. On its page N goes to the nearest gold still missing, T to today's drive, and M shows all medals.
 - **With `-hd`** (DeadRally's): F9 or F11 switches between HD and the original's picture, F7 the slick look, F8 the status bar and F10 the look ahead, and K shows the list of them in a race, see [the keys to compare](#the-keys-to-compare). [A page in Configure](#the-pages-in-configure) sets them too.
 - **Saving a picture** with `-hd` (DeadRally's): Insert, or the key left of 1, see [saving a picture](#saving-a-picture).
 - **On the sign-up** with `-hd` (DeadRally's): P opens the [practice](#practice) of the circuit under the cursor.

@@ -163,6 +163,7 @@ impl Menu {
         };
         self.draw_page_car(canvas, heading, car);
         self.draw_medals(canvas, circuit);
+        self.draw_today(canvas, circuit);
 
         let (x, width) = LAPS_COLUMN;
         self.draw_heading(canvas, b"PRACTICE LAPS:", (x, HEADINGS_Y, width));
