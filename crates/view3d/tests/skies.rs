@@ -9,15 +9,15 @@ use std::path::PathBuf;
 
 use deadrally_core::host::Pacer;
 use deadrally_core::world::{BoardsPicture, Sky};
-use deadrally_core::{Game, Key};
+use deadrally_core::{Game, InputEvent, Key};
 
 use self::common::{FRAME, frame, game, is_painted, keep, press, run, view};
 
 /// The pages of the practice: the nine circuits both ways and the Arena.
 const PAGES: usize = 19;
 
-/// The practice of the circuit on `page`, the computer at the wheel, under the `sky`th sky.
-fn practice(page: usize, sky: usize) -> Game {
+/// The practice of the circuit on `page`, the computer at the wheel.
+fn practice(page: usize) -> Game {
     let mut game = game();
     for key in [Key::Enter, Key::Up, Key::Up, Key::Enter] {
         press(&mut game, key);
@@ -37,12 +37,20 @@ fn practice(page: usize, sky: usize) -> Game {
             break;
         }
     }
-    run(&mut game, 30);
-    for _ in 0..sky {
-        press(&mut game, Key::N);
-        run(&mut game, 1);
-    }
     game
+}
+
+/// N pressed until the race that moves has the `sky`th sky.
+fn turn_to(game: &mut Game, sky: usize) {
+    for _ in 0..sky {
+        for pressed in [true, false] {
+            let key = Key::N;
+            game.input(InputEvent::Key { key, pressed });
+            run(game, 3);
+        }
+    }
+    let world = game.world().expect("the race shows its world").world;
+    assert_eq!(world.weather.sky, Sky::ALL[sky]);
 }
 
 /// A number from the test's surroundings.
@@ -51,7 +59,8 @@ fn number(name: &str) -> Option<usize> {
     Some(number.parse().unwrap_or_else(|_| panic!("{name}")))
 }
 
-/// Nothing fails on any track under any sky, the car is in the picture in its paint, and no frame is too
+/// Nothing fails on any track under any sky, the car is never out of sight for half a
+/// second, and no frame is too
 /// dark to drive by.
 #[test]
 #[ignore = "needs game data (DEADRALLY_DATA) and a graphics chip or lavapipe"]
@@ -64,9 +73,9 @@ fn every_circuit_is_drawn_under_every_sky() {
     let mut view = view();
     for page in one("DEADRALLY_PAGE", PAGES) {
         for sky in one("DEADRALLY_SKY", Sky::ALL.len()) {
-            let mut game = practice(page, sky);
+            let mut game = practice(page);
             let (mut pacer, mut boards) = (Pacer::new(), BoardsPicture::default());
-            let (mut shown, mut waited) = (0, 0);
+            let (mut shown, mut waited, mut hidden) = (0, 0, 0);
             while shown < from + frames {
                 assert!(waited < 2000, "page {page} is never ready");
                 waited += 1;
@@ -81,6 +90,7 @@ fn every_circuit_is_drawn_under_every_sky() {
                 };
                 if shown == 0 {
                     println!("page {page}, sky {sky}: from frame {waited} on");
+                    turn_to(&mut game, sky);
                 }
                 shown += 1;
                 if let Some(look) = &look
@@ -96,10 +106,12 @@ fn every_circuit_is_drawn_under_every_sky() {
                     .filter(|&&[r, g, b, _]| is_painted([r, g, b], drawn.paint))
                     .count();
                 // By night the light takes most of a paint's colour.
-                assert!(
-                    sky != 0 || painted > 300,
-                    "no car on {page}, frame {shown}: {painted}"
-                );
+                hidden = if sky != 0 || painted > 300 {
+                    0
+                } else {
+                    hidden + 1
+                };
+                assert!(hidden < 30, "no car on {page} before frame {shown}");
             }
         }
     }

@@ -102,7 +102,12 @@ fn wet_look(c: vec3f, lit: vec3f, at: vec3f, there: f32) -> vec3f {
     let glance = pow(1.0 - max(-dot(to, normal), 0.0), 5.0);
     // Water gives back more than it has to: who looks down on it has to see it.
     let shine = mix(0.03 + 0.38 * glance, 0.30 + 0.66 * glance, puddle);
-    let sky = sky_at(normalize(vec3f(mirrored.x, abs(mirrored.y) + 0.02, mirrored.z)));
+    // Straight overhead the sky is nearly black, and a puddle there would be a hole in the road: what
+    // the clouds have of light is in it too.
+    let over = at.xz * 0.021 + mirrored.xz * 0.35;
+    let clouds = textureSample(grain, again, over, 0).a;
+    let sky = sky_at(normalize(vec3f(mirrored.x, abs(mirrored.y) + 0.02, mirrored.z)))
+        + frame.drops.rgb * mix(0.10, 0.75, smoothstep(0.35, 0.65, clouds)) * puddle;
     // And light on it from beside is a glint.
     let glint = lamps_at(vec3f(at.x + slope.x * 5.0, 0.0, at.z + slope.y * 5.0)) * mix(0.012, 0.05, puddle);
     return mix(c * lit * mix(0.72, 0.42, max(damp * 0.7, puddle)), sky + glint, shine);
@@ -166,9 +171,12 @@ fn ground_look(at: vec3f) -> vec3f {
     let split = min(other.b, mix(1.0, fine.b, 0.5));
     rough *= 1.0 - (1.0 - split) * 0.72 * amounts.z;
     c *= max(rough, 0.12);
-
     let light = painted_lamps(at);
     let night = frame.zenith.w;
+    // By night and in the rain there is less colour in all of it, but for what a lamp lights.
+    let pale = 0.42 * max(night, 0.8 * min(frame.goes.w, 1.0)) * (1.0 - 0.6 * min(bright(light), 1.0));
+    c = mix(c, vec3f(bright(c)), pale);
+
     // By night the painted pools of light are lit by their lamps, and the rest by the sky alone.
     let lit = frame.ground.rgb + light * night * 1.5 + lamps_at(at);
     if frame.far.w > 0.0 {
