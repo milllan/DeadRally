@@ -5,7 +5,7 @@
 //! resolution); `-smooth` starts with the 320x200 screens smoothed; `-nogl` shows the original's
 //! software picture (640x480, at a whole scale) instead of scaling the screens to the desktop;
 //! `-wide` shows the races as wide as the screen's or the window's shape allows when they start
-//! (not with `-nogl`, whose picture is always 640x480); `-hd` draws the races at 4 times the
+//! (not with `-nogl`, whose picture is always 640x480), and with `-hd` the menus too; `-hd` draws the races at 4 times the
 //! original's size (not with `-nogl` either) and widescreen unless `-nowide` is given, with the player's own car pictures from the folder
 //! `hd` beside the config file if there are any, and shows the movement between the race's
 //! ticks, which `-nosmoothmotion` turns off, the menus sharp at twice their size and the films at 4 times;
