@@ -130,14 +130,20 @@ impl Menu {
         }
     }
 
+    /// The player of the automatic save, while there is one to go on with.
+    pub(super) fn autosave_driver(&self) -> Option<Driver> {
+        let file = self.slot_files[AUTOSAVE_SLOT].as_deref();
+        let file = file.filter(|_| self.saves_itself);
+        file.and_then(|file| player_of(&SaveGame::decode(file)))
+    }
+
     /// Gives the slots to load from a row for the automatic save while there is one; without one,
     /// and to save into, they are the original's eight.
     pub(super) fn fit_slots(&mut self, purpose: Submenu) {
-        let file = self.slot_files[AUTOSAVE_SLOT]
-            .as_deref()
-            .filter(|_| purpose == Submenu::Load && self.saves_itself);
+        let driver = self.autosave_driver();
+        let driver = driver.filter(|_| purpose == Submenu::Load);
         let slots = &mut self.submenus[purpose.table()];
-        let table = if file.is_some() {
+        let table = if driver.is_some() {
             NINE_ROWS
         } else {
             SLOTS_MENU
@@ -147,7 +153,7 @@ impl Menu {
             selected: selected.unwrap_or(0),
             ..table
         };
-        if let Some(driver) = file.and_then(|file| player_of(&SaveGame::decode(file))) {
+        if let Some(driver) = driver {
             self.set_driver_row(&table, AUTOSAVE_SLOT, NAME, &driver);
         }
     }
@@ -173,9 +179,8 @@ impl Menu {
     pub(super) fn fit_main_menu(&mut self) {
         let row = self.main.selected;
         let row = row.saturating_sub(usize::from(self.continues()));
-        let file = self.slot_files[AUTOSAVE_SLOT].as_deref();
-        let file = file.filter(|_| self.saves_itself && !self.campaign.started);
-        let Some(driver) = file.and_then(|file| player_of(&SaveGame::decode(file))) else {
+        let driver = self.autosave_driver();
+        let Some(driver) = driver.filter(|_| !self.campaign.started) else {
             self.main = MenuTable {
                 selected: row,
                 ..MAIN_MENU

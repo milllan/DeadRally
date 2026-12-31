@@ -10,6 +10,7 @@ mod adversary;
 mod autosave;
 mod configure;
 pub(crate) mod draw;
+mod driver_now;
 mod ending;
 mod foot;
 mod game_page;
@@ -473,6 +474,8 @@ pub(crate) struct Menu {
     pub(crate) wide_race: Option<u32>,
     /// Which opponents they have, when the player can choose ([`opponents`]).
     pub(crate) smart_opponents: Option<bool>,
+    /// Whether there are races without a game on (see [`crate::Game::set_free_races`]).
+    free_races: bool,
     /// Whether they are HD ones (see [`crate::Game::set_hd_race`]).
     hd_race: bool,
     /// How HD ones look (see [`crate::Game::hd_picture`]).
@@ -584,6 +587,7 @@ impl Menu {
             practice: practice::Practice::default(),
             wide_race: None,
             smart_opponents: None,
+            free_races: false,
             hd_race: false,
             picture: crate::game::AT_THE_START,
             original: false,
@@ -614,6 +618,12 @@ impl Menu {
         self.hd_race = on;
         self.fit_start_menu();
         self.fit_configure_menu();
+    }
+
+    /// Whether an HD game has races outside the campaign: the practice while no game is on.
+    pub(crate) fn set_free_races(&mut self, on: bool) {
+        self.free_races = on;
+        self.fit_start_menu();
     }
 
     /// Whether the game has what only DeadRally's HD one has: never as the Windows version.

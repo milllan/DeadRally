@@ -24,6 +24,8 @@ pub struct Game {
     /// Which opponents they have, when the player can choose (see
     /// [`Game::set_smart_opponents`]), until there is a menu.
     smart_opponents: Option<bool>,
+    /// Whether there are races without a game on (see [`Game::set_free_races`]).
+    free_races: bool,
     /// The settings of the page "Game", but the stereo, until there is a menu (see
     /// [`Game::game_settings`]).
     settings: GameSettings,
@@ -99,6 +101,7 @@ impl Game {
             wide_race: None,
             hd_race: false,
             smart_opponents: None,
+            free_races: false,
             settings: GameSettings::default(),
             picture: AT_THE_START,
             original: false,
@@ -220,6 +223,16 @@ impl Game {
         self.smart_opponents = Some(on);
         if let Scene::Menu(menu) = &mut self.scene {
             menu.set_smart_opponents(Some(on));
+        }
+    }
+
+    /// An HD game has its practice without a game on too, in the six cars as they are sold, when
+    /// `on`. Off at the start: there is then none before a game is on, and never one as the Windows
+    /// version.
+    pub fn set_free_races(&mut self, on: bool) {
+        self.free_races = on;
+        if let Scene::Menu(menu) = &mut self.scene {
+            menu.set_free_races(on);
         }
     }
 
@@ -448,6 +461,7 @@ impl Game {
             wide_race: None,
             hd_race: false,
             smart_opponents: None,
+            free_races: false,
             settings: GameSettings::default(),
             picture: AT_THE_START,
             original: false,
@@ -478,6 +492,7 @@ impl Game {
         {
             let mut menu = startup.into_menu();
             menu.wide_race = self.wide_race;
+            menu.set_free_races(self.free_races);
             menu.set_hd_race(self.hd_race);
             menu.set_smart_opponents(self.smart_opponents);
             menu.begin_with(&self.settings);

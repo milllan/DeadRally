@@ -1235,12 +1235,23 @@ fn seven_rows(game: &Game) -> Vec<u8> {
 }
 
 #[test]
-fn the_practice_has_a_row_only_with_hd_and_a_game_on() {
-    // Without HD the Start Racing menu is the original's; and there is no car to practise with
-    // before a game is on. The last row still goes back, from its new place.
+fn the_practice_has_a_row_only_with_hd() {
+    // Without HD the Start Racing menu is the original's. With it the row is there before a game is
+    // on, if the host wants it, in one and after it, and the last row goes back from its new place.
     let mut game = Game::new(assets(), common::config());
     game.set_hd_race(true);
     run(&mut game, MENU_SHOWN);
+    step(&mut game, Key::Enter);
+    let original = [BIG_A, BIG_D, BIG_D, BIG_B, BIG_D, BIG_B];
+    assert_eq!(row_fonts(&game, START), original);
+    let mut game = Game::new(assets(), common::config());
+    game.set_hd_race(true);
+    game.set_free_races(true);
+    run(&mut game, MENU_SHOWN);
+    let without_a_game = [BIG_A, BIG_D, BIG_D, BIG_B, BIG_D, BIG_B, BIG_B];
+    step(&mut game, Key::Enter);
+    assert_eq!(seven_rows(&game), without_a_game);
+    step(&mut game, Key::Escape);
     through_a_new_game(&mut game);
     assert_eq!(
         seven_rows(&game),
@@ -1251,16 +1262,12 @@ fn the_practice_has_a_row_only_with_hd_and_a_game_on() {
     step(&mut game, Key::Enter);
     assert_eq!(selected(&game), 0, "the main menu");
     step(&mut game, Key::Enter);
-    // The rows above do what they did: the second still ends the game, and the practice goes.
+    // The rows above do what they did: the second still ends the game.
     step(&mut game, Key::Down);
     step(&mut game, Key::Enter);
     step(&mut game, Key::Enter);
     run(&mut game, 4);
-    assert_eq!(
-        row_fonts(&game, START),
-        [BIG_A, BIG_D, BIG_D, BIG_B, BIG_D, BIG_B],
-        "the original's menu without a game"
-    );
+    assert_eq!(seven_rows(&game), without_a_game);
     let mut game = Game::new(assets(), common::config());
     game.set_hd_race(true);
     game.as_the_windows_version();
@@ -1393,6 +1400,35 @@ fn up_and_down_on_the_practice_s_page_change_the_car() {
     step(&mut game, Key::Up);
     step(&mut game, Key::Right);
     assert_eq!(car(&game), 5);
+}
+
+#[test]
+fn without_a_game_the_practice_has_the_six_cars_as_sold() {
+    // Nobody has a car of their own then: the first press shows the second car, not the first
+    // again. And the game that is not on knows nothing of it.
+    let mut game = Game::new(assets(), common::config());
+    game.set_hd_race(true);
+    game.set_free_races(true);
+    run(&mut game, MENU_SHOWN);
+    let traced = game.campaign_trace();
+    for key in [Key::Enter, Key::Up, Key::Up, Key::Enter] {
+        step(&mut game, key);
+    }
+    run(&mut game, 120);
+    let car = |game: &Game| i32::from(pixel(game, (100, 250)) - common::SIGN_UP - 2);
+    let mut seen = vec![car(&game)];
+    for _ in 0..6 {
+        step(&mut game, Key::Down);
+        seen.push(car(&game));
+    }
+    assert_eq!(seen, [0, 1, 2, 3, 4, 5, 0]);
+    // Without a race's data, as here, Enter comes back to the page.
+    step(&mut game, Key::Enter);
+    run(&mut game, 100);
+    step(&mut game, Key::Escape);
+    run(&mut game, 120);
+    assert_eq!(seven_rows(&game)[5], BIG_A, "back on the practice's row");
+    assert_eq!(game.campaign_trace(), traced);
 }
 
 #[test]

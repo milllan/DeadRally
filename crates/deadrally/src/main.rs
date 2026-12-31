@@ -19,7 +19,7 @@
 //! `DEADRALLY_DATA`, else `data_path` in the config file, else the folder the player chooses
 //! in the system's dialog, which the config file then keeps). The config file can also keep
 //! `window`, `smooth`, `nogl`, `vsync`, `wide`, `hd`, `smooth_motion`, `look_ahead`, `slick`, `panel`, `keys`, `lap_times`, `shake`, `autosave`,
-//! `quick_start`, `quick_screens`, `pause_unfocused`, `stereo` and `smart_opponents`. Alt+Enter toggles
+//! `quick_start`, `quick_screens`, `pause_unfocused`, `stereo`, `smart_opponents` and `quick_race`. Alt+Enter toggles
 //! fullscreen, F12 toggles the smoothing, closing the window quits. With `-hd`, F9 and F11 switch
 //! between the original's picture and the HD one, F7 switches the slick look on and off, F8 steps
 //! the panel and F10 the look ahead ([`switches`]), and F6 hides the list of these keys that a race
@@ -89,6 +89,8 @@ struct Options {
     look_ahead: Option<u8>,
     slick: Option<bool>,
     smart_opponents: Option<bool>,
+    /// Whether an HD game has races without a campaign: only the config file says.
+    quick_race: bool,
     /// Whether races list the keys that change their picture, and whether they show the lap times:
     /// only the config file says.
     keys: bool,
@@ -111,6 +113,7 @@ fn parse_options(args: impl IntoIterator<Item = OsString>) -> Result<Options, St
         look_ahead: None,
         slick: None,
         smart_opponents: None,
+        quick_race: true,
         keys: true,
         lap_times: true,
         shake: true,
@@ -185,6 +188,7 @@ impl Options {
             look_ahead: self.look_ahead.or(config.look_ahead),
             slick: self.slick.or(config.slick),
             smart_opponents: self.smart_opponents.or(config.smart_opponents),
+            quick_race: config.quick_race.unwrap_or(true),
             keys: config.keys.unwrap_or(true),
             lap_times: config.lap_times.unwrap_or(true),
             shake: config.shake.unwrap_or(true),
@@ -490,6 +494,7 @@ fn run() -> Result<(), Box<dyn Error>> {
     };
     game.set_hd_picture(switches.picture);
     game.set_smart_opponents(options.smart_opponents.unwrap_or(false));
+    game.set_free_races(options.quick_race);
     if let Some(dir) = dr_cfg_path.as_deref().and_then(Path::parent) {
         // Also when it is off: the player may turn it on.
         game.save_itself(save_game::load_autosave(dir));

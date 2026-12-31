@@ -85,6 +85,7 @@ quick_screens = true # false: the waits between the races take as long as in the
 stereo = true        # false: all of a race's sounds from the middle, as in the original
 smart_opponents = false  # true: DeadRally's own opponents
 pause_unfocused = true   # false: the race and the sound go on when you leave the window
+quick_race = true    # false: no practice without a campaign
 ```
 
 ### Widescreen races
@@ -207,9 +208,10 @@ The new cars in these pictures are 3D models made for this fork and rendered in 
 
 ### Practice
 
-With `-hd` and a game on, "Practice" in the Start Racing menu lets you drive any of the 18 circuits or the Arena alone. Left and Right choose the circuit, Up and Down the car, Enter drives and Esc goes back.
+With `-hd`, "Practice" in the Start Racing menu lets you drive any of the 18 circuits or the Arena alone. Left and Right choose the circuit, Up and Down the car, Enter drives and Esc goes back.
 
 - **The car:** first your own with its upgrades, repaired; then the six as they are sold, without upgrades, so that you can drive one before you buy it. A borrowed car has a best lap and a ghost of its own, apart from your own car's, even if it is the same model.
+- **Without a campaign** it is there too, before your first and after your last, with the six cars as sold. You drive under the name and in the colour of the game that "Continue" would go on with, or of the last one you played.
 - There are no opponents, weapons, pick-ups or damage, the turbo is full again at the start of each lap, and the laps do not end.
 - **The ghost:** your best practice lap on that circuit with that car drives along as a see-through, pale blue car. It starts as your lap starts and is where that lap was after as long. Nothing can touch it. A better lap is the ghost from the next lap on, and it is kept for the next time you play. **G** hides it and brings it back, unless one of your controls is G.
 - **The gap:** at the end of each lap its time shows at the top of the track, and under it how far it is off your best before it: green when faster, red when slower. A quarter, half and three quarters of the way round, the gap at that place shows there for a moment, smaller.

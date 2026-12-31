@@ -1,5 +1,5 @@
 //! DeadRally's practice (docs/design/2026-12-28-practice-design.md), from the Start Racing menu
-//! of an HD game that is on: a page for each circuit and the Arena, as the personal best's
+//! of an HD game: a page for each circuit and the Arena, as the personal best's
 //! ([`super::practice_page`]), and from it a race alone ([`crate::race`]) that leads back to it; or
 //! from the sign-up ([`super::warm_up`]) and back there. The campaign knows nothing of
 //! it: the race has its own random numbers and switches, and leaves only its best laps.
@@ -99,7 +99,7 @@ impl Menu {
 
     /// Whether there is a practice to choose.
     pub(super) fn has_practice(&self) -> bool {
-        self.has_hd_extras() && self.campaign.started
+        self.has_hd_extras() && (self.campaign.started || self.free_races)
     }
 
     /// The best practice laps' file, when a lap has been kept since the last call.
@@ -149,7 +149,7 @@ impl Menu {
                         Step::Choose
                     }
                     Err(keys::ESCAPE) => {
-                        self.compose_palette();
+                        self.compose_for_driver();
                         Step::Out { step: 0 }
                     }
                     Err(_) => {
@@ -200,7 +200,7 @@ impl Menu {
         self.draw_page_screen(&mut screen, self.practice.page, Pages::Practice);
         self.screen = screen;
         self.shown = self.screen.clone();
-        self.compose_palette();
+        self.compose_for_driver();
     }
 
     /// The race on the page's circuit, the music's place in the menus kept; without its data (as
@@ -217,12 +217,13 @@ impl Menu {
         let best = [personal.filter(|_| own), lap].into_iter().flatten().min();
         let upgrade = |level: i32| if own { level } else { 0 };
         let time = |lap: Option<[u32; 3]>| lap.unwrap_or_default().map(|part| part as i32);
+        let now = self.driver_now();
         let driver = Driver {
-            colour: self.assets.menu.copper.0[record.colour.clamp(0, 255) as usize],
-            name: record.name().to_ascii_uppercase(),
+            colour: self.assets.menu.copper.0[now.colour],
+            name: now.name,
             car,
             level: PLAYER_LEVEL,
-            rank: record.rank,
+            rank: now.rank,
             engine: upgrade(record.engine),
             tires: upgrade(record.tires),
             armour: upgrade(record.armour),
