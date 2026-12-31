@@ -4,6 +4,7 @@ pub(crate) mod effects;
 pub(crate) mod mixer;
 pub(crate) mod music;
 pub(crate) mod tables;
+mod weather;
 
 use deadrally_gamedata::s3m::Module;
 use deadrally_gamedata::xm::Bank;
@@ -11,6 +12,7 @@ use deadrally_gamedata::xm::Bank;
 use self::effects::Effects;
 use self::mixer::{UNITY, Voice, clip};
 use self::music::Music;
+use self::weather::Weather;
 use crate::AUDIO_CHANNELS;
 
 /// FMOD's master volume for music, 0..=256, at a music volume of the game's configuration
@@ -54,6 +56,8 @@ pub(crate) struct Sound {
     /// Whether a race's sounds come from where they are (DeadRally's); none where nobody has said,
     /// which is as the original's, all from the middle.
     pub(crate) stereo: Option<bool>,
+    /// An HD race's rain and thunder (DeadRally's).
+    weather: Weather,
 }
 
 impl Default for Sound {
@@ -69,6 +73,7 @@ impl Default for Sound {
             effects_volume: FULL_VOLUME,
             unheard: 0,
             stereo: None,
+            weather: Weather::default(),
         }
     }
 }
@@ -185,6 +190,12 @@ impl Sound {
         }
     }
 
+    /// An HD race's weather in the next tick rendered: how hard it rains, 1 as usual, and how near
+    /// the lightning was whose thunder begins, 0 to 1. As loud as the effects.
+    pub(crate) fn weather(&mut self, rain: f32, thunder: Option<f32>) {
+        self.weather.is(rain, thunder);
+    }
+
     /// The ticks effect `effect` of the loaded bank lasts at `pitch`; 0 for none.
     pub(crate) fn effect_ticks(&self, effect: u8, pitch: u32) -> u32 {
         self.effects
@@ -235,6 +246,7 @@ impl Sound {
             voice.mix_into(&mut part);
         }
         self.fading_effects.retain(|voice| !voice.finished());
+        self.weather.mix_into(&mut part, self.stereo == Some(true));
         let gain = self.effects_gain();
         for (sum, effect) in self.mix.iter_mut().zip(part) {
             *sum += (effect * gain) >> 16;

@@ -756,6 +756,9 @@ impl Menu {
         self.cut_short();
         self.step();
         self.go_faster();
+        if let Some(race) = self.race.as_ref().filter(|_| !self.original) {
+            race.sound_weather(&mut self.sound);
+        }
         self.sound.render(AUDIO_FRAMES_PER_TICK, &mut self.audio);
     }
 
@@ -764,6 +767,7 @@ impl Menu {
         self.ticks = self.ticks.wrapping_add(1);
         self.state = self.run();
         self.keep_map();
+        self.keep_sky();
     }
 
     /// The original's ticks since the menus took over ([`crate::Game::ticks_gone_by`]).

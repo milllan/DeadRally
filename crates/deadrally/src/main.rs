@@ -18,14 +18,14 @@
 //! which needs no game data; `--data <dir>` names the game data directory (else
 //! `DEADRALLY_DATA`, else `data_path` in the config file, else the folder the player chooses
 //! in the system's dialog, which the config file then keeps). The config file can also keep
-//! `window`, `smooth`, `nogl`, `vsync`, `wide`, `hd`, `smooth_motion`, `look_ahead`, `slick`, `panel`, `keys`, `lap_times`, `shake`, `autosave`,
+//! `window`, `smooth`, `nogl`, `vsync`, `wide`, `hd`, `smooth_motion`, `look_ahead`, `slick`, `panel`, `keys`, `lap_times`, `shake`, `sky`, `autosave`,
 //! `quick_start`, `quick_screens`, `stakes`, `pause_unfocused`, `stereo`, `smart_opponents` and `quick_race`. Alt+Enter toggles
 //! fullscreen, F12 toggles the smoothing, closing the window quits. With `-hd`, F9 and F11 switch
 //! between the original's picture and the HD one, F7 switches the slick look on and off, F8 steps
 //! the panel and F10 the look ahead ([`switches`]), and F6 hides the list of these keys that a race
 //! has at its foot ([`overlay`]). Insert, or the key left of 1, saves a picture ([`snapshots`]).
 //! A page in Configure sets the same but the original's picture, a second one the rest of the game,
-//! and what is set either way is kept in the config file ([`keeper`]). In a race T turns the stereo.
+//! and what is set either way is kept in the config file ([`keeper`]). In a race T turns the stereo and N the sky.
 //! One stats line per second goes to stdout.
 
 // A player's Windows build opens no console window; a debug build keeps it for the stats.
@@ -53,7 +53,7 @@ use deadrally_gamedata::assets::Assets;
 use deadrally_gamedata::car_pictures::CarPictures;
 use deadrally_gamedata::{
     Config, DATA_ENV_VAR, DataSource, GameSettings, HdPicture, LOOK_AHEAD_MOST, LOOK_AHEAD_USUAL,
-    LocateError, Outcome, RacePanel, config_path, load_config, locate, save_data_path,
+    LocateError, Outcome, RacePanel, Sky, config_path, load_config, locate, save_data_path,
 };
 use deadrally_gamedata::{cups, dr_cfg, practice, save_game};
 use sdl3::Sdl;
@@ -97,6 +97,7 @@ struct Options {
     lap_times: bool,
     shake: bool,
     map: bool,
+    sky: Sky,
     panel: Option<RacePanel>,
     vsync: bool,
     test_scene: bool,
@@ -119,6 +120,7 @@ fn parse_options(args: impl IntoIterator<Item = OsString>) -> Result<Options, St
         lap_times: true,
         shake: true,
         map: true,
+        sky: Sky::Day,
         panel: None,
         vsync: true,
         test_scene: false,
@@ -195,6 +197,7 @@ impl Options {
             lap_times: config.lap_times.unwrap_or(true),
             shake: config.shake.unwrap_or(true),
             map: config.map.unwrap_or(true),
+            sky: config.sky.unwrap_or_default(),
             panel: self.panel.or(config.panel),
             vsync: self.vsync && config.vsync.unwrap_or(true),
             ..self
@@ -224,6 +227,7 @@ impl Options {
             lap_times: self.lap_times,
             shake: self.shake,
             map: self.map,
+            sky: self.sky,
         }
     }
 
@@ -790,12 +794,18 @@ fn run() -> Result<(), Box<dyn Error>> {
         while let Some(line) = snapshots.answer() {
             overlay.answer_beside(Scancode::Insert, &[line]);
         }
-        // The pages in Configure may have changed them, and M in a race the map.
+        // The pages in Configure may have changed them, and in a race M the map and N the sky.
         let map = game.hd_picture().map;
         if map != switches.picture.map {
             let lines = switches.shows_in_hd(format!("MAP {}", switches::on(map)));
             let lines = lines.iter().map(String::as_str);
             overlay.answer(Scancode::M, &lines.collect::<Vec<_>>());
+        }
+        let sky = game.hd_picture().sky;
+        if sky != switches.picture.sky {
+            let lines = switches.shows_in_hd(format!("SKY: {}", sky.name().to_uppercase()));
+            let lines = lines.iter().map(String::as_str);
+            overlay.answer(Scancode::N, &lines.collect::<Vec<_>>());
         }
         switches.picture = game.hd_picture();
         let settings = game.game_settings();
@@ -1061,6 +1071,11 @@ mod tests {
             assert_eq!(now.lap_times, config.lap_times != Some(false));
             assert_eq!(now.shake, config.shake != Some(false));
             assert_eq!(now.map, config.map != Some(false));
+            assert_eq!(
+                now.sky,
+                config.sky.unwrap_or(Sky::Day),
+                "a race starts by day"
+            );
             (now.slick, now.look_ahead, now.panel.name())
         };
         let (none, mut kept) = (Config::default(), Config::default());
@@ -1071,6 +1086,7 @@ mod tests {
         (kept.panel, kept.keys) = (Some(RacePanel::New), Some(false));
         (kept.lap_times, kept.shake) = (Some(false), Some(false));
         kept.map = Some(false);
+        kept.sky = Some(Sky::Storm);
         assert_eq!(look(&["-hd"], &kept), (false, 1, "new"));
         let list = ["-hd", "-slick", "-lookahead", "-panel=sharp"];
         assert_eq!(look(&list, &kept), (true, 2, "sharp"));

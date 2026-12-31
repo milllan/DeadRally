@@ -268,6 +268,7 @@ impl Menu {
             slick: self.picture.slick,
             shake: self.picture.shake,
             map: self.picture.map,
+            sky: self.picture.sky,
             panel: self.picture.panel,
             session: self.campaign.race_session,
             smart: false,

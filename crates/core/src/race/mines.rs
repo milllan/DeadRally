@@ -122,6 +122,13 @@ impl Mines {
             .collect()
     }
 
+    /// Where those lie that still go off.
+    pub(super) fn armed(&self) -> impl Iterator<Item = (i32, i32)> {
+        let armed = self.slots[..self.count].iter();
+        let armed = armed.filter(|mine| mine.state == ARMED);
+        armed.map(|mine| (mine.x, mine.y))
+    }
+
     /// `sub_40F6A0` for the car in place `slot` holding `keys`.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn step(

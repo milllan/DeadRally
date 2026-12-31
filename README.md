@@ -24,6 +24,7 @@ This is a fork of [victortrnka/DeadRally](https://github.com/victortrnka/DeadRal
 - **[Pages in Configure](#the-pages-in-configure)** with `-hd`: how the races look and what DeadRally adds round them, set in the game, explained in a line there and kept for the next start.
 - **[Quick Race](#quick-race)** with `-hd`: any circuit and any car, guns and three opponents, without a campaign, and again with one key; or [a cup](#cup) of four races with a winner.
 - **[Practice](#practice)** with `-hd`: any circuit alone, a quick retry, a ghost of your best lap, the gap to it, and medals to win.
+- **[Night, rain and storm](#night-rain-and-storm)** in HD races, seen and heard: headlights, lamps and blasts that light a dark track, a wet road that mirrors them, and lightning. N steps through them; races start by day.
 - **[Stereo](#stereo)**, with HD and without: shots, horns, blasts and screams come from where they are. On by itself.
 - **[Quick screens](#quick-screens)**: a key ends the waits between the races. On by itself.
 - **[Smart opponents](#smart-opponents)**, if you want a fight: they drive a line, brake for bends and shoot when it hits. Off by itself, with HD and without.
@@ -82,6 +83,7 @@ keys = true          # the list of keys in HD races
 lap_times = true     # each lap's time and gap in HD races
 map = true           # the small map of the circuit in HD races
 shake = true         # false: blasts and crashes do not jolt the view of HD races
+sky = "day"          # or "night", "rain" or "storm" in HD races
 autosave = true      # false: the game does not save itself after each race
 quick_start = true   # false: Esc skips one screen of the start, and the intro plays at full volume
 quick_screens = true # false: the waits between the races take as long as in the original
@@ -109,6 +111,7 @@ With `-hd` (or `hd = true` in `config.toml`) races are drawn at 4 times the orig
 - **The whole screen,** as [widescreen races](#widescreen-races).
 - **Smooth movement:** the race moves as often as your screen shows a frame, not only at the original's 71 steps a second, so the track scrolls evenly.
 - **[The slick look](#the-slick-look):** fire, shots and blasts that light the ground, and light and shade on rocks and roofs.
+- **[Night, rain and storm](#night-rain-and-storm)** at a key: every circuit at another hour. Races start by day.
 - **A view that looks further ahead** of your car at speed, most of all driving up and down.
 - **The original's status bar, made sharp:** the same picture, letters, colours and steps, without the blocky edges.
 - **[Lap times](#lap-times):** each lap ends with its time and the gap to your best.
@@ -132,7 +135,7 @@ These work at any moment, in a pause, behind the help and in the menus too, and 
 | **F10** | how far the view looks ahead: off, 1, 2 or 3 |
 | **F6** | hides the list of these keys, and brings it back |
 
-A race lists them along the foot of the track, each with what it is now, M for [the map](#the-map) and T for the [stereo](#stereo); the one you press lights up. In a practice it has Backspace, G and Esc too. Elsewhere, or with the list hidden, a short note at the bottom right says it. Only the picture changes. What you set with F6, F7, F8, F10 and M is kept for the next start; F9 and F11 are not, so a start always shows HD. With HD on the F keys cannot drive the car; without it they are keys like any other.
+A race lists them along the foot of the track, each with what it is now, M for [the map](#the-map), N for the [sky](#night-rain-and-storm) and T for the [stereo](#stereo); the one you press lights up. In a practice it has Backspace, G and Esc too. Elsewhere, or with the list hidden, a short note at the bottom right says it. Only the picture changes. What you set with F6, F7, F8, F10, M and N is kept for the next start; F9 and F11 are not, so a start always shows HD. With HD on the F keys cannot drive the car; without it they are keys like any other.
 
 #### Saving a picture
 
@@ -184,6 +187,16 @@ At the bottom right of the track is a small see-through map of the circuit: the 
 As you end a lap of a race, its time and the gap to your best show at the top of the track for three seconds, green when you were faster and red when slower. Your best is your personal best lap in this game on that circuit with that car, then the best of the race under way once that is better. [Practice](#practice) laps do not count.
 
 After the race "Your statistics" says "NEW BEST" and by how much under the best lap and the race's time when they beat your personal best. A first time says nothing: there was nothing to beat.
+
+#### Night, rain and storm
+
+**N** in a race goes from day to night, rain, storm and back to day, at any moment. A note says which it is, and it is kept for the next start, as `sky` in `config.toml`. If you have put one of your controls on N, it stays that control.
+
+- **Night:** the track lies in a dark, cool light. Every car has headlights that light the road and stop at walls, so you may see somebody come before they are round the bend, and red lamps at the back that flare as it brakes. The lamps painted beside the tracks stay lit, and shots, jets, blasts and burning wrecks light what is round them. The darkest circuits lose the least, and the other cars, people and pick-ups shine a little of their own. An armed mine has a small red lamp that blinks.
+- **Rain:** a grey day. Drops fall past you towards the road and splash there, puddles have the sky and the lights in them, wet asphalt shines under the lamps, and cars pull spray behind them. The rain washes skid marks out within some eight seconds. You hear it, well under the engines, and softer still under shots and calls.
+- **Storm:** night and heavy rain, and every 12 to 25 seconds lightning, which shows the whole track for a moment, with its thunder after it. It never turns the screen white.
+
+The panel, the map and all there is to read stay as bright as by day, and F11 shows the original's picture without any weather. Only what you see and hear changes: the road is as dry to drive on as ever, and the race is the same tick by tick. It works with the slick look and without. A night's frame takes about a millisecond longer to draw on a fast computer, a storm's about two.
 
 #### What is at stake
 
@@ -322,6 +335,7 @@ These are the original's keys:
   - F1 shows the info screen and P pauses.
   - T switches the [stereo](#stereo) (DeadRally's).
   - M hides [the map](#the-map) of an HD race and brings it back (DeadRally's).
+  - N steps an HD race through [day, night, rain and storm](#night-rain-and-storm) (DeadRally's).
   - TAB hides the status bar; F2 and F3 switch the music and the effects; F4 and F5 the scene's pictures and the shadows.
   - Esc asks whether to abandon the race; Y does.
 - **Between the races** (DeadRally's): Enter, Space or Esc ends a wait at once, see [quick screens](#quick-screens).

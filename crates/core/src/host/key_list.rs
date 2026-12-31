@@ -151,6 +151,7 @@ mod tests {
                         retry: false,
                         ghost: None,
                         map: None,
+                        sky: None,
                         stereo: None,
                     };
                     let at = list.place(track, view);

@@ -32,6 +32,8 @@ pub struct Config {
     pub slick: Option<bool>,
     /// `panel`: which status bar HD races show (`-panel=`).
     pub panel: Option<RacePanel>,
+    /// `sky`: what hour and weather HD races have.
+    pub sky: Option<Sky>,
     /// `keys`: whether HD races list the keys that change their picture.
     pub keys: Option<bool>,
     /// `shake`: whether blasts and crashes jolt the view of HD races.
@@ -118,6 +120,62 @@ impl RacePanel {
     }
 }
 
+/// The hour and the weather an HD race is seen and heard in.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Sky {
+    /// The original's.
+    #[default]
+    Day,
+    Night,
+    Rain,
+    /// Night and rain, with lightning.
+    Storm,
+}
+
+impl Sky {
+    pub const ALL: [Sky; 4] = [Sky::Day, Sky::Night, Sky::Rain, Sky::Storm];
+
+    /// What the player calls it.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Sky::Day => "day",
+            Sky::Night => "night",
+            Sky::Rain => "rain",
+            Sky::Storm => "storm",
+        }
+    }
+
+    /// The one the player calls `name`.
+    #[must_use]
+    pub fn named(name: &str) -> Option<Sky> {
+        Sky::ALL.into_iter().find(|sky| sky.name() == name)
+    }
+
+    /// The one after it, round and round.
+    #[must_use]
+    pub fn next(self) -> Sky {
+        match self {
+            Sky::Day => Sky::Night,
+            Sky::Night => Sky::Rain,
+            Sky::Rain => Sky::Storm,
+            Sky::Storm => Sky::Day,
+        }
+    }
+
+    /// Whether it is dark.
+    #[must_use]
+    pub fn is_night(self) -> bool {
+        matches!(self, Sky::Night | Sky::Storm)
+    }
+
+    /// Whether it rains.
+    #[must_use]
+    pub fn is_wet(self) -> bool {
+        matches!(self, Sky::Rain | Sky::Storm)
+    }
+}
+
 /// How an HD game shows its races, as the player sets it: with the keys, on the page in Configure,
 /// in the file or for one start.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -135,12 +193,14 @@ pub struct HdPicture {
     pub shake: bool,
     /// Whether they show a small map of the circuit.
     pub map: bool,
+    /// The sky they have.
+    pub sky: Sky,
 }
 
 impl HdPicture {
     /// Each setting's key in the file, and its value there.
     #[must_use]
-    pub fn settings(&self) -> [(&'static str, String); 8] {
+    pub fn settings(&self) -> [(&'static str, String); 9] {
         [
             ("slick", self.slick.to_string()),
             ("panel", format!("\"{}\"", self.panel.name())),
@@ -150,6 +210,7 @@ impl HdPicture {
             ("lap_times", self.lap_times.to_string()),
             ("shake", self.shake.to_string()),
             ("map", self.map.to_string()),
+            ("sky", format!("\"{}\"", self.sky.name())),
         ]
     }
 }
@@ -316,6 +377,15 @@ pub fn load_config(path: &Path) -> Result<Option<Config>, ConfigError> {
                 if config.panel.is_none() {
                     config.warnings.push(format!(
                         "`panel` in {} must be \"original\", \"sharp\" or \"new\" (ignored)",
+                        path.display()
+                    ));
+                }
+            }
+            "sky" => {
+                config.sky = value.as_str().and_then(Sky::named);
+                if config.sky.is_none() {
+                    config.warnings.push(format!(
+                        "`sky` in {} must be \"day\", \"night\", \"rain\" or \"storm\" (ignored)",
                         path.display()
                     ));
                 }

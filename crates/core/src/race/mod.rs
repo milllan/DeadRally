@@ -38,7 +38,6 @@ mod told;
 pub mod trials;
 mod waver;
 
-use deadrally_gamedata::RacePanel;
 use deadrally_gamedata::car_pictures::CarPictures;
 use deadrally_gamedata::image::Palette;
 use deadrally_gamedata::race::{RaceArchives, RaceError, Track};
@@ -46,6 +45,7 @@ use deadrally_gamedata::s3m::Module;
 use deadrally_gamedata::sound;
 use deadrally_gamedata::text::HelpTexts;
 use deadrally_gamedata::xm::Bank;
+use deadrally_gamedata::{RacePanel, Sky};
 
 use crate::audio::Sound;
 use crate::audio::mixer::UNITY;
@@ -318,6 +318,8 @@ pub(crate) struct Race {
     timing: Timing,
     /// Whose board has the mark of the player's contract.
     contract: Option<usize>,
+    /// The sky the player has turned it to, until the menu keeps it.
+    sky_turned: Option<Sky>,
 }
 
 /// What the original keeps in its globals from race to race, never set back: the switches
@@ -430,6 +432,8 @@ pub(crate) struct Setup {
     pub(crate) shake: bool,
     /// Whether it shows the map ([`Race::set_map`]).
     pub(crate) map: bool,
+    /// The sky an HD race has ([`Race::set_sky`]).
+    pub(crate) sky: Sky,
     /// Which panel an HD race starts with ([`Race::set_panel`]).
     pub(crate) panel: RacePanel,
     /// What the last race left in the original's globals.
@@ -650,6 +654,8 @@ const PAUSE_KEY: u8 = 0x19;
 pub(crate) const STEREO_KEY: u8 = 0x14;
 /// M, which hides the map of an HD race and brings it back (DeadRally's).
 const MAP_KEY: u8 = 0x32;
+/// N, which steps an HD race through its skies (DeadRally's).
+const SKY_KEY: u8 = 0x31;
 /// The status bar slides away 2 pixels a tick and back 4 (0x417497).
 const SLIDE_OUT: i32 = 2;
 const SLIDE_IN: i32 = 4;
@@ -695,6 +701,7 @@ impl Race {
             slick,
             shake,
             map,
+            sky,
             panel,
             session,
             smart,
@@ -747,6 +754,8 @@ impl Race {
             hd.set_slick(slick);
             hd.set_shake(shake);
             hd.set_panel(panel);
+            hd.set_ground(&track.image, &track.mask, &palette);
+            hd.set_sky(sky);
             buffer.hd = Some(Box::new(hd));
         }
         let obstacles = hud::decoded(
@@ -880,6 +889,7 @@ impl Race {
             pause_lines,
             race_over_lines,
             over_ticks: 0,
+            sky_turned: None,
             paused_lines,
             welcome_lines,
             volumes: (0, 0),
@@ -1457,6 +1467,14 @@ impl Race {
         }
     }
 
+    /// Whether it stands still: under a box or the help, when its weather does too.
+    fn stands(&self) -> bool {
+        !matches!(
+            self.stage,
+            Stage::Loop { .. } | Stage::Intro { .. } | Stage::Ended(_) | Stage::Outro { .. }
+        )
+    }
+
     /// The timer's ticks so far, for how many a [`Race::tick`] took.
     pub(crate) fn timer(&self) -> u32 {
         self.clock.timer
@@ -1476,6 +1494,10 @@ impl Race {
         self.samples[self.sampled] = sample(keys, &self.controls, &self.pads);
         self.sampled = (self.sampled + 1) % 16;
         self.clock.tick();
+        let stands = self.stands();
+        if let Some(hd) = self.buffer.hd.as_mut().filter(|_| !stands) {
+            hd.weather_goes_on();
+        }
         let waiting = self.clock.frame < START_FRAME;
         if pace == 1 {
             // A tick that does the work of several has no time for more.
@@ -1516,6 +1538,7 @@ impl Race {
                 self.screen.copy_from_slice(intro.screen());
                 self.shown = intro.palette().clone();
                 if let Some(hd) = &mut self.buffer.hd {
+                    hd.weather_over_it();
                     hd.show_tilted(intro.tilted(), false);
                 }
                 if going {
@@ -1707,6 +1730,9 @@ impl Race {
                 }
                 self.screen.copy_from_slice(outro.screen());
                 self.shown = outro.palette().clone();
+                if let Some(hd) = &mut self.buffer.hd {
+                    hd.weather_over_it();
+                }
                 Self::show_outro_in_hd(&mut self.buffer, outro);
                 if going {
                     return Outcome::Racing;
@@ -1761,6 +1787,12 @@ impl Race {
             && self.asked(MAP_KEY, keys)
         {
             self.set_map(!on);
+        }
+        if let Some(sky) = self.sky()
+            && self.asked(SKY_KEY, keys)
+        {
+            self.set_sky(sky.next());
+            self.sky_turned = Some(sky.next());
         }
         if let Some(on) = self.stereo_key(sound.stereo)
             && self.asked(STEREO_KEY, keys)
@@ -2234,6 +2266,9 @@ impl Race {
         }
         if let Some(hd) = &mut self.buffer.hd {
             self.power_ups.draw_in_hd(hd);
+            for mine in self.mines.armed() {
+                hd.mine(mine);
+            }
         }
         let car = (self.cars[self.player].x, self.cars[self.player].y);
         let now = self.clock.timer;
@@ -2631,6 +2666,35 @@ impl Race {
         }
     }
 
+    /// An HD race has this sky from now on: another look and another sound of the same race.
+    pub(crate) fn set_sky(&mut self, sky: Sky) {
+        if let Some(hd) = &mut self.buffer.hd {
+            hd.set_sky(sky);
+        }
+    }
+
+    /// The sky an HD race has.
+    fn sky(&self) -> Option<Sky> {
+        self.buffer.hd.as_ref().map(|hd| hd.sky())
+    }
+
+    /// The sky its player has given it with the key since this was last asked.
+    pub(crate) fn take_sky_turned(&mut self) -> Option<Sky> {
+        self.sky_turned.take()
+    }
+
+    /// The weather an HD race has in this tick, to be heard: softer while the race stands.
+    pub(crate) fn sound_weather(&self, sound: &mut Sound) {
+        let Some(heard) = self.buffer.hd.as_ref().map(|hd| hd.weather_heard()) else {
+            return;
+        };
+        if self.stands() {
+            sound.weather(heard.rain * 0.4, None);
+        } else {
+            sound.weather(heard.rain, heard.thunder);
+        }
+    }
+
     /// An HD race shows this panel from now on.
     pub(crate) fn set_panel(&mut self, panel: RacePanel) {
         if let Some(hd) = &mut self.buffer.hd {
@@ -2660,6 +2724,7 @@ impl Race {
             retry: free(practice::RETRY_KEY),
             ghost: free(practice::GHOST_KEY).then(|| self.ghost_shows()),
             map: self.map().filter(|_| !own(MAP_KEY)),
+            sky: self.sky().filter(|_| !own(SKY_KEY)),
             stereo: self.stereo_key(stereo),
         })
     }

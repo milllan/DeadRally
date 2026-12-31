@@ -16,6 +16,7 @@ const START_PICTURE: HdPicture = HdPicture {
     lap_times: true,
     shake: true,
     map: true,
+    sky: deadrally_gamedata::Sky::Day,
 };
 
 /// A game in Configure, HD or not, as DeadRally or as the Windows version.

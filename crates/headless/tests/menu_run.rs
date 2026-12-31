@@ -31,6 +31,8 @@ mod quick_race;
 mod shake;
 #[path = "menu_run/sharp.rs"]
 mod sharp;
+#[path = "menu_run/sky.rs"]
+mod sky;
 #[path = "menu_run/stakes.rs"]
 mod stakes;
 #[path = "menu_run/stereo.rs"]

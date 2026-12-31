@@ -13,6 +13,7 @@ mod blend;
 mod blocks;
 mod parts;
 mod plane;
+mod sky;
 mod under;
 mod used;
 
@@ -20,9 +21,11 @@ use std::ops::Range;
 
 use self::blend::Ahead;
 use self::blocks::Blocks;
+use self::sky::Sky;
 use self::under::Under;
 use self::used::BLOCK;
 
+pub(crate) use self::sky::{Air, CELL, DAY, GROUND, Lights, OBJECT, PUDDLE, WHOLE};
 pub(crate) use self::under::{Glow, Shading, look_up};
 
 /// Its light's palette entry, how much of that it adds, and how much it hides.
@@ -39,6 +42,8 @@ pub struct Layer {
     blocks: Blocks,
     /// The light and shade under all that; none until there is some.
     under: Option<Box<Under>>,
+    /// The hour and the weather it is seen in; none by day.
+    sky: Option<Box<Sky>>,
     ahead: Ahead,
 }
 
@@ -54,6 +59,7 @@ impl Layer {
             split,
             blocks: Blocks::new(width, height),
             under: None,
+            sky: None,
             ahead: Ahead::NOTHING,
         }
     }
@@ -61,10 +67,13 @@ impl Layer {
     /// Whether nothing is in it, by its blocks: one cleared part by part still counts as some.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.blocks.is_empty() && self.under.as_ref().is_none_or(|under| under.is_empty())
+        self.blocks.is_empty()
+            && self.under.as_ref().is_none_or(|under| under.is_empty())
+            && self.sky.is_none()
     }
 
     pub(crate) fn clear(&mut self) {
+        self.begin();
         for y in 0..self.blocks.height() {
             self.cover(y, 0..self.width);
         }
@@ -76,6 +85,9 @@ impl Layer {
         if let Some(under) = &mut self.under {
             under.reset(y, columns.clone());
         }
+        if let Some(sky) = &mut self.sky {
+            sky.cover(y, columns.clone());
+        }
         self.blocks.cover(y, columns);
     }
 
@@ -84,6 +96,9 @@ impl Layer {
         let columns = left..left + line.len();
         if let Some(under) = &mut self.under {
             under.reset_by(y, left, line);
+        }
+        if let Some(sky) = &mut self.sky {
+            sky.cover_by(y, left, line);
         }
         self.blocks.change(y, columns, |x, pixels| {
             for (pixel, &new) in pixels.iter_mut().zip(&line[x - left..]) {
@@ -149,6 +164,9 @@ impl Layer {
         if let Some(under) = &mut self.under {
             under.reset_glows(y, columns.clone());
         }
+        if let Some(sky) = &mut self.sky {
+            sky.cover(y, columns.clone());
+        }
         self.blocks.cover(y, columns);
     }
 
@@ -185,6 +203,68 @@ impl Layer {
         self.under = None;
     }
 
+    /// The picture is seen by day again.
+    pub(crate) fn forget_sky(&mut self) {
+        self.sky = None;
+    }
+
+    /// It is seen in this air from its column `from` on.
+    pub(crate) fn set_air(&mut self, air: Air, from: usize) {
+        let sky = self.sky();
+        (sky.air, sky.from) = (air, from);
+    }
+
+    pub(crate) fn air(&self) -> Option<Air> {
+        self.sky.as_ref().map(|sky| sky.air)
+    }
+
+    /// The light on it, to be worked out anew.
+    pub(crate) fn lights_mut(&mut self) -> &mut Lights {
+        &mut self.sky().lights
+    }
+
+    pub(crate) fn lights(&self) -> Option<&Lights> {
+        self.sky.as_ref().map(|sky| &sky.lights)
+    }
+
+    /// A new picture is painted over the last one.
+    pub(crate) fn begin(&mut self) {
+        if let Some(sky) = &mut self.sky {
+            sky.begin();
+        }
+    }
+
+    /// What is painted from now on does this with the light ([`GROUND`]).
+    pub(crate) fn paint_as(&mut self, takes: u8) {
+        if let Some(sky) = &mut self.sky {
+            sky.painting(takes);
+        }
+    }
+
+    /// What was painted at `columns` of row `y` takes less of the light the higher it is: as
+    /// `taken` has it, as light and shade do.
+    pub(crate) fn takes(&mut self, y: usize, columns: Range<usize>, taken: &Shading) {
+        if let Some(sky) = self.sky.as_mut().filter(|_| !columns.is_empty()) {
+            taken.write(y, columns.start, sky.takes(y, columns));
+        }
+    }
+
+    /// Whether a building is at column `x` of row `y`.
+    pub(crate) fn is_high(&self, x: usize, y: usize) -> bool {
+        self.sky.as_ref().is_some_and(|sky| sky.is_high(x, y))
+    }
+
+    /// The drops at `columns` of row `y`, to be changed.
+    pub(crate) fn rain(&mut self, y: usize, columns: Range<usize>) -> &mut [u8] {
+        self.sky().rain(y, columns)
+    }
+
+    fn sky(&mut self) -> &mut Sky {
+        let size = (self.width, self.blocks.height());
+        self.sky
+            .get_or_insert_with(|| Box::new(Sky::new(size.0, size.1)))
+    }
+
     #[inline]
     fn under(&mut self) -> &mut Under {
         let size = (self.width, self.blocks.height());
@@ -208,9 +288,17 @@ impl Layer {
         &mut self,
         y: usize,
         columns: Range<usize>,
-        change: impl FnMut(usize, &mut [Pixel]),
+        mut change: impl FnMut(usize, &mut [Pixel]),
     ) {
-        self.blocks.fill(y, columns, change);
+        let Some(sky) = self.sky.as_mut().filter(|sky| sky.is_day()) else {
+            self.blocks.fill(y, columns, change);
+            return;
+        };
+        self.blocks.fill(y, columns, |x, pixels| {
+            change(x, pixels);
+            // What shows through it stays as dark as it is.
+            sky.show_through(y, x, pixels);
+        });
     }
 
     /// The same, `paint` painting under them too: where it is opaque it puts 1 in the last of what
@@ -222,12 +310,15 @@ impl Layer {
         columns: Range<usize>,
         mut paint: impl FnMut(usize, &mut [Pixel], &mut [u8]),
     ) {
-        let under = &mut self.under;
+        let (under, sky) = (&mut self.under, &mut self.sky);
         self.blocks.fill(y, columns, |x, pixels| {
             let covered = &mut [0; BLOCK][..pixels.len()];
             paint(x, pixels, covered);
             if let Some(under) = under.as_mut().filter(|_| covered.contains(&1)) {
                 under.reset_by(y, x, covered);
+            }
+            if let Some(sky) = sky.as_mut().filter(|_| covered.contains(&1)) {
+                sky.cover_by(y, x, covered);
             }
         });
     }
@@ -238,6 +329,9 @@ impl Layer {
         if let Some(under) = &mut self.under {
             under.reset(y, x..x + line.len());
         }
+        if let Some(sky) = &mut self.sky {
+            sky.cover(y, x..x + line.len());
+        }
         self.blocks.replace((x, y), line);
     }
 
@@ -246,6 +340,10 @@ impl Layer {
     }
 
     pub(crate) fn put(&mut self, x: usize, y: usize, pixel: Pixel) {
+        if let Some(sky) = self.sky.as_mut().filter(|sky| sky.is_day()) {
+            // A letter's soft edge is as bright as the letter.
+            sky.cover(y, x..x + 1);
+        }
         self.blocks.put((x, y), pixel);
     }
 
@@ -264,7 +362,7 @@ impl Layer {
 
     /// How much light each of its pixels adds.
     #[cfg(test)]
-    pub(crate) fn lights(&self) -> Vec<u8> {
+    pub(crate) fn lit(&self) -> Vec<u8> {
         self.pixels().map(|pixel| pixel[1]).collect()
     }
 }
@@ -335,7 +433,7 @@ mod tests {
         let mut layer = darkened(&[1, 1]);
         layer.light((0, 1), &[0, 10, 20, 10, 0], 5);
         layer.light((0, 3), &[15, 15, 0, 0], 5);
-        assert_eq!(layer.lights()[..8], [0, 0, 10, 20, 15, 0, 0, 0]);
+        assert_eq!(layer.lit()[..8], [0, 0, 10, 20, 15, 0, 0, 0]);
         assert_eq!(layer.hides()[..8], [0, 0, 100, 100, 0, 0, 0, 0]);
         layer.light((1, 0), &[0; 8], 5);
         assert!(layer.parts(1, 0..8).next().is_none(), "no light");

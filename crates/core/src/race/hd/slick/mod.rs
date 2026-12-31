@@ -21,11 +21,14 @@ mod tests;
 
 use deadrally_gamedata::image::Palette;
 
+pub(super) use self::effects::{Point, any_way, on, way};
 pub(in crate::race) use self::hits::Hit;
 pub(super) use self::hits::Hits;
 pub(super) use self::lights::Lights;
+pub(super) use self::noise::{Noise, mixed, part, smooth};
 use self::ramp::Ramp;
 use self::shapes::Shapes;
+pub(super) use self::stamp::TALL;
 
 /// The entry of the smoke, a warm light grey, the same on every track.
 const SMOKE: u8 = 85;
@@ -52,6 +55,8 @@ pub(super) struct Now {
     pub(super) tick: u32,
     /// How far the moment is from that tick: from half a tick before to half of one after.
     pub(super) since: f32,
+    /// How far it is from the last tick to the next.
+    pub(super) part: f32,
 }
 
 /// What the look is painted with. What of it takes time is made when it first shows, so a race
