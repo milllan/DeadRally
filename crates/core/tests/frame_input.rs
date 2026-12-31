@@ -26,6 +26,7 @@ fn write_rgba_uses_the_palette_for_every_pixel() {
         palette: &palette,
         aspect: (4, 3),
         layer: None,
+        painting: None,
         film: None,
         sides: None,
     };

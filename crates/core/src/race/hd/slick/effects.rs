@@ -6,14 +6,11 @@ use super::super::moment::{At, Between, Piece};
 use super::super::{Hd, Sheet, TIMES};
 use super::noise::{mixed, part};
 use super::shapes::KINDS;
-use super::stamp::{Place, TALL};
+use super::stamp::Place;
 use super::{Extra, Now, Slick};
-use crate::layer::Glow;
+use crate::layer::{Glow, Point, TALL};
 use crate::race::driving::RADIANS;
 use crate::trig::{cos, sin};
-
-/// A place in the picture, and a way in it: (1, 0) is right, (0, 1) down.
-pub(in crate::race::hd) type Point = (f32, f32);
 
 /// How long a puff of smoke shows, in ticks: the original's.
 const PUFF: f32 = 13.0;

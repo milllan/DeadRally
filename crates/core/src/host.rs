@@ -11,7 +11,7 @@ pub use self::key_list::KeyList;
 pub use self::note::{Note, NotePicture};
 use std::sync::Arc;
 
-use crate::{AUDIO_CHANNELS, AUDIO_FRAMES_PER_TICK, AUDIO_SAMPLE_RATE, Frame, Layer, TICK_NANOS};
+use crate::{AUDIO_CHANNELS, AUDIO_FRAMES_PER_TICK, AUDIO_SAMPLE_RATE, Frame, TICK_NANOS};
 
 /// The most ticks a frontend runs before presenting a frame. After a stall (a dragged window,
 /// a breakpoint, a laptop waking up) the game skips ahead instead of fast-forwarding.
@@ -185,7 +185,9 @@ pub struct ShownFrame {
     shape: [u32; 4],
     pixels: Vec<u8>,
     palette: Vec<[u8; 3]>,
-    layer: Option<Layer>,
+    /// An HD race's, in the place of its pixels: a copy of those and of all that lies over them
+    /// would be made for each frame, as nearly each is another one.
+    painting: Option<Arc<()>>,
     /// What was beside it: a side that changes is another one, so this one need not be copied.
     sides: Option<Arc<[u8]>>,
 }
@@ -194,10 +196,17 @@ impl ShownFrame {
     /// Takes `frame` for the one shown from now on; whether it is another picture.
     pub fn change(&mut self, frame: &Frame) -> bool {
         let shape = [frame.width, frame.height, frame.aspect.0, frame.aspect.1];
+        // Kept, one is never taken for another whose place in memory it had.
+        let painting = frame.painting.map(Arc::as_ptr);
+        let pixels = if painting.is_some() {
+            &[]
+        } else {
+            frame.pixels
+        };
         if self.shape == shape
             && self.palette == frame.palette
-            && self.pixels == frame.pixels
-            && self.layer.as_ref() == frame.layer
+            && self.painting.as_ref().map(Arc::as_ptr) == painting
+            && self.pixels == pixels
             && self.sides.as_ref().map(Arc::as_ptr)
                 == frame.sides.map(|sides| Arc::as_ptr(sides.pixels))
         {
@@ -205,13 +214,10 @@ impl ShownFrame {
         }
         self.shape = shape;
         self.pixels.clear();
-        self.pixels.extend_from_slice(frame.pixels);
+        self.pixels.extend_from_slice(pixels);
         self.palette.clear();
         self.palette.extend_from_slice(frame.palette);
-        match (&mut self.layer, frame.layer) {
-            (Some(shown), Some(layer)) => shown.clone_from(layer),
-            (shown, layer) => *shown = layer.cloned(),
-        }
+        self.painting = frame.painting.cloned();
         self.sides = frame.sides.map(|sides| Arc::clone(sides.pixels));
         true
     }
@@ -649,6 +655,7 @@ mod tests {
             palette,
             aspect: (4, 3),
             layer: None,
+            painting: None,
             film: None,
             sides: None,
         };
@@ -660,17 +667,21 @@ mod tests {
         assert!(shown.change(&frame(&palette, &pixels)));
         assert!(shown.change(&frame(&palette, &[1, 2, 3, 5])));
         assert!(!shown.change(&frame(&palette, &[1, 2, 3, 5])));
-        // So may a shadow alone, over the same ground.
-        for row in [0, 1] {
-            let mut layer = Layer::new(2, 2);
-            layer.darken((row, 0), &[9], 9, 50);
-            let shaded = Frame {
-                layer: Some(&layer),
-                ..frame(&palette, &[1, 2, 3, 5])
+        // So may a shadow alone, over the same ground: an HD race says when it has painted.
+        let paintings = [Arc::new(()), Arc::new(())];
+        for painting in &paintings {
+            let painted = |palette| Frame {
+                painting: Some(painting),
+                ..frame(palette, &[1, 2, 3, 5])
             };
-            assert!(shown.change(&shaded));
-            assert!(!shown.change(&shaded));
+            assert!(shown.change(&painted(&palette)));
+            assert!(!shown.change(&painted(&palette)));
         }
+        let faded = Frame {
+            painting: Some(&paintings[1]),
+            ..frame(&black, &[1, 2, 3, 5])
+        };
+        assert!(shown.change(&faded));
         assert!(shown.change(&frame(&palette, &[1, 2, 3, 5])));
     }
 

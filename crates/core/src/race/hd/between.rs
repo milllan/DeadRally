@@ -72,6 +72,8 @@ impl Hd {
                 Hd::put((&self.effects, &still), &what, &mut self.ground, (0, 0));
             }
         }
+        // Its memory for the next tick's.
+        self.painted = painted;
     }
 
     /// The tick's frame shown, the next to be drawn from here; wavering when `waves` pull it
@@ -104,6 +106,7 @@ impl Hd {
 
     /// The picture painted shown as the race does.
     pub(super) fn show_painted(&mut self) {
+        self.paints();
         self.screen = Screen::Race;
         self.as_painted = true;
         if let Some(waves) = self.waves.take() {
@@ -150,6 +153,7 @@ impl Hd {
             // Nothing drawn yet.
             return;
         };
+        self.paints();
         let (lead, left) = between.view();
         let off = self.shake.off(self.ticks, fraction);
         self.look(player.quarters(), (lead, off), left);

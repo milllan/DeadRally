@@ -59,6 +59,7 @@ mod weather;
 
 use std::ops::Range;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use deadrally_gamedata::RacePanel;
 use deadrally_gamedata::image::{Image, Palette};
@@ -211,6 +212,8 @@ pub(crate) struct Hd {
     picture: Picture,
     shown: Picture,
     as_painted: bool,
+    /// Another one whenever what shows is painted anew ([`crate::Frame::painting`]).
+    painting: Arc<()>,
     /// How far from the last tick to the next that is.
     painted_at: f64,
     /// Whether it is painted in the slick look, what that is painted with, and the ticks shown so
@@ -313,6 +316,7 @@ impl Hd {
             picture: picture(),
             shown: picture(),
             as_painted: true,
+            painting: Arc::default(),
             painted_at: 0.0,
             slick: false,
             slick_look,
@@ -382,6 +386,16 @@ impl Hd {
     /// The true colours over the picture shown, if it has any.
     pub(super) fn layer(&self) -> Option<&Layer> {
         Some(&self.on_screen().layer).filter(|layer| !layer.is_empty())
+    }
+
+    /// Which painting the picture shown is.
+    pub(super) fn painting(&self) -> &Arc<()> {
+        &self.painting
+    }
+
+    /// What shows is painted anew.
+    fn paints(&mut self) {
+        self.painting = Arc::default();
     }
 
     fn on_screen(&self) -> &Picture {

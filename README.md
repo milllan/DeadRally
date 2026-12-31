@@ -198,7 +198,7 @@ After the race "Your statistics" says "NEW BEST" and by how much under the best 
 - **Rain:** a grey day. Drops fall past you towards the road and splash there, puddles have the sky and the lights in them, wet asphalt shines under the lamps, and cars pull spray behind them. The rain washes skid marks out within some eight seconds. You hear it, well under the engines, and softer still under shots and calls.
 - **Storm:** night and heavy rain, and every 12 to 25 seconds lightning, which shows the whole track for a moment, with its thunder after it. It never turns the screen white.
 
-The panel, the map and all there is to read stay as bright as by day, and F11 shows the original's picture without any weather. Only what you see and hear changes: the road is as dry to drive on as ever, and the race is the same tick by tick. It works with the slick look and without. A night's frame takes about a millisecond longer to draw on a fast computer, a storm's about two.
+The panel, the map and all there is to read stay as bright as by day, and F11 shows the original's picture without any weather. Only what you see and hear changes: the road is as dry to drive on as ever, and the race is the same tick by tick. It works with the slick look and without. In the dark a frame takes longer to draw than by day, on a fast computer by less than a millisecond; up to four processors share the work, and with only one it is about two.
 
 #### What is at stake
 
