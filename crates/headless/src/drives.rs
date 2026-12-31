@@ -3,22 +3,23 @@
 //! picture, whether every frame has something on it and the player's car in it, and how long the
 //! frames take, by circuit.
 
-use std::ffi::OsString;
-use std::path::{Path, PathBuf};
-use std::process::ExitCode;
-use std::time::{Duration, Instant};
+mod look;
 
-use deadrally_core::Game;
-use deadrally_core::drives::{Drive, Driven, Moment, Shown, Viewer};
+use std::ffi::OsString;
+use std::path::PathBuf;
+use std::process::ExitCode;
+use std::time::Duration;
+
+use deadrally_core::drives::{Drive, Driven};
 use deadrally_core::trials::Rules;
 use deadrally_gamedata::Sky;
 use deadrally_gamedata::assets::Assets;
 use deadrally_gamedata::car_pictures::CarPictures;
 use deadrally_gamedata::dr_cfg::ARENA;
 
+use self::look::{Look, Took};
 use crate::bench::{millis, percentiles};
 use crate::races::in_parallel;
-use crate::rgb::Rgb;
 
 const CARS: usize = 6;
 /// By these rules, and last a practice.
@@ -32,17 +33,6 @@ const RACES: [Option<Rules>; 5] = [
 /// Longer than a race of six laps, and than the keys of a practice take.
 const TICKS: u32 = 9_000;
 const PRACTICE_TICKS: u32 = 5_000;
-/// The HD picture's size, and that of the original's beside it, for a 16:10 screen.
-const HD: (u32, u32) = (1536, 800);
-const ORIGINAL: (u32, u32) = (384, 200);
-/// A car's picture is 40 of the original's pixels across, 160 of the HD picture's: with its middle
-/// no nearer to an edge than this most of it shows.
-const EDGE: f64 = 20.0;
-/// And within so much of its middle its own colours are to be seen, but for so many frames on end at
-/// most: the longest that a bridge or a roof hides it is 71 of them.
-const NEAR: f64 = 80.0;
-const HIDDEN: u32 = 150;
-
 /// What is asked of the command.
 struct Asked {
     data: Option<PathBuf>,
@@ -197,138 +187,6 @@ fn told(drive: &Drive) -> String {
     )
 }
 
-/// How long the parts of a frame took.
-#[derive(Clone, Copy, Debug, Default)]
-struct Took {
-    ticks: Duration,
-    picture: Duration,
-    colours: Duration,
-    at: u32,
-}
-
-impl Took {
-    fn all(&self) -> Duration {
-        self.ticks + self.picture + self.colours
-    }
-
-    /// `other`, if it was shorter.
-    fn or(&mut self, other: &Took) {
-        if other.all() < self.all() {
-            *self = *other;
-        }
-    }
-}
-
-/// Shows a drive as the app does and looks at each frame.
-#[derive(Default)]
-struct Look {
-    pictures: CarPictures,
-    rgba: Vec<u8>,
-    size: (u32, u32),
-    ticks: Duration,
-    /// The frames while the race moves, and the longest of the others.
-    moving: Vec<Took>,
-    standing: Took,
-    /// The first of the player's car's own ten colours, and for how many frames on end now and at
-    /// most none of them was to be seen where it is: in a tunnel, or under a bridge.
-    ramp: u8,
-    hidden: (u32, u32),
-    /// The tick whose frame is kept, and where.
-    shot: Option<(u32, PathBuf)>,
-}
-
-impl Look {
-    /// The frame shown last into the file `path`.
-    fn save(&self, path: &Path) {
-        let pixels = self.rgba.as_chunks::<4>().0.iter();
-        let picture = Rgb {
-            width: self.size.0,
-            height: self.size.1,
-            pixels: pixels.flat_map(|&[r, g, b, _]| [r, g, b]).collect(),
-        };
-        if let Err(error) = picture.write_png(path) {
-            eprintln!("warning: {error}");
-        }
-    }
-
-    /// Whether the player's car, its middle at `x`, `y`, is in the picture `game` has painted.
-    fn see_car(&mut self, game: &Game, [x, y]: [f64; 2], wrecked: bool) -> Result<(), String> {
-        let left = game.track_view().map_or(0.0, |view| f64::from(view.left));
-        let (right, bottom) = (f64::from(HD.0), f64::from(HD.1));
-        let across = (left + EDGE..=right - EDGE).contains(&x);
-        if !across || !(EDGE..=bottom - EDGE).contains(&y) {
-            return Err(format!("the player's car is at {x:.0}, {y:.0}"));
-        }
-        let pixels = game.frame().pixels;
-        let ramp = self.ramp..self.ramp + 10;
-        let near = |at: f64, end: f64| (at - NEAR).max(0.0) as usize..(at + NEAR).min(end) as usize;
-        let shows = near(y, bottom).any(|y| {
-            let row = &pixels[y * HD.0 as usize..][near(x, right)];
-            row.iter().any(|pixel| ramp.contains(pixel))
-        });
-        // A wreck is black.
-        self.hidden.0 = if shows || wrecked {
-            0
-        } else {
-            self.hidden.0 + 1
-        };
-        self.hidden.1 = self.hidden.1.max(self.hidden.0);
-        if self.hidden.0 > HIDDEN {
-            return Err(format!("nothing of the player's car for {HIDDEN} frames"));
-        }
-        Ok(())
-    }
-}
-
-impl Viewer for Look {
-    fn prepare(&mut self, game: &mut Game) {
-        game.set_car_pictures(self.pictures.clone());
-    }
-
-    fn tick(&mut self, game: &mut Game) {
-        let start = Instant::now();
-        game.tick();
-        self.ticks += start.elapsed();
-    }
-
-    fn show(&mut self, game: &mut Game, moment: &Moment) -> Result<Shown<'_>, String> {
-        let start = Instant::now();
-        game.draw_between(moment.fraction);
-        let picture = start.elapsed();
-        let frame = game.frame();
-        self.size = (frame.width, frame.height);
-        self.rgba
-            .resize(self.size.0 as usize * self.size.1 as usize * 4, 0);
-        let start = Instant::now();
-        frame.write_rgba(&mut self.rgba);
-        let took = Took {
-            ticks: std::mem::take(&mut self.ticks),
-            picture,
-            colours: start.elapsed(),
-            at: moment.tick,
-        };
-        if moment.moves {
-            self.moving.push(took);
-        } else if took.all() > self.standing.all() {
-            self.standing = took;
-        }
-        if let Some((_, path)) = self.shot.take_if(|(tick, _)| *tick <= moment.tick) {
-            self.save(&path);
-        }
-        let wanted = if moment.original { ORIGINAL } else { HD };
-        if self.size != wanted {
-            return Err(format!("a frame of {:?}, not {wanted:?}", self.size));
-        }
-        if let Some(car) = moment.car_in_hd(game) {
-            self.see_car(game, car, moment.wrecked)?;
-        }
-        Ok(Shown {
-            size: self.size,
-            rgba: &self.rgba,
-        })
-    }
-}
-
 /// How a drive went, what was wrong with it, and its times.
 #[derive(Clone, Default)]
 struct Outcome {
@@ -356,13 +214,8 @@ fn run(asked: &Asked, drive: &Drive, load: &(impl Fn() -> Assets + Sync)) -> Out
     };
     let mut outcome = Outcome::default();
     for time in 0..asked.times {
-        let mut look = Look {
-            pictures: asked.car_pictures(),
-            // The place on the grid is the first in a practice, and the last in a Quick Race.
-            ramp: if drive.rules.is_some() { 45 } else { 15 },
-            shot: asked.shot.zip(png("")),
-            ..Look::default()
-        };
+        let ramp = if drive.rules.is_some() { 45 } else { 15 };
+        let mut look = Look::new(asked.car_pictures(), ramp, asked.shot.zip(png("")));
         let driven = drive.show(load(), &course, &mut look);
         if let (Err(_), Some(path)) = (&driven, png("-fault")) {
             look.save(&path);
