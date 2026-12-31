@@ -197,6 +197,16 @@ fn the_pause_the_stereo_and_the_stakes_can_be_turned_off_in_the_file() {
 }
 
 #[test]
+fn the_hits_can_be_silenced_in_the_file() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("config.toml");
+    fs::write(&path, "hit_sounds = false\n").unwrap();
+    let config = load_config(&path).unwrap().unwrap();
+    assert_eq!(config.hit_sounds, Some(false));
+    assert!(config.warnings.is_empty(), "{:?}", config.warnings);
+}
+
+#[test]
 fn how_far_races_look_ahead_is_kept_in_the_file() {
     // `true` for whoever only wants it on, a number for whoever has tried them; a wrong one is
     // named and does not stop the game.

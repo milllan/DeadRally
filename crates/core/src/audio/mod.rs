@@ -1,5 +1,7 @@
 //! Sound: the music and effect players and the mixer they share (spec M1b §4.2).
 
+mod aside;
+mod blows;
 pub(crate) mod effects;
 pub(crate) mod mixer;
 pub(crate) mod music;
@@ -9,6 +11,8 @@ mod weather;
 use deadrally_gamedata::s3m::Module;
 use deadrally_gamedata::xm::Bank;
 
+pub(crate) use self::blows::Blow;
+use self::blows::Blows;
 use self::effects::Effects;
 use self::mixer::{UNITY, Voice, clip};
 use self::music::Music;
@@ -58,6 +62,8 @@ pub(crate) struct Sound {
     pub(crate) stereo: Option<bool>,
     /// An HD race's rain and thunder (DeadRally's).
     weather: Weather,
+    /// What is heard of a fight beside the original's sounds (DeadRally's); none unless asked for.
+    blows: Option<Blows>,
 }
 
 impl Default for Sound {
@@ -74,6 +80,7 @@ impl Default for Sound {
             unheard: 0,
             stereo: None,
             weather: Weather::default(),
+            blows: None,
         }
     }
 }
@@ -88,6 +95,9 @@ impl Sound {
         self.music_volume = volume;
         self.unheard = 0;
         self.music = Some(Music::new(module, self.music_gain(), first_order));
+        if let Some(blows) = &mut self.blows {
+            blows.music.let_go();
+        }
     }
 
     fn music_gain(&self) -> i64 {
@@ -196,6 +206,29 @@ impl Sound {
         self.weather.is(rain, thunder);
     }
 
+    /// Hits are heard and the music gives way to a crash from now on when `on`.
+    pub(crate) fn set_blows(&mut self, on: bool) {
+        self.blows = on.then(Blows::new);
+    }
+
+    /// A `blow` is heard from `side` ([`Sound::trigger_from`]) at `volume` of the effects, if they are.
+    pub(crate) fn blow(&mut self, blow: Blow, side: i64, volume: u32) {
+        let side = if self.stereo == Some(true) { side } else { 0 };
+        if let Some(blows) = &mut self.blows {
+            blows.begin(blow, side, volume);
+        }
+    }
+
+    /// The music goes back a little for a heavy blow, or further and `long`er. With the effects off
+    /// there is nothing it could give way to.
+    pub(crate) fn music_gives_way(&mut self, long: bool) {
+        if self.effects_gain() > 0
+            && let Some(blows) = &mut self.blows
+        {
+            blows.music.give_way(long);
+        }
+    }
+
     /// The ticks effect `effect` of the loaded bank lasts at `pitch`; 0 for none.
     pub(crate) fn effect_ticks(&self, effect: u8, pitch: u32) -> u32 {
         self.effects
@@ -238,6 +271,9 @@ impl Sound {
             voice.mix_into(&mut self.mix);
         }
         self.fading.retain(|voice| !voice.finished());
+        if let Some(blows) = &mut self.blows {
+            blows.music.quieten(&mut self.mix);
+        }
         let mut part = vec![0; self.mix.len()];
         if let Some(effects) = &mut self.effects {
             effects.mix_into(&mut part);
@@ -246,6 +282,9 @@ impl Sound {
             voice.mix_into(&mut part);
         }
         self.fading_effects.retain(|voice| !voice.finished());
+        if let Some(blows) = &mut self.blows {
+            blows.mix_into(&mut part);
+        }
         self.weather.mix_into(&mut part, self.stereo == Some(true));
         let gain = self.effects_gain();
         for (sum, effect) in self.mix.iter_mut().zip(part) {
@@ -490,6 +529,73 @@ mod tests {
             (full * 63 - half * 127).abs() <= 127 * 2,
             "{half} vs {full}"
         );
+    }
+
+    /// A race's end, a pause, F2 and Configure all set the music's volume while it may have gone back
+    /// for a crash: soon it is what it would have been without one, to the bit, and off stays off.
+    #[test]
+    fn whatever_is_done_to_the_music_it_is_back_after_a_crash() {
+        let meanwhile: [fn(&mut Sound); 6] = [
+            |_| {},
+            |sound| sound.set_mask(0x80),
+            |sound| sound.set_music_volume(0x4000),
+            |sound| sound.set_music_volume(0),
+            |sound| sound.stop(),
+            |sound| sound.play_music(&loud(), 0, DEFAULT_MUSIC_VOLUME),
+        ];
+        for (which, change) in meanwhile.into_iter().enumerate() {
+            let [plain, crashed] = [false, true].map(|crashes| {
+                let mut sound = Sound::default();
+                sound.play_music(&loud(), 0, FULL_VOLUME);
+                sound.set_blows(crashes);
+                let mut parts = [Vec::new(), Vec::new(), Vec::new()];
+                sound.render(4_800, &mut parts[0]);
+                sound.music_gives_way(false);
+                sound.render(9_600, &mut parts[0]);
+                change(&mut sound);
+                sound.render(9_600, &mut parts[1]);
+                sound.render(96_000, &mut Vec::new());
+                sound.render(4_800, &mut parts[2]);
+                parts
+            });
+            assert!(crashed[0] != plain[0], "it goes back");
+            if which == 3 {
+                assert!(crashed[1][2_000..].iter().all(|&sample| sample == 0));
+            }
+            assert!(crashed[2] == plain[2], "{which}");
+        }
+    }
+
+    /// The player's own hits sound otherwise than those they take, from their side, and quiet beside
+    /// what the game plays at full volume.
+    #[test]
+    fn each_blow_has_its_own_quiet_sound() {
+        let render = |blow: Blow, side: i64| {
+            let mut sound = Sound::default();
+            sound.set_blows(true);
+            sound.stereo = Some(true);
+            sound.blow(blow, side, effects::FULL);
+            let mut out = Vec::new();
+            sound.render(48_000, &mut out);
+            assert_eq!(out[95_998..], [0, 0], "it ends");
+            out
+        };
+        let ear = |out: &[i16], ear: usize| {
+            let ear = out.iter().skip(ear).step_by(2);
+            ear.map(|&sample| i64::from(sample).pow(2)).sum::<i64>()
+        };
+        assert!(render(Blow::Dealt, 0) != render(Blow::Taken, 0));
+        for blow in [Blow::Dealt, Blow::Taken, Blow::Crunch, Blow::Wreck] {
+            let out = render(blow, UNITY / 2);
+            assert!(ear(&out, 1) > 2 * ear(&out, 0), "from the right");
+            let most = render(blow, 0).into_iter().map(i16::unsigned_abs).max();
+            assert!((800..6_000).contains(&most.unwrap()), "{blow:?}: {most:?}");
+        }
+        let mut off = Sound::default();
+        off.blow(Blow::Wreck, 0, effects::FULL);
+        let mut out = Vec::new();
+        off.render(1_000, &mut out);
+        assert!(out.iter().all(|&sample| sample == 0), "not asked for");
     }
 
     #[test]

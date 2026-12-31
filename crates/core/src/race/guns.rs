@@ -189,7 +189,7 @@ pub(super) fn fire(
 
 /// The volume of a sound at car `from` as the player hears it: `loudest` less 75 for each
 /// pixel to the player's car, nothing at 0x1000 or less.
-fn loudness(cars: &[Car], from: usize, player: usize, loudest: i32) -> Option<u32> {
+pub(super) fn loudness(cars: &[Car], from: usize, player: usize, loudest: i32) -> Option<u32> {
     let (a, b) = (&cars[from], &cars[player]);
     let dx = ftol(f64::from(a.x) - f64::from(b.x));
     let dy = ftol(f64::from(a.y) - f64::from(b.y));

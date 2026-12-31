@@ -19,10 +19,10 @@ const ROLLS: f32 = 4.2;
 
 /// Numbers that sound like nothing.
 #[derive(Clone, Copy, Debug)]
-struct Noise(u32);
+pub(super) struct Noise(pub(super) u32);
 
 impl Noise {
-    fn next(&mut self) -> u32 {
+    pub(super) fn next(&mut self) -> u32 {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 17;
         self.0 ^= self.0 << 5;
@@ -30,18 +30,18 @@ impl Noise {
     }
 
     /// One of -1 to 1.
-    fn sample(&mut self) -> f32 {
+    pub(super) fn sample(&mut self) -> f32 {
         (self.next() >> 8) as f32 / 8_388_608.0 - 1.0
     }
 }
 
 /// What lets the slow through: `part` of the way to each new number.
 #[derive(Clone, Copy, Debug, Default)]
-struct Low(f32);
+pub(super) struct Low(f32);
 
 impl Low {
     #[inline]
-    fn pass(&mut self, sample: f32, part: f32) -> f32 {
+    pub(super) fn pass(&mut self, sample: f32, part: f32) -> f32 {
         self.0 += (sample - self.0) * part;
         self.0
     }

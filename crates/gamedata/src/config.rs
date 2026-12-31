@@ -58,6 +58,9 @@ pub struct Config {
     pub pause_unfocused: Option<bool>,
     /// `stereo`: whether a race's sounds come from where they are; they do when it is not given.
     pub stereo: Option<bool>,
+    /// `hit_sounds`: whether hits are heard in HD races and the music gives way to a crash; so it is
+    /// when it is not given.
+    pub hit_sounds: Option<bool>,
     /// `smart_opponents`: whether the opponents drive DeadRally's own way (`-smartopponents`;
     /// `-nosmartopponents` says no); they drive as the original's when it is not given.
     pub smart_opponents: Option<bool>,
@@ -324,7 +327,7 @@ pub fn load_config(path: &Path) -> Result<Option<Config>, ConfigError> {
             key @ ("window" | "smooth" | "nogl" | "vsync" | "wide" | "hd" | "smooth_motion"
             | "slick" | "keys" | "lap_times" | "shake" | "map" | "autosave"
             | "quick_start" | "quick_screens" | "stakes" | "pause_unfocused" | "stereo"
-            | "smart_opponents" | "quick_race") => {
+            | "hit_sounds" | "smart_opponents" | "quick_race") => {
                 // Such an option is no reason to refuse the file's `data_path`.
                 let Some(on) = value.as_bool() else {
                     config.warnings.push(format!(
@@ -351,6 +354,7 @@ pub fn load_config(path: &Path) -> Result<Option<Config>, ConfigError> {
                     "stakes" => &mut config.stakes,
                     "pause_unfocused" => &mut config.pause_unfocused,
                     "stereo" => &mut config.stereo,
+                    "hit_sounds" => &mut config.hit_sounds,
                     "smart_opponents" => &mut config.smart_opponents,
                     "quick_race" => &mut config.quick_race,
                     _ => &mut config.vsync,

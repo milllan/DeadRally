@@ -401,6 +401,18 @@ impl Game {
         stereo == Some(true)
     }
 
+    /// In HD races the player hears from now on when `on` which shots hurt a car, theirs and those on
+    /// their own, and a car's body as it gets to a worse state; and the music gives way a little to a
+    /// heavy crash, a blast close by and the wreck of the player's car. Off at the start. Only what is
+    /// heard changes.
+    pub fn set_hit_sounds(&mut self, on: bool) {
+        match &mut self.scene {
+            Scene::Startup(startup) => startup.sound.set_blows(on),
+            Scene::Menu(menu) => menu.sound.set_blows(on),
+            _ => {}
+        }
+    }
+
     /// An HD game shows what is at stake from now on when `on`: the points of the races to sign up
     /// for and how far the campaign is, the driver under contract on the race's boards, and what a
     /// car costs after the trade-in. Off at the start. Only the picture changes.

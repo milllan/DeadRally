@@ -78,6 +78,7 @@ use super::scene::Setup;
 
 use self::ahead::Ahead;
 use self::damage::Soot;
+pub(super) use self::damage::step as damage_step;
 use self::effect_pictures::Effect;
 use self::enlarge::Enlarger;
 use self::letters::Letters;
@@ -100,6 +101,7 @@ pub(super) use self::moment::{Arm, At};
 use self::screens::Screen;
 pub(super) use self::screens::Waves;
 use self::shake::Shake;
+pub(super) use self::shake::{HARD, NEAR};
 pub(super) use self::slick::{Extra, Hit};
 
 /// How many times as wide and as high as the original's the HD picture is.

@@ -44,6 +44,9 @@ pub(crate) struct Mines {
     blast: Vec<u8>,
 }
 
+/// The effect of a mine that goes off.
+pub(super) const BLAST_SOUND: u8 = 23;
+
 /// What the mines ask the race to play: channel, effect, volume.
 pub(super) type Sound = (usize, u8, u32);
 
@@ -228,7 +231,7 @@ impl Mines {
                 hd.mine_gone_off((mine.x, mine.y), (cars[player].x, cars[player].y));
             }
             if let Some(volume) = heard(cars, slot, player) {
-                sounds.push((4, 23, volume));
+                sounds.push((4, BLAST_SOUND, volume));
             }
         }
         sounds

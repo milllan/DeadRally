@@ -9,6 +9,7 @@
 //! original's ([`hd`]), and shows that one, for the ticks and for the moments between them.
 
 mod ai;
+mod blows;
 mod buffer;
 mod cars;
 mod collisions;
@@ -323,6 +324,8 @@ pub(crate) struct Race {
     contract: Option<usize>,
     /// By which rules it is won ([`rules`]).
     rules: Referee,
+    /// What of its fight is heard beside the original's sounds ([`blows`]).
+    blows: blows::Blows,
     /// The sky the player has turned it to, until the menu keeps it.
     sky_turned: Option<Sky>,
 }
@@ -877,6 +880,7 @@ impl Race {
         let mut race = Race {
             track,
             drivers,
+            blows: blows::Blows::new(&cars),
             cars,
             player,
             weapons,
@@ -1228,6 +1232,10 @@ impl Race {
             );
             let side = self.side_of(slot);
             for (channel, effect, volume) in blasts {
+                if effect == mines::BLAST_SOUND {
+                    let away = self.cars[slot].distance(&self.cars[self.player]);
+                    self.blows.blast(away);
+                }
                 sound.trigger_from(side, channel, effect, volume, PICKUP_PITCH);
             }
         }
@@ -1308,6 +1316,9 @@ impl Race {
                     players: slot == self.player || target == self.player,
                 });
             }
+            if let Some(target) = fired.hurt {
+                self.blows.hits.push((slot, target));
+            }
             for (channel, effect, volume, x) in fired.sounds {
                 let pitch = if channel == 3 {
                     SCREAM_PITCH
@@ -1363,10 +1374,11 @@ impl Race {
                 let hurt =
                     ftol((x * x + y * y) * f64::from(0x400 - car.handling.armour)).min(MAX_HURT);
                 car.handling.damage = (car.handling.damage - hurt).max(0);
-                if slot == self.player
-                    && let Some(hd) = &mut self.buffer.hd
-                {
-                    hd.crash(car.push);
+                if slot == self.player {
+                    self.blows.crash(car.push);
+                    if let Some(hd) = &mut self.buffer.hd {
+                        hd.crash(car.push);
+                    }
                 }
             }
             if self.practice.is_some() {
@@ -1378,6 +1390,7 @@ impl Race {
             hd.drives(player.handling.damage > 0, player.push);
         }
         self.crash_sounds(sound, rand);
+        self.hear_blows(sound);
         // 0x4168E6: the tires' squeal from the tick before, once the start is given.
         let player = &self.cars[self.player];
         let alive = player.handling.damage > 0 && !player.finished;
