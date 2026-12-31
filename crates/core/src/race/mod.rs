@@ -664,6 +664,8 @@ const PAUSE_KEY: u8 = 0x19;
 pub(crate) const STEREO_KEY: u8 = 0x14;
 /// M, which hides the map of an HD race and brings it back (DeadRally's).
 const MAP_KEY: u8 = 0x32;
+/// K, which shows the list of an HD race's keys and hides it: the frontend's (DeadRally's).
+const LIST_KEY: u8 = 0x25;
 /// N, which steps an HD race through its skies (DeadRally's).
 const SKY_KEY: u8 = 0x31;
 /// The status bar slides away 2 pixels a tick and back 4 (0x417497).
@@ -2784,6 +2786,7 @@ impl Race {
             practice: self.practice.is_some(),
             retry: free(practice::RETRY_KEY),
             ghost: free(practice::GHOST_KEY).then(|| self.ghost_shows()),
+            list_key: !own(LIST_KEY),
             map: self.map().filter(|_| !own(MAP_KEY)),
             sky: self.sky().filter(|_| !own(SKY_KEY)),
             stereo: self.stereo_key(stereo),

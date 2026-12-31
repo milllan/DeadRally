@@ -22,8 +22,8 @@
 //! `quick_start`, `quick_screens`, `stakes`, `pause_unfocused`, `stereo`, `hit_sounds`, `smart_opponents` and `quick_race`. Alt+Enter toggles
 //! fullscreen, F12 toggles the smoothing, closing the window quits. With `-hd`, F9 and F11 switch
 //! between the original's picture and the HD one, F7 switches the slick look on and off, F8 steps
-//! the panel and F10 the look ahead ([`switches`]), and F6 hides the list of these keys that a race
-//! has at its foot ([`overlay`]). Insert, or the key left of 1, saves a picture ([`snapshots`]).
+//! the panel and F10 the look ahead ([`switches`]), and K or F6 shows and hides the list of these
+//! keys at a race's foot ([`overlay`]), which fades some seconds after the start ([`key_strip`]). Insert, or the key left of 1, saves a picture ([`snapshots`]).
 //! A page in Configure sets the same but the original's picture, a second one the rest of the game,
 //! and what is set either way is kept in the config file ([`keeper`]). In a race T turns the stereo and N the sky.
 //! One stats line per second goes to stdout.
@@ -32,6 +32,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod keeper;
+mod key_strip;
 mod keymap;
 mod overlay;
 mod painters;
@@ -69,6 +70,7 @@ use sdl3::render::{FRect, ScaleMode};
 use sdl3::video::{FullscreenType, Window};
 
 use self::keeper::{Keeper, Kept};
+use self::key_strip::KeyStrip;
 use self::overlay::Overlay;
 use self::painters::Painters;
 use self::snapshots::Snapshots;
@@ -595,6 +597,7 @@ fn run() -> Result<(), Box<dyn Error>> {
     let mut texture = None;
     let mut rgba = Vec::new();
     let painters = Painters::new();
+    let mut strip = KeyStrip::default();
     let mut aspect = (4, 3);
     let mut snapshots = Snapshots::new();
     let mut samples = Vec::new();
@@ -649,6 +652,7 @@ fn run() -> Result<(), Box<dyn Error>> {
                     smooth = !smooth;
                     if options.hd_races() && game.frame().width < WINDOW_WIDTH {
                         let text = if smooth { "SMOOTH ON" } else { "SMOOTH OFF" };
+                        strip.answer();
                         overlay.answer(Scancode::F12, &[text]);
                     }
                 }
@@ -669,7 +673,30 @@ fn run() -> Result<(), Box<dyn Error>> {
                     scancode: Some(key),
                     repeat: false,
                     ..
+                } if options.hd_races()
+                    && game.is_racing()
+                    && KeyStrip::has(key, game.track_view()) =>
+                {
+                    strip.turn();
+                    // In a pause the list itself does not show.
+                    let line = if strip.shows() > 0 {
+                        "LIST OF KEYS ON".to_owned()
+                    } else {
+                        let shows = game.track_view().map_or(key, Switches::list_key);
+                        format!("{} SHOWS THE KEYS", shows.name())
+                    };
+                    overlay.answer(key, &[&line]);
+                    // Like any letter in a race: some of the original's words are typed there.
+                    if let Some(key) = keymap::key(key).filter(|_| key != Scancode::F6) {
+                        game.input(InputEvent::Key { key, pressed: true });
+                    }
+                }
+                Event::KeyDown {
+                    scancode: Some(key),
+                    repeat: false,
+                    ..
                 } if options.hd_races() && Switches::has(key) => {
+                    strip.answer();
                     let lines = switches.press(key, &mut game);
                     overlay.answer(key, &lines.iter().map(String::as_str).collect::<Vec<_>>());
                 }
@@ -795,6 +822,8 @@ fn run() -> Result<(), Box<dyn Error>> {
         }
         stats.add_ticks(ticks);
         overlay.pass(ticks);
+        let moves = game.track_view().is_some();
+        strip.pass(ticks, (game.is_racing(), moves), switches.picture.keys);
         while let Some(line) = snapshots.answer() {
             overlay.answer_beside(Scancode::Insert, &[line]);
         }
@@ -803,12 +832,14 @@ fn run() -> Result<(), Box<dyn Error>> {
         if map != switches.picture.map {
             let lines = switches.shows_in_hd(format!("MAP {}", switches::on(map)));
             let lines = lines.iter().map(String::as_str);
+            strip.answer();
             overlay.answer(Scancode::M, &lines.collect::<Vec<_>>());
         }
         let sky = game.hd_picture().sky;
         if sky != switches.picture.sky {
             let lines = switches.shows_in_hd(format!("SKY: {}", sky.name().to_uppercase()));
             let lines = lines.iter().map(String::as_str);
+            strip.answer();
             overlay.answer(Scancode::N, &lines.collect::<Vec<_>>());
         }
         switches.picture = game.hd_picture();
@@ -816,6 +847,7 @@ fn run() -> Result<(), Box<dyn Error>> {
         if settings.stereo != kept.game.stereo && game.is_racing() {
             // T, not the page.
             let line = format!("STEREO {}", switches::on(settings.stereo));
+            strip.answer();
             overlay.answer(Scancode::T, &[&line]);
         }
         kept.picture = switches.picture;
@@ -861,10 +893,10 @@ fn run() -> Result<(), Box<dyn Error>> {
         let output = canvas.output_size()?;
         // F12 smooths only frames of the original's 320 columns or a few more.
         let smoothed = (frame.width < WINDOW_WIDTH).then_some(smooth);
-        let track = game.track_view().filter(|_| switches.picture.keys);
+        let track = game.track_view().filter(|_| strip.shows() > 0);
         let list = track.map(|track| (track, switches.list(track, overlay.lit(), smoothed)));
         // F12, the window's size and what is laid over the frame change the screen too.
-        let showing = Some((output, smooth, overlay.choose(list)));
+        let showing = Some((output, smooth, overlay.choose(list, strip.shows())));
         let changed = shown.change(&frame) | (shown_as != showing) | redraw;
         (shown_as, redraw) = (showing, false);
         let upload_start = Instant::now();

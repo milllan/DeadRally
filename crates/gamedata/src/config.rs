@@ -34,7 +34,7 @@ pub struct Config {
     pub panel: Option<RacePanel>,
     /// `sky`: what hour and weather HD races have.
     pub sky: Option<Sky>,
-    /// `keys`: whether HD races list the keys that change their picture.
+    /// `keys`: whether HD races begin with a list of the keys that change their picture.
     pub keys: Option<bool>,
     /// `shake`: whether blasts and crashes jolt the view of HD races.
     pub shake: Option<bool>,
@@ -188,7 +188,7 @@ pub struct HdPicture {
     /// 0 to [`LOOK_AHEAD_MOST`].
     pub look_ahead: u8,
     pub smooth_motion: bool,
-    /// Whether races list the keys that change their picture.
+    /// Whether races begin with a list of the keys that change their picture.
     pub keys: bool,
     /// Whether they show each lap's time as it ends.
     pub lap_times: bool,
