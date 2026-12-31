@@ -7,7 +7,7 @@ use crate::campaign::Rand;
 
 use super::Race;
 use super::driving::Car;
-use super::laps::{Time, time};
+use super::laps::{self, Time, time};
 
 /// How a car's race ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -106,6 +106,9 @@ impl Race {
         let mut nobody_hears = Sound::default();
         // The ticks the box and the way out took, however long the player looked, are no race time.
         self.clock.seen = self.clock.ticks;
+        // A wreck the player leaves changes places with the others' (`laps::abandon`), as only the
+        // order they were wrecked in may.
+        laps::place_wrecks(&mut self.cars, &mut self.wrecks);
         for _ in 0..ticks {
             let mut others = self.cars.iter().enumerate();
             if others

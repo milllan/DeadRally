@@ -190,6 +190,8 @@ impl Menu {
         if answer == Some(true) {
             self.next_cup();
         }
+        // Enter held on the answer does not start a race.
+        self.keys.end_go_on();
         self.turn_page()
     }
 

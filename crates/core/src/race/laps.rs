@@ -688,4 +688,25 @@ mod tests {
         let places: Vec<i32> = cars.iter().map(|car| car.place).collect();
         assert_eq!(places, [4, 1, 2, 3]);
     }
+
+    /// A player who leaves as the last of four wrecks was the best of them: leaving mixes the places
+    /// up, and DeadRally's cup, whose points go by them, has the wrecks put in order again.
+    #[test]
+    fn a_wreck_that_is_left_keeps_its_place_among_the_wrecks() {
+        let mut cars = vec![car(0), car(1), car(2), car(3)];
+        let mut wrecks = Vec::new();
+        for (place, car) in (1..).zip(&mut cars) {
+            car.place = place;
+        }
+        for slot in 0..4 {
+            cars[slot].handling.damage = 0;
+            place_wrecks(&mut cars, &mut wrecks);
+        }
+        let places = |cars: &[Car]| cars.iter().map(|car| car.place).collect::<Vec<_>>();
+        assert_eq!(places(&cars), [4, 3, 2, 1]);
+        abandon(&mut cars, 3);
+        assert_ne!(places(&cars), [4, 3, 2, 1]);
+        place_wrecks(&mut cars, &mut wrecks);
+        assert_eq!(places(&cars), [4, 3, 2, 1]);
+    }
 }
