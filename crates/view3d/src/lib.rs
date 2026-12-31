@@ -15,6 +15,7 @@ mod ground;
 mod maths;
 mod model;
 mod scene;
+mod simple;
 mod target;
 
 use std::sync::Arc;

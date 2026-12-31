@@ -1,8 +1,6 @@
 //! The boards over a view in 3D, which has the track under them: what is laid over the picture from
 //! above ([`Piece::is_over_the_view`]) painted by the same painters, but onto a picture that is
-//! clear. Clear is an entry of the palette that no board has, [`CLEAR`]; the painters mix a letter's
-//! soft edge with what is under it, so a pixel can be partly that, and is see-through by as much.
-//! What is opaque whatever its entries, the status bar and the start's lamps, is remembered as such.
+//! clear ([`super::sheer`]).
 
 use std::ops::Range;
 use std::sync::Arc;
@@ -14,188 +12,17 @@ use super::super::field::MARGIN;
 use super::super::moment::{Between, Piece};
 use super::super::picture::Picture;
 use super::super::{HEIGHT, Hd, SCALE, Sheet, pause_box};
+use super::sheer::{CELL, Sheer};
 use crate::frame::colours;
 use crate::race::hud::SMALL_ROWS;
 use crate::race::intro::HUD;
 use crate::race::pause;
 use crate::world::{self, Area, BoardsPicture, Rgba};
 
-const CLEAR: u8 = 255;
+/// See [`add`]: sixteen cells.
+const SLACK: usize = 16 * CELL.0 * CELL.1;
 /// The status bar's columns, some whole cells.
 const BAR: usize = HUD * SCALE;
-/// The cells the boards are looked at in.
-const CELL: (usize, usize) = (64, 32);
-
-/// A picture that is clear but for what is painted on it, and the parts that are not clear anywhere.
-#[derive(Clone, Debug)]
-struct Sheer {
-    picture: Picture,
-    whole: Vec<Area>,
-}
-
-impl Sheer {
-    fn new(mut picture: Picture) -> Sheer {
-        picture.pixels.fill(CLEAR);
-        Sheer {
-            picture,
-            whole: Vec::new(),
-        }
-    }
-
-    /// Clear again from its picture's first column on.
-    fn clear(&mut self) {
-        let Picture {
-            width,
-            left,
-            pixels,
-            layer,
-        } = &mut self.picture;
-        for (y, row) in pixels.chunks_mut(*width).enumerate() {
-            row[*left..].fill(CLEAR);
-            layer.cover(y, *left..*width);
-        }
-        self.whole.clear();
-    }
-
-    /// Nothing at all shows through from (`x`, `y`) on, so far as that is in the picture.
-    fn cover(&mut self, (x, y): (i32, i32), size: (usize, usize)) {
-        let of = (self.picture.width, self.picture.height());
-        self.cover_of(of, (x, y), size);
-    }
-
-    /// The same while its picture, `of` this size, is lent to the painters.
-    fn cover_of(
-        &mut self,
-        of: (usize, usize),
-        (x, y): (i32, i32),
-        (width, height): (usize, usize),
-    ) {
-        let part = |at: i32, size: usize, most: usize| {
-            let inside = |at: i32| usize::try_from(at).unwrap_or(0).min(most);
-            (inside(at), inside(at + size as i32))
-        };
-        let (left, right) = part(x, width, of.0);
-        let (top, foot) = part(y, height, of.1);
-        if left < right && top < foot {
-            self.whole.push(Area {
-                x: left,
-                y: top,
-                width: right - left,
-                height: foot - top,
-            });
-        }
-    }
-
-    /// Whether row `y` is opaque from column `x` on for `width` columns.
-    fn is_whole(&self, (x, y): (usize, usize), width: usize) -> bool {
-        self.whole.iter().any(|area| {
-            (area.y..area.y + area.height).contains(&y)
-                && area.x <= x
-                && x + width <= area.x + area.width
-        })
-    }
-
-    /// Whether an opaque part has something of this row from column `x` on for `width` columns.
-    fn is_partly_whole(&self, (x, y): (usize, usize), width: usize) -> bool {
-        self.whole.iter().any(|area| {
-            (area.y..area.y + area.height).contains(&y)
-                && area.x < x + width
-                && x < area.x + area.width
-        })
-    }
-
-    /// Marks in `used` which cells of a row of them have something, from column `first` on; `top` is
-    /// their first row of pixels.
-    fn mark(&self, (first, top): (usize, usize), used: &mut [bool]) {
-        let width = self.picture.width;
-        let rows = top..(top + CELL.1).min(self.picture.height());
-        for area in &self.whole {
-            if area.y < rows.end && rows.start < area.y + area.height {
-                let cells = area.x.max(first) / CELL.0..(area.x + area.width).div_ceil(CELL.0);
-                for cell in cells {
-                    used[cell] = true;
-                }
-            }
-        }
-        for y in rows {
-            let row = &self.picture.pixels[y * width..][..width];
-            for (cell, used) in used.iter_mut().enumerate().skip(first / CELL.0) {
-                let columns = cell * CELL.0..((cell + 1) * CELL.0).min(width);
-                // All of them compared, which the compiler does many at a time.
-                let other = |sum: u8, &pixel: &u8| sum | (pixel ^ CLEAR);
-                *used |= row[columns].iter().fold(0, other) != 0;
-            }
-            for (at, line) in self.picture.layer.parts(y, first..width) {
-                used[at / CELL.0] |= line.iter().any(|&over| over != [0; 3]);
-            }
-        }
-    }
-
-    /// The colours of these `out` pixels from (`x`, `y`) on.
-    fn row(&self, (x, y): (usize, usize), palette: &[Rgba; 256], out: &mut [Rgba]) {
-        let columns = x..x + out.len();
-        let row = &self.picture.pixels[y * self.picture.width..][columns.clone()];
-        let all = self.is_whole((x, y), out.len());
-        // An opaque part may end within them.
-        let some = !all && self.is_partly_whole((x, y), out.len());
-        let covered = |at: usize| all || some && self.is_whole((at, y), 1);
-        for (at, (out, &pixel)) in (x..).zip(out.iter_mut().zip(row)) {
-            *out = if pixel != CLEAR || covered(at) {
-                palette[usize::from(pixel)]
-            } else {
-                [0; 4]
-            };
-        }
-        for (first, line) in self.picture.layer.parts(y, columns) {
-            for (at, &over) in (first..).zip(line) {
-                if over != [0; 3] {
-                    out[at - x] = mixed(row[at - x], over, covered(at), palette);
-                }
-            }
-        }
-    }
-}
-
-/// The colour of a pixel of entry `under` with a light of another entry over it, and how much of it
-/// there is.
-fn mixed(under: u8, [over, light, hides]: [u8; 3], covered: bool, palette: &[Rgba; 256]) -> Rgba {
-    let [base, add] = [under, over].map(|entry| palette[usize::from(entry)]);
-    let clear = |entry: u8| entry == CLEAR && !covered;
-    match (clear(under), clear(over)) {
-        (false, false) => {
-            let (left, light) = (255 - u32::from(hides), u32::from(light));
-            let sum = |k: usize| u32::from(base[k]) * left + u32::from(add[k]) * light + 127;
-            let [r, g, b] = [0, 1, 2].map(|k| (sum(k) / 255).min(255) as u8);
-            [r, g, b, 255]
-        }
-        // What is clear has neither colour nor weight.
-        (false, true) => [base[0], base[1], base[2], 255 - hides],
-        (true, false) if light == hides => [add[0], add[1], add[2], hides],
-        (true, false) if hides > 0 => {
-            let part = |c: u8| (u32::from(c) * u32::from(light) / u32::from(hides)).min(255) as u8;
-            [part(add[0]), part(add[1]), part(add[2]), hides]
-        }
-        _ => [0; 4],
-    }
-}
-
-impl Sheer {
-    /// All of it.
-    fn whole_picture(&self, palette: &Palette) -> world::Picture {
-        let (width, height) = (self.picture.width, self.picture.height());
-        let palette = colours(&palette.0);
-        let mut pixels = vec![[0; 4]; width * height];
-        for (y, row) in pixels.chunks_mut(width.max(1)).enumerate() {
-            self.row((0, y), &palette, row);
-        }
-        world::Picture {
-            width,
-            height,
-            pixels,
-        }
-    }
-}
-
 /// A picture stuck on a building.
 pub(super) fn cutout(cutout: &Cutout, palette: &Palette) -> world::Picture {
     let picture = &cutout.picture;
@@ -424,22 +251,30 @@ impl Boards<'_> {
     }
 }
 
-/// `area` among the others, made one with those it goes on from: first the one at its left, and once a
-/// row is whole with the row above.
+/// `area` among the others, made one with those near it: to take one part over costs a frontend about
+/// as much as to take over so many pixels ([`SLACK`]) more.
 fn add(areas: &mut Vec<Area>, area: Area) {
-    match areas.last_mut() {
-        Some(last)
-            if (last.y, last.height) == (area.y, area.height) && last.x + last.width == area.x =>
-        {
-            last.width += area.width;
-        }
-        _ => areas.push(area),
+    let mut new = area;
+    while let Some(at) = areas.iter().position(|area| {
+        let both = round(*area, new);
+        size(both) <= size(*area) + size(new) + SLACK
+    }) {
+        new = round(areas.swap_remove(at), new);
     }
-    if let [.., above, last] = areas.as_mut_slice()
-        && (above.x, above.width) == (last.x, last.width)
-        && above.y + above.height == last.y
-    {
-        above.height += last.height;
-        areas.pop();
+    areas.push(new);
+}
+
+fn size(area: Area) -> usize {
+    area.width * area.height
+}
+
+/// What has both in it.
+fn round(one: Area, other: Area) -> Area {
+    let (x, y) = (one.x.min(other.x), one.y.min(other.y));
+    Area {
+        x,
+        y,
+        width: (one.x + one.width).max(other.x + other.width) - x,
+        height: (one.y + one.height).max(other.y + other.height) - y,
     }
 }

@@ -2,7 +2,9 @@
 //! this computer as it is now. The practice on the first circuit by day, the computer at the wheel; a
 //! while to warm up, then two laps from above, two tilted, and so on in turns, since what else the
 //! computer does changes by the minute. Nothing is kept in the config file. Then the numbers go to
-//! stdout and the game ends. With `-novsync` as well it is said how long presenting takes by itself.
+//! stdout and the game ends. `--bench3d=race` does it in a Quick Race with DeadRally's own opponents, for
+//! the numbers with four cars: the only one that shows in 3D so far, and without what is shot there.
+//! With `-novsync` as well it is said how long presenting takes by itself.
 
 use std::fmt::Write as _;
 use std::time::Instant;
@@ -16,8 +18,9 @@ use crate::race3d::Took;
 const SETTLED: u32 = 72;
 /// So many ticks to warm up, and turns of each view after it, of so many laps.
 const WARM_UP: u32 = 720;
-const TURNS: usize = 6;
-const LAPS: i32 = 2;
+const PRACTICE: (usize, i32) = (6, 2);
+/// The same in a race of four cars, which has only so many laps.
+const RACE: (usize, i32) = (4, 1);
 /// After a change of view the first frames are left out: they are the change's.
 const LEFT_OUT: u32 = 30;
 /// A frame this long after the last one, in milliseconds, is late on a screen of 60 Hz.
@@ -70,6 +73,9 @@ impl Frame {
 type Numbers = [Vec<f64>; PARTS.len()];
 
 pub struct Bench {
+    /// Whether it is a race, and its turns and their laps.
+    race: bool,
+    plan: (usize, i32),
     /// Warming up, or in which turn, and the lap it began in.
     turn: Option<(usize, i32)>,
     racing: bool,
@@ -91,7 +97,7 @@ fn press(game: &mut Game, key: Key) {
 }
 
 /// Goes from the game's start to the race, faster than it is played.
-fn enter(game: &mut Game) {
+fn enter(game: &mut Game, race: bool) {
     let run = |game: &mut Game, ticks: u32| {
         let mut unheard = Vec::new();
         for _ in 0..ticks {
@@ -102,8 +108,14 @@ fn enter(game: &mut Game) {
     };
     press(game, Key::Escape);
     run(game, 200);
-    // The start menu's row above the opponents'.
-    for key in [Key::Enter, Key::Up, Key::Up, Key::Up, Key::Enter] {
+    let way: &[Key] = if race {
+        game.set_smart_opponents(true);
+        &[Key::Down, Key::Enter]
+    } else {
+        // The start menu's row above the opponents'.
+        &[Key::Enter, Key::Up, Key::Up, Key::Up, Key::Enter]
+    };
+    for &key in way {
         press(game, key);
         run(game, 10);
     }
@@ -127,8 +139,11 @@ fn lap(game: &Game) -> Option<i32> {
 }
 
 impl Bench {
-    pub fn new() -> Bench {
+    /// In the practice, or in a `race`.
+    pub fn new(race: bool) -> Bench {
         Bench {
+            race,
+            plan: if race { RACE } else { PRACTICE },
             turn: None,
             racing: false,
             ticks: 0,
@@ -151,7 +166,7 @@ impl Bench {
         self.ticks += ticks;
         if !self.racing {
             if self.ticks >= SETTLED {
-                enter(game);
+                enter(game, self.race);
                 (self.racing, self.ticks) = (true, 0);
             }
             return Some(Camera::Tilted);
@@ -163,9 +178,9 @@ impl Bench {
         let now = lap(game)?;
         match self.turn {
             None => self.turn = Some((0, now)),
-            Some((turn, began)) if now >= began + LAPS => {
+            Some((turn, began)) if now >= began + self.plan.1 => {
                 self.end_turn(turn);
-                if turn + 1 == TURNS {
+                if turn + 1 == self.plan.0 {
                     return None;
                 }
                 self.turn = Some((turn + 1, now));

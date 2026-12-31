@@ -8,6 +8,7 @@
 //! view that sees far.
 
 mod boards;
+mod sheer;
 mod tiles;
 mod track;
 
