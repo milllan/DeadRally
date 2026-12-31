@@ -130,6 +130,7 @@ impl Race {
             self.clock.waiting = 1;
             self.clock.ticks += 1;
             self.frame(&mut nobody_hears, rand);
+            self.mines.clear_blown();
             // What the frame's drawing does with the clocks.
             self.clock.between = self.clock.ticks - self.clock.seen;
             self.clock.seen = self.clock.ticks;

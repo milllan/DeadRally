@@ -69,7 +69,8 @@ impl Race {
         let new: Vec<usize> = self.wrecks.iter().skip(self.rules.told).copied().collect();
         self.rules.told = self.wrecks.len();
         let player = &self.cars[self.player];
-        if new.contains(&self.player) {
+        // Of the last two wrecked at once one is the first.
+        if new.contains(&self.player) && player.place > 1 {
             let place = ["1ST", "2ND", "3RD", "4TH"][(player.place - 1).clamp(0, 3) as usize];
             let lines = on_top("YOU ARE OUT", &format!("YOU CAME {place}"), Tone::Slower);
             self.rules.tell(lines, END_SHOWN);

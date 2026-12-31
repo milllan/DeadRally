@@ -97,17 +97,20 @@ fn heard(cars: &[Car], from: usize, player: usize) -> Option<u32> {
     (volume > 0x1000).then_some(volume as u32)
 }
 
+/// A slot nobody has dropped a mine into.
+const UNUSED: Mine = Mine {
+    x: 0,
+    y: 0,
+    state: ARMED,
+    time: 0,
+};
+
 impl Mines {
     /// None dropped yet; `picture` the mine's, `blast` the blast's six. Every race starts its
     /// slots afresh, armed and their times 0, as `initRaceValues` sets them (0x409B13).
     pub(crate) fn new(picture: Vec<u8>, blast: Vec<u8>) -> Mines {
         Mines {
-            slots: [Mine {
-                x: 0,
-                y: 0,
-                state: ARMED,
-                time: 0,
-            }; SLOTS],
+            slots: [UNUSED; SLOTS],
             count: 0,
             picture,
             blast,
@@ -127,6 +130,19 @@ impl Mines {
         let armed = self.slots[..self.count].iter();
         let armed = armed.filter(|mine| mine.state == ARMED);
         armed.map(|mine| (mine.x, mine.y))
+    }
+
+    /// Those that have gone off are gone at once, where nothing draws their blasts to the end.
+    pub(super) fn clear_blown(&mut self) {
+        let mut kept = 0;
+        for index in 0..self.count {
+            if self.slots[index].state == ARMED {
+                self.slots[kept] = self.slots[index];
+                kept += 1;
+            }
+        }
+        self.slots[kept..self.count].fill(UNUSED);
+        self.count = kept;
     }
 
     /// `sub_40F6A0` for the car in place `slot` holding `keys`.
@@ -405,6 +421,23 @@ mod tests {
         let damage = cars[1].handling.damage;
         assert!(step(&mut mines, &mut cars, 1, 0, 433, &mut image).is_empty());
         assert_eq!(cars[1].handling.damage, damage);
+    }
+
+    /// In a race nobody sees a blown mine is no obstacle for the rest of it; the others lie on.
+    #[test]
+    fn a_blown_mine_is_cleared_and_the_others_stay() {
+        let mut mines = mines();
+        for (index, state) in [ARMED, 0, 3, ARMED].into_iter().enumerate() {
+            mines.slots[index] = Mine {
+                x: index as i32,
+                state,
+                ..UNUSED
+            };
+        }
+        mines.count = 4;
+        mines.clear_blown();
+        assert_eq!(mines.places(), [(0, 0), (3, 0)]);
+        assert!(mines.slots.iter().all(|mine| mine.state == ARMED));
     }
 
     /// The blast shows a picture each 5 ticks of the timer, then the mine is gone and the

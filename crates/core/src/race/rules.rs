@@ -194,8 +194,12 @@ impl Race {
         self.timing.over(slot);
     }
 
+    /// The last by the road it has gone: a wreck's place can go to a car a lap behind for a while.
     fn last_running(&self) -> Option<usize> {
-        self.running().max_by_key(|&slot| self.cars[slot].place)
+        self.running().min_by_key(|&slot| {
+            let car = &self.cars[slot];
+            (car.lap, car.zone, -car.place)
+        })
     }
 
     fn knock_out(&mut self) {
@@ -203,7 +207,9 @@ impl Race {
         // The winner over the line is no wreck.
         let over = self.laps_state.over;
         self.rules.spared |= running < self.rules.running && !over;
-        let lap = self.cars.iter().map(|car| car.lap).max().unwrap_or(0);
+        // A wreck that rolls over the line has not ended a lap.
+        let whole = self.cars.iter().filter(|car| car.handling.damage > 0);
+        let lap = whole.map(|car| car.lap).max().unwrap_or(0);
         let begun = lap > self.rules.lap;
         if (begun && !self.rules.spared || over)
             && let Some(last) = self.last_running()
@@ -238,6 +244,8 @@ impl Race {
         if danger.is_some() && (before.is_none() || danger != before && danger == Some(self.player))
         {
             self.rules.beeping = Some(0);
+        } else if danger.is_none() {
+            self.rules.beeping = None;
         }
     }
 

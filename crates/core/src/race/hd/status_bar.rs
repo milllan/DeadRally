@@ -108,9 +108,11 @@ impl StatusBar {
         });
         if fresh || drawn.moving != moving || drawn.shown != *shown {
             self.bars(letters, &mut drawn, shown, moving, fresh);
-            self.player(letters, &mut drawn, shown, fresh);
+            // The knockout has fewer laps once somebody is wrecked, which all boards say.
+            let whole = fresh || drawn.shown.laps != shown.laps;
+            self.player(letters, &mut drawn, shown, whole);
             for index in 1..shown.boards.len() {
-                self.opponent(letters, &mut drawn, shown, index, fresh);
+                self.opponent(letters, &mut drawn, shown, index, whole);
             }
             drawn.moving = moving;
             drawn.shown.clone_from(shown);
