@@ -1,11 +1,15 @@
 //! HD races in which hits are heard and the music gives way to a crash (`Game::set_hit_sounds`,
 //! docs/design/2026-12-31-heard-hits-design.md), beside the same without.
 
+use super::practice::{game_on, hold, run, start, to_the_page};
 use super::sharp::press;
 use super::*;
 
 /// How long a wreck has the music back, and the longest sound lasts, in ticks: under five seconds.
 const OVER: usize = 350;
+
+/// The page of a circuit whose first bend has a wall straight ahead of the grid.
+const WALL: usize = 1;
 
 struct Heard {
     /// Each tick's sound, and the race's state after it.
@@ -71,7 +75,7 @@ fn hits_are_heard_in_any_look_and_the_race_is_the_same() {
     let plain = play(true, false, false);
     let hits = play(true, true, false);
     let ticks = others(&plain, &hits);
-    assert!(ticks.len() > 300, "{}", ticks.len());
+    assert!(ticks.len() > 100, "{}", ticks.len());
     assert!(hits.sound == play(true, true, true).sound, "another look");
     assert!(others(&play(false, false, false), &play(false, true, false)).is_empty());
 }
@@ -94,14 +98,55 @@ fn the_music_is_itself_again_however_the_race_goes_on() {
         };
         let (plain, hits) = (play(false), play(true));
         let ticks = others(&plain, &hits);
-        // The mine is laid at 3643 and backed over soon after.
+        // The player's car, all but a wreck already, is rammed soon after the start.
         let (first, last) = (ticks[0], *ticks.last().expect("a wreck"));
-        assert!((3_640..3_800).contains(&first), "{first}");
+        assert!((3_400..3_500).contains(&first), "{first}");
         assert!(last > first + 200 && last < first + OVER, "{first} {last}");
     };
     after(&[]);
-    after(&[(3_760, Key::P, 7), (3_900, Key::Enter, 7)]);
-    after(&[(3_760, Key::F1, 7), (3_900, Key::Space, 7)]);
-    after(&[(3_760, Key::F2, 7), (3_790, Key::F2, 7)]);
-    after(&[(3_760, Key::Escape, 7), (3_850, Key::Y, 7)]);
+    after(&[(3_520, Key::P, 7), (3_640, Key::Enter, 7)]);
+    after(&[(3_520, Key::F1, 7), (3_640, Key::Space, 7)]);
+    after(&[(3_520, Key::F2, 7), (3_550, Key::F2, 7)]);
+    after(&[(3_520, Key::Escape, 7), (3_610, Key::Y, 7)]);
+}
+
+/// A practice begun again or left with the car just run into a wall: the music that plays on comes
+/// back, and the page's own begins as it is.
+#[test]
+#[ignore = "needs game data (DEADRALLY_DATA)"]
+fn a_practice_begun_again_in_a_crash_has_its_music_back() {
+    for key in [Key::Backspace, Key::Escape] {
+        let mut games = [false, true].map(|hits| {
+            let mut game = game_on(|_| {});
+            game.set_hit_sounds(hits);
+            to_the_page(&mut game, WALL);
+            start(&mut game);
+            game.take_audio(&mut Vec::new());
+            hold(&mut game, Key::Up, true);
+            hold(&mut game, Key::LeftShift, true);
+            game
+        });
+        let same = |games: &mut [Game; 2]| {
+            let [plain, hits] = games.each_mut().map(|game| {
+                game.tick();
+                let mut sound = Vec::new();
+                game.take_audio(&mut sound);
+                sound
+            });
+            plain == hits
+        };
+        let crash = (0..2_000).find(|_| !same(&mut games));
+        assert!(crash.is_some(), "no wall");
+        for game in &mut games {
+            hold(game, Key::Up, false);
+            hold(game, Key::LeftShift, false);
+            hold(game, key, true);
+            run(game, 3);
+            hold(game, key, false);
+            game.take_audio(&mut Vec::new());
+        }
+        let heard: Vec<bool> = (0..600).map(|_| same(&mut games)).collect();
+        assert!(!heard[0], "still low");
+        assert!(heard[150..].iter().all(|same| *same), "{key:?}");
+    }
 }

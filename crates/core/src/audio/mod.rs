@@ -589,7 +589,10 @@ mod tests {
             let out = render(blow, UNITY / 2);
             assert!(ear(&out, 1) > 2 * ear(&out, 0), "from the right");
             let most = render(blow, 0).into_iter().map(i16::unsigned_abs).max();
-            assert!((800..6_000).contains(&most.unwrap()), "{blow:?}: {most:?}");
+            assert!(
+                (1_500..8_000).contains(&most.unwrap()),
+                "{blow:?}: {most:?}"
+            );
         }
         let mut off = Sound::default();
         off.blow(Blow::Wreck, 0, effects::FULL);

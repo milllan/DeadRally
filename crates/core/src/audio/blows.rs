@@ -41,7 +41,8 @@ struct Recipe {
     loud: f32,
 }
 
-/// Thin sheet metal, bright and over at once: above the most of a gun's own sound.
+/// Thin sheet metal, bright and over at once. Most of it is above 2.5 kHz, where the guns and the
+/// engines leave room, so that it can be quiet.
 const DEALT: Recipe = Recipe {
     lasts: 0.09,
     tones: &[
@@ -51,19 +52,19 @@ const DEALT: Recipe = Recipe {
         (5_480.0, 0.008, 0.4),
     ],
     noise: (0.9, 0.6, 0.003, 0),
-    loud: 0.06,
+    loud: 0.13,
 };
 /// From inside the car: a knock on it, with little that rings.
 const TAKEN: Recipe = Recipe {
     lasts: 0.12,
     tones: &[
-        (310.0, 0.026, 1.0),
-        (545.0, 0.020, 0.8),
-        (930.0, 0.012, 0.5),
-        (1_420.0, 0.007, 0.25),
+        (420.0, 0.022, 0.6),
+        (905.0, 0.018, 1.0),
+        (1_480.0, 0.012, 0.8),
+        (2_150.0, 0.008, 0.4),
     ],
     noise: (0.8, 0.18, 0.004, 0),
-    loud: 0.08,
+    loud: 0.18,
 };
 /// A body that is pushed in: deep, and giving way in several places.
 const CRUNCH: Recipe = Recipe {
@@ -75,7 +76,7 @@ const CRUNCH: Recipe = Recipe {
         (612.0, 0.03, 0.25),
     ],
     noise: (2.2, 0.16, 0.018, 1_300),
-    loud: 0.13,
+    loud: 0.15,
 };
 
 impl Recipe {
