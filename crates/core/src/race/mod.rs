@@ -2808,7 +2808,8 @@ impl Race {
     /// Another look does not dry a wet road: that is said as the player turns to one, or as soon as
     /// there is room for it.
     pub(crate) fn tell_wet_road(&mut self) {
-        if self.water.is_some() {
+        // The words a wet race opens with say so themselves.
+        if self.water.is_some() && self.opening.telling().is_none() {
             self.opening
                 .tell(told::Told::Rules(rules::wet_road()), WET_SHOWN);
         }
