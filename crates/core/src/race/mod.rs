@@ -2905,7 +2905,8 @@ impl Race {
     pub(crate) fn prepare_world(&mut self, on: bool) {
         let on = on && self.world_ready().is_some();
         if let Some(hd) = &mut self.buffer.hd {
-            hd.prepare_world(on, &self.palette);
+            let mask = &self.track.mask.pixels;
+            hd.prepare_world(on, &self.palette, (self.number, mask));
         }
     }
 

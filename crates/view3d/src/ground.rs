@@ -4,9 +4,10 @@
 use std::sync::Arc;
 
 use deadrally_core::world::{Ground, Rgba, SCALE, TILE, Tile, Track3d, World};
-use wgpu::{BindGroup, Buffer, BufferUsages, RenderPass, RenderPipeline, Texture, VertexStepMode};
-use wgpu::{VertexBufferLayout, vertex_attr_array};
+use wgpu::{BindGroup, Buffer, BufferUsages, RenderPass, RenderPipeline, Texture, TextureView};
+use wgpu::{VertexBufferLayout, VertexStepMode, vertex_attr_array};
 
+use crate::air::bright;
 use crate::chip::{COLOUR, Chip, Over};
 use crate::colours::{light, smaller};
 use crate::maths::Vec3;
@@ -38,6 +39,7 @@ pub struct GroundTexture {
     /// The race it is of.
     pub track: Arc<Track3d>,
     texture: Texture,
+    view: TextureView,
     skin: BindGroup,
     corners: Buffer,
     /// The number of each tile that is on the chip; 0 for one that is not there or holds something of
@@ -67,6 +69,7 @@ impl GroundTexture {
             across: tiles[0],
             means: vec![[0.0; 3]; tiles[0] * tiles[1]],
             whole: false,
+            view: texture.create_view(&Default::default()),
             texture,
         }
     }
@@ -128,6 +131,25 @@ impl GroundTexture {
         if let Some(&[[r, g, b, _]]) = copies.last().map(Vec::as_slice) {
             self.means[which] = light([r, g, b]);
         }
+    }
+
+    /// The texture as the shaders have it.
+    pub fn view(&self) -> &TextureView {
+        &self.view
+    }
+
+    /// Each tile's light all in all.
+    // The effects' (view3d-fight).
+    #[allow(dead_code)]
+    pub fn means(&self) -> &[[f32; 3]] {
+        &self.means
+    }
+
+    /// How bright half of the tiles are at most.
+    pub fn usual(&self) -> f32 {
+        let mut all: Vec<f32> = self.means.iter().map(|&mean| bright(mean)).collect();
+        all.sort_by(f32::total_cmp);
+        all.get(all.len() / 2).copied().unwrap_or(0.0)
     }
 
     /// Whether every tile has been there once.

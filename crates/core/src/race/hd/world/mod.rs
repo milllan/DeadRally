@@ -100,9 +100,14 @@ impl Hd {
     }
 
     /// The race gets ready to give its world when `on`: all of its track is made soon, and then there is
-    /// its ground to be had ([`Hd::world_ground`]). In the race's `palette`; to be called again and
-    /// again until then.
-    pub(in crate::race) fn prepare_world(&mut self, on: bool, palette: &Palette) {
+    /// its ground to be had ([`Hd::world_ground`]). In the race's `palette`, on this `track`, its number
+    /// and its mask; to be called again and again until then.
+    pub(in crate::race) fn prepare_world(
+        &mut self,
+        on: bool,
+        palette: &Palette,
+        track: (usize, &[u8]),
+    ) {
         if self.three_d.is_none() && !on {
             return;
         }
@@ -122,7 +127,7 @@ impl Hd {
         let mut own = self.three_d.take().unwrap_or_else(new);
         own.wanted = on;
         if on && own.ground.is_none() && self.making.is_none() {
-            let track = Arc::new(self.track_3d(&own.palette));
+            let track = Arc::new(self.track_3d(&own.palette, track));
             own.ground = Some((track, Tiles::new(&self.ground)));
         }
         self.three_d = Some(own);
@@ -147,11 +152,9 @@ impl Hd {
         Some((track, Ground::new(&self.ground, &own.palette, tiles)))
     }
 
-    /// Whether the world can show under this sky, and whether the ground is ready for it.
+    /// Whether the ground is ready for the world to show.
     pub(in crate::race) fn world_ready(&self) -> Ready {
-        if self.has_air() {
-            Ready::ByDay
-        } else if self.making.is_some() {
+        if self.making.is_some() {
             Ready::Soon
         } else {
             Ready::Now
@@ -160,7 +163,7 @@ impl Hd {
 
     pub(super) fn world_can_show(&self) -> bool {
         let wanted = |own: &ThreeD| own.asked && !own.flat && own.ground.is_some();
-        self.three_d.as_deref().is_some_and(wanted) && !self.has_air()
+        self.three_d.as_deref().is_some_and(wanted)
     }
 
     /// Whether what was painted last is the world.
@@ -238,6 +241,7 @@ impl Hd {
             self.three_d = Some(own);
             return;
         };
+        let weather = self.weather_3d(fraction);
         let painted = self.painted.iter().filter(|what| what.when() <= fraction);
         let painted = tiles.painted(
             painted,
@@ -255,6 +259,7 @@ impl Hd {
                 lead: between.view().0,
                 shake: self.shake.off(self.ticks, fraction),
             },
+            weather,
             cars: self.cars_3d(&own, between),
             ghost: self.ghost_3d(&own, between),
             people: people(&between.shown.pieces),
