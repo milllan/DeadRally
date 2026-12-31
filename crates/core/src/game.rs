@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use deadrally_gamedata::assets::Assets;
 use deadrally_gamedata::car_pictures::CarPictures;
+use deadrally_gamedata::cups::CupsWon;
 use deadrally_gamedata::dr_cfg::DrCfg;
 use deadrally_gamedata::practice::PracticeBest;
 use deadrally_gamedata::{GameSettings, HdPicture, RacePanel};
@@ -38,6 +39,8 @@ pub struct Game {
     car_pictures: CarPictures,
     /// The best practice laps, until the menu takes them (see [`Game::set_practice_best`]).
     practice_best: PracticeBest,
+    /// The cups won, the same way (see [`Game::set_cups_won`]).
+    cups_won: CupsWon,
 }
 
 /// How HD races look until the host says otherwise.
@@ -107,6 +110,7 @@ impl Game {
             original: false,
             car_pictures: CarPictures::default(),
             practice_best: PracticeBest::default(),
+            cups_won: CupsWon::default(),
         }
     }
 
@@ -464,6 +468,25 @@ impl Game {
         }
     }
 
+    /// The cups won with each car as the host found them; none at the start. The cup is one of the
+    /// races without a campaign ([`Game::set_free_races`]).
+    pub fn set_cups_won(&mut self, won: CupsWon) {
+        if let Scene::Menu(menu) = &mut self.scene {
+            menu.set_cups_won(won);
+        } else {
+            self.cups_won = won;
+        }
+    }
+
+    /// The file of the cups won ([`CupsWon::parse`]) to write, when one has been won since the last
+    /// call.
+    pub fn take_cups_won(&mut self) -> Option<Vec<u8>> {
+        match &mut self.scene {
+            Scene::Menu(menu) => menu.take_cups_won(),
+            _ => None,
+        }
+    }
+
     /// The M0 test scene, which needs no game data: `-testscene`, headless runs and CI.
     #[must_use]
     pub fn test_scene() -> Game {
@@ -478,6 +501,7 @@ impl Game {
             original: false,
             car_pictures: CarPictures::default(),
             practice_best: PracticeBest::default(),
+            cups_won: CupsWon::default(),
         }
     }
 
@@ -508,6 +532,7 @@ impl Game {
             menu.set_smart_opponents(self.smart_opponents);
             menu.begin_with(&self.settings);
             menu.set_practice_best(std::mem::take(&mut self.practice_best));
+            menu.set_cups_won(self.cups_won);
             menu.set_picture(self.picture);
             menu.original = self.original;
             menu.car_pictures = std::mem::take(&mut self.car_pictures);
@@ -574,6 +599,15 @@ impl Game {
         match &self.scene {
             Scene::Menu(scene) => Some(scene.campaign_trace()),
             _ => None,
+        }
+    }
+
+    /// The race under way goes on with the player's car driven as a trial's by
+    /// [`crate::trials::Pilot::Good`], for checking what follows a race won. Only against
+    /// DeadRally's own opponents.
+    pub fn drive_player(&mut self) {
+        if let Scene::Menu(menu) = &mut self.scene {
+            menu.drive_player();
         }
     }
 

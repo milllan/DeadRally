@@ -16,6 +16,8 @@ pub(crate) enum End {
     Home(Time),
     LapsDown(i32),
     Wrecked,
+    /// Left before the end, in DeadRally's cup, which goes on ([`crate::cup`]).
+    GaveUp,
     /// It was still driving.
     Driving,
 }

@@ -12,6 +12,7 @@ pub mod catalog;
 pub mod cmf;
 mod config;
 mod config_file;
+pub mod cups;
 pub mod dr_cfg;
 pub mod drive;
 pub mod exe;

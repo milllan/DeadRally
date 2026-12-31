@@ -7,7 +7,7 @@ use super::practice::{Driver, PAGE, game_on, hold, press, run, seen, without_a_g
 use super::*;
 
 /// From the main menu to the Quick Race's page of Rock Zone, with car `car`.
-fn to_the_page(game: &mut Game, car: usize) {
+pub(super) fn to_the_page(game: &mut Game, car: usize) {
     press(game, Key::Down);
     run(game, 5);
     press(game, Key::Enter);
@@ -22,7 +22,7 @@ fn to_the_page(game: &mut Game, car: usize) {
 }
 
 /// Enter on the page, up to the first tick the cars may drive in; how long that took.
-fn start(game: &mut Game) -> u32 {
+pub(super) fn start(game: &mut Game) -> u32 {
     press(game, Key::Enter);
     for ticks in 0..600 {
         game.tick();
@@ -34,7 +34,7 @@ fn start(game: &mut Game) -> u32 {
 }
 
 /// The box at the race's end closed, and the page there.
-fn close_the_box(game: &mut Game) {
+pub(super) fn close_the_box(game: &mut Game) {
     tap(game, Key::Enter);
     for _ in 0..400 {
         game.tick();
@@ -85,7 +85,7 @@ fn to_the_finish_and_wait(game: &mut Game, wait: u64) -> bool {
 }
 
 /// The player gives up.
-fn abandon(game: &mut Game) {
+pub(super) fn abandon(game: &mut Game) {
     for key in [Key::Escape, Key::Y] {
         tap(game, key);
         run(game, 80);

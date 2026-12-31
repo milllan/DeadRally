@@ -14,6 +14,7 @@ pub(crate) const DOWN: u8 = 0x50;
 pub(crate) const LEFT: u8 = 0x4B;
 pub(crate) const RIGHT: u8 = 0x4D;
 pub(crate) const Y: u8 = 0x15;
+pub(crate) const C: u8 = 0x2E;
 pub(crate) const N: u8 = 0x31;
 pub(crate) const R: u8 = 0x13;
 pub(crate) const P: u8 = 0x19;

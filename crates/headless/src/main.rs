@@ -49,7 +49,7 @@ const USAGE: &str = "usage:
   deadrally-headless trace [--data PATH] --tick T [--key-at T[:KEY[+N]]]... [--menus] [--cfg DR.CFG] [--wide WIDTHxHEIGHT] [--hd [--hd-pictures DIR] [--look-ahead N] [--slick] [--shake] [--stakes] [--panel original|sharp|new]] [--smart-opponents] [--quick-race]
   deadrally-headless bench [--data PATH] --ticks N [--key-at T[:KEY[+N]]]... [--save SLOT:FILE]... [--cfg DR.CFG] [--wide WIDTHxHEIGHT] [--hd [--hd-pictures DIR] [--look-ahead N] [--slick] [--shake] [--stakes] [--panel original|sharp|new] [--hz N]] [--menus] [--smart-opponents] [--quick-race]
   deadrally-headless motion [--data PATH] [--tick FROM] --ticks N [--hz N] [--key-at T[:KEY[+N]]]... [--save SLOT:FILE]... [--cfg DR.CFG] [--wide WIDTHxHEIGHT] [--look-ahead N]
-  deadrally-headless races [--data PATH] [--seeds N] [--circuit N] [--race N] [--rank N] [--difficulty N] [--player original|smart|good|simple] [--opponents original|smart] [--even] [--season ROUNDS | --quick [--car N]] [--rows]
+  deadrally-headless races [--data PATH] [--seeds N] [--circuit N] [--race N] [--rank N] [--difficulty N] [--player original|smart|good|simple] [--opponents original|smart] [--even] [--season ROUNDS | --quick [--car N] | --cup [--car N]] [--rows]
   deadrally-headless compare A.png B.png
   deadrally-headless find [--data PATH] [--key-at T[:KEY[+N]]]... [--sabotage-clock MS] [--no-ai] [--smooth] [--cfg DR.CFG] [--ticks N] SHOT.png...
   deadrally-headless render-audio [--data PATH] --startup [--key-at T[:KEY[+N]]]... [--save SLOT:FILE]... [--no-ai] [--stereo] [--cfg DR.CFG] [--seconds S] --out FILE.wav

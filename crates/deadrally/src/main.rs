@@ -55,7 +55,7 @@ use deadrally_gamedata::{
     Config, DATA_ENV_VAR, DataSource, GameSettings, HdPicture, LOOK_AHEAD_MOST, LOOK_AHEAD_USUAL,
     LocateError, Outcome, RacePanel, config_path, load_config, locate, save_data_path,
 };
-use deadrally_gamedata::{dr_cfg, practice, save_game};
+use deadrally_gamedata::{cups, dr_cfg, practice, save_game};
 use sdl3::Sdl;
 use sdl3::audio::{AudioFormat, AudioSpec};
 use sdl3::dialog::show_open_folder_dialog;
@@ -526,6 +526,17 @@ fn run() -> Result<(), Box<dyn Error>> {
         }
         game.set_practice_best(best);
     }
+    let cups_path = dr_cfg_path
+        .as_deref()
+        .filter(|_| options.hd_races() && options.quick_race)
+        .map(cups::path_beside);
+    if let Some(path) = &cups_path {
+        let (won, warning) = cups::load(path);
+        if let Some(warning) = warning {
+            tell(MessageBoxFlag::WARNING, "Warning", &warning);
+        }
+        game.set_cups_won(won);
+    }
     if options.wide_races() {
         // How wide is said before each tick, once there is a window; the sharp menus are to know
         // that they go on past 4:3.
@@ -793,6 +804,11 @@ fn run() -> Result<(), Box<dyn Error>> {
             eprintln!("warning: cannot write {}: {error}", path.display());
         }
         if let (Some(bytes), Some(path)) = (game.take_practice_best(), &practice_path)
+            && let Err(error) = practice::save(path, &bytes)
+        {
+            eprintln!("warning: cannot write {}: {error}", path.display());
+        }
+        if let (Some(bytes), Some(path)) = (game.take_cups_won(), &cups_path)
             && let Err(error) = practice::save(path, &bytes)
         {
             eprintln!("warning: cannot write {}: {error}", path.display());

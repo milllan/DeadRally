@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use deadrally_core::trials::{self, Drive, Pilot, Trial};
+use deadrally_core::trials::{self, Cupped, Drive, Pilot, Trial};
 use deadrally_gamedata::assets::Assets;
 
 const CIRCUITS: usize = 18;
@@ -32,6 +32,8 @@ struct Races {
     season: Option<usize>,
     /// Or the Quick Race's, with each car or with one.
     quick: bool,
+    /// Or cups of four of them.
+    cup: bool,
     car: Option<usize>,
 }
 
@@ -49,6 +51,7 @@ fn parse(args: &[OsString]) -> Result<Races, String> {
         rows: false,
         season: None,
         quick: false,
+        cup: false,
         car: None,
     };
     let mut args = args.iter().map(|arg| arg.to_string_lossy().into_owned());
@@ -63,6 +66,10 @@ fn parse(args: &[OsString]) -> Result<Races, String> {
         }
         if name == "--quick" {
             races.quick = true;
+            continue;
+        }
+        if name == "--cup" {
+            races.cup = true;
             continue;
         }
         let value = args.next().ok_or(format!("{name} needs a value"))?;
@@ -137,6 +144,10 @@ pub fn main(args: &[OsString]) -> Result<ExitCode, String> {
     }
     if races.quick {
         quick(&assets, &races);
+        return Ok(ExitCode::SUCCESS);
+    }
+    if races.cup {
+        cups(&assets, &races);
         return Ok(ExitCode::SUCCESS);
     }
     let trials = races.trials();
@@ -252,6 +263,36 @@ fn quick(assets: &Assets, races: &Races) {
             mean(&home, &|drive| time(drive) / drive.laps.len() as f64),
             mean(&home, &time),
         );
+    }
+}
+
+/// Cups with each of the cars: how often the player's driver wins one, whether it is open until the
+/// last race (somebody else than who leads could still win it, and the player could), and how often
+/// the last race changes who wins and has to decide between equal points.
+fn cups(assets: &Assets, races: &Races) {
+    let pilots = (races.player, races.opponents);
+    println!("car  cups  won %  open %  open to player %  turned %  equal %");
+    let seeds: Vec<u32> = (1..=races.seeds).collect();
+    for car in races.car.map_or(0..CARS, |car| car..car + 1) {
+        let cups = in_parallel(&seeds, |&seed| trials::cup(assets, car, pilots, seed));
+        let share = |of: &dyn Fn(&Cupped) -> bool| {
+            100.0 * cups.iter().filter(|cup| of(cup)).count() as f64 / cups.len() as f64
+        };
+        println!(
+            "{:>3}  {:>4}  {:>5.0}  {:>6.0}  {:>16.0}  {:>8.0}  {:>7.0}",
+            car + 1,
+            cups.len(),
+            share(&|cup| cup.winner == 3),
+            share(&|cup| cup.open),
+            share(&|cup| cup.open_to_player),
+            share(&|cup| cup.winner != cup.leader),
+            share(&|cup| cup.equal),
+        );
+        if races.rows {
+            for cup in &cups {
+                println!("  {:?}", cup.places);
+            }
+        }
     }
 }
 

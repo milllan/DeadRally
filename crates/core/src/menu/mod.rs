@@ -9,6 +9,8 @@
 mod adversary;
 mod autosave;
 mod configure;
+mod cup;
+mod cup_page;
 pub(crate) mod draw;
 mod driver_now;
 mod ending;
@@ -363,12 +365,14 @@ enum Question {
     EndGame,
     /// The drug dealer's or the hitman's offer after a sign-up.
     Offer,
+    /// DeadRally's: whether to leave a cup under way.
+    LeaveCup,
 }
 
 impl Question {
     fn at(self) -> (usize, usize) {
         match self {
-            Question::Exit => EXIT_QUESTION,
+            Question::Exit | Question::LeaveCup => EXIT_QUESTION,
             Question::Weapons => (193, 323),
             Question::EndGame => (180, 258),
             Question::Offer => (161, 321),
@@ -478,6 +482,7 @@ pub(crate) struct Menu {
     race: Option<crate::race::Race>,
     practice: practice::Practice,
     quick_race: quick_race::QuickRace,
+    cup: cup::CupGame,
     /// The player of the last game ended since the start (`driver_now`).
     last_player: Option<crate::campaign::Driver>,
     /// The columns of the widescreen races that start from now on, `None` for the original's
@@ -599,6 +604,7 @@ impl Menu {
             race: None,
             practice: practice::Practice::default(),
             quick_race: quick_race::QuickRace::default(),
+            cup: cup::CupGame::default(),
             last_player: None,
             wide_race: None,
             smart_opponents: None,
@@ -687,6 +693,13 @@ impl Menu {
     /// The race's state, while a race runs ([`crate::Game::race_trace`]).
     pub(crate) fn menu_waits(&self) -> (u32, usize, i64) {
         self.palette.waits()
+    }
+
+    /// Somebody else drives the player's car ([`crate::Game::drive_player`]).
+    pub(crate) fn drive_player(&mut self) {
+        if let Some(race) = &mut self.race {
+            race.drive_player();
+        }
     }
 
     pub(crate) fn race_trace(&self) -> Option<String> {
@@ -883,6 +896,7 @@ impl Menu {
                         Question::Weapons => self.weapons_answer(answer),
                         Question::EndGame => self.end_game_answer(answer),
                         Question::Offer => self.offer_answer(answer),
+                        Question::LeaveCup => self.leave_cup_answer(answer),
                     },
                 }
             }

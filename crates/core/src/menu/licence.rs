@@ -31,6 +31,7 @@ const NAME_CHARACTERS: usize = 10;
 const NAME_PIXELS: usize = 300;
 /// The colour slider starts in the middle of `COPPER.PAL` and moves 2 a key.
 pub(super) const START_COLOUR: i32 = 128;
+pub(super) const START_FACE: usize = 0;
 /// The car turns through 64 frames.
 const TURNING_FRAMES: usize = 64;
 /// The difficulty popup's rows.

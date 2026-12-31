@@ -11,6 +11,7 @@ mod audio;
 mod books;
 mod campaign;
 mod canvas;
+mod cup;
 mod fade;
 mod font;
 mod frame;

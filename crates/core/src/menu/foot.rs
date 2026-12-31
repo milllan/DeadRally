@@ -18,8 +18,7 @@ impl Menu {
     fn explained(&self, menu: Option<Submenu>) -> Option<&'static str> {
         let Some(menu) = menu else {
             let chosen = self.quick_race_row() == Some(self.main.selected);
-            return chosen
-                .then_some("Race at once: any circuit, any car, guns and three opponents.");
+            return chosen.then_some("One race or a cup of four, at once, in any car, with guns.");
         };
         let table = &self.submenus[menu.table()];
         let row = table.selected;
