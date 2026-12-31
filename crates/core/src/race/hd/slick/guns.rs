@@ -64,12 +64,15 @@ impl Hd {
     /// The sparks of a hit at this place on the track, `which` of the original's pictures: three for
     /// each kind, one after the other.
     pub(super) fn sparks(&mut self, look: &Slick, hit: (i32, i32), which: usize, now: Now) {
+        let came = now.tick.wrapping_sub((which % 3) as u32);
+        if self.hurts(hit, came) {
+            return;
+        }
         let at = self.in_picture(hit);
         let at = (at.0 as f32 + 16.0, at.1 as f32 + 16.0);
         let age = (which % 3) as f32 + now.since + 0.5;
         // The same ones for the three ticks they show.
-        let first = now.tick as i32 - (which % 3) as i32;
-        let seed = mixed(first, mixed(hit.0, hit.1) as i32);
+        let seed = mixed(came as i32, mixed(hit.0, hit.1) as i32);
         let half = 15.0 - 3.0 * age;
         let place = Place {
             at,

@@ -1215,7 +1215,7 @@ impl Race {
         for slot in 0..self.cars.len() {
             let keys = self.cars[slot].keys[tick];
             let before = trials::gun_state(&self.cars, slot);
-            let shots = guns::fire(
+            let fired = guns::fire(
                 &mut self.cars,
                 slot,
                 keys,
@@ -1231,7 +1231,19 @@ impl Race {
             if let Some(watch) = &mut self.watch {
                 watch.fired(slot, before, trials::gun_state(&self.cars, slot));
             }
-            for (channel, effect, volume, x) in shots {
+            if let (Some(hd), Some(target)) = (&mut self.buffer.hd, fired.hurt) {
+                let ([x, y], car) = (self.gun_hits.hit, &self.cars[target]);
+                hd.hurt(hd::Hit {
+                    shooter: slot,
+                    target,
+                    spark: (x, y),
+                    // The spark's picture is 8x8.
+                    off: (x as f32 + 4.0 - car.x, y as f32 + 4.0 - car.y),
+                    angle: self.cars[slot].angle + 180.0,
+                    players: slot == self.player || target == self.player,
+                });
+            }
+            for (channel, effect, volume, x) in fired.sounds {
                 let pitch = if channel == 3 {
                     SCREAM_PITCH
                 } else {
@@ -2237,6 +2249,9 @@ impl Race {
         );
         for car in &mut self.cars {
             guns::draw_sparks(&mut self.buffer, car, &self.sparks, view, left);
+        }
+        if let Some(hd) = &mut self.buffer.hd {
+            hd.hits();
         }
         let notes = self.power_ups.draw_notes(
             &mut self.buffer,
