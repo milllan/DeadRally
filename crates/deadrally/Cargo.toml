@@ -19,6 +19,9 @@ deadrally-core = { path = "../core" }
 deadrally-gamedata = { path = "../gamedata" }
 directories = "6.0.0"
 png = "0.18.1"
+# Threads that stay from frame to frame and may borrow it, which the standard library has only for
+# threads made anew each time.
+rayon-core = "1.13.0"
 # SDL3 is compiled from source and linked statically: one binary, no SDL3.dll to ship.
 sdl3 = { version = "0.20.0", features = ["build-from-source-static"] }
 
