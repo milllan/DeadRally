@@ -3,6 +3,8 @@
 
 use std::collections::BTreeSet;
 
+use deadrally_gamedata::save_game::SaveGame;
+
 use super::sharp::game;
 use super::*;
 
@@ -111,4 +113,37 @@ fn every_sentence_at_the_foot_fits_the_original_s_place() {
     // And the original's own again.
     step(&mut game, Key::Up);
     assert!(line(&game, background).2 == original.2);
+}
+
+#[test]
+#[ignore = "needs game data (DEADRALLY_DATA)"]
+fn the_line_on_the_game_continue_goes_on_with_fits_there_too() {
+    // Its numbers grow with the campaign; the longest car's name with the last rank and three
+    // figures each has the same place as any sentence.
+    let assets = Assets::load(&located().validation).unwrap_or_else(|error| panic!("{error}"));
+    let background = &assets.menu.background.pixels;
+    let mut save = SaveGame::decode(&test_save(&assets.menu.texts));
+    // The car, the points, the rank and the wins; and the leader's points.
+    for (at, number) in [(28, 5), (68, 100), (72, 20), (76, 100)] {
+        let at = 19 * 108 + at;
+        save.drivers[at..at + 4].copy_from_slice(&i32::to_le_bytes(number));
+    }
+    save.drivers[68..72].copy_from_slice(&200i32.to_le_bytes());
+    let mut file = save.encode(77);
+    file.extend(b"DRAS");
+    file.extend([0; 15]);
+    let mut game = game(None, None);
+    game.save_itself(Some(file));
+    game.set_hd_race(true);
+    game.set_stakes(true);
+    game.quick_start();
+    step(&mut game, Key::Escape);
+    for _ in 0..200 {
+        game.tick();
+    }
+    let said = line(&game, background);
+    step(&mut game, Key::Down);
+    let original = line(&game, background);
+    assert!(said.2 != original.2, "nothing said");
+    assert!(said.0 >= LEFT && said.1 <= original.1, "to {}", said.1);
 }

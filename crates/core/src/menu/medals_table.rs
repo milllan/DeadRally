@@ -9,10 +9,12 @@ use super::Menu;
 use super::golds::missing_text;
 use super::medals_page::Place;
 use super::personal_best::time_text;
+use super::today::draw_mark;
 use crate::canvas::{Canvas, at};
 use crate::medals::Medal;
 
 const TITLE: &[u8] = b"MEDALS";
+const TODAY: &[u8] = b"TODAY'S DRIVE";
 const GOLD_WON: &[u8] = b"GOLD WON!";
 const TITLE_Y: usize = 92;
 /// The table: the headings' line, the circuits' column and the first car's, how far apart the cars'
@@ -43,6 +45,9 @@ const NEAREST_Y: usize = 368;
 const NEAREST_ROW: usize = 394;
 const KEYS_Y: [usize; 2] = [430, 453];
 const HALF: usize = 112;
+/// With a drive for today: the box for Enter, and Escape's beside it.
+const ENTER_WIDTH: usize = 122;
+const ESCAPE_WIDTH: usize = 104;
 /// In its rows the plate, as wide as this, and the word right of it.
 const PLATE_X: usize = 12;
 const PLATE_WIDTH: usize = 22;
@@ -111,6 +116,7 @@ impl Menu {
         let medium = &self.graphics.medium;
         let cars = &self.assets.menu.texts.hall_of_fame.cars;
         let (golds, nearest) = self.all_golds();
+        let todays = self.todays_place(None);
         let count = format!("GOLD {}/{}", golds.won, golds.all);
         self.draw_heading(canvas, count.as_bytes(), (NAMES.0, HEADINGS_Y, NAMES.1));
         for page in 0..self.medal_rows() {
@@ -134,6 +140,9 @@ impl Menu {
                 if nearest.is_some_and(|(place, _)| place == (page, car)) {
                     mark(canvas, (x, y), PLATE.0);
                 }
+                if todays == Some((page, car)) {
+                    draw_mark(canvas, (x, y), PLATE);
+                }
             }
             for (count, y) in [(golds, GOLDS_Y), (self.cup.won.0[car], CUPS_Y)] {
                 let text = count.to_string().into_bytes();
@@ -151,8 +160,12 @@ impl Menu {
         let place = self.practice.medals.at;
         let (page, car) = place;
         let (x, width) = RIGHT;
+        let today = self.for_today();
+        let today = today.filter(|today| !today.done && today.place == place);
         let title = if self.practice.medals.just_won {
             GOLD_WON
+        } else if today.is_some() {
+            TODAY
         } else {
             TITLE
         };
@@ -181,6 +194,9 @@ impl Menu {
         for (line, medal) in Medal::ALL.into_iter().enumerate() {
             let y = TIMES_ROWS + ROW_STEP * line;
             row(canvas, Some(medal), goals.time(medal), y);
+            if today.is_some_and(|today| today.medal == medal) {
+                draw_mark(canvas, (x + PLATE_X, y - 1), (PLATE_WIDTH, PLATE.1));
+            }
         }
         self.draw_heading(canvas, b"YOUR BEST LAP:", (x, BEST_Y, width));
         let mut under = BEST_ROW;
@@ -188,11 +204,18 @@ impl Menu {
             row(canvas, goals.won(lap), lap, under);
             under += ROW_STEP;
         }
-        let gold = in_hundredths(goals.time(Medal::Gold));
-        let missing = lap.map(|lap| in_hundredths(lap).saturating_sub(gold));
-        let text = match missing {
-            Some(0) => b"THE GOLD IS YOURS".to_vec(),
-            missing => missing_text(missing),
+        let missing = |medal| {
+            let goal = in_hundredths(goals.time(medal));
+            lap.map(|lap| in_hundredths(lap).saturating_sub(goal))
+        };
+        let text = match (missing(Medal::Gold), today.map(|today| today.medal)) {
+            (Some(0), _) => b"THE GOLD IS YOURS".to_vec(),
+            (Some(_), Some(medal)) => {
+                let missing = missing(medal).unwrap_or(0);
+                let (seconds, hundredths) = (missing / 100, missing % 100);
+                format!("{seconds}.{hundredths:02} SECONDS TO {}", medal.name()).into_bytes()
+            }
+            (missing, _) => missing_text(missing),
         };
         self.draw_medal_line(canvas, &text, under);
     }
@@ -220,14 +243,27 @@ impl Menu {
             self.draw_medal_line(canvas, b"NONE IS MISSING", NEAREST_ROW);
         }
         let [enter, others] = KEYS_Y;
-        self.draw_heading(canvas, b"ENTER: DRIVE IT", (x, enter, width));
-        self.draw_heading(canvas, b"N: NEAREST", (x, others, HALF));
-        let left = x + width - HALF;
-        self.draw_heading(canvas, b"ESC: BACK", (left, others, HALF));
+        let mut key =
+            |text: &[u8], left, y, width| self.draw_heading(canvas, text, (left, y, width));
+        let end = x + width;
+        key(b"N: NEAREST", x, others, HALF);
+        let Some(today) = self.for_today() else {
+            key(b"ENTER: DRIVE IT", x, enter, width);
+            key(b"ESC: BACK", end - HALF, others, HALF);
+            return;
+        };
+        key(b"ENTER: DRIVE", x, enter, ENTER_WIDTH);
+        key(b"ESC: BACK", end - ESCAPE_WIDTH, enter, ESCAPE_WIDTH);
+        let text: &[u8] = if today.done {
+            b"TODAY: DONE"
+        } else {
+            b"T: TODAY"
+        };
+        key(text, end - HALF, others, HALF);
     }
 
     /// A place in a word: its circuit, and its car as the table has it.
-    fn place_name(&self, (page, car): Place) -> Vec<u8> {
+    pub(super) fn place_name(&self, (page, car): Place) -> Vec<u8> {
         let car = &self.assets.menu.texts.hall_of_fame.cars[car];
         let short = &car[..car.len().min(LETTERS)];
         [self.circuit_name(page), b", ", short]

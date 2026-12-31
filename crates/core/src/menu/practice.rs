@@ -10,6 +10,7 @@ use super::medals_page::MedalsPage;
 use super::personal_best::Pages;
 use super::practice_page::{LastLaps, Ride};
 use super::results::{FADE_IN_STEPS, OUT_STEPS};
+use super::today::Today;
 use super::warm_up::Waiting;
 use super::{CHOOSE_SOUND, Menu, START_MENU, State, Submenu};
 use crate::campaign::Rand;
@@ -57,6 +58,8 @@ pub(super) struct Practice {
     pub(super) waiting: Option<Waiting>,
     /// The page with all medals, which can be in the place of its own.
     pub(super) medals: MedalsPage,
+    /// The drive offered for the day.
+    pub(super) today: Today,
 }
 
 impl Default for Practice {
@@ -73,6 +76,7 @@ impl Default for Practice {
             music_order: 0,
             waiting: None,
             medals: MedalsPage::default(),
+            today: Today::default(),
         }
     }
 }
@@ -117,6 +121,7 @@ impl Menu {
 
     /// The menu's row: out as for the statistics.
     pub(super) fn open_practice(&mut self) -> State {
+        self.choose_todays_drive();
         self.compose_palette();
         State::Practice(Step::MenuOut {
             step: OUT_STEPS - 1,
@@ -156,6 +161,7 @@ impl Menu {
                         Step::Choose
                     }
                     Err(keys::M) => self.open_medals(),
+                    Err(keys::T) => self.go_to_todays_drive(),
                     Err(keys::ESCAPE) => {
                         self.compose_for_driver();
                         Step::Out { step: 0 }

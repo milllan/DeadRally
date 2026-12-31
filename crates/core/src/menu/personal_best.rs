@@ -108,7 +108,7 @@ impl Menu {
             keys::DOWN | keys::PAD_DOWN if cars => (index, Arrow::Down),
             key @ (keys::ENTER | keys::SPACE | keys::ESCAPE | 0x9C) => return Err(key),
             keys::C if pages == Pages::QuickRace => return Err(keys::C),
-            keys::M if pages == Pages::Practice => return Err(keys::M),
+            key @ (keys::M | keys::T) if pages == Pages::Practice => return Err(key),
             keys::R if pages == Pages::QuickRace => {
                 self.step_rules();
                 self.sound(STEP_SOUND);
