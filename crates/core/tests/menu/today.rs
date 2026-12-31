@@ -50,6 +50,12 @@ fn t_goes_to(game: &mut Game) -> (usize, usize) {
     place
 }
 
+/// The box at the top left of the practice's page and the line under it.
+fn word(game: &Game) -> Vec<u8> {
+    let rows = game.frame().pixels.chunks(640).skip(90).take(38);
+    rows.flat_map(|row| row[40..302].to_vec()).collect()
+}
+
 /// The drive's place there.
 fn place(drive: TodaysDrive) -> (usize, usize) {
     let order = assets().menu.texts.hall_of_fame.circuit_order.clone();
@@ -98,7 +104,20 @@ fn todays_drive_stays_the_same_until_it_is_won_and_the_next_day_has_another() {
     step(&mut game, Key::T);
     run(&mut game, 20);
     let there = game.frame().pixels.to_vec();
-    assert_eq!(t_goes_to(&mut game), place(todays));
+    let (at_it, away) = (word(&game), without[..].chunks(640).skip(90).take(38));
+    let away: Vec<u8> = away.flat_map(|row| row[40..302].to_vec()).collect();
+    assert_ne!(at_it, away);
+    // The word is the shown page's, however the player leaves the place and comes to it.
+    for (key, back) in [(Key::Left, Key::Right), (Key::Down, Key::Up)] {
+        step(&mut game, key);
+        assert!(word(&game) == away, "{key:?} leaves it");
+        step(&mut game, back);
+        assert!(word(&game) == at_it, "{back:?} comes back");
+    }
+    step(&mut game, Key::M);
+    assert_eq!(chosen(&game), place(todays), "where T on the page led");
+    step(&mut game, Key::Escape);
+    run(&mut game, 20);
 
     // Other medals won and a new start: another choice now, but the day has its drive.
     for circuit in 0..19 {

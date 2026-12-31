@@ -117,18 +117,21 @@ impl Menu {
         Step::Choose
     }
 
-    /// The day's drive on the practice's page.
-    pub(super) fn draw_today(&self, canvas: &mut Canvas) {
+    /// The day's drive on the practice's page of `circuit`, which may be drawn before it is the
+    /// practice's own.
+    pub(super) fn draw_today(&self, canvas: &mut Canvas, circuit: usize) {
         let Some(today) = self.for_today() else {
             return;
         };
         let line_at = at(LINE.0, LINE.1);
         let (width, height) = LINE_SIZE;
         canvas.restore(&self.graphics.background, line_at, width, height);
+        let there = self.page_circuit(today.place.0) == circuit
+            && self.practice_car() == (today.place.1, false);
         let name = today.medal.name();
         let (heading, line) = if today.done {
             ("TODAY'S DRIVE: DONE", Vec::new())
-        } else if self.practice_place() == Some(today.place) {
+        } else if there {
             let time = self.medal_lap(today.place).1.time(today.medal);
             let line = [name.as_bytes(), b" IN ", &time_text(Some(time))].concat();
             ("TODAY'S DRIVE", line)
