@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use crate::layer::{Layer, look_up};
+use crate::layer::{Dark, Layer, look_up};
 
 /// The picture the core hands to a frontend: 8-bit indexed pixels, the 6-bit VGA palette they
 /// index into, and the aspect ratio the picture must be shown at.
@@ -18,6 +18,9 @@ pub struct Frame<'a> {
     pub aspect: (u32, u32),
     /// True colours over the pixels, as many, where the picture has any: an HD race's only.
     pub layer: Option<&'a Layer>,
+    /// Which painting of an HD race its pixels and its layer are: they change only with it, so it
+    /// tells two frames apart without a look at them.
+    pub painting: Option<&'a Arc<()>>,
     /// `width * height` pixels in red, green, blue and alpha that show in the place of the others:
     /// a film's frame made sharp, which has more colours than a palette. They follow from
     /// `pixels` and `palette`, so frames that have those alike are alike.
@@ -46,7 +49,7 @@ impl Sides<'_> {
     }
 }
 
-impl Frame<'_> {
+impl<'a> Frame<'a> {
     /// Converts the frame to RGBA8 (4 bytes per pixel, alpha 255). Every frontend uses this one
     /// conversion so colours are identical everywhere.
     ///
@@ -59,47 +62,74 @@ impl Frame<'_> {
             self.width as usize * self.height as usize * 4,
             "RGBA buffer has the wrong size"
         );
-        let out = out.as_chunks_mut::<4>().0;
-        if let Some(film) = self.film {
-            out.copy_from_slice(film);
-            return;
-        }
-        let lut = colours(self.palette);
-        if let Some(sides) = self.sides {
-            let (width, height) = (self.width as usize, self.height as usize);
-            let columns = sides.columns as usize;
-            let rows = out.chunks_mut(width);
-            let rows = rows.zip(self.pixels.chunks(width - 2 * columns));
-            for (y, (rgba, pixels)) in rows.enumerate() {
-                let [left, right] = sides.row(y, height);
-                let (rgba_left, rgba) = rgba.split_at_mut(columns);
-                let (rgba, rgba_right) = rgba.split_at_mut(pixels.len());
-                look_up(rgba_left, left, &lut);
-                look_up(rgba, pixels, &lut);
-                look_up(rgba_right, right, &lut);
-            }
-            return;
-        }
+        self.rows().write(0, out);
+    }
+
+    /// The same for some of its rows at a time.
+    #[must_use]
+    pub fn rows(&self) -> Rows<'a> {
+        let palette = colours(self.palette);
         let ahead = self.layer.and_then(|layer| layer.ahead(self.palette));
-        let (left, ahead) = ahead.unwrap_or((0, &[]));
-        let width = (self.width as usize).max(1);
-        if let Some(layer) = self.layer.filter(|layer| layer.is_dark()) {
-            for (rgba, ahead) in out.chunks_mut(width).zip(ahead.chunks(left.max(1))) {
-                rgba[..left].copy_from_slice(ahead);
-            }
-            layer.write_dark(out, self.pixels, &lut, left);
+        Rows {
+            frame: *self,
+            palette,
+            ahead: ahead.unwrap_or((0, &[])),
+            dark: self.layer.and_then(|layer| layer.dark(&palette)),
+        }
+    }
+}
+
+/// Turns a frame's rows into RGBA8, as [`Frame::write_rgba`] all of them. No row needs another one,
+/// so a frontend may have several threads turn some each, with a clone of this for each thread; best
+/// some multiple of 32 rows, whose rain is worked out at once.
+#[derive(Clone, Debug)]
+pub struct Rows<'a> {
+    frame: Frame<'a>,
+    palette: [[u8; 4]; 256],
+    /// How many columns of each row are worked out ahead, and those of all rows.
+    ahead: (usize, &'a [[u8; 4]]),
+    /// What it takes besides in the dark.
+    dark: Option<Dark<'a>>,
+}
+
+impl Rows<'_> {
+    /// The rows from `first` on, as many as `out` has room for.
+    pub fn write(&mut self, first: usize, out: &mut [u8]) {
+        let out = out.as_chunks_mut::<4>().0;
+        let (frame, palette) = (&self.frame, &self.palette);
+        let width = (frame.width as usize).max(1);
+        if let Some(film) = frame.film {
+            out.copy_from_slice(&film[first * width..][..out.len()]);
             return;
         }
-        let rows = out.chunks_mut(width).zip(self.pixels.chunks(width));
-        for (y, (rgba, pixels)) in rows.enumerate() {
+        let rows = (first..).zip(out.chunks_mut(width));
+        if let Some(sides) = frame.sides {
+            let columns = sides.columns as usize;
+            let across = width - 2 * columns;
+            for ((y, rgba), pixels) in rows.zip(frame.pixels.chunks(across).skip(first)) {
+                let [left, right] = sides.row(y, frame.height as usize);
+                let (rgba_left, rgba) = rgba.split_at_mut(columns);
+                let (rgba, rgba_right) = rgba.split_at_mut(across);
+                look_up(rgba_left, left, palette);
+                look_up(rgba, pixels, palette);
+                look_up(rgba_right, right, palette);
+            }
+            return;
+        }
+        let (left, ahead) = self.ahead;
+        for ((y, rgba), pixels) in rows.zip(frame.pixels.chunks(width).skip(first)) {
             rgba[..left].copy_from_slice(&ahead[y * left..][..left]);
-            let Some(layer) = self.layer else {
-                look_up(&mut rgba[left..], &pixels[left..], &lut);
+            let Some(layer) = frame.layer else {
+                look_up(&mut rgba[left..], &pixels[left..], palette);
                 continue;
             };
-            layer.write_row((y, left), rgba, pixels, &lut);
+            if let Some(dark) = &mut self.dark {
+                layer.write_dark((y, left), rgba, pixels, dark);
+                continue;
+            }
+            layer.write_row((y, left), rgba, pixels, palette);
             // Row by row, while the processor still has the row at hand.
-            layer.lay_over(y, rgba, &lut, left == 0);
+            layer.lay_over(y, rgba, palette, left == 0);
         }
     }
 }
@@ -220,6 +250,7 @@ mod tests {
             palette,
             aspect: (4, 3),
             layer: None,
+            painting: None,
             film: None,
             sides: None,
         }
@@ -242,6 +273,10 @@ mod tests {
         frame.write_rgba(&mut out);
         let shown = out.as_chunks::<4>().0.iter().map(|rgba| rgba[0] / 4);
         assert!(shown.eq([2, 3, 4, 5, 6, 7, 12, 13, 14, 15, 16, 17]));
+        // Its second row alone, as a thread of a frontend may be given it.
+        let mut second = vec![0; 6 * 4];
+        frame.rows().write(1, &mut second);
+        assert_eq!(second, out[6 * 4..]);
     }
 
     fn window(frame: &Frame<'_>, smooth: bool) -> Vec<[u8; 4]> {

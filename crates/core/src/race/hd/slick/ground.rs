@@ -4,8 +4,8 @@
 use deadrally_gamedata::image::Palette;
 
 use super::super::picture::Picture;
-use super::stamp::{Place, Stamp, TALL, inside};
-use crate::layer::Glow;
+use super::stamp::{Place, Stamp, inside};
+use crate::layer::{Glow, TALL};
 
 /// As many pixels as are lit at once, at most.
 const AT_ONCE: usize = 16;

@@ -29,8 +29,6 @@ enum Over<'a> {
     Covered,
     /// Covered, with light and shade over it.
     Lit(&'a Shading),
-    /// Covered already: how much of the light it takes in the dark.
-    Takes(&'a Shading),
 }
 
 /// The `lights` at the corners, evenly between them.
@@ -87,7 +85,6 @@ impl Picture {
                     Over::Turned(table) => self.layer.turn(y, start..end, &table.turned),
                     Over::Covered => self.layer.cover(y, start..end),
                     Over::Lit(shading) => self.layer.shade(y, start..end, shading),
-                    Over::Takes(taken) => self.layer.takes(y, start..end, taken),
                 }
             }
         }
@@ -116,11 +113,9 @@ impl Picture {
         self.rows(corners, (REACH, over), |_, _, pixels| pixels.fill(colour));
     }
 
-    /// What was painted there last takes so much of the light in the dark ([`crate::layer::Layer::takes`]), evenly
-    /// between the corners.
-    pub(super) fn takes(&mut self, corners: [Point; 3], taken: [f32; 3]) {
-        let taken = evenly(corners, taken);
-        self.rows(corners, (REACH, Over::Takes(&taken)), |_, _, _| {});
+    /// The triangle painted next takes so much of the light in the dark, evenly between its corners.
+    pub(super) fn paint_evenly(&mut self, corners: [Point; 3], takes: [f32; 3]) {
+        self.layer.paint_evenly(evenly(corners, takes));
     }
 
     /// Shaded evenly from the `colours` at the corners.

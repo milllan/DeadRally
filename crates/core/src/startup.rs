@@ -381,6 +381,7 @@ impl Startup {
             palette: &self.palette.0,
             aspect: (4, 3),
             layer: None,
+            painting: None,
             film: None,
             sides: None,
         }

@@ -6,9 +6,9 @@ use super::super::{Hd, SCALE, TIMES};
 use super::effects::{any_way, on, way};
 use super::noise::{mixed, part};
 use super::shapes::{KINDS, MUZZLE};
-use super::stamp::{Place, TALL};
+use super::stamp::Place;
 use super::{Now, Slick};
-use crate::layer::Glow;
+use crate::layer::{Glow, TALL};
 
 /// How far the shots reach, in the original's pixels.
 const REACH: f32 = 130.0;

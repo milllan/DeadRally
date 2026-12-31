@@ -796,6 +796,7 @@ impl Menu {
             palette: &self.palette.shown().0,
             aspect: (4, 3),
             layer: None,
+            painting: None,
             film: None,
             sides: None,
         }

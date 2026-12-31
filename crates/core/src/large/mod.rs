@@ -74,6 +74,7 @@ pub(crate) fn frame<'a>(
         palette: &palette.0,
         aspect: if columns > 0 { (width, height) } else { (4, 3) },
         layer: None,
+        painting: None,
         film: None,
         sides,
     }

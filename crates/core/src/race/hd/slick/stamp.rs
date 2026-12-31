@@ -5,11 +5,8 @@ use std::ops::Range;
 
 use super::super::picture::Picture;
 use super::ramp::{self, Ramp};
-use crate::layer::Pixel;
+use crate::layer::{Pixel, TALL};
 
-/// How much higher than wide the picture's pixels show: 6 to 5. Shapes are round on the screen, so
-/// lengths here are in the width of a pixel.
-pub(in crate::race::hd) const TALL: f32 = 1.2;
 /// The places in a stamp are in so many parts of its pixels.
 const ONE: f32 = 65_536.0;
 

@@ -11,6 +11,11 @@
 
 mod blend;
 mod blocks;
+mod dark;
+mod drops;
+mod falls;
+mod lamps;
+mod lights;
 mod parts;
 mod plane;
 mod sky;
@@ -25,7 +30,11 @@ use self::sky::Sky;
 use self::under::Under;
 use self::used::BLOCK;
 
-pub(crate) use self::sky::{Air, CELL, DAY, GROUND, Lights, OBJECT, PUDDLE, WHOLE};
+pub(crate) use self::dark::Dark;
+pub(crate) use self::drops::Raindrop;
+pub(crate) use self::lamps::{BEHIND, Light, Point, RAYS, SPREAD, TALL, smooth};
+pub(crate) use self::lights::Lights;
+pub(crate) use self::sky::{Air, CELL, DAY, GROUND, OBJECT, PUDDLE};
 pub(crate) use self::under::{Glow, Shading, look_up};
 
 /// Its light's palette entry, how much of that it adds, and how much it hides.
@@ -241,11 +250,11 @@ impl Layer {
         }
     }
 
-    /// What was painted at `columns` of row `y` takes less of the light the higher it is: as
-    /// `taken` has it, as light and shade do.
-    pub(crate) fn takes(&mut self, y: usize, columns: Range<usize>, taken: &Shading) {
-        if let Some(sky) = self.sky.as_mut().filter(|_| !columns.is_empty()) {
-            taken.write(y, columns.start, sky.takes(y, columns));
+    /// What is painted from now on takes less of the light the higher it is: as `takes` has it, as
+    /// light and shade do.
+    pub(crate) fn paint_evenly(&mut self, takes: Shading) {
+        if let Some(sky) = &mut self.sky {
+            sky.painting_evenly(takes);
         }
     }
 
@@ -254,9 +263,17 @@ impl Layer {
         self.sky.as_ref().is_some_and(|sky| sky.is_high(x, y))
     }
 
-    /// The drops at `columns` of row `y`, to be changed.
-    pub(crate) fn rain(&mut self, y: usize, columns: Range<usize>) -> &mut [u8] {
-        self.sky().rain(y, columns)
+    /// The drops over all that is painted so far, to be put down; they show from column `from` on.
+    pub(crate) fn rain(&mut self, from: usize) -> &mut Vec<Raindrop> {
+        self.sky().rain(from)
+    }
+
+    /// The picture is about to be shown in another way: its lights and its drops are worked out all
+    /// over it, for parts of it to be taken.
+    pub(crate) fn settle(&mut self) {
+        if let Some(sky) = &mut self.sky {
+            sky.settle();
+        }
     }
 
     fn sky(&mut self) -> &mut Sky {

@@ -97,6 +97,7 @@ mod tests {
             palette: &palette,
             aspect: (384 * 5, 200 * 6),
             layer: None,
+            painting: None,
             film: None,
             sides: None,
         };
@@ -121,6 +122,7 @@ mod tests {
             palette: &palette,
             aspect: (4, 3),
             layer: None,
+            painting: None,
             film: None,
             sides: None,
         };
@@ -142,6 +144,7 @@ mod tests {
             palette: &palette,
             aspect: (4, 3),
             layer: None,
+            painting: None,
             film: None,
             sides: None,
         };

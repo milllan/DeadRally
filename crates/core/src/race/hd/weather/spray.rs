@@ -69,14 +69,13 @@ impl Hd {
             Piece::Mine(x, y) => Some((x * TIMES, y * TIMES)),
             _ => None,
         });
-        let mines: Vec<(i32, i32)> = mines.collect();
         let tick = self.weather.tick;
         for puff in &self.weather.spray.0 {
-            let hides = |mine: &(i32, i32)| {
+            let hides = |mine: (i32, i32)| {
                 let off = (mine.0 - puff.at.0, mine.1 - puff.at.1);
                 off.0.abs().max(off.1.abs()) < CLEAR
             };
-            if mines.iter().any(hides) {
+            if mines.clone().any(hides) {
                 continue;
             }
             let age = tick.wrapping_sub(puff.tick) as f32 + now.part;

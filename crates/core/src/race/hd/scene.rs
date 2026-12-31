@@ -8,7 +8,7 @@ use super::raster::Point;
 use super::slick::Lights;
 use super::weather::takes_at;
 use super::{HEIGHT, Hd, SCALE, Still, TIMES};
-use crate::layer::{GROUND, OBJECT};
+use crate::layer::GROUND;
 
 /// The places' fractions: a point is given in 256ths of the original's pixels.
 const FRACTION: f32 = 256.0;
@@ -46,30 +46,31 @@ impl Hd {
         let in_256ths = |at: i32| i64::from(at) * FRACTION as i64;
         let lights = lights.map(|lights| lights.of(scene));
         let is_day = self.is_day();
+        let mut seen = Vec::new();
         for &index in order {
             let object = &scene.objects[index];
             let (x, y) = object.position;
-            let seen: Vec<Option<Point>> = object
-                .points
-                .iter()
-                .map(|&[px, py, depth]| {
-                    let at = (in_256ths(x) + i64::from(px), in_256ths(y) + i64::from(py));
-                    self.seen(at, depth)
-                })
-                .collect();
+            seen.clear();
+            seen.extend(object.points.iter().map(|&[px, py, depth]| {
+                let at = (in_256ths(x) + i64::from(px), in_256ths(y) + i64::from(py));
+                self.seen(at, depth)
+            }));
             for (number, triangle) in object.triangles.iter().enumerate() {
                 if let [Some(a), Some(b), Some(c)] = triangle.corners.map(|corner| seen[corner]) {
                     let facing = (c.1 - a.1) * (b.0 - a.0) - (b.1 - a.1) * (c.0 - a.0);
                     if facing < 0.0 {
                         let target = &mut self.picture;
-                        // What it takes of the light in the dark: all alike, or evenly between
-                        // its corners once it is painted.
-                        let depth = |corner: usize| object.points[corner][2];
-                        let taken = takes_at(triangle.corners.map(depth));
-                        let is_even = taken == [taken[0]; 3];
                         if !is_day {
-                            let all = (taken[0] + f32::from(GROUND)) as u8;
-                            target.layer.paint_as(if is_even { all } else { OBJECT });
+                            // What it takes of the light in the dark: all alike, or evenly
+                            // between its corners.
+                            let depth = |corner: usize| object.points[corner][2];
+                            let taken = takes_at(triangle.corners.map(depth));
+                            if taken == [taken[0]; 3] {
+                                let all = taken[0] + f32::from(GROUND);
+                                target.layer.paint_as(all as u8);
+                            } else {
+                                target.paint_evenly([a, b, c], taken);
+                            }
                         }
                         match setup.fill(object, (index, triangle)) {
                             Fill::Flat(colour) => {
@@ -80,9 +81,6 @@ impl Hd {
                                 }
                             }
                             Fill::Shaded(colours) => target.shaded([a, b, c], colours),
-                        }
-                        if !is_day && !is_even {
-                            target.takes([a, b, c], taken);
                         }
                     }
                 }
