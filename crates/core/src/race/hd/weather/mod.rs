@@ -134,10 +134,12 @@ impl Hd {
         if self.weather.sky == sky {
             return;
         }
+        if !(self.weather.sky.is_wet() && sky.is_wet()) {
+            // The marks that are left dry on the road.
+            self.weather.wash = Wash::default();
+        }
         self.weather.sky = sky;
         self.weather.spray = Spray::default();
-        // The marks that are left dry on the road.
-        self.weather.wash = Wash::default();
         if sky == Sky::Day {
             self.picture.layer.forget_sky();
             self.shown.layer.forget_sky();

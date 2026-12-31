@@ -836,8 +836,9 @@ fn lay_puddle(
         let left = u16::from(*channel).wrapping_mul(256u16.wrapping_sub(deep >> 1)) >> 8;
         let edge = deep.wrapping_mul(255u16.wrapping_sub(deep)) >> 8;
         let edge = edge.wrapping_mul(u16::from(falling).wrapping_add(40)) >> 6;
-        let there = (u16::from(sheen).wrapping_mul(edge.wrapping_add(84)) >> 8)
-            .wrapping_add(falls.wrapping_mul(edge.wrapping_add(96)) >> 8)
+        // By half of it, as the whole of a flash on a steep edge is more than 16 bits hold.
+        let there = (u16::from(sheen).wrapping_mul(edge.wrapping_add(84) >> 1) >> 7)
+            .wrapping_add(falls.wrapping_mul(edge.wrapping_add(96) >> 1) >> 7)
             as i16;
         let there = if there > 255 { 255 } else { there } as u16;
         let sum = left.wrapping_add(there.wrapping_mul(deep) >> 8) as i16;
@@ -861,6 +862,28 @@ mod tests {
         sheen: [30, 40, 60],
         drops: [80, 90, 120],
     };
+
+    /// A flash lights a puddle: whatever its depth and its edge, more light never makes it darker.
+    #[test]
+    fn a_puddle_is_never_darker_for_more_light() {
+        for deep in (PUDDLE..=255).step_by(3) {
+            for falls in [0, 8, 25] {
+                let mut water = [deep; BLOCK + AHEAD];
+                water[AHEAD..].fill(deep.saturating_add(falls));
+                water[..AHEAD].fill(deep);
+                for lamp in [0, 90, 255] {
+                    let mut last = 0;
+                    for sheen in 0..=255 {
+                        let mut rgba = [[80; 4]; BLOCK];
+                        let light = [[lamp; 4]; BLOCK];
+                        lay_puddle(&mut rgba, (&water, &light, &[GROUND; BLOCK]), [sheen; 3]);
+                        assert!(rgba[0][0] >= last, "{deep} {falls} {lamp} {sheen}");
+                        last = rgba[0][0];
+                    }
+                }
+            }
+        }
+    }
 
     fn day() -> Colours {
         colours(&std::array::from_fn(|at| {
