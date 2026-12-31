@@ -60,6 +60,8 @@ impl Menu {
     /// How HD races look from now on, the one under way too.
     pub(crate) fn set_picture(&mut self, picture: HdPicture) {
         let ahead = picture.look_ahead != self.picture.look_ahead;
+        // Else the race keeps the one it was given.
+        let sky = picture.sky != self.picture.sky;
         self.picture = picture;
         if let Some(race) = &mut self.race {
             if ahead {
@@ -69,22 +71,30 @@ impl Menu {
             race.set_shake(picture.shake);
             race.set_map(picture.map);
             race.set_panel(picture.panel);
-            race.set_sky(picture.sky);
+            if sky {
+                race.set_sky(picture.sky);
+            }
         }
     }
 }
 
 impl Menu {
     /// The player may have turned the sky of the race under way with its key, which is then every
-    /// race's.
+    /// race's, unless this one was given a sky of its own.
     pub(super) fn keep_sky(&mut self) {
-        if let Some(sky) = self
-            .race
-            .as_mut()
-            .and_then(crate::race::Race::take_sky_turned)
-        {
+        let turned = self.race.as_mut();
+        let Some((sky, alone)) = turned.and_then(crate::race::Race::take_sky_turned) else {
+            return;
+        };
+        self.sky_turned = Some(sky);
+        if !alone {
             self.picture.sky = sky;
         }
+    }
+
+    /// The sky the key has given a race since the last call, for the host to say so.
+    pub(crate) fn take_sky_turned(&mut self) -> Option<deadrally_gamedata::Sky> {
+        self.sky_turned.take()
     }
 
     /// The race under way may have turned the map with its key.

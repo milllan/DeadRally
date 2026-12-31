@@ -57,6 +57,8 @@ pub(super) struct Guide<'a> {
     pub(super) track: (i32, i32),
     pub(super) mines: &'a [(i32, i32)],
     pub(super) sprites: &'a [u8],
+    /// The share of a zone's speed they go for: all, but on DeadRally's wet road.
+    pub(super) pace: f32,
 }
 
 impl Guide<'_> {
@@ -205,7 +207,8 @@ pub(super) fn steer(cars: &mut [Car], slot: usize, tick: usize, guide: &Guide, r
             keys |= RIGHT;
         }
         let speed = guide.speed.get(zone).copied().unwrap_or(0.0);
-        if f(speed) * f(car.handling.engine) > f(car.speed) && car.ai.back_off == 0 {
+        if f(speed) * f(guide.pace) * f(car.handling.engine) > f(car.speed) && car.ai.back_off == 0
+        {
             keys |= ACCELERATE;
         }
         let steering = guide.steering.get(zone).copied().unwrap_or(0.0);

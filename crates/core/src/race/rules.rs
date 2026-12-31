@@ -5,11 +5,14 @@
 
 mod said;
 
+pub(super) use self::said::wet_road;
+
 use crate::audio::Sound;
 
 use super::driving::{Car, FULL_BAR};
 use super::laps::{self, Zones};
 use super::told::Teller;
+use super::wet;
 use super::{FULL, Race, START_FRAME};
 
 /// By which a race is won.
@@ -89,9 +92,9 @@ impl Rules {
         matches!(self, Rules::Knockout | Rules::LastStanding)
     }
 
-    /// Each car as it stands on the grid.
-    pub(super) fn equip(self, car: &mut Car) {
-        if let Some(mines) = self.mines() {
+    /// Each car as it stands on the grid of a `wet` road or a dry one.
+    pub(super) fn equip(self, wet: bool, car: &mut Car) {
+        if let Some(mines) = self.mines().or(wet.then_some(wet::MINES)) {
             car.handling.mines = mines;
         }
         if self == Rules::MineRun {

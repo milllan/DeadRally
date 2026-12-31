@@ -2,11 +2,15 @@
 //! the same three rivals, with points for the places. Its circuits, its table and its winner; the
 //! menus play it ([`crate::menu`]), and `deadrally-headless races --cup` runs many of them.
 
+use deadrally_gamedata::Sky;
+
 use crate::campaign::Rand;
 use crate::menu::results::POINTS;
 
 pub(crate) const RACES: usize = 4;
 const DRIVERS: usize = 4;
+/// The skies of a Four Seasons Cup's races.
+const SEASONS: [Sky; RACES] = [Sky::Day, Sky::Rain, Sky::Night, Sky::Storm];
 
 /// A race's places, in the places on the grid.
 pub(crate) type Places = [i32; DRIVERS];
@@ -14,6 +18,8 @@ pub(crate) type Places = [i32; DRIVERS];
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Cup {
     pub(crate) circuits: [usize; RACES],
+    /// Whether it is a Four Seasons Cup, each race under a sky of its own.
+    pub(crate) seasons: bool,
     raced: Vec<Places>,
 }
 
@@ -33,6 +39,7 @@ impl Cup {
         });
         Cup {
             circuits,
+            seasons: false,
             raced: Vec::new(),
         }
     }
@@ -40,6 +47,11 @@ impl Cup {
     /// How many of its races are over, and with that which is the next.
     pub(crate) fn raced(&self) -> usize {
         self.raced.len()
+    }
+
+    /// The sky of race `race`, where the cup has one for it.
+    pub(crate) fn sky(&self, race: usize) -> Option<Sky> {
+        SEASONS.get(race).copied().filter(|_| self.seasons)
     }
 
     pub(crate) fn over(&self) -> bool {

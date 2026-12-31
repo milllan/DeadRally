@@ -3,7 +3,7 @@
 - **Date:** 2026-12-31
 - **Status:** built for issue #84; the aim is the owner's, the decisions of section 3 were taken while building it.
 - **Since then:** C on the page leads to a [cup](2026-12-31-cup-design.md) of four of these races, and the keys at the page's foot are in boxes.
-  R there steps through [other rules](2026-12-31-race-rules-design.md).
+  R there steps through [other rules](2026-12-31-race-rules-design.md), and S through [the skies](2026-12-31-wet-road-design.md); the keys are in two rows, as on the cup's page.
 - **Scope:** beyond the original, in HD games, after the [practice](2026-12-28-practice-design.md) and its [medals](2026-12-30-medals-design.md): a race with guns at once, the practice without a campaign, and the way to the next gold.
 
 ## 1. Goal

@@ -145,18 +145,18 @@ pub(crate) const PICTURE_MENU: MenuTable = MenuTable {
     active: [true, true, true, true, true, true, true, true, false],
 };
 
-/// DeadRally's page of the game, from Configure: six settings and previous menu. It ends where
+/// DeadRally's page of the game, from Configure: seven settings and previous menu. It ends where
 /// Configure does, over it.
 pub(crate) const GAME_MENU: MenuTable = MenuTable {
     text: 11,
-    rows: 7,
+    rows: 8,
     x: 95,
-    y: 146,
+    y: 118,
     row_height: 28,
     width: 485,
-    height: 220,
+    height: 248,
     selected: 0,
-    active: [true, true, true, true, true, true, true, false, false],
+    active: [true, true, true, true, true, true, true, true, false],
 };
 
 /// How a menu is drawn: unfocused (mode 0) or focused (mode 1).

@@ -5,6 +5,7 @@ use deadrally_gamedata::image::Image;
 
 use super::Menu;
 use super::cup::PLAYER;
+use super::forecast::{self, large_name, road};
 use super::personal_best::crop;
 use super::quick_race_page::ordinal;
 use crate::canvas::{Canvas, at};
@@ -24,6 +25,8 @@ const SNAPSHOT: (usize, usize) = (391, 128);
 const SNAPSHOT_ROWS: [std::ops::Range<usize>; 2] = [0..71, 95..98];
 const PLACE: (usize, usize) = (519, 101);
 const PLACE_Y: usize = 11;
+/// The middle of the small box under the number, where a race's sky is.
+const SKY: (usize, usize) = (15, 59);
 const POINTS_Y: usize = 57;
 const BIG_Y: usize = 7;
 const NEXT_BORDER: (usize, usize, usize, usize) = (355, 5, 270, 84);
@@ -93,8 +96,8 @@ impl Menu {
         small.draw(canvas, text, at(left, PANEL_TITLE_Y));
     }
 
-    /// The four races over the trophy: each circuit, the player's place and points once it is over,
-    /// and which is next.
+    /// The four races over the trophy: each circuit, its sky where it has one of its own, the player's
+    /// place and points once it is over, and which is next.
     fn draw_cup_races(&self, canvas: &mut Canvas, cup: &Cup) {
         let menu = &self.assets.menu;
         let laps = super::preview::LAPS[Meeting::of(self.quick_race.car).race];
@@ -128,9 +131,15 @@ impl Menu {
                     };
                     (ordinal(place), points)
                 }
-                None if race == cup.raced() => (&b"Next"[..], String::new()),
-                None => (&b""[..], String::new()),
+                None => match cup.sky(race) {
+                    Some(sky) => (large_name(sky), String::from_utf8_lossy(road(sky)).into()),
+                    None if race == cup.raced() => (&b"Next"[..], String::new()),
+                    None => (&b""[..], String::new()),
+                },
             };
+            if let Some(sky) = cup.sky(race) {
+                forecast::draw(canvas, sky, (NUMBER.0 + SKY.0, y + SKY.1));
+            }
             let left = centred(text, big.width(text), PLACE);
             big.draw(canvas, text, at(left, y + PLACE_Y));
             let left = centred(under.as_bytes(), medium.width(under.as_bytes()), PLACE);

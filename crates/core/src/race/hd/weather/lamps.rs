@@ -107,7 +107,7 @@ mod tests {
             }
         });
         let squares = Squares::new(&image(|_, _| 1), &mask, &Palette::BLACK);
-        let ground = Ground::new(&squares);
+        let ground = Ground::new(&squares, &[], None);
         let lit = |y: f32| {
             let mut lights = Lights {
                 across: 200,

@@ -2,6 +2,7 @@
 
 - **Date:** 2026-12-31
 - **Status:** built for issue #91; the aim is the owner's, the decisions of section 3 were taken while building it.
+- **Since then:** C on the cup's page leads to the [Four Seasons Cup](2026-12-31-wet-road-design.md), and there back to the single race.
 - **Scope:** beyond the original, in HD games, after the [Quick Race](2026-12-31-quick-race-design.md): something with a beginning, an end and a winner, between one race and a campaign.
 
 ## 1. Goal

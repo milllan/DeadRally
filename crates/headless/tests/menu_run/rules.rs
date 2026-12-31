@@ -136,13 +136,19 @@ fn who_hides_is_not_the_last_car_standing() {
 
 /// Each rule makes a race that ends, with one winner, and is what it says: a mine run is won over
 /// the line and its mines are laid, the last car standing by who is healthiest longest. A cup turned
-/// to from any of them is one of ordinary races.
+/// to from any of them is one of ordinary races. All of it on a wet road too.
 #[test]
 #[ignore = "needs game data (DEADRALLY_DATA)"]
 fn each_of_them_makes_a_race_that_ends() {
     let assets = Assets::load(&located().validation).unwrap_or_else(|error| panic!("{error}"));
-    let race = |rules: Rules, opponents: Pilot, circuit: usize| -> Vec<Drive> {
-        trials::quick(&assets, (circuit, 3), (Pilot::Good, opponents), 1, rules)
+    let race = |rules: Rules, opponents: Pilot, circuit: usize, wet: bool| -> Vec<Drive> {
+        trials::quick(
+            &assets,
+            (circuit, 3),
+            (Pilot::Good, opponents),
+            1,
+            (rules, wet),
+        )
     };
     std::thread::scope(|scope| {
         for (rules, opponents) in [Rules::Knockout, Rules::MineRun, Rules::LastStanding]
@@ -150,8 +156,8 @@ fn each_of_them_makes_a_race_that_ends() {
             .flat_map(|rules| [Pilot::Original, Pilot::Smart].map(|pilot| (rules, pilot)))
         {
             scope.spawn(move || {
-                for circuit in [1, 6, 14] {
-                    let mut drives = race(rules, opponents, circuit);
+                for (circuit, wet) in [(1, false), (6, true), (6, false), (14, true)] {
+                    let mut drives = race(rules, opponents, circuit, wet);
                     drives.sort_by_key(|drive| drive.place);
                     let places: Vec<i32> = drives.iter().map(|drive| drive.place).collect();
                     assert_eq!(places, [1, 2, 3, 4], "{rules:?}");

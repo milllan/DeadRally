@@ -106,7 +106,7 @@ impl Picture {
         let square = |at: f32, corner: i32| (at as i32 + corner).div_euclid(CELL as i32);
         let place = (square(at.0, view.corner.0), square(at.1, view.corner.1));
         let place = ground.square(place).filter(|&place| !ground.walls[place])?;
-        let deep = ground.water[place] > PUDDLE + 6;
+        let deep = ground.water.deep[place] > PUDDLE + 6;
         let (far, wide) = if deep {
             (2.0 + RINGS.1 * age, 1.3)
         } else {

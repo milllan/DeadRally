@@ -26,7 +26,7 @@ There are 114 golds, 19 circuits by 6 cars, and the practice's page shows one pl
 4. **Three letters for a car** in the headings: there is no room for DELIVERATOR six times. The car chosen is on the right with its name and picture.
 5. **The nearest** is by hundredths, over all cars, by the same rule as N on the practice's page. A place never driven comes after all that are, so without any lap it is the first.
 6. **The frame jumps after a gold** and not at other times. Who has the gold has no reason to stay; who has not wants to try again.
-7. **Nothing new is kept.** All of it is in `practice.dat` and `cups.dat`.
+7. **Nothing new is kept.** All of it is in `practice.dat` and `cups.dat`, and since the Four Seasons Cup in `seasons.dat`, whose cups count with the others here.
 8. **The one to beat in a Quick Race** stays the same until beaten, also when another wins meanwhile, and is forgotten with another circuit or car as soon as a race there is over, and when the game is closed. It says nothing of a race left with Escape, which has no result, or in a cup, which has a table.
 
 ## 4. Tests

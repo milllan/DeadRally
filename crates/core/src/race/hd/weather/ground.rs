@@ -4,17 +4,18 @@
 //! ([`crate::layer::Lights`]).
 
 use std::ops::Range;
+use std::rc::Rc;
 
 use deadrally_gamedata::image::{Image, Palette};
 
 use super::super::SCALE;
-use super::super::slick::Noise;
-use crate::layer::{CELL, smooth};
+use crate::layer::{CELL, PUDDLE, smooth};
+use crate::race::smart::Beside;
+use crate::race::water::{self, Water, blurred};
 
 /// A square's side in the original's pixels.
 pub(super) const SQUARE: usize = CELL / SCALE;
-/// The kinds of ground below this are walls (`race/driving.rs`).
-const WALL: u8 = 4;
+const _: () = assert!(SQUARE == water::SQUARE && PUDDLE == water::PUDDLE);
 
 /// A track's squares as they are taken from its pictures when the race loads.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -38,7 +39,7 @@ impl Squares {
             across,
             down,
             bright: Vec::with_capacity(across * down),
-            walls: Vec::with_capacity(across * down),
+            walls: water::walls(mask),
         };
         for rows in track.pixels.chunks_exact(SQUARE * width) {
             let (above, below) = rows.split_at(width);
@@ -49,35 +50,9 @@ impl Squares {
                 squares.bright.push((sum / 4) as u8);
             }
         }
-        for row in mask.pixels.chunks_exact(SQUARE * mask.width as usize) {
-            let first = row[..width].iter().step_by(SQUARE).take(across);
-            squares.walls.extend(first.map(|kind| kind & 15 < WALL));
-        }
         squares.walls.resize(across * down, false);
         squares
     }
-}
-
-/// `values` of rows of `across` with each the mean of those up to `by` from it, both ways.
-fn blurred(values: &[f32], across: usize, by: usize) -> Vec<f32> {
-    let down = values.len() / across;
-    let along = |from: &[f32], count: usize, step: usize, first: usize, to: &mut [f32]| {
-        let at = |k: usize| from[first + k.min(count - 1) * step];
-        let mut sum: f32 = (0..by).map(at).sum::<f32>() + at(0) * (by + 1) as f32;
-        for k in 0..count {
-            sum += at(k + by) - at(k.saturating_sub(by + 1));
-            to[first + k * step] = sum / (2 * by + 1) as f32;
-        }
-    };
-    let mut rows = vec![0.0; values.len()];
-    for y in 0..down {
-        along(values, across, 1, y * across, &mut rows);
-    }
-    let mut both = vec![0.0; values.len()];
-    for x in 0..across {
-        along(&rows, down, across, x, &mut both);
-    }
-    both
 }
 
 /// What is worked out of them when the race first has a weather.
@@ -88,14 +63,15 @@ pub(super) struct Ground {
     pub(super) walls: Vec<bool>,
     /// How much of a lamp's light there is by day, of 255.
     pub(super) lamps: Vec<u8>,
-    /// How deep the water stands: from [`crate::layer::PUDDLE`] on it shows.
-    pub(super) water: Vec<u8>,
+    /// Where the water stands: from [`PUDDLE`] on it shows.
+    pub(super) water: Rc<Water>,
     /// How bright the road is by day, of 255: half of it is brighter.
     pub(super) usual: f32,
 }
 
 impl Ground {
-    pub(super) fn new(squares: &Squares) -> Ground {
+    /// With the `water` of the race, or that of its `course` where the race knows none.
+    pub(super) fn new(squares: &Squares, course: &[Beside], water: Option<Rc<Water>>) -> Ground {
         let Squares {
             across,
             down,
@@ -119,28 +95,11 @@ impl Ground {
                 (smooth(from, usual + (most - usual) * 0.95, bright) * 255.0) as u8
             }
         });
-        let noise = Noise::new();
-        let near_walls: Vec<f32> = walls
-            .iter()
-            .map(|&wall| f32::from(u8::from(wall)))
-            .collect();
-        let near_walls = blurred(&near_walls, across, 3);
-        let water = (0..across * down).map(|at| {
-            let (x, y) = ((at % across) as f32, (at / across) as f32);
-            if walls[at] {
-                return 0;
-            }
-            // Wide and smooth, as water lies; the noise's smallest hills would be a cloud's.
-            let wide = noise.hills((x / 13.0 + 0.4, y / 9.0 + 0.7), 64, 3);
-            let small = noise.hills((x / 5.5 + 9.3, y / 4.5 + 2.1), 64, 17);
-            let deep = wide * 0.74 + small * 0.26 - near_walls[at] * 0.4;
-            ((128.0 + (deep - 0.72) * 420.0).clamp(0.0, 255.0)) as u8
-        });
         Ground {
             across,
             down,
             lamps: lamps.collect(),
-            water: water.collect(),
+            water: water.unwrap_or_else(|| Rc::new(Water::new(walls, across, course))),
             walls: walls.clone(),
             usual,
         }

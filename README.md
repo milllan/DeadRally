@@ -22,7 +22,7 @@ This is a fork of [victortrnka/DeadRally](https://github.com/victortrnka/DeadRal
 - **[A small map](#the-map)** of the circuit in HD races, with the four cars on it. M hides it.
 - **[Your own car pictures](#your-own-car-pictures)**: HD cars from a folder on your computer, on the track, in the menus and on the status bar.
 - **[Pages in Configure](#the-pages-in-configure)** with `-hd`: how the races look and what DeadRally adds round them, set in the game, explained in a line there and kept for the next start.
-- **[Quick Race](#quick-race)** with `-hd`: any circuit and any car, guns and three opponents, without a campaign, and again with one key; [other rules](#other-rules), a knockout among them; or [a cup](#cup) of four races with a winner.
+- **[Quick Race](#quick-race)** with `-hd`: any circuit and any car, guns and three opponents, without a campaign, and again with one key; [other rules](#other-rules), a knockout among them; [a sky of your choice](#the-sky-and-a-wet-road), with a road that is wet in the rain; or [a cup](#cup) of four races with a winner.
 - **[Practice](#practice)** with `-hd`: any circuit alone, a quick retry, a ghost of your best lap, the gap to it, and medals to win.
 - **[Night, rain and storm](#night-rain-and-storm)** in HD races, seen and heard: headlights, lamps and blasts that light a dark track, a wet road that mirrors them, and lightning. N steps through them; races start by day.
 - **[Stereo](#stereo)**, with HD and without: shots, horns, blasts and screams come from where they are. On by itself.
@@ -89,6 +89,7 @@ autosave = true      # false: the game does not save itself after each race
 quick_start = true   # false: Esc skips one screen of the start, and the intro plays at full volume
 quick_screens = true # false: the waits between the races take as long as in the original
 stakes = true        # false: HD games do not show points, contracts and trade-ins
+changing_sky = false # true: each race of the campaign has a sky of its own, to look at
 stereo = true        # false: all of a race's sounds from the middle, as in the original
 hit_sounds = true    # false: hits are not heard in HD races, and the music does not give way to a crash
 smart_opponents = false  # true: DeadRally's own opponents
@@ -159,6 +160,7 @@ With `-hd` "Configure" in the main menu has two more rows, each with a page of i
 | Autosave | [the game saves itself](#the-automatic-save) after each race; off, "Continue" and the "Autosave" row are gone too, and the last save is kept | `autosave` |
 | Stereo | [you hear where the others are](#stereo); T in a race sets the same | `stereo` |
 | Pause When Away | [a race pauses](#leaving-the-window) when you switch to another window | `pause_unfocused` |
+| Changing Sky | each race of the campaign has [another sky](#night-rain-and-storm) than the last, to look at; it drives as ever. Off unless you turn it on | `changing_sky` |
 | Quick Start | [one Esc leads to the main menu](#a-quick-start); it counts from the next start | `quick_start` |
 
 DeadRally writes what you set, on the pages or with the keys, into `config.toml`, half a second later or as the game ends. It changes only that setting's line: your other settings and your comments stay as they are. What you give on the command line holds for that start and is not written, unless you then change that setting in the game. If the file cannot be read or written, your change holds until you quit.
@@ -199,7 +201,7 @@ After the race "Your statistics" says "NEW BEST" and by how much under the best 
 - **Rain:** a grey day. Drops fall past you towards the road and splash there, puddles have the sky and the lights in them, wet asphalt shines under the lamps, and cars pull spray behind them. The rain washes skid marks out within some eight seconds. You hear it, well under the engines, and softer still under shots and calls.
 - **Storm:** night and heavy rain, and every 12 to 25 seconds lightning, which shows the whole track for a moment, with its thunder after it. It never turns the screen white.
 
-The panel, the map and all there is to read stay as bright as by day, and F11 shows the original's picture without any weather. Only what you see and hear changes: the road is as dry to drive on as ever, and the race is the same tick by tick. It works with the slick look and without. In the dark a frame takes longer to draw than by day, on a fast computer by less than a millisecond; up to four processors share the work, and with only one it is about two.
+The panel, the map and all there is to read stay as bright as by day, and F11 shows the original's picture without any weather. Only what you see and hear changes: the road is as dry to drive on as ever, and the race is the same tick by tick. Only a [Quick Race](#the-sky-and-a-wet-road) or a Four Seasons Cup in the rain has a wet road. "Changing Sky" on [the page "Game"](#the-pages-in-configure) gives each race of the campaign another sky than the last; N in such a race turns that race's alone. It works with the slick look and without. In the dark a frame takes longer to draw than by day, on a fast computer by less than a millisecond; up to four processors share the work, and with only one it is about two.
 
 #### What is at stake
 
@@ -267,15 +269,27 @@ R on the Quick Race's page steps through the rules of the race. The circuit, the
 
 Who is out sees their place at once. A cup is always of ordinary races.
 
+### The sky and a wet road
+
+S on the Quick Race's page steps through day, night, rain, storm and a surprise, which is one of the four and another from race to race. The race has that sky whatever you have set with N, and keeps it for its rules: in rain and storm the road is wet, for everybody and to the end.
+
+- **Less grip:** cars slide further in bends and take longer to brake.
+- **Puddles** lie on the inside of many bends and at the side of long straights, always in the same places. A wheel in one throws up water, and you hear it. The puddle slows the car, pulls it to its side and has hardly any grip. The middle of the road is dry everywhere, and so is the start.
+- **Two mines each:** one beside a puddle takes the dry way round it. A mine run has its six.
+- The race says WET ROAD as it starts. With N, F7 or F11 you change only its look, and with N only in this race: the road stays wet and the puddles still show, and with N and F11 the race says so again.
+
+It goes with all the [other rules](#other-rules). Laps take some 6 % longer than on a dry road. No best lap or record is kept of a Quick Race, wet or dry, and the practice is always dry.
+
 ### Cup
 
-C on the Quick Race's page turns to the cup's, and back: four races on four circuits, new ones for each cup, against the same three opponents as in the car's Quick Race. Up and Down choose the car, and Enter starts the cup.
+C on the Quick Race's page turns to the cup's, once more to the Four Seasons Cup's, and back: four races on four circuits, new ones for each cup, against the same three opponents as in the car's Quick Race. Up and Down choose the car, and Enter starts the cup.
 
 - **Points** are those of the campaign's hard race: 10, 7 and 4 for the first three places and none for the last, wrecked or not. With equal points the one who was better in the last race is ahead.
 - **After each race** the page has that race's times and points, the cup's table, your places so far and the next circuit. Enter goes on. The car is repaired for each race.
 - Who gives up a race, with Esc in it as ever, is last in it, and the cup goes on. Esc on the page asks whether to leave the cup; it is over then, as it is when you close the game.
 - **After the last race** the page shows the winner. If that is you, the trophy is yours, in gold and with the title's music.
-- The page counts the cups you have won with each of the six cars. They are kept in `cups.dat` for the next start.
+- **The Four Seasons Cup** is the same with a sky for each race: by day, in the rain, by night and in a storm, the second and the last on [a wet road](#the-sky-and-a-wet-road). The page shows the forecast beside each circuit.
+- The page counts the cups you have won with each of the six cars, the Four Seasons' apart. They are kept in `cups.dat` and `seasons.dat` for the next start.
 
 ### Practice
 
@@ -293,7 +307,7 @@ With `-hd`, "Practice" in the Start Racing menu lets you drive any of the 18 cir
 - **From the sign-up:** P drives the circuit under the cursor at once, in your own car, and Esc comes back to the sign-up as you left it: the same drivers, the same moment, the same music. Once you have signed up, P still works while the screen shows who drives.
 - **Medals:** each circuit has a gold, a silver and a bronze time for each car, and for your own car as it is upgraded now. The page shows the three times and the medal your best practice lap is worth; a lap that wins you one, or a better one, says so as it ends. Bronze is for a clean lap, gold is hard. Laps from before there were medals count. When you buy an engine or tires your car's times get faster too, so a medal can become a lesser one until you drive better.
 - **The next gold:** with a car as it is sold the page also says how many of the 19 golds you have with it, which of the others is nearest and how much your best lap there is too slow. **N** goes to that circuit. It shows in the place of your personal bests, which are there with your own car.
-- **All medals:** **M** shows all 114 on one page, the circuits down and the six cars as sold across, each place in gold, silver, bronze or dark, with the golds and the cups won with each car under it. The arrows go to any place, and the right side says your best lap there, the times and what is missing. Enter drives it at once and Esc in the practice comes back to the table. The nearest gold still missing has a blue mark, and N goes there. When you win a gold, you come back on the next nearest. Esc goes back to the practice's page.
+- **All medals:** **M** shows all 114 on one page, the circuits down and the six cars as sold across, each place in gold, silver, bronze or dark, with the golds and the cups of both kinds won with each car under it. The arrows go to any place, and the right side says your best lap there, the times and what is missing. Enter drives it at once and Esc in the practice comes back to the table. The nearest gold still missing has a blue mark, and N goes there. When you win a gold, you come back on the next nearest. Esc goes back to the practice's page.
 - **Today's drive:** one medal you have not won yet, another one each day. It is a step up from what you have with that car or on that circuit, so never a gold where you have no silver. The practice's page says which at the top left, the page with all medals marks it with a white diamond, and **T** goes there on both; Enter drives it. It stays the same until midnight, also after a restart, and once you have won it the pages say it is done. Nothing is lost if you leave it. `todays_drive = false` in `config.toml` turns it off.
 - Nothing of your game changes: no money, damage, records or personal best. The best practice laps are kept in a file of their own, for all your games together.
 
@@ -343,7 +357,7 @@ Between the shop and a race, and on the way back, the original makes you wait: f
 
 ### Where DeadRally keeps its files
 
-DeadRally keeps `config.toml` in its own folder. Next to it are `dr.cfg`, with the volumes, the keys and the Hall of Fame, the saved games `DR.SG0` to `DR.SG7`, [the automatic save](#the-automatic-save) `DR.SG8`, `practice.dat` with your best [practice](#practice) laps and how you drove them (4 KB or so for each circuit and car), `cups.dat` with the number of [cups](#cup) won with each car, `today.dat` with [today's drive](#practice), and the folder `hd` if you make one for [your own car pictures](#your-own-car-pictures).
+DeadRally keeps `config.toml` in its own folder. Next to it are `dr.cfg`, with the volumes, the keys and the Hall of Fame, the saved games `DR.SG0` to `DR.SG7`, [the automatic save](#the-automatic-save) `DR.SG8`, `practice.dat` with your best [practice](#practice) laps and how you drove them (4 KB or so for each circuit and car), `cups.dat` and `seasons.dat` with the number of [cups](#cup) of either kind won with each car, `today.dat` with [today's drive](#practice), and the folder `hd` if you make one for [your own car pictures](#your-own-car-pictures).
 
 | System | Folder |
 |---|---|

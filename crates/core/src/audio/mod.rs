@@ -206,6 +206,12 @@ impl Sound {
         self.weather.is(rain, thunder);
     }
 
+    /// Water thrown up by wheels in the next tick rendered, so much of it at each ear: 1 for all of
+    /// the player's own at speed. As loud as the effects.
+    pub(crate) fn splash(&mut self, ears: [f32; 2]) {
+        self.weather.splashes(ears);
+    }
+
     /// Hits are heard and the music gives way to a crash from now on when `on`.
     pub(crate) fn set_blows(&mut self, on: bool) {
         self.blows = on.then(Blows::new);

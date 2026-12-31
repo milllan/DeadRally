@@ -1,0 +1,228 @@
+//! The wet road of a Quick Race and a Four Seasons Cup, and the sky each race of the campaign can
+//! have (docs/design/2026-12-31-wet-road-design.md).
+
+use deadrally_core::trials::{self, Drive, Pilot, Rules};
+use deadrally_gamedata::{GameSettings, Sky};
+
+use super::practice::{hold, press, run, without_a_game};
+use super::quick_race::{abandon, start, to_the_page};
+use super::*;
+
+/// S, which steps through the page's skies.
+fn choose(game: &mut Game, sky: Sky) {
+    for _ in Sky::ALL.iter().take_while(|&&other| other != sky) {
+        press(game, Key::S);
+        run(game, 5);
+    }
+    // When the race starts says which it is: so all wait as long.
+    let steps = Sky::ALL.iter().skip_while(|&&other| other != sky).count() as u64;
+    run(game, 5 * steps);
+}
+
+fn sky(game: &Game) -> Option<Sky> {
+    game.track_view()?.sky
+}
+
+/// The race on the page of Rock Zone under `sky`, driven well for `ticks`; what it was at each.
+/// `turn` is what the player does meanwhile.
+fn raced(on: Sky, ticks: u32, mut turn: impl FnMut(&mut Game, u32)) -> Vec<Option<String>> {
+    let mut game = without_a_game(None);
+    game.set_smart_opponents(true);
+    // Not the page's: the race goes by that.
+    game.set_sky(Sky::Storm);
+    to_the_page(&mut game, 3);
+    choose(&mut game, on);
+    start(&mut game);
+    assert_eq!(sky(&game), Some(on));
+    game.drive_player();
+    let raced = (0..ticks).map(|tick| {
+        turn(&mut game, tick);
+        game.tick();
+        game.race_trace()
+    });
+    let raced = raced.collect();
+    assert_eq!(
+        game.hd_picture().sky,
+        Sky::Storm,
+        "what is set for all stays"
+    );
+    raced
+}
+
+/// The race is wet or dry from its start to its end by what the page had. Whatever the player makes
+/// of the look on the way, with N, F7 or F11, it is the same race tick by tick; were it not, who turns
+/// the rain off would have a dry road.
+#[test]
+#[ignore = "needs game data (DEADRALLY_DATA)"]
+fn another_look_is_the_same_race() {
+    let turned = |game: &mut Game, tick: u32| match tick {
+        200 | 500 | 800 => hold(game, Key::N, true),
+        203 | 503 | 803 => hold(game, Key::N, false),
+        300 | 900 => game.set_slick(tick == 300),
+        600 | 1_000 => game.show_original(tick == 600),
+        _ => {}
+    };
+    let by_n = |game: &mut Game, tick: u32| {
+        turned(game, tick);
+        // From rain to storm, day and night.
+        let now = [(400, Sky::Storm), (550, Sky::Day), (950, Sky::Night)];
+        if let Some((_, now)) = now.into_iter().find(|(at, _)| *at == tick) {
+            assert_eq!(sky(game), Some(now), "{tick}");
+        }
+    };
+    std::thread::scope(|scope| {
+        let wet = scope.spawn(|| raced(Sky::Rain, 2_500, |_, _| {}));
+        let looked_at = scope.spawn(|| raced(Sky::Rain, 2_500, by_n));
+        let storm = scope.spawn(|| raced(Sky::Storm, 2_500, |_, _| {}));
+        let dry = scope.spawn(|| raced(Sky::Day, 2_500, turned));
+        let night = scope.spawn(|| raced(Sky::Night, 2_500, |_, _| {}));
+        let [wet, looked_at, storm, dry, night] =
+            [wet, looked_at, storm, dry, night].map(|race| race.join().expect("it races"));
+        assert!(wet == looked_at, "the wet road dried");
+        assert!(wet == storm && dry == night);
+        assert!(wet != dry);
+    });
+}
+
+/// A surprise is one of the four skies, not always the same, and what it was drives as that does.
+#[test]
+#[ignore = "needs game data (DEADRALLY_DATA)"]
+fn a_surprise_is_another_sky_from_race_to_race() {
+    let mut game = without_a_game(None);
+    to_the_page(&mut game, 0);
+    for _ in 0..4 {
+        press(&mut game, Key::S);
+        run(&mut game, 5);
+    }
+    let mut skies = Vec::new();
+    for _ in 0..8 {
+        start(&mut game);
+        let sky = sky(&game).expect("a race");
+        let mines = game.race_trace().expect("a race").matches(" mn2").count();
+        assert_eq!(mines, if sky.is_wet() { 4 } else { 0 }, "{sky:?}");
+        if !skies.contains(&sky) {
+            skies.push(sky);
+        }
+        abandon(&mut game);
+    }
+    assert!(skies.len() > 1, "{skies:?}");
+}
+
+/// The Four Seasons Cup's races are by day, in rain, by night and in a storm, and the ordinary cup's
+/// have the sky the player has set and a dry road under it.
+#[test]
+#[ignore = "needs game data (DEADRALLY_DATA)"]
+fn each_season_has_its_race() {
+    let skies = |seasons: bool| {
+        let mut game = without_a_game(None);
+        game.set_sky(Sky::Rain);
+        to_the_page(&mut game, 0);
+        for _ in 0..1 + u32::from(seasons) {
+            press(&mut game, Key::C);
+            run(&mut game, 20);
+        }
+        [(); 4].map(|()| {
+            start(&mut game);
+            let mines = game.race_trace().expect("a race").matches(" mn2").count();
+            let now = (sky(&game).expect("a race"), mines == 4);
+            abandon(&mut game);
+            run(&mut game, 150);
+            now
+        })
+    };
+    std::thread::scope(|scope| {
+        let ordinary = scope.spawn(|| skies(false));
+        let seasons = [
+            (Sky::Day, false),
+            (Sky::Rain, true),
+            (Sky::Night, false),
+            (Sky::Storm, true),
+        ];
+        assert_eq!(skies(true), seasons);
+        assert_eq!(ordinary.join().expect("it races"), [(Sky::Rain, false); 4]);
+    });
+}
+
+/// "Changing Sky" shows the campaign's race under another sky, and that is all: the race, its books
+/// and files are at every tick those of the setting off.
+#[test]
+#[ignore = "needs game data (DEADRALLY_DATA)"]
+fn a_changing_sky_changes_no_race_of_the_campaign() {
+    let assets = Assets::load(&located().validation).unwrap_or_else(|error| panic!("{error}"));
+    let save = armed_save(&assets.menu.texts, 99, [1, 0, 0]);
+    let mut games = [false, true].map(|changing_sky| {
+        let mut game = sharp::game(Some(&save), None);
+        game.set_hd_race(true);
+        game.set_game_settings(GameSettings {
+            changing_sky,
+            ..GameSettings::default()
+        });
+        game
+    });
+    let mut seen = Vec::new();
+    for done in 0..7_160 {
+        let [off, on] = games.each_mut().map(|game| {
+            sharp::press(game, (&RESULTS_KEYS, &RESULTS_HELD), done);
+            game.tick();
+            let files = (game.take_saved_game(), game.take_config());
+            (files, game.race_trace(), game.campaign_trace())
+        });
+        assert!(off == on, "another race at tick {done}");
+        seen.extend(games.each_ref().map(sky).map(|sky| sky.unwrap_or_default()));
+    }
+    let of = |which: usize| {
+        let mut skies: Vec<Sky> = seen.iter().copied().skip(which).step_by(2).collect();
+        skies.retain(|&sky| sky != Sky::Day);
+        skies.dedup();
+        skies
+    };
+    assert!(of(0).is_empty());
+    assert_eq!(of(1).len(), 1, "one sky for the race");
+}
+
+/// On every circuit, with either kind of opponents, a wet road is slower than a dry one, everybody gets
+/// round, and nobody is left standing in a puddle or a corner: 10 seconds would be a car that does
+/// not come free by itself. The original's opponents do stand for longer now and then, on a dry
+/// road too, so of them it is asked that the race has its winner.
+#[test]
+#[ignore = "needs game data (DEADRALLY_DATA)"]
+fn everybody_gets_round_in_the_rain() {
+    let assets = Assets::load(&located().validation).unwrap_or_else(|error| panic!("{error}"));
+    let race = |circuit: usize, opponents: Pilot, wet: bool| -> Vec<Drive> {
+        let pilots = (Pilot::Good, opponents);
+        let car = circuit % 6;
+        trials::quick(&assets, (circuit, car), pilots, 3, (Rules::Laps, wet))
+    };
+    let race = &race;
+    let lap = |drives: &[Drive]| {
+        let laps: Vec<u32> = drives.iter().flat_map(|drive| drive.laps.clone()).collect();
+        f64::from(laps.iter().sum::<u32>()) / laps.len() as f64
+    };
+    std::thread::scope(|scope| {
+        let races = [0, 1, 2, 3, 4, 5].map(|part| {
+            scope.spawn(move || {
+                let mut slower = Vec::new();
+                for circuit in (part..18).step_by(6) {
+                    let [dry, wet] = [false, true].map(|wet| race(circuit, Pilot::Smart, wet));
+                    for drive in &wet {
+                        assert!(drive.longest_held_up < 700, "{circuit}: {drive:?}");
+                        let home = !drive.laps.is_empty() && drive.raced < 15_000;
+                        assert!(drive.damage >= 100 || home, "{circuit}: {drive:?}");
+                    }
+                    slower.push(lap(&wet) / lap(&dry));
+                    let wet = race(circuit, Pilot::Original, true);
+                    assert!(
+                        wet.iter()
+                            .any(|drive| drive.place == 1 && !drive.laps.is_empty())
+                    );
+                }
+                slower
+            })
+        });
+        let slower: Vec<f64> = races
+            .into_iter()
+            .flat_map(|part| part.join().expect("they race"))
+            .collect();
+        assert!(slower.iter().all(|&slower| slower > 1.0), "{slower:?}");
+    });
+}

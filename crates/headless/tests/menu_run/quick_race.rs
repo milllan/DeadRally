@@ -171,6 +171,11 @@ fn check_no_trace(mut game: Game) {
     same(&mut game, "in the race");
     to_the_finish(&mut game);
     same(&mut game, "a race to the end");
+    // The rest in the rain, on a wet road.
+    for _ in 0..2 {
+        press(&mut game, Key::S);
+        run(&mut game, 3);
+    }
     start(&mut game);
     abandon(&mut game);
     same(&mut game, "a race given up");
@@ -261,8 +266,13 @@ fn the_rivals_can_be_beaten_and_can_win() {
         let races = [Pilot::Original, Pilot::Smart].map(|opponents| {
             let circuits = [0, 3, 7, 12];
             circuits.map(|circuit| {
-                let raced =
-                    trials::quick(&assets, (circuit, car), (player, opponents), 1, Rules::Laps);
+                let raced = trials::quick(
+                    &assets,
+                    (circuit, car),
+                    (player, opponents),
+                    1,
+                    (Rules::Laps, false),
+                );
                 assert!(raced[3].player && raced.len() == 4);
                 u32::from(raced[3].place == 1)
             })

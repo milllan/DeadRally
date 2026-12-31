@@ -45,7 +45,7 @@ impl Hd {
         let (scene, setup) = (&still.scene, &still.setup);
         let in_256ths = |at: i32| i64::from(at) * FRACTION as i64;
         let lights = lights.map(|lights| lights.of(scene));
-        let is_day = self.is_day();
+        let has_air = self.has_air();
         let mut seen = Vec::new();
         for &index in order {
             let object = &scene.objects[index];
@@ -60,7 +60,7 @@ impl Hd {
                     let facing = (c.1 - a.1) * (b.0 - a.0) - (b.1 - a.1) * (c.0 - a.0);
                     if facing < 0.0 {
                         let target = &mut self.picture;
-                        if !is_day {
+                        if has_air {
                             // What it takes of the light in the dark: all alike, or evenly
                             // between its corners.
                             let depth = |corner: usize| object.points[corner][2];

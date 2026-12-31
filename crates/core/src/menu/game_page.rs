@@ -15,8 +15,9 @@ const STAKES_ROW: usize = 1;
 const AUTOSAVE_ROW: usize = 2;
 const STEREO_ROW: usize = 3;
 const PAUSE_ROW: usize = 4;
-const QUICK_START_ROW: usize = 5;
-const SETTINGS: usize = 6;
+const CHANGING_SKY_ROW: usize = 5;
+const QUICK_START_ROW: usize = 6;
+const SETTINGS: usize = 7;
 
 /// T, which turns the stereo in a race.
 const STEREO_KEY: u32 = crate::race::STEREO_KEY as u32;
@@ -30,6 +31,7 @@ pub(super) fn rows(settings: &GameSettings) -> [String; SETTINGS] {
     rows[AUTOSAVE_ROW] = row("Autosave", settings.autosave);
     rows[STEREO_ROW] = row("Stereo", settings.stereo);
     rows[PAUSE_ROW] = row("Pause When Away", settings.pause_unfocused);
+    rows[CHANGING_SKY_ROW] = row("Changing Sky", settings.changing_sky);
     rows[QUICK_START_ROW] = row("Quick Start", settings.quick_start);
     rows
 }
@@ -43,6 +45,7 @@ impl Menu {
             autosave: self.saves_itself,
             stereo: self.sound.stereo == Some(true),
             pause_unfocused: self.pauses_unfocused,
+            changing_sky: self.changes_sky,
             quick_start: self.starts_quick,
         }
     }
@@ -54,6 +57,7 @@ impl Menu {
         self.stakes = settings.stakes;
         self.turn_autosave(settings.autosave);
         self.pauses_unfocused = settings.pause_unfocused;
+        self.changes_sky = settings.changing_sky;
         self.starts_quick = settings.quick_start;
     }
 
@@ -65,6 +69,7 @@ impl Menu {
             AUTOSAVE_ROW => self.turn_autosave(!self.saves_itself),
             STEREO_ROW => self.sound.stereo = Some(self.sound.stereo != Some(true)),
             PAUSE_ROW => self.pauses_unfocused = !self.pauses_unfocused,
+            CHANGING_SKY_ROW => self.changes_sky = !self.changes_sky,
             _ => self.starts_quick = !self.starts_quick,
         }
     }
@@ -105,6 +110,11 @@ impl Menu {
                 settings.pause_unfocused,
                 "A race pauses when you switch to another window.",
                 "Races and sound go on when you switch to another window.",
+            ),
+            CHANGING_SKY_ROW => (
+                settings.changing_sky,
+                "Each campaign race has another sky. It drives as ever.",
+                "Campaign races have the sky you chose with N in a race.",
             ),
             QUICK_START_ROW => (
                 settings.quick_start,

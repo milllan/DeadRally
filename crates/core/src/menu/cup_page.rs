@@ -74,12 +74,18 @@ impl Menu {
             self.draw_cup_tables(canvas, cup);
         }
         let next = format!("ENTER: RACE {} OF {RACES}", cup.raced() + 1).into_bytes();
+        // Where C leads.
+        let to: &[u8] = if cup.seasons {
+            b"C: ONE RACE"
+        } else {
+            b"C: FOUR SEASONS"
+        };
         let (enter, others): (&[u8], &[&[u8]]) = if cup.over() {
-            (b"ENTER: ANOTHER CUP", &[b"C: ONE RACE", b"ESC: BACK"])
+            (b"ENTER: ANOTHER CUP", &[to, b"ESC: BACK"])
         } else if self.cup.under_way() {
             (&next, &[b"ESC: LEAVE THE CUP"])
         } else {
-            (b"ENTER: START THE CUP", &[b"C: ONE RACE", b"ESC: BACK"])
+            (b"ENTER: START THE CUP", &[to, b"ESC: BACK"])
         };
         let whole = [(LEFT, RIGHT - LEFT)];
         let places = if others.len() == 1 {
@@ -106,7 +112,12 @@ impl Menu {
             return [&name[..], b" wins"].concat();
         }
         let player = self.cup.last.get(PLAYER);
-        player.map_or(b"Four Races".to_vec(), |standing| {
+        let kind: &[u8] = if cup.seasons {
+            b"Four Seasons"
+        } else {
+            b"Four Races"
+        };
+        player.map_or(kind.to_vec(), |standing| {
             if standing.end == End::GaveUp {
                 return b"You gave up".to_vec();
             }
@@ -148,7 +159,7 @@ impl Menu {
             let y = FIRST_Y + ROWS + WON_STEP * car;
             let name = name.to_ascii_uppercase();
             medium.draw(canvas, &name, at(x + WON_MARGIN, y));
-            let won = self.cup.won.0[car].to_string().into_bytes();
+            let won = self.cup.won().0[car].to_string().into_bytes();
             let left = x + width - WON_MARGIN - medium.width(&won);
             medium.draw(canvas, &won, at(left, y));
         }
@@ -234,9 +245,14 @@ impl Menu {
             notes.push("EQUAL POINTS: THIS RACE DECIDES".to_owned());
         }
         if self.cup.player_won() {
-            let won = &self.cup.won;
+            let won = self.cup.won();
             let with_it = won.0[self.quick_race.car];
-            notes.push(format!("CUPS WON WITH THIS CAR: {with_it}"));
+            let kind = if cup.seasons {
+                "FOUR SEASONS"
+            } else {
+                "CUPS WON"
+            };
+            notes.push(format!("{kind} WITH THIS CAR: {with_it}"));
             notes.push(match won.cars() {
                 6 => "A CUP WON WITH EVERY CAR".to_owned(),
                 cars => format!("CARS WITH A CUP: {cars} OF 6"),

@@ -1,6 +1,7 @@
 //! Cups nobody plays (`deadrally-headless races --cup`): how many a driver wins with each car, and
 //! how long they stay open.
 
+use deadrally_gamedata::Sky;
 use deadrally_gamedata::assets::Assets;
 
 use super::{Pilot, Rules, quick};
@@ -22,14 +23,20 @@ pub struct Cupped {
     pub equal: bool,
 }
 
-/// The cup of `seed` in `car`, driven as [`quick`]'s races are.
+/// The cup of `seed` in `car`, that of the four `seasons` or the ordinary one, driven as [`quick`]'s races are.
 ///
 /// # Panics
 ///
 /// If a track does not decode ([`Assets::load`] does not look at it).
-pub fn cup(assets: &Assets, car: usize, pilots: (Pilot, Pilot), seed: u32) -> Cupped {
+pub fn cup(
+    assets: &Assets,
+    (car, seasons): (usize, bool),
+    pilots: (Pilot, Pilot),
+    seed: u32,
+) -> Cupped {
     let order = &assets.menu.texts.hall_of_fame.circuit_order;
     let mut cup = Cup::new(&mut Rand::new(seed), order, None);
+    cup.seasons = seasons;
     let mut cupped = Cupped::default();
     for (race, circuit) in cup.circuits.into_iter().enumerate() {
         if race + 1 == cup.circuits.len() {
@@ -45,7 +52,7 @@ pub fn cup(assets: &Assets, car: usize, pilots: (Pilot, Pilot), seed: u32) -> Cu
             (circuit, car),
             pilots,
             4 * seed + race as u32,
-            Rules::Laps,
+            (Rules::Laps, cup.sky(race).is_some_and(Sky::is_wet)),
         );
         cupped.places[race] = std::array::from_fn(|slot| drives[slot].place);
         cup.race_over(cupped.places[race]);

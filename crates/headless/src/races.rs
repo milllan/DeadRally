@@ -8,6 +8,7 @@ use std::process::ExitCode;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use deadrally_core::trials::{self, Cupped, Drive, Pilot, Rules, Trial};
+use deadrally_gamedata::Sky;
 use deadrally_gamedata::assets::Assets;
 
 const CIRCUITS: usize = 18;
@@ -34,8 +35,11 @@ struct Races {
     quick: bool,
     /// By which rules those are, to be told of as [`by_rules`] does.
     rules: Option<Rules>,
-    /// Or cups of four of them.
+    /// Under which sky: in rain and storm on a wet road.
+    sky: Sky,
+    /// Or cups of four of them, or Four Seasons Cups.
     cup: bool,
+    seasons: bool,
     car: Option<usize>,
 }
 
@@ -54,7 +58,9 @@ fn parse(args: &[OsString]) -> Result<Races, String> {
         season: None,
         quick: false,
         rules: None,
+        sky: Sky::Day,
         cup: false,
+        seasons: false,
         car: None,
     };
     let mut args = args.iter().map(|arg| arg.to_string_lossy().into_owned());
@@ -75,6 +81,10 @@ fn parse(args: &[OsString]) -> Result<Races, String> {
             races.cup = true;
             continue;
         }
+        if name == "--seasons" {
+            (races.cup, races.seasons) = (true, true);
+            continue;
+        }
         let value = args.next().ok_or(format!("{name} needs a value"))?;
         let within = |least: usize, most: usize| {
             let number = value.parse().ok();
@@ -89,6 +99,10 @@ fn parse(args: &[OsString]) -> Result<Races, String> {
             "--race" => races.race = Some(within(1, 3)? - 1),
             "--car" => races.car = Some(within(1, CARS)? - 1),
             "--rules" => races.rules = Some(rules(&value)?),
+            "--sky" => {
+                let sky = Sky::named(&value);
+                races.sky = sky.ok_or("--sky: day, night, rain or storm".to_owned())?;
+            }
             "--season" => races.season = Some(within(1, 1000)?),
             "--difficulty" => races.difficulty = Some(within(0, 2)?),
             "--player" => races.player = pilot(&value)?,
@@ -138,6 +152,7 @@ impl Races {
                         opponents: self.opponents,
                         even: self.even,
                         rules: Rules::Laps,
+                        wet: self.sky.is_wet(),
                     };
                     if trials.last() != Some(&trial) {
                         trials.push(trial);
@@ -243,6 +258,7 @@ fn quick(assets: &Assets, races: &Races) {
     let pilots = (races.player, races.opponents);
     let circuits = races.trials().into_iter().map(|trial| trial.circuit);
     let circuits: std::collections::BTreeSet<usize> = circuits.collect();
+    let wet = races.sky.is_wet();
     if let Some(rules) = races.rules {
         return by_rules(assets, races, rules, &circuits);
     }
@@ -253,7 +269,7 @@ fn quick(assets: &Assets, races: &Races) {
             .flat_map(|&circuit| (1..=races.seeds).map(move |seed| (circuit, seed)))
             .collect();
         let raced = in_parallel(&starts, |&(circuit, seed)| {
-            trials::quick(assets, (circuit, car), pilots, seed, Rules::Laps)
+            trials::quick(assets, (circuit, car), pilots, seed, (Rules::Laps, wet))
         });
         let of = |player: bool| -> Vec<&Drive> {
             let drives = raced.iter().flatten();
@@ -281,6 +297,13 @@ fn quick(assets: &Assets, races: &Races) {
             mean(&home, &|drive| time(drive) / drive.laps.len() as f64),
             mean(&home, &time),
         );
+        if races.rows {
+            for ((circuit, seed), drives) in starts.iter().zip(&raced) {
+                for (slot, drive) in drives.iter().enumerate() {
+                    println!("  {},{seed},{slot},{}", circuit + 1, quick_row(drive));
+                }
+            }
+        }
     }
 }
 
@@ -295,7 +318,7 @@ fn by_rules(
     rules: Rules,
     circuits: &std::collections::BTreeSet<usize>,
 ) {
-    let pilots = (races.player, races.opponents);
+    let (pilots, wet) = ((races.player, races.opponents), races.sky.is_wet());
     println!(
         "car  races  won %  2nd %  3rd %  4th %  wrecked %  race s  least  most  wrecks  worn  \
          by one %  mines  hits  health by others  by itself  ended by others %  walls %  held up %"
@@ -306,7 +329,7 @@ fn by_rules(
             .flat_map(|&circuit| (1..=races.seeds).map(move |seed| (circuit, seed)))
             .collect();
         let raced = in_parallel(&starts, |&(circuit, seed)| {
-            trials::quick(assets, (circuit, car), pilots, seed, rules)
+            trials::quick(assets, (circuit, car), pilots, seed, (rules, wet))
         });
         let count = raced.len() as f64;
         let mine: Vec<&Drive> = raced
@@ -378,6 +401,27 @@ fn by_rules(
     }
 }
 
+/// A car's Quick Race: whether it is the player's, the car, the place, the laps and their mean time
+/// and the best in seconds, the damage in percent, and the ticks it raced, was at a wall, hardly
+/// moved, hardly moved at once at most, and had a wheel in a puddle.
+fn quick_row(drive: &Drive) -> String {
+    let laps = drive.laps.len();
+    let lap = seconds(f64::from(drive.laps.iter().sum::<u32>()) / laps as f64);
+    let best = seconds(drive.laps.iter().copied().min().unwrap_or(0).into());
+    format!(
+        "{},{},{},{laps},{lap:.3},{best:.3},{},{},{},{},{},{}",
+        u8::from(drive.player),
+        drive.car + 1,
+        drive.place,
+        drive.damage,
+        drive.raced,
+        drive.at_walls,
+        drive.held_up,
+        drive.longest_held_up,
+        drive.in_puddles,
+    )
+}
+
 /// Whether the second was wrecked by somebody or something, and did not wear out.
 fn ended_by_others(drives: &[Drive]) -> bool {
     let mut second = drives.iter().filter(|drive| drive.place == 2);
@@ -392,7 +436,9 @@ fn cups(assets: &Assets, races: &Races) {
     println!("car  cups  won %  open %  open to player %  turned %  equal %");
     let seeds: Vec<u32> = (1..=races.seeds).collect();
     for car in races.car.map_or(0..CARS, |car| car..car + 1) {
-        let cups = in_parallel(&seeds, |&seed| trials::cup(assets, car, pilots, seed));
+        let cups = in_parallel(&seeds, |&seed| {
+            trials::cup(assets, (car, races.seasons), pilots, seed)
+        });
         let share = |of: &dyn Fn(&Cupped) -> bool| {
             100.0 * cups.iter().filter(|cup| of(cup)).count() as f64 / cups.len() as f64
         };

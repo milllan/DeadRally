@@ -1,4 +1,4 @@
-//! The rain and the thunder of an HD race, made here from noise: no sample is behind them. Whoever
+//! The rain and the thunder of an HD race, and the water of its puddles, made here from noise: no sample is behind them. Whoever
 //! wants them heard says so for each tick, and without that they fade out, so nothing has to
 //! stop them. Sums and products of 32-bit floats are the same on every system.
 
@@ -12,6 +12,8 @@ const DROP: f32 = 1_800.0;
 const DROPS: u32 = 150;
 /// What is louder than so much makes the rain quieter, twice as much as much as it can.
 const QUIET: f32 = 9_000.0;
+/// Water thrown up by all wheels of a fast car.
+const SPLASH: f32 = 11_000.0;
 /// The nearest thunder.
 const THUNDER: f32 = 24_000.0;
 /// How long thunder rolls, in seconds.
@@ -56,6 +58,16 @@ struct Ear {
     drop_low: Low,
 }
 
+/// Water thrown up, at one ear: how much there is to be in this tick and how much there is.
+#[derive(Clone, Copy, Debug, Default)]
+struct Splash {
+    much: f32,
+    now: f32,
+    high: [Low; 2],
+    low: Low,
+    lumps: Low,
+}
+
 /// Thunder as it rolls.
 #[derive(Clone, Copy, Debug)]
 struct Roll {
@@ -80,6 +92,7 @@ pub(super) struct Weather {
     /// The gusts that make it swell.
     gusts: Low,
     thunder: Option<Roll>,
+    splash: [Splash; 2],
 }
 
 impl Default for Weather {
@@ -92,6 +105,7 @@ impl Default for Weather {
             under: 0.0,
             gusts: Low::default(),
             thunder: None,
+            splash: [Splash::default(); 2],
         }
     }
 }
@@ -111,9 +125,29 @@ impl Weather {
         }
     }
 
+    /// So much water is thrown up in this tick, heard at either ear.
+    pub(super) fn splashes(&mut self, ears: [f32; 2]) {
+        for (splash, much) in self.splash.iter_mut().zip(ears) {
+            splash.much = much;
+        }
+    }
+
     /// Adds the tick's to `out`, interleaved; the same at both ears unless in `stereo`. What was
     /// asked for holds for it alone.
     pub(super) fn mix_into(&mut self, out: &mut [i64], stereo: bool) {
+        let splashes = |splash: &Splash| splash.much > 0.0 || splash.now > 0.001;
+        if self.splash.iter().any(splashes) {
+            for frame in out.as_chunks_mut::<2>().0 {
+                let mut ears = self.water_flies();
+                if !stereo {
+                    ears = [(ears[0] + ears[1]) * 0.5; 2];
+                }
+                for (sum, ear) in frame.iter_mut().zip(ears) {
+                    *sum += ear as i64;
+                }
+            }
+            self.splash.iter_mut().for_each(|splash| splash.much = 0.0);
+        }
         let rain = std::mem::take(&mut self.rain);
         if rain == 0.0 && self.now < 0.001 && self.thunder.is_none() {
             self.now = 0.0;
@@ -141,6 +175,27 @@ impl Weather {
                 *sum += ear as i64;
             }
         }
+    }
+
+    fn water_flies(&mut self) -> [f32; 2] {
+        let mut heard = [0.0; 2];
+        for (heard, splash) in heard.iter_mut().zip(&mut self.splash) {
+            // There at once, and running off for a tenth of a second.
+            let quick = if splash.much > splash.now {
+                0.004
+            } else {
+                0.000_25
+            };
+            splash.now += (splash.much - splash.now) * quick;
+            // Lower and fuller than the rain, some 250 Hz to 3 kHz, in lumps as a wheel throws it.
+            let noise = self.noise.sample();
+            let all = splash.high[0].pass(noise, 0.32);
+            let all = splash.high[1].pass(all, 0.32);
+            let rush = all - splash.low.pass(all, 0.033);
+            let lumps = 0.75 + (splash.lumps.pass(noise, 0.004) * 9.0).clamp(-0.6, 0.6);
+            *heard = rush * lumps * splash.now * SPLASH;
+        }
+        heard
     }
 
     fn rain_falls(&mut self) -> [f32; 2] {
@@ -232,6 +287,30 @@ mod tests {
         assert!(under < whole * 0.6, "{under} {whole}");
         loud(&mut weather, 400, 0.0, 0);
         assert_eq!(loud(&mut weather, 5, 0.0, 0), 0.0);
+    }
+
+    /// A puddle is heard as a car goes through it, at the ear it is on, and not before or long after.
+    #[test]
+    fn a_puddle_is_heard_on_its_side_and_ends() {
+        let mut weather = Weather::default();
+        let mut tick = |ears: [f32; 2]| {
+            weather.splashes(ears);
+            let mut out = vec![0; TICK];
+            weather.mix_into(&mut out, true);
+            let ear = |ear: usize| out.iter().skip(ear).step_by(2).map(|s| s.abs()).max();
+            (ear(0).unwrap_or(0), ear(1).unwrap_or(0))
+        };
+        assert_eq!(tick([0.0; 2]), (0, 0));
+        let _ = tick([1.0, 0.3]);
+        let (left, right) = tick([1.0, 0.3]);
+        assert!(
+            left > 1_000 && left > 2 * right && right > 0,
+            "{left} {right}"
+        );
+        for _ in 0..60 {
+            let _ = tick([0.0; 2]);
+        }
+        assert_eq!(tick([0.0; 2]), (0, 0));
     }
 
     /// Thunder ends by itself, never wraps round, and near is louder than far.

@@ -11,6 +11,7 @@ use deadrally_gamedata::race::Track;
 use crate::trig::{cos, sin};
 
 use super::super::driving::RADIANS;
+use super::super::water::Water;
 
 /// The picture's rows to the cars' measure.
 pub(super) const TALL: f64 = 1.2;
@@ -25,6 +26,8 @@ const ROAD: [u8; 2] = [15, 11];
 /// The widest a side of the road is measured, and what of it a car's middle keeps off.
 const WIDEST: i32 = 60;
 const CAR: f64 = 9.0;
+/// How far a car's wheels are to either side of its middle, and a little more.
+const WHEELS: f64 = 6.0;
 /// The strips that speed a car up, and how far beside one a car's middle has a corner on it.
 const STRIP: u8 = 11;
 const ON_STRIP: f64 = 5.0;
@@ -75,9 +78,56 @@ pub(super) struct Point {
     pub(super) line: f64,
 }
 
+/// A place on the road's middle, for who has to know where beside it something lies.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(in crate::race) struct Beside {
+    /// In the cars' own measure, and the way to the left across the road.
+    pub(in crate::race) at: Vector,
+    pub(in crate::race) across: Vector,
+    /// How far the road goes to either side.
+    pub(in crate::race) left: f64,
+    pub(in crate::race) right: f64,
+}
+
+impl Beside {
+    /// From one to the next.
+    pub(in crate::race) const STEP: f64 = STEP;
+
+    /// Those round `track` from the grid; none if the guide does not lead round it.
+    pub(in crate::race) fn all(track: &Track, grid: (f32, f32, f32)) -> Vec<Beside> {
+        let points = points(track, grid).unwrap_or_default();
+        let beside = points.iter().map(|point| Beside {
+            at: point.at,
+            across: point.across,
+            left: point.left + CAR,
+            right: CAR - point.right,
+        });
+        beside.collect()
+    }
+}
+
 /// The points round the track, the first by the grid and the last before it.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Line(pub(super) Vec<Point>);
+
+impl Point {
+    /// How far a car's middle may go to the left and to the right without a wheel in a puddle, from
+    /// where the road is dry.
+    pub(super) fn dry(&self, water: &Water) -> (f64, f64) {
+        let is_wet = |off: f64| {
+            let [x, y] = beside(self.at, self.across, off);
+            water.is_at(x, y / TALL)
+        };
+        let middle = 0.0f64.clamp(self.right, self.left);
+        let until = |way: f64, end: f64| {
+            let far = (end - middle).abs() as i32;
+            let mut steps = (0..=far).map(f64::from);
+            let wet = steps.find(|step| is_wet(middle + way * (step + WHEELS)));
+            wet.map_or(end, |step| middle + way * (step - 1.0).max(0.0))
+        };
+        (until(1.0, self.left), until(-1.0, self.right))
+    }
+}
 
 fn byte(pixels: &[u8], (width, height): (i32, i32), (x, y): (i32, i32)) -> Option<u8> {
     let inside = (0..width).contains(&x) && (0..height).contains(&y);
@@ -149,34 +199,50 @@ pub(super) fn road(track: &Track, (x, y, angle): (f32, f32, f32)) -> Option<Vec<
     Some(evened(&points))
 }
 
+/// The points round `track` with how much road there is at each, the line in the middle still.
+fn points(track: &Track, grid: (f32, f32, f32)) -> Option<Vec<Point>> {
+    let points = road(track, grid)?;
+    let count = points.len();
+    let point = |i: usize| {
+        let (ahead, _) = towards(points[(i + count - 1) % count], points[(i + 1) % count]);
+        let across = left_of(ahead);
+        let back = [-across[0], -across[1]];
+        let (left, right) = (room(track, points[i], across), room(track, points[i], back));
+        // Where the road is narrower than a car, the middle of it.
+        let (left, right) = if left + right > 0.0 {
+            (left, -right)
+        } else {
+            let middle = (left - right) / 2.0;
+            (middle, middle)
+        };
+        Point {
+            at: points[i],
+            across,
+            left,
+            right,
+            line: 0.0f64.clamp(right, left),
+        }
+    };
+    Some((0..count).map(point).collect())
+}
+
 impl Line {
-    /// The line round `track` from the grid; `None` if the guide does not lead round it.
-    pub(super) fn new(track: &Track, grid: (f32, f32, f32)) -> Option<Line> {
-        let points = road(track, grid)?;
-        let count = points.len();
-        let mut line: Vec<Point> = (0..count)
-            .map(|i| {
-                let (ahead, _) = towards(points[(i + count - 1) % count], points[(i + 1) % count]);
-                let across = left_of(ahead);
-                let back = [-across[0], -across[1]];
-                let (left, right) = (room(track, points[i], across), room(track, points[i], back));
-                // Where the road is narrower than a car, the middle of it.
-                let (left, right) = if left + right > 0.0 {
-                    (left, -right)
-                } else {
-                    let middle = (left - right) / 2.0;
-                    (middle, middle)
-                };
-                Point {
-                    at: points[i],
-                    across,
-                    left,
-                    right,
-                    line: 0.0f64.clamp(right, left),
-                }
-            })
-            .collect();
-        straighten(&mut line);
+    /// The line round `track` from the grid, round the puddles where there is `water`; `None` if the
+    /// guide does not lead round it.
+    pub(super) fn new(track: &Track, grid: (f32, f32, f32), water: Option<&Water>) -> Option<Line> {
+        let mut line = points(track, grid)?;
+        let Some(water) = water else {
+            straighten(&mut line);
+            return Some(Line(line));
+        };
+        let mut dry = line.clone();
+        for point in &mut dry {
+            (point.left, point.right) = point.dry(water);
+        }
+        straighten(&mut dry);
+        for (point, dry) in line.iter_mut().zip(dry) {
+            point.line = dry.line;
+        }
         Some(Line(line))
     }
 

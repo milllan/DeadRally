@@ -18,6 +18,7 @@ pub(crate) const C: u8 = 0x2E;
 pub(crate) const M: u8 = 0x32;
 pub(crate) const N: u8 = 0x31;
 pub(crate) const R: u8 = 0x13;
+pub(crate) const S: u8 = 0x1F;
 pub(crate) const P: u8 = 0x19;
 pub(crate) const T: u8 = 0x14;
 pub(crate) const F2: u8 = 0x3C;
