@@ -57,6 +57,7 @@ impl MenuPictures {
         let size = image.pixels.len() * TIMES * TIMES;
         assert_eq!(own.len(), size, "a picture of another size");
         let made = Made {
+            sides: None,
             pixels: own.into(),
             there: None,
         };

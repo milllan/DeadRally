@@ -112,6 +112,21 @@ impl Look {
         }
     }
 
+    /// How a place is shown that has nothing round it that moves on its own.
+    pub(super) fn steady(&self) -> (u32, bool) {
+        (self.steady, false)
+    }
+
+    pub(super) fn colour(&self, entry: u8) -> [f32; 3] {
+        let [red, green, blue, _] = self.colours[usize::from(entry)];
+        [red, green, blue]
+    }
+
+    /// The darkest entry of a screen's own palette.
+    pub(super) fn nearest_to_black(&self) -> u8 {
+        self.search(self.steady(), [0.0; 3])
+    }
+
     /// The entry that shows `part` of entry `over` and the rest of entry `under`.
     pub(super) fn between(&self, over: u8, under: u8, part: f32) -> u8 {
         let ramps = self.ramps_of(&[over, under]);

@@ -526,6 +526,11 @@ fn run() -> Result<(), Box<dyn Error>> {
         }
         game.set_practice_best(best);
     }
+    if options.wide_races() {
+        // How wide is said before each tick, once there is a window; the sharp menus are to know
+        // that they go on past 4:3.
+        game.set_wide_race(Some(race_columns(WINDOW_WIDTH, WINDOW_HEIGHT)));
+    }
     if options.hd_races()
         && let Some(pictures) = game.sharpen_menus()
     {

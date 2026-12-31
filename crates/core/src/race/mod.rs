@@ -2534,6 +2534,7 @@ impl Race {
             ),
             layer: hd.and_then(Hd::layer),
             film: None,
+            sides: None,
         })
     }
 

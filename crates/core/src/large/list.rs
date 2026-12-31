@@ -5,6 +5,7 @@ use deadrally_gamedata::image::Image;
 
 use super::MenuPictures;
 use super::shades::Look;
+use super::sides::Beside;
 
 /// The place of the menus' own palette among the looks.
 const MENU: usize = 0;
@@ -16,8 +17,9 @@ impl MenuPictures {
         for screen in [&assets.apogee, &assets.remedy, &assets.title] {
             self.screen(screen);
         }
-        self.whole([&menu.background]);
-        self.clear([&menu.panel_line, &menu.slider, &menu.knob]);
+        self.add_beside(&menu.background, false, MENU, Beside::Rays);
+        self.add_beside(&menu.panel_line, true, MENU, Beside::Line);
+        self.clear([&menu.slider, &menu.knob]);
         self.clear(menu.corners_focused.iter().chain(&menu.corners_unfocused));
         self.clear(menu.cursor.iter().chain(&menu.big_a).chain(&menu.big_b));
         self.clear(
@@ -45,7 +47,8 @@ impl MenuPictures {
         self.whole([&menu.loan_shark, &menu.adversary_face]);
         self.clear([&menu.drug_dealer, &menu.hitman, &menu.sponsor, &menu.reaper]);
         // The preview, the results, the Hall of Fame.
-        self.clear([&menu.preview_banner, &menu.preview_grid]);
+        self.add_beside(&menu.preview_banner, true, MENU, Beside::Flag);
+        self.clear([&menu.preview_grid]);
         self.clear(&menu.track_shapes);
         let results = &menu.results;
         self.clear([&results.ranking, &results.panel, &results.placing]);
@@ -83,7 +86,7 @@ impl MenuPictures {
     /// A screen in a palette of its own.
     fn screen(&mut self, screen: &Picture) {
         let look = self.look(Look::of_its_own(&screen.palette));
-        self.add(&screen.image, false, look);
+        self.add_beside(&screen.image, false, look, Beside::Soft);
     }
 
     fn look(&mut self, look: Look) -> usize {

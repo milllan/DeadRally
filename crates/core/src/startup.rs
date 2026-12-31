@@ -18,7 +18,7 @@ use crate::animation::{Player, Tick};
 use crate::audio::{FULL_VOLUME, Sound};
 use crate::fade::{FADE_FULL, FADE_STEP, fade};
 use crate::keys::Keys;
-use crate::large::{Made, MenuPictures, TIMES};
+use crate::large::{Made, MenuPictures};
 use crate::menu::Menu;
 use crate::{AUDIO_FRAMES_PER_TICK, Frame, InputEvent};
 
@@ -78,6 +78,8 @@ pub(crate) struct Startup {
     /// The menus' pictures made sharp, for an HD game, and the screen shown now of them.
     sharp: Option<Arc<MenuPictures>>,
     shown_sharp: Option<Made>,
+    /// The columns of the widescreen races to come, whose shape its sharp screens have too.
+    pub(crate) wide_race: Option<u32>,
     /// Whether the original's shows all the same (see [`crate::Game::show_original`]).
     pub(crate) original: bool,
     /// Samples rendered since the last `take_audio`.
@@ -123,6 +125,7 @@ impl Startup {
             intro,
             sharp: None,
             shown_sharp: None,
+            wide_race: None,
             original: false,
             audio: Vec::new(),
             config,
@@ -154,7 +157,11 @@ impl Startup {
     /// Shows its screens, and the menus after them, larger and sharp, with the player's `own` cars:
     /// the pictures for that.
     pub(crate) fn sharpen(&mut self, own: &MenuCars) -> Arc<MenuPictures> {
-        let pictures = Arc::new(MenuPictures::new(&self.assets, own));
+        let pictures = Arc::new(MenuPictures::new(
+            &self.assets,
+            own,
+            self.wide_race.is_some(),
+        ));
         self.intro.sharpen(pictures.letterbox());
         self.sharp = Some(Arc::clone(&pictures));
         pictures
@@ -363,18 +370,19 @@ impl Startup {
         if self.stage == Stage::Intro {
             return self.intro.frame(self.original);
         }
-        let (times, pixels) = match self.shown_sharp.as_ref().filter(|_| !self.original) {
-            Some(sharp) => (TIMES as u32, &sharp.pixels[..]),
-            None => (1, &self.pixels[..]),
-        };
+        if let Some(sharp) = self.shown_sharp.as_ref().filter(|_| !self.original) {
+            let sides = sharp.sides.as_ref().map(|sides| &sides.pixels);
+            return crate::large::frame(&sharp.pixels, sides, self.wide_race, &self.palette);
+        }
         Frame {
-            width: self.width * times,
-            height: self.height * times,
-            pixels,
+            width: self.width,
+            height: self.height,
+            pixels: &self.pixels,
             palette: &self.palette.0,
             aspect: (4, 3),
             layer: None,
             film: None,
+            sides: None,
         }
     }
 

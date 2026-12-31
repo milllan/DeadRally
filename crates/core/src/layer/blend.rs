@@ -181,6 +181,7 @@ mod tests {
                 aspect: (4, 3),
                 layer: Some(layer),
                 film: None,
+                sides: None,
             };
             let mut rgba = vec![0; pixels.len() * 4];
             frame.write_rgba(&mut rgba);

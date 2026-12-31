@@ -2,7 +2,7 @@
 //! without HD and an HD one that is never switched, on the same keys; and its look ahead stepped
 //! (F10); and one switched between the slick look and the usual one (F7).
 
-use super::sharp::{game, press, test_game, with_the_word};
+use super::sharp::{game, game_on, press, test_game, with_the_word};
 use super::*;
 
 /// The ticks each picture shows before the other: a prime, so that the switches fall anywhere
@@ -40,8 +40,7 @@ fn check(
     (wide, ahead, still): (Option<u32>, bool, bool),
 ) -> [u32; 3] {
     let mut games = [None, Some(own_cars()), Some(own_cars())].map(|own| {
-        let mut game = game(save, own);
-        game.set_wide_race(wide);
+        let mut game = game_on(wide, save, own);
         game.set_smooth_race(true);
         if still {
             game.keep_opponents_still();
@@ -91,6 +90,8 @@ fn check(
         assert!(same, "the pixels at tick {done}");
         assert!(shown.palette == meant.palette, "the palette at tick {done}");
         assert!(shown.layer == meant.layer, "the layer at tick {done}");
+        let sides = |frame: &Frame<'_>| frame.sides.map(|sides| sides.pixels.to_vec());
+        assert!(sides(&shown) == sides(&meant), "the sides at tick {done}");
     }
     switches
 }
@@ -135,8 +136,8 @@ fn stepping_the_look_ahead_changes_neither_the_race_nor_the_original_s_picture()
 #[ignore = "needs game data (DEADRALLY_DATA)"]
 fn switched_menus_show_the_original_s_and_the_sharp_ones_whole() {
     // The intro, the logos, the title, the main menu, the credits and the end; the shop with the
-    // player's own cars, which the original's must not show.
-    let switches = check(None, (&KEYS, &[]), MAX_TICKS, (None, false, false));
+    // player's own cars, which the original's must not show. On a wide screen, and on a 4:3 one.
+    let switches = check(None, (&KEYS, &[]), MAX_TICKS, (Some(384), false, false));
     assert!(switches[0] > 300, "{switches:?}");
     let shop = (&PURCHASES_KEYS[..], &[][..]);
     check(test_game().as_ref(), shop, 5_300, (None, false, false));

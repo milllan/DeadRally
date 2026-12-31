@@ -27,6 +27,7 @@ fn write_rgba_uses_the_palette_for_every_pixel() {
         aspect: (4, 3),
         layer: None,
         film: None,
+        sides: None,
     };
     let mut rgba = [0u8; 12];
     frame.write_rgba(&mut rgba);

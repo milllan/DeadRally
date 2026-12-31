@@ -184,10 +184,16 @@ impl Game {
     /// [`crate::host::race_columns`]) instead of its 320, as frames of their own size and
     /// aspect; `None`, as at the start, shows them in the original's window. Only the picture
     /// changes: the same seed and keys give the same race. A race under way keeps its width.
+    ///
+    /// Menus made sharp after it was first called with some ([`Game::sharpen_menus`]) are as wide,
+    /// and follow it at once: the original's 640 columns in the middle, and their background beside
+    /// them.
     pub fn set_wide_race(&mut self, columns: Option<u32>) {
         self.wide_race = columns;
-        if let Scene::Menu(menu) = &mut self.scene {
-            menu.wide_race = columns;
+        match &mut self.scene {
+            Scene::Startup(startup) => startup.wide_race = columns,
+            Scene::Menu(menu) => menu.wide_race = columns,
+            _ => {}
         }
     }
 
@@ -228,8 +234,8 @@ impl Game {
     /// Shows the startup's screens and the menus at twice the original's size and sharp, made from
     /// the original's pictures, but the cars the player has own ones for
     /// ([`Game::set_car_pictures`], which goes first, and whose menu cars this takes, so it is
-    /// called once); for a game whose races are HD
-    /// ([`Game::set_hd_race`]) and whose intro has not ended yet. The animations are 4 times
+    /// called once), and as wide as its races ([`Game::set_wide_race`], first too); for a game whose
+    /// races are HD ([`Game::set_hd_race`]) and whose intro has not ended yet. The animations are 4 times
     /// the original's size, and only the picture changes. A menu's pictures are made when it first shows; a frontend
     /// that calls [`MenuPictures::make_all`] on threads of its own has them ready then.
     pub fn sharpen_menus(&mut self) -> Option<Arc<MenuPictures>> {

@@ -15,6 +15,7 @@ mod list;
 mod making;
 mod mixing;
 mod shades;
+mod sides;
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -27,8 +28,11 @@ use deadrally_gamedata::image::{Image, Palette};
 use self::making::Maker;
 use self::mixing::Mixed;
 use self::shades::Look;
+use self::sides::Beside;
 use crate::animation::Letterbox;
+use crate::canvas::{HEIGHT, WIDTH};
 use crate::sharp::Source;
+use crate::{Frame, Sides};
 
 /// How many times as wide and as high as the original's the pictures are.
 pub(crate) const TIMES: usize = 2;
@@ -41,6 +45,38 @@ pub(crate) struct Made {
     pub(crate) pixels: Arc<[u8]>,
     /// How much of each pixel is there, of [`WHOLE`], for one with clear pixels: its edges are soft.
     there: Option<Arc<[u8]>>,
+    /// What shows left and right of it on a wide screen, if it goes on there ([`sides`]).
+    pub(crate) sides: Option<Arc<Made>>,
+}
+
+/// The frame with a menu's large `pixels` in the middle and, on a screen as wide as a race with so
+/// many columns ([`crate::Game::set_wide_race`]), what is beside them.
+pub(crate) fn frame<'a>(
+    pixels: &'a [u8],
+    sides: Option<&'a Arc<[u8]>>,
+    race: Option<u32>,
+    palette: &'a Palette,
+) -> Frame<'a> {
+    let sides = sides.map(|pixels| Sides {
+        pixels,
+        columns: sides::columns(race),
+    });
+    let sides = sides.filter(|sides| sides.columns > 0);
+    let columns = sides.map_or(0, |sides| sides.columns);
+    let (width, height) = (
+        (WIDTH * TIMES) as u32 + 2 * columns,
+        (HEIGHT * TIMES) as u32,
+    );
+    Frame {
+        width,
+        height,
+        pixels,
+        palette: &palette.0,
+        aspect: if columns > 0 { (width, height) } else { (4, 3) },
+        layer: None,
+        film: None,
+        sides,
+    }
 }
 
 /// Which picture: its size, whether its 0 bytes are clear, and a number for its pixels.
@@ -76,12 +112,15 @@ struct Listed {
     image: Image,
     clear: bool,
     look: usize,
+    beside: Beside,
     made: OnceLock<Made>,
 }
 
 /// The menus' pictures made sharp ([`crate::Game::sharpen_menus`]).
 #[derive(Debug)]
 pub struct MenuPictures {
+    /// Whether they go on past the original's edges, for a wide screen.
+    wide: bool,
     looks: Vec<Look>,
     listed: Vec<Listed>,
     places: BTreeMap<Key, usize>,
@@ -96,9 +135,11 @@ pub struct MenuPictures {
 }
 
 impl MenuPictures {
-    /// The pictures in `assets`, none of them made but the cars the player has `own` ones for.
-    pub(crate) fn new(assets: &Assets, own: &MenuCars) -> MenuPictures {
+    /// The pictures in `assets`, for a `wide` screen or a 4:3 one, none of them made but the cars the
+    /// player has `own` ones for.
+    pub(crate) fn new(assets: &Assets, own: &MenuCars, wide: bool) -> MenuPictures {
         let mut pictures = MenuPictures::none(&assets.menu.palette);
+        pictures.wide = wide;
         pictures.letterbox = Some(Letterbox::new(&assets.letterbox));
         pictures.list(assets);
         pictures.show_own_cars(&assets.menu, own);
@@ -108,6 +149,7 @@ impl MenuPictures {
     /// No pictures yet, for menus in this `palette`.
     pub(crate) fn none(palette: &Palette) -> MenuPictures {
         MenuPictures {
+            wide: false,
             looks: vec![Look::menu(palette)],
             listed: Vec::new(),
             places: BTreeMap::new(),
@@ -122,14 +164,24 @@ impl MenuPictures {
         self.letterbox.as_ref()
     }
 
+    pub(crate) fn wide(&self) -> bool {
+        self.wide
+    }
+
     /// `image` in `look`, unless it is there already.
     fn add(&mut self, image: &Image, clear: bool, look: usize) {
+        self.add_beside(image, clear, look, Beside::Nothing);
+    }
+
+    /// The same with what is `beside` it on a wide screen.
+    fn add_beside(&mut self, image: &Image, clear: bool, look: usize, beside: Beside) {
         let place = self.listed.len();
         if *self.places.entry(Key::of(image, clear)).or_insert(place) == place {
             self.listed.push(Listed {
                 image: image.clone(),
                 clear,
                 look,
+                beside,
                 made: OnceLock::new(),
             });
         }
@@ -147,11 +199,13 @@ impl MenuPictures {
 
     fn make(&self, listed: &Listed, maker: &mut Maker) -> Made {
         let make = || {
-            maker.make(
-                &self.looks[listed.look],
-                listed.look,
-                source(&listed.image, listed.clear),
-            )
+            let look = &self.looks[listed.look];
+            let source = source(&listed.image, listed.clear);
+            let mut made = maker.make(look, listed.look, source);
+            if self.wide {
+                maker.go_on(&mut made, listed.beside, look);
+            }
+            made
         };
         listed.made.get_or_init(make).clone()
     }

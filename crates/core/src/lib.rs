@@ -29,7 +29,7 @@ mod test_scene;
 mod trig;
 
 pub use audio::{render_effect, render_music};
-pub use frame::{Frame, WINDOW_HEIGHT, WINDOW_WIDTH, expand_6bit};
+pub use frame::{Frame, Sides, WINDOW_HEIGHT, WINDOW_WIDTH, expand_6bit};
 pub use game::{Game, TrackView};
 pub use input::{InputEvent, Key, PadAxis, PadButton};
 pub use large::MenuPictures;

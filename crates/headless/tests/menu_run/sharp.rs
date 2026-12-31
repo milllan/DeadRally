@@ -122,12 +122,18 @@ fn check_film(plain: &Frame<'_>, sharp: &Frame<'_>, tick: u64) {
 
 /// A game with the original's menus, or with the sharp ones and the player's `own` cars in them.
 pub(super) fn game(save: Option<&Vec<u8>>, hd: Option<CarPictures>) -> Game {
+    game_on(None, save, hd)
+}
+
+/// The same on a screen as wide as a race with so many columns, or a 4:3 one.
+pub(super) fn game_on(wide: Option<u32>, save: Option<&Vec<u8>>, hd: Option<CarPictures>) -> Game {
     let assets = Assets::load(&located().validation).unwrap_or_else(|error| panic!("{error}"));
     let config = assets.menu.default_config.clone();
     let mut game = Game::with_seed(assets, config, SEED);
     let mut slots = vec![None; 8];
     slots[0] = save.cloned();
     game.set_saved_games(slots);
+    game.set_wide_race(wide);
     game.set_hd_race(hd.is_some());
     if let Some(own) = hd {
         game.set_car_pictures(own);
@@ -312,6 +318,84 @@ fn the_sharp_films_are_the_original_s() {
         game
     });
     check_games(games, &[], &[], 3_000);
+}
+
+/// Checks that `wide` has the picture of the 4:3 screen in its middle, but for the end of the foot's
+/// lines, which go on there, and that where that is background at an edge there is no seam: beside
+/// it are the same colours. Gives how many places were compared.
+fn check_goes_on(narrow: &Frame<'_>, wide: &Frame<'_>, tick: u64) -> usize {
+    /// The first pixel of the shadow the lines go over, and the background's entries.
+    const SHADOW: usize = 638 * 2;
+    const BACKGROUND: std::ops::Range<u8> = 192..224;
+    let sides = wide.sides.expect("a wide menu").columns as usize;
+    assert_eq!((wide.width, wide.height, sides), (1536, 960, 128));
+    assert_eq!(wide.aspect, (1536, 960));
+    assert!(narrow.sides.is_none() && narrow.palette == wide.palette);
+    let rows = narrow.pixels.chunks(1280).zip(wide.pixels.chunks(1280));
+    for (y, (narrow, wide)) in rows.enumerate() {
+        let same = if (372 * 2..382 * 2).contains(&y) || y >= 471 * 2 {
+            SHADOW
+        } else {
+            1280
+        };
+        assert!(narrow[..same] == wide[..same], "tick {tick}, row {y}");
+    }
+    let colours = super::switch::colours(wide);
+    let mean = |left: usize, top: usize| {
+        let mut sum = [0; 3];
+        for at in 0..SQUARE * SQUARE * 2 {
+            let (x, y) = (left + at % SQUARE, top + at / SQUARE);
+            for (sum, part) in sum.iter_mut().zip(&colours[(y * 1536 + x) * 4..]) {
+                *sum += i32::from(*part);
+            }
+        }
+        sum.map(|sum| sum / (SQUARE * SQUARE * 2) as i32)
+    };
+    let mut compared = 0;
+    for top in (0..960 / (2 * SQUARE)).map(|row| row * 2 * SQUARE) {
+        for (inside, outside) in [(0, sides - SQUARE), (1280 - SQUARE, sides + 1280)] {
+            let is_background = |y: usize| {
+                let row = &wide.pixels[(top + y) * 1280 + inside..][..SQUARE];
+                row.iter().all(|entry| BACKGROUND.contains(entry))
+            };
+            if (0..2 * SQUARE).all(is_background) {
+                let (inside, outside) = (mean(sides + inside, top), mean(outside, top));
+                let mut off = inside.iter().zip(&outside).map(|(a, b)| (a - b).abs());
+                let near = off.all(|off| off <= NEAR);
+                assert!(near, "tick {tick}, row {top}: {inside:?} {outside:?}");
+                compared += 1;
+            }
+        }
+    }
+    compared
+}
+
+#[test]
+#[ignore = "needs game data (DEADRALLY_DATA)"]
+fn wide_menus_go_on_past_the_4_to_3_ones_without_a_seam() {
+    // The logos and the title, the menus, the credits and the end; the Hall of Fame; the shop, the
+    // market's fade, the sign-up, the wipes to the preview and away, a race and the results.
+    let assets = Assets::load(&located().validation).unwrap_or_else(|error| panic!("{error}"));
+    let armed = armed_save(&assets.menu.texts, 99, [1, 0, 0]);
+    let runs = [
+        (None, (&KEYS[..], &[][..]), MAX_TICKS),
+        (None, (&HALL_OF_FAME_KEYS, &[]), 7_600),
+        (Some(armed), (&RESULTS_KEYS, &RESULTS_HELD), 7_160),
+    ];
+    for (save, keys, ticks) in runs {
+        let games = [None, Some(384)]
+            .map(|wide| game_on(wide, save.as_ref(), Some(CarPictures::default())));
+        let mut compared = 0;
+        play(games, keys, ticks, |narrow, wide, tick| {
+            // The films stay as they are.
+            if narrow.film.is_some() {
+                assert!(wide.sides.is_none() && wide.aspect == (4, 3));
+            } else {
+                compared += check_goes_on(&narrow, &wide, tick);
+            }
+        });
+        assert!(compared > 1000, "{compared} places of background");
+    }
 }
 
 /// Where the menus show cars, in the original's pixels: left, top, width, height, and there the
