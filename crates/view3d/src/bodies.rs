@@ -177,7 +177,10 @@ impl OnChip {
             });
         }
         let texture = |picture: &Picture, format: TextureFormat| {
-            let levels = copies_of(picture);
+            let mut levels = copies_of(picture);
+            if model.is_plain {
+                levels.truncate(1);
+            }
             let size = [picture.width as u32, picture.height as u32];
             let texture = chip.texture(size, (levels.len() as u32, format));
             for (level, copy) in (0..).zip(&levels) {

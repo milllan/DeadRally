@@ -10,12 +10,16 @@ use crate::flat::{self, How, Stands};
 use crate::maths::{Mat4, Vec3};
 use crate::model::{Model, Models, simple_mine};
 
-/// A power-up turns round so many degrees a tick, and goes up and down by so much, in metres.
+/// A power-up goes up and down by so much, in metres. What looks the same from all sides turns round, so
+/// many degrees a tick; the others would be a bar from the side, so they swing, so many degrees each way
+/// and once in so many ticks.
 const TURNS: f32 = 1.7;
+const ROUND: [usize; 3] = [1, 4, 6];
+const SWINGS: (f32, f32) = (50.0, 214.0);
 const BOBS: f32 = 0.09;
 /// The ticks in which somebody shifts from one foot to the other and back, and the poses they have for
 /// that.
-const SHIFTS: f32 = 30.0;
+const SHIFTS: f32 = 50.0;
 const POSES: usize = 8;
 /// How long the shadows under them reach from the middle, in metres, and how dark they are.
 const UNDER_PERSON: (f32, f32) = (0.55, 0.6);
@@ -73,11 +77,11 @@ impl Things {
     }
 
     /// The things of `world` among the frame's `bodies`, or among what `stands` there as a picture, and
-    /// the shadow under each.
+    /// the shadow under each, as seen from `eye`.
     pub fn take(
         &self,
         bodies: &mut Bodies,
-        world: &World,
+        (world, eye): (&World, Vec3),
         stands: &mut Vec<Stands>,
     ) -> Vec<Vec<f32>> {
         let ticks = world.ticks as f32;
@@ -97,7 +101,7 @@ impl Things {
         for pickup in &world.pickups {
             let at = Vec3::on_track(pickup.at.map(f64::from));
             shadows.push(shadow(at, UNDER_PICKUP));
-            self.put_pickup(bodies, (pickup, at), ticks, stands);
+            self.put_pickup(bodies, (pickup, at), (ticks, eye), stands);
         }
         let blinks = (ticks / BLINKS * std::f32::consts::TAU).sin();
         for mine in &world.mines {
@@ -123,7 +127,7 @@ impl Things {
         &self,
         bodies: &mut Bodies,
         (pickup, at): (&Pickup, Vec3),
-        ticks: f32,
+        (ticks, eye): (f32, Vec3),
         stands: &mut Vec<Stands>,
     ) {
         // Not all of them the same way at the same time.
@@ -135,9 +139,17 @@ impl Things {
             stands.push(Stands::small(pickup.picture, at, How::Hovers));
             return;
         };
-        let turned = Vec3::ahead(f64::from((ticks * TURNS + own) % 360.0));
+        let turned = if ROUND.contains(&pickup.kind) {
+            Vec3::ahead(f64::from((ticks * TURNS + own) % 360.0))
+        } else {
+            let to_eye = eye - at;
+            let ahead = Vec3::new(to_eye.0[0], 0.0, to_eye.0[2]).unit();
+            let turn = ticks / SWINGS.1 * std::f32::consts::TAU + own;
+            let (sin, cos) = (turn.sin() * SWINGS.0.to_radians()).sin_cos();
+            ahead * cos + Vec3::UP.cross(ahead) * sin
+        };
         let state = State {
-            glow: 0.6,
+            glow: 1.5,
             ..State::PLAIN
         };
         bodies.put_whole(model, Mat4::model(turned, at), &state);
@@ -165,7 +177,7 @@ fn put_person(
     bodies.put((kind.model, pose), placed, &State::PLAIN);
     if let Some(pool) = kind.pool.filter(|_| person.lies) {
         // It grows for as long as the original's picture of it does.
-        let size = 0.3 + 0.1 * person.step.min(7) as f32;
+        let size = 0.35 + 0.65 / 7.0 * person.step.min(7) as f32;
         let sides = [
             Vec3::new(size, 0.0, 0.0),
             Vec3::UP,

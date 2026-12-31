@@ -5,9 +5,6 @@
 
 use super::space::{Vec3, right_of, smooth, times};
 
-/// The picture's side in pixels and in metres.
-pub const SIDE: u32 = 256;
-pub const METRES: f32 = 96.0;
 /// The rays of a car's headlights, and how far they spread to each side for each metre ahead.
 const RAYS: usize = 20;
 const SPREAD: f32 = 0.62;

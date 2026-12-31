@@ -1,17 +1,22 @@
-//! What hangs in the air: the tires' smoke, that of a damaged car and of a wreck, and dust off the
-//! ground. All of it thins out soon, and more so near the eye and
+//! What hangs in the air: the tires' smoke, that of a damaged car and of a wreck, dust off the ground
+//! and water thrown up behind the cars. All of it thins out soon, and more so near the eye and
 //! before the player's car ([`THINS`]), so that the road is never hidden for long.
 
+use deadrally_core::world::Spray;
+
 use super::frame::Frame;
-use super::shapes::PUFFS;
+use super::shapes::{DROPS, PUFFS};
 use super::space::{
-    Vec3, add, ahead, either, mix, mixed, on, part, place, right_of, smooth, speed,
+    Vec3, add, ahead, either, mix, mixed, on, part, place, right_of, smooth, speed, times,
 };
 use super::sprites::{Lies, MIRRORED, Of, Sprite, THINS};
 use super::ways::{WRECK, fast};
 
-/// How long the tires' smoke hangs, in ticks.
+/// How long the tires' smoke hangs, in ticks, and water off a wet road.
 const PUFF: f32 = 52.0;
+const SPRAY: f32 = 34.0;
+/// Water in the air, by day's light.
+const WATER: Vec3 = [0.62, 0.68, 0.78];
 /// The wind over the track, in metres a second.
 const WIND: Vec3 = [0.7, 0.0, 0.45];
 
@@ -106,12 +111,13 @@ impl Frame<'_> {
             );
             let half = 0.36 + (1.05 + 0.45 * part(seed, 3)) * out;
             // On earth it is the ground that flies.
-            let tint = if self.ground.is_earth() {
+            let tint = if self.ground.is_earth() && !self.wet {
                 self.dust_colour(puff.at)
             } else {
                 self.colours.smoke
             };
-            let much = 0.4 * smooth(0.0, 0.06, gone) * left.powf(1.3);
+            let wet = if self.wet { 0.55 } else { 1.0 };
+            let much = 0.4 * smooth(0.0, 0.06, gone) * left.powf(1.3) * wet;
             self.heap(seed, at, half, (tint, much), 0.24 * gone);
         }
     }
@@ -227,5 +233,86 @@ impl Frame<'_> {
                 self.heap(seed, at, half, (tint, much), 0.26 * gone);
             }
         }
+    }
+
+    /// Water behind the cars on a wet road, and up from a puddle they go through. There is none near
+    /// a mine: nobody shall drive over one for it.
+    pub(super) fn spray(&mut self) {
+        const CLEAR: f32 = 18.0;
+        let births = self.births;
+        for spray in &births.spray {
+            let mines = self.mines.iter();
+            let near = |mine: &[f32; 2]| {
+                (mine[0] - spray.at[0])
+                    .abs()
+                    .max((mine[1] - spray.at[1]).abs())
+                    < CLEAR
+            };
+            if mines.clone().any(near) {
+                continue;
+            }
+            let age = self.time - spray.born as f32;
+            let gone = age / SPRAY;
+            if !(0.0..1.0).contains(&gone) {
+                continue;
+            }
+            let seed = mixed(
+                spray.at[0] as i32 * 3 + spray.born as i32,
+                spray.at[1] as i32,
+            );
+            if spray.splash {
+                self.splash(spray, age, seed);
+                continue;
+            }
+            let left = 1.0 - gone;
+            let out = 1.0 - left * left * left;
+            let mut at = place(spray.at, 0.22 + 0.7 * out);
+            // It hangs behind the car, drawn after it for a while.
+            at = on(at, speed(spray.goes), 0.13 * out);
+            at = add(
+                at,
+                [
+                    either(seed, 1) * 0.6 * out,
+                    0.0,
+                    either(seed, 2) * 0.6 * out,
+                ],
+            );
+            let half = 0.26 + (0.62 + 0.4 * part(seed, 3)) * out;
+            let much = spray.much * (0.3 + 0.7 * part(seed, 4));
+            let much = 0.42 * much * smooth(0.0, 0.08, gone) * left * left.sqrt();
+            let tint = WATER;
+            self.heap(seed, at, half, (tint, much), 0.3 * gone);
+        }
+    }
+
+    /// A sheet of water up to the side.
+    fn splash(&mut self, spray: &Spray, age: f32, seed: u32) {
+        const LASTS: f32 = 26.0;
+        let gone = age / LASTS;
+        if gone >= 1.0 {
+            return;
+        }
+        let left = 1.0 - gone;
+        let much = (spray.much / 2.4).min(1.0);
+        let goes = speed(spray.goes);
+        // Up and down again.
+        let high = 4.0 * gone * left;
+        let at = on(place(spray.at, 0.0), goes, 0.16 * (1.0 - left * left));
+        let tall = (0.45 + 1.35 * high * (0.7 + 0.6 * part(seed, 5))) * (0.55 + 0.45 * much);
+        let wide = 0.45 + 0.75 * gone + 0.25 * part(seed, 6);
+        let lean = [either(seed, 7) * 0.35, 1.0, either(seed, 8) * 0.35];
+        let sprite = Sprite::new(DROPS.0 + seed % DROPS.1, Lies::Along, Of::Smoke)
+            .at(at)
+            .along(super::space::unit(add(lean, times(goes, 0.02))), tall, wide)
+            .tint(
+                WATER,
+                0.85 * much * smooth(0.0, 0.05, gone) * smooth(1.0, 0.35, gone),
+            )
+            .heat(1.15, 0.35 * gone)
+            .with(THINS | if seed & 64 == 0 { MIRRORED } else { 0 });
+        self.sprites.push(sprite);
+        let at = add(at, [0.0, 0.3 + 0.5 * high, 0.0]);
+        let much = 0.2 * much * smooth(0.0, 0.1, gone) * left;
+        self.heap(seed, at, 0.4 + 0.8 * gone, (WATER, much), 0.2 * gone);
     }
 }

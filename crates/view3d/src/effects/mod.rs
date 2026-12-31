@@ -22,7 +22,6 @@ mod space;
 mod sprites;
 mod ways;
 
-pub use self::frame::{Air, Body};
-pub use self::gpu::{Effects, Lamps, light_corner};
+pub use self::frame::Body;
+pub use self::gpu::{Effects, Lamps};
 pub use self::ground::Earth;
-pub use self::lights::METRES;

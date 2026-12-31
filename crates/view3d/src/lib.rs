@@ -5,6 +5,7 @@
 //! above.
 #![forbid(unsafe_code)]
 
+mod air;
 mod bodies;
 mod camera;
 mod cars;
@@ -13,9 +14,11 @@ mod colours;
 mod effects;
 mod error;
 mod flat;
+mod frame;
 mod ground;
 mod maths;
 mod model;
+mod place;
 mod scene;
 mod sway;
 mod target;
@@ -25,17 +28,16 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use deadrally_core::world::{Picture, Small, Track3d, World};
-use wgpu::{BindGroup, BindGroupDescriptor, BindGroupEntry, BindingResource};
-use wgpu::{
-    Buffer, BufferUsages, FilterMode, RenderPipeline, SamplerDescriptor, Texture, TextureFormat,
-};
+use wgpu::{BindGroup, RenderPipeline, Texture, TextureFormat};
 
+use self::air::{Air, Land};
 use self::bodies::Bodies;
-use self::camera::{Seen, Tilted};
+use self::camera::Tilted;
 use self::cars::Cars;
-use self::chip::{Chip, bytes};
-use self::effects::{Air, Earth, Effects, Lamps, light_corner};
+use self::chip::Chip;
+use self::effects::{Earth, Effects, Lamps};
 use self::flat::Flats;
+use self::frame::{Frame, Pictures, Shared};
 use self::ground::{GroundTexture, Metres};
 use self::maths::Vec3;
 use self::scene::Scene;
@@ -51,10 +53,8 @@ pub use self::target::Pixels;
 
 /// How many tiles of the ground go to the chip with a frame: each takes some 20 microseconds.
 const TILES: usize = 32;
-/// The way to the light: from up and to the left, as the original has it on its buildings.
-const SUN: Vec3 = Vec3([-0.46, 0.74, -0.49]);
-/// The numbers of a frame that the shaders get.
-const FRAME: usize = 16 + 10 * 4;
+/// No car goes faster, nor the camera with it, in metres a second.
+const FASTEST: f32 = 150.0;
 
 /// A race's things on the chip.
 struct Place {
@@ -62,14 +62,14 @@ struct Place {
     scene: Scene,
     /// What the effects know of it, from the first frame on.
     earth: Option<Earth>,
+    /// The shaders' group 0 on this track.
+    group: BindGroup,
 }
 
 pub struct View3d {
     chip: Chip,
     pipelines: Pipelines,
-    frame: Buffer,
-    of_frame: BindGroup,
-    of_view: BindGroup,
+    shared: Shared,
     blank: Texture,
     bodies: Bodies,
     cars: Cars,
@@ -80,6 +80,8 @@ pub struct View3d {
     flats: Flats,
     place: Option<Place>,
     camera: Tilted,
+    /// Where the camera was in the last frame.
+    was: Option<Vec3>,
     target: Option<Target>,
 }
 
@@ -109,32 +111,6 @@ impl View3d {
     /// If there is none that will do, or it fails.
     pub fn new(adapters: Adapters, models: &Models) -> Result<View3d, Error> {
         let chip = Chip::find(adapters)?;
-        let frame = chip.buffer(FRAME as u64 * 4, BufferUsages::UNIFORM);
-        let lamps = Lamps::new(&chip);
-        let soft = chip.device.create_sampler(&SamplerDescriptor {
-            mag_filter: FilterMode::Linear,
-            min_filter: FilterMode::Linear,
-            ..Default::default()
-        });
-        let resources = [
-            frame.as_entire_binding(),
-            BindingResource::TextureView(&lamps.picture),
-            BindingResource::Sampler(&soft),
-        ];
-        let entries = (0..).zip(resources);
-        let entries: Vec<_> = entries
-            .map(|(binding, resource)| BindGroupEntry { binding, resource })
-            .collect();
-        let group = |layout, entries| {
-            let label = None;
-            chip.device.create_bind_group(&BindGroupDescriptor {
-                label,
-                layout,
-                entries,
-            })
-        };
-        let of_frame = group(&chip.of_frame, &entries);
-        let of_view = group(&chip.of_view, &entries[..1]);
         let blank = chip.texture([1, 1], (1, TextureFormat::Rgba8Unorm));
         chip.put((&blank, 0), (0, 0), (&[[255; 4]], 1));
         let mut bodies = Bodies::new(&chip);
@@ -148,15 +124,14 @@ impl View3d {
             things: Things::new(&chip, &mut bodies, models),
             bodies,
             effects: Effects::new(&chip),
-            lamps,
+            lamps: Lamps::new(&chip),
             sway: Sway::default(),
             flats: Flats::new(&chip),
-            frame,
-            of_frame,
-            of_view,
+            shared: Shared::new(&chip),
             blank,
             place: None,
             camera: Tilted::default(),
+            was: None,
             target: None,
             chip,
         };
@@ -199,10 +174,18 @@ impl View3d {
             self.sway = Sway::default();
             self.camera = Tilted::default();
         }
-        self.place.get_or_insert_with(|| Place {
-            ground: GroundTexture::new(&self.chip, track, &self.blank),
-            scene: Scene::new(&self.chip, track, &self.blank),
-            earth: None,
+        self.place.get_or_insert_with(|| {
+            let ground = GroundTexture::new(&self.chip, track, &self.blank);
+            let pictures = Pictures {
+                ground: Some(ground.view()),
+                ..Pictures::default()
+            };
+            Place {
+                group: self.shared.group(&self.chip, pictures),
+                scene: Scene::new(&self.chip, track, &self.blank),
+                ground,
+                earth: None,
+            }
         })
     }
 
@@ -240,7 +223,10 @@ impl View3d {
         self.bodies.clear();
         let mut stands = Vec::new();
         let mut shadows = self.cars.take(&mut self.bodies, world);
-        shadows.extend(self.things.take(&mut self.bodies, world, &mut stands));
+        shadows.extend(
+            self.things
+                .take(&mut self.bodies, (world, seen.eye), &mut stands),
+        );
         self.bodies.send(&self.chip);
         self.flats.take(
             (&self.chip, &self.blank),
@@ -248,11 +234,6 @@ impl View3d {
             (stands, seen.eye),
             (world, picture),
         );
-        let numbers = self.numbers(&seen, &world.track);
-        self.chip
-            .queue
-            .write_buffer(&self.frame, 0, &bytes(&numbers));
-
         if self
             .target
             .as_ref()
@@ -263,22 +244,45 @@ impl View3d {
         let (Some(target), Some(place)) = (&mut self.target, &mut self.place) else {
             return Err(Error::Failed("there is nothing to draw on".to_owned()));
         };
-        let far = far_colour(place.ground.beyond());
-        let (of_frame, pipelines) = (&self.of_frame, &self.pipelines);
+        let number = world.track.number;
+        let air = Air::of(number, &world.weather);
+        let land = Land {
+            usual: place.ground.usual(),
+            beyond: place.ground.beyond(),
+        };
+        let was = self.was.replace(seen.eye).unwrap_or(seen.eye);
+        let goes = (seen.eye - was) * (1.0 / shape.elapsed.max(0.001));
+        self.shared.write(
+            &self.chip,
+            &Frame {
+                seen: &seen,
+                width: width as f32 * (1.0 - left),
+                // One that is put elsewhere does not go there.
+                goes: if goes.length() < FASTEST {
+                    goes
+                } else {
+                    Vec3::default()
+                },
+                track: (number, world.track.metres(), land),
+                air: &air,
+                ticks: world.weather.ticks,
+            },
+        );
+        let pipelines = &self.pipelines;
         let earth = place.earth;
         let earth = earth.unwrap_or_else(|| Earth::new(&world.track, place.ground.means()));
         place.earth = Some(earth);
         let mut commands = self.chip.device.create_command_encoder(&Default::default());
         self.effects.take(
-            (&self.chip, &self.lamps),
-            (&mut commands, &self.of_view),
+            (&self.chip, &self.lamps, &self.shared),
+            &mut commands,
             (world, &place.ground, earth),
-            (&seen, &self.cars.bodies(&self.bodies, world)),
+            (&seen, &air, &self.cars.bodies(&self.bodies, world)),
         );
         let (bodies, flats, effects) = (&self.bodies, &self.flats, &self.effects);
         let left = (left * width as f32) as u32;
-        target.draw(&self.chip, commands, (far, left), |pass| {
-            pass.set_bind_group(0, of_frame, &[]);
+        target.draw(&self.chip, commands, (air.far, left), |pass| {
+            pass.set_bind_group(0, &place.group, &[]);
             // What is near first: what it hides need not be worked out.
             bodies.draw(pass);
             pass.set_pipeline(&pipelines.scene);
@@ -315,34 +319,4 @@ impl View3d {
             .as_ref()
             .map_or(Duration::ZERO, |target| target.waited)
     }
-
-    fn numbers(&self, seen: &Seen, track: &Track3d) -> Vec<f32> {
-        let four = |[x, y, z]: [f32; 3]| [x, y, z, 1.0];
-        let beyond = self
-            .place
-            .as_ref()
-            .map_or([0.0; 3], |place| place.ground.beyond());
-        let [across, down] = track.metres();
-        let mut numbers = seen.projection.0.as_flattened().to_vec();
-        numbers.extend(four(seen.eye.0));
-        numbers.extend(four(seen.car.0));
-        numbers.extend(four(SUN.unit().0));
-        numbers.extend(four(far_colour(beyond)));
-        numbers.extend(four(beyond));
-        numbers.extend(four([across, down, 0.0]));
-        let ahead = (seen.to - seen.eye).unit();
-        let right = ahead.cross(Vec3::UP).unit();
-        numbers.extend(four(right.0));
-        numbers.extend(four(right.cross(ahead).0));
-        numbers.extend(four(Air::DAY.light));
-        let [x, z] = light_corner(seen);
-        numbers.extend(four([x, z, 1.0 / effects::METRES]));
-        numbers
-    }
-}
-
-/// The colour of what is far away: that of the ground there, in a bright haze.
-fn far_colour(ground: [f32; 3]) -> [f32; 3] {
-    const HAZE: [f32; 3] = [0.10, 0.12, 0.15];
-    std::array::from_fn(|k| ground[k] * 0.8 + HAZE[k])
 }

@@ -67,6 +67,11 @@ impl Frame<'_> {
             FIRELIGHT,
             0.28 * left * left,
         );
+        self.mirrored(
+            add(at, [0.0, size, 0.0]),
+            2.2 * size,
+            times(FIRELIGHT, 0.5 * left * left),
+        );
         self.ring((at, seed), age, size, earth);
         self.after((at, seed), age, size, earth);
         if burnt < 1.0 {

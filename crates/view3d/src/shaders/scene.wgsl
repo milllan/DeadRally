@@ -27,7 +27,7 @@ const HIGH: f32 = 9.0;
 fn pixel(in: Corner) -> Pixel {
     let light = mix(FOOT, 1.05, smoothstep(0.0, HIGH, in.at.y));
     var out: Pixel;
-    out.colour = vec4<f32>(through_air(in.colour * (light + thrown_on(in.at)), in.at), 1.0);
+    out.colour = vec4<f32>(through_air(in.colour * (light + lamps_on(in.at)), in.at), 1.0);
     out.samples = samples(out_of_the_way(in.at), in.place);
     return out;
 }

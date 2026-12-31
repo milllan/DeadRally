@@ -47,9 +47,10 @@ fn corner(
 }
 
 // What the car's body mirrors: the sky, bright overhead, and the ground.
-fn mirrored(way: vec3<f32>) -> vec3<f32> {
-    let sky = mix(vec3<f32>(0.55, 0.60, 0.66), vec3<f32>(1.0, 1.05, 1.15), smoothstep(0.0, 0.8, way.y));
-    return mix(frame.beyond.rgb * 0.6, sky, smoothstep(-0.12, 0.12, way.y));
+fn mirrored(way: vec3f) -> vec3f {
+    let up = vec3f(way.x, abs(way.y), way.z);
+    let sky = sky_at(up) + frame.above.rgb * (0.35 + 0.9 * smoothstep(0.0, 0.8, way.y));
+    return mix(frame.beyond.rgb * 0.6 * frame.ground.rgb, sky, smoothstep(-0.12, 0.12, way.y));
 }
 
 // Hills and hollows, one to a metre or so, from 0 to 1.
@@ -67,8 +68,7 @@ fn pixel(in: Corner, @builtin(front_facing) front: bool) -> Pixel {
     let own_worn = textureSample(worn, soft, in.on);
     let finish_worn = textureSample(worn_finish, soft, in.on);
     if in.state.w > 0.5 && damage > 0.5 {
-        let first_at = 1.0 - damage / 3.0;
-        let shows = smoothstep(first_at - 0.05, first_at + 0.05, finish_worn.r + 0.02);
+        let shows = clamp((finish_worn.r - (1.0 - min(damage, 3.0) / 3.0)) * 6.0, 0.0, 1.0);
         own = mix(own, own_worn, shows);
         finish = vec4<f32>(finish.r, mix(finish.gb, finish_worn.gb, shows), 1.0);
     }
@@ -85,23 +85,24 @@ fn pixel(in: Corner, @builtin(front_facing) front: bool) -> Pixel {
 
     let way = normalize(in.way) * select(-1.0, 1.0, front);
     let to_eye = normalize(frame.eye.xyz - in.at);
-    let to_sun = frame.sun.xyz;
-    let half_way = normalize(to_eye + to_sun);
+    let half_way = normalize(to_eye + frame.sun.xyz);
 
-    let sun = max(dot(way, to_sun), 0.0) * in.state.x;
-    let around = mix(0.28, 0.52, way.y * 0.5 + 0.5) * mix(0.75, 1.0, in.state.x);
+    // The painted shadow it stands in takes the sun's light, and some of the sky's.
+    let sun = frame.key.rgb * max(dot(way, frame.sun.xyz), 0.0);
+    let around = light_at(in.at, way) - sun;
+    let light = around * mix(0.75, 1.0, in.state.x) + sun * in.state.x;
     let shine = mix(220.0, 6.0, sqrt(rough));
     let spark = pow(max(dot(way, half_way), 0.0), shine) * (1.0 - rough) * 1.6 * in.state.x;
     let edge = pow(1.0 - max(dot(way, to_eye), 0.0), 5.0);
-    let gives_back = mix(vec3<f32>(0.04 + 0.5 * edge) * (1.0 - rough), base, metal);
+    let gives_back = mix(vec3f(0.04 + 0.5 * edge) * (1.0 - rough), base, metal);
     let around_it = mirrored(reflect(-to_eye, way)) * mix(0.6, 1.0, in.state.x);
 
-    var colour = base * (1.0 - metal) * (around + sun * 0.8);
-    colour += gives_back * around_it + vec3<f32>(spark);
-    colour += base * thrown_on(in.at) + own.rgb * (finish.r * in.state.y);
+    var colour = base * (1.0 - metal) * light;
+    colour += gives_back * around_it + frame.key.rgb * spark;
+    colour += own.rgb * (finish.r * in.state.y);
 
     var out: Pixel;
-    out.colour = vec4<f32>(through_air(colour, in.at), 1.0);
+    out.colour = vec4f(unbanded(through_air(colour, in.at), in.place.xy), 1.0);
     out.samples = samples(in.paint.a, in.place);
     return out;
 }

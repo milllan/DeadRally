@@ -6,49 +6,35 @@ use wgpu::{
     BindGroup, BindGroupDescriptor, BindGroupEntry, BindGroupLayout, BindingResource, Buffer,
     BufferUsages, Color, CommandEncoder, FilterMode, LoadOp, MipmapFilterMode, Operations,
     RenderPass, RenderPassColorAttachment, RenderPassDescriptor, RenderPipeline, SamplerDescriptor,
-    StoreOp, Texture, TextureFormat, TextureUsages, TextureView, TextureViewDescriptor,
-    TextureViewDimension, VertexBufferLayout, VertexStepMode, vertex_attr_array,
+    StoreOp, Texture, TextureFormat, TextureView, TextureViewDimension, VertexBufferLayout,
+    VertexStepMode, vertex_attr_array,
 };
 
 use super::colours::{Colours, ROWS, STEPS};
-use super::frame::{Air, Body, Frame};
+use super::frame::{Body, Frame};
 use super::ground::{Earth, Ground};
 use super::lights::{self, Lights};
 use super::shapes;
 use super::sprites::{self, Sprite};
 use super::ways::{CarNow, Way};
+use crate::air::Air;
 use crate::camera::Seen;
 use crate::chip::{COLOUR, Chip, Over};
+use crate::frame::{Shared, layered};
 use crate::ground::GroundTexture;
 
 /// The most pictures and corners of lights in a frame: of the pictures the nearest stay.
 const MOST: usize = 6000;
 const MOST_CORNERS: usize = 6000;
 
-/// The first corner of the lights' picture, in metres: it lies round what the view looks at, and moves
-/// by whole pixels of its own, or the lights would swim on the road.
-pub fn light_corner(seen: &Seen) -> [f32; 2] {
-    let step = lights::METRES / lights::SIDE as f32;
-    let way = (seen.to - seen.eye).0;
-    let far = (way[0] * way[0] + way[2] * way[2]).sqrt().max(0.01);
-    [0, 2].map(|k| {
-        let middle = seen.eye.0[k] + way[k] / far * lights::METRES * 0.36;
-        ((middle - lights::METRES / 2.0) / step).floor() * step
-    })
-}
-
-/// The picture of the effects' light, which all shaders read, and what it is drawn with.
+/// What the picture of the light is drawn with ([`Shared::lit`]).
 pub struct Lamps {
-    pub picture: TextureView,
     pipeline: RenderPipeline,
     corners: Buffer,
 }
 
 impl Lamps {
     pub fn new(chip: &Chip) -> Lamps {
-        let side = [lights::SIDE; 2];
-        let usage = TextureUsages::RENDER_ATTACHMENT;
-        let picture = chip.texture_for(side, (1, TextureFormat::Rgba16Float), usage);
         let corner = VertexBufferLayout {
             array_stride: lights::BYTES as u64,
             step_mode: VertexStepMode::Vertex,
@@ -56,7 +42,6 @@ impl Lamps {
         };
         let source = include_str!("../shaders/lights.wgsl");
         Lamps {
-            picture: picture.create_view(&Default::default()),
             pipeline: chip.light_pipeline(source, &[corner]),
             corners: chip.buffer((MOST_CORNERS * lights::BYTES) as u64, BufferUsages::VERTEX),
         }
@@ -91,10 +76,7 @@ impl Effects {
                 chip.put_bytes((&shapes, level, layer), (&bytes, side >> level), 2);
             }
         }
-        let shapes = shapes.create_view(&TextureViewDescriptor {
-            dimension: Some(TextureViewDimension::D2Array),
-            ..Default::default()
-        });
+        let shapes = layered(&shapes);
         let heat = chip.texture([STEPS, ROWS], (1, COLOUR));
         let layout = chip.layout(&[
             Chip::picture(TextureViewDimension::D2Array),
@@ -130,13 +112,13 @@ impl Effects {
     }
 
     /// The effects of `world` worked out and sent, and their light drawn into its picture before the
-    /// world's pass of `commands` begins, by the group `of_frame` that has the frame's numbers alone.
+    /// world's pass of `commands` begins.
     pub fn take(
         &mut self,
-        (chip, lamps): (&Chip, &Lamps),
-        (commands, of_frame): (&mut CommandEncoder, &BindGroup),
+        (chip, lamps, shared): (&Chip, &Lamps, &Shared),
+        commands: &mut CommandEncoder,
         (world, ground, earth): (&World, &GroundTexture, Earth),
-        (seen, bodies): (&Seen, &[Body]),
+        (seen, air, bodies): (&Seen, &Air, &[Body]),
     ) {
         let heat = &self.heat;
         let colours = self.colours.get_or_insert_with(|| {
@@ -159,7 +141,8 @@ impl Effects {
             bodies,
             player: world.view.player,
             colours,
-            air: Air::DAY,
+            air,
+            wet: world.weather.water.is_some(),
             ground: &Ground {
                 track: &world.track,
                 tiles: ground.means(),
@@ -187,7 +170,7 @@ impl Effects {
 
         let mut pass = commands.begin_render_pass(&RenderPassDescriptor {
             color_attachments: &[Some(RenderPassColorAttachment {
-                view: &lamps.picture,
+                view: &shared.lit,
                 depth_slice: None,
                 resolve_target: None,
                 ops: Operations {
@@ -198,7 +181,7 @@ impl Effects {
             ..Default::default()
         });
         pass.set_pipeline(&lamps.pipeline);
-        pass.set_bind_group(0, of_frame, &[]);
+        pass.set_bind_group(0, &shared.of_view, &[]);
         pass.set_vertex_buffer(0, lamps.corners.slice(..));
         pass.draw(0..corners as u32, 0..1);
     }

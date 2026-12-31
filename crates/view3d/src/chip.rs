@@ -57,9 +57,10 @@ pub struct Chip {
     pub name: String,
     /// The first thing that went wrong; from then on nothing it gives is to be trusted.
     fault: Arc<Mutex<Option<String>>>,
-    /// What the shaders get: the view of the frame, and a thing's own pictures.
+    /// What the shaders get: what all in the world have in common ([`crate::frame`]), and a thing's own
+    /// pictures.
     pub of_frame: BindGroupLayout,
-    /// The view of the frame alone, for what is drawn before there is the effects' light.
+    /// The frame's numbers alone, for what is drawn before there is the lamps' light.
     pub of_view: BindGroupLayout,
     pub of_thing: BindGroupLayout,
     clamped: Sampler,
@@ -173,7 +174,30 @@ impl Chip {
         };
         let picture = Chip::picture(TextureViewDimension::D2);
         let of_view = layout(&device, &[view]);
-        let of_frame = layout(&device, &[view, picture, Chip::SOFT]);
+        let cells = BindingType::Texture {
+            sample_type: TextureSampleType::Uint,
+            view_dimension: TextureViewDimension::D2,
+            multisampled: false,
+        };
+        let grain = Chip::picture(TextureViewDimension::D2Array);
+        // `shaders/common.wgsl` says what each is.
+        let of_frame = layout(
+            &device,
+            &[
+                view,
+                picture,
+                Chip::SOFT,
+                picture,
+                picture,
+                picture,
+                picture,
+                grain,
+                cells,
+                picture,
+                Chip::SOFT,
+                Chip::SOFT,
+            ],
+        );
         let of_thing = layout(&device, &[picture, picture, Chip::SOFT]);
         let chip = Chip {
             name: format!("{} ({:?})", info.name, info.backend),

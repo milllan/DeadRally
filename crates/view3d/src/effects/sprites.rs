@@ -26,6 +26,7 @@ pub enum Of {
 /// and its row of heat (2).
 pub const THINS: u32 = 1 << 16;
 pub const MIRRORED: u32 = 1 << 17;
+pub const WET: u32 = 1 << 18;
 
 /// One picture. Its bytes are what the shader reads.
 #[derive(Clone, Copy, Debug, PartialEq)]

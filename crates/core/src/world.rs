@@ -13,6 +13,8 @@ mod fight;
 use std::sync::Arc;
 
 pub use self::fight::{Births, Blast, Hit, Puff, Shot, Spark, Spray};
+pub use deadrally_gamedata::Sky;
+
 pub use crate::race::{Boards, Ground};
 
 /// So many of the original's pixels are one of the HD ground's, each way.
@@ -105,6 +107,7 @@ pub struct World {
     /// The race's ticks so far, with the part of the one under way.
     pub ticks: f64,
     pub view: View,
+    pub weather: Weather,
     /// By their places on the grid.
     pub cars: Vec<Car>,
     /// A practice's ghost, while it shows.
@@ -123,6 +126,30 @@ pub struct World {
     /// tick's tire marks as far as the wheels have got. They hold for this moment alone, in the
     /// place of the ground's own.
     pub painted: Vec<Tile>,
+}
+
+/// The hour and the weather of a moment.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Weather {
+    pub sky: Sky,
+    /// The weather's own clock, in ticks with the part of the one under way: it goes on over a race
+    /// that stands.
+    pub ticks: f64,
+    /// How bright the sky is by lightning, 0 to 1.
+    pub flash: f32,
+    /// The water on the road while that is wet: in the rain, and in a race that drives so under any
+    /// sky.
+    pub water: Option<Arc<Water3d>>,
+}
+
+/// Where the rain stands on a track, the same for the whole race: what a wet race drives through and
+/// what the picture from above shows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Water3d {
+    /// Its columns and rows, each of 2x2 of the original's pixels.
+    pub size: [usize; 2],
+    /// How deep it is there: from 128 on it is a puddle.
+    pub deep: Vec<u8>,
 }
 
 /// The view from above that this moment has.
@@ -250,8 +277,6 @@ pub enum Ready {
     Now,
     /// Its ground is still being made.
     Soon,
-    /// Not under this sky.
-    ByDay,
 }
 
 /// The boards over the view in colours, kept by the frontend from frame to frame

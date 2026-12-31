@@ -15,8 +15,10 @@ pub const FLASHES: (u32, u32) = (14, 4);
 pub const GLOW: u32 = 18;
 pub const STREAK: u32 = 19;
 pub const RING: u32 = 20;
-pub const CLOD: u32 = 21;
-pub const FIRES: (u32, u32) = (22, 24);
+pub const BEAM: u32 = 21;
+pub const DROPS: (u32, u32) = (22, 3);
+pub const CLOD: u32 = 25;
+pub const FIRES: (u32, u32) = (26, 24);
 pub const COUNT: u32 = FIRES.0 + FIRES.1;
 
 const NUMBERS: i32 = 64;
@@ -165,6 +167,37 @@ fn flash(noise: &Noise, which: i32) -> impl Fn(At) -> Shade {
     }
 }
 
+/// Water thrown up out of a puddle: a torn sheet that opens upwards, and drops off its rim.
+fn drops(noise: &Noise, which: i32) -> impl Fn(At) -> Shade {
+    let seed = mixed(which, 991);
+    let dots: Vec<[f32; 3]> = (0..70)
+        .map(|dot| {
+            let aside = part(seed, dot) * 2.0 - 1.0;
+            let high =
+                0.95 * (1.0 - 0.4 * aside * aside) * part(seed, dot + 100).sqrt() * 1.6 - 0.75;
+            let size = 0.012 + 0.034 * part(seed, dot + 200) * part(seed, dot + 300);
+            [aside * 0.9, high, size]
+        })
+        .collect();
+    move |(x, y)| {
+        let up = (y + 1.0) / 2.0;
+        // Along the ways it flies, out from its foot.
+        let ray = x / (0.35 + 0.65 * up);
+        let rays = noise.rough((ray * 7.0 + which as f32 * 7.0, up * 1.6 + 30.0), 64, 13);
+        let fine = noise.rough((ray * 19.0 + 3.0, up * 5.0 + which as f32 * 3.0), 64, 29);
+        let rim = 0.72 * (1.0 - 0.5 * ray * ray) * (0.45 + 1.0 * rays);
+        let sheet = smooth(rim + 0.12, rim - 0.4, up) * smooth(1.0, 0.7, ray.abs());
+        let torn = sheet * (0.25 + 1.1 * fine) * (0.35 + 0.65 * smooth(0.0, 0.5, up));
+        let drop = |[dx, dy, size]: &[f32; 3]| {
+            let (ax, ay) = ((x - dx) / size, (y - dy) / size / 2.2);
+            (1.4 - (ax * ax + ay * ay).sqrt()).clamp(0.0, 1.0)
+        };
+        let drop = dots.iter().map(drop).fold(0.0, f32::max) * smooth(0.98, 0.9, x.abs());
+        let thick = (torn * 0.8).max(drop * 0.85) * smooth(0.0, 0.05, up);
+        (thick, 0.35 + 0.5 * fine + 0.3 * drop)
+    }
+}
+
 /// One number for a place from its middle out.
 fn round(of: impl Fn(f32) -> f32) -> impl Fn(At) -> Shade {
     move |(x, y)| (of((x * x + y * y).sqrt()), 0.5)
@@ -195,6 +228,15 @@ pub fn all() -> Vec<Vec<Vec<u8>>> {
         let off = (far - 0.8) / if far < 0.8 { 0.3 } else { 0.13 };
         (1.0 - off * off).max(0.0)
     }));
+    // A lamp's light in the air.
+    draw(&|(x, y)| {
+        let along = (y + 1.0) / 2.0;
+        let wide = 0.1 + 0.86 * along;
+        let off = (1.0 - (x / wide) * (x / wide)).max(0.0);
+        let left = 1.0 - along;
+        (off * off * left * left * smooth(0.0, 0.03, along), 0.5)
+    });
+    kinds(DROPS).for_each(|which| draw(&drops(&noise, which)));
     draw(&|(x, y)| {
         let rough = noise.rough((x * 1.8 + 3.0, y * 1.8 + 3.0), 64, 5) - 0.5;
         let far = (x * x + y * y).sqrt() + rough * 0.9;

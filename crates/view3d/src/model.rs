@@ -27,6 +27,8 @@ pub struct Model {
     /// How much of a lamp each place is, how rough, and how much of a metal, in its first three parts.
     pub finish: Picture,
     pub worn: Option<Worn>,
+    /// Whether its picture is one of single colours side by side, which must not run into each other.
+    pub is_plain: bool,
 }
 
 /// The same pictures of a car at its worst. The first part of their finish says from which step of its
@@ -120,6 +122,7 @@ fn read(file: &[u8]) -> Result<Model, String> {
     };
     let mut parts = Vec::new();
     let mut pictures = None;
+    let mut is_plain = false;
     for node in gltf.nodes() {
         let Some(mesh) = node.mesh() else {
             continue;
@@ -160,7 +163,13 @@ fn read(file: &[u8]) -> Result<Model, String> {
                 let glow = glow.map(|glow| picture(glow.texture())).transpose()?;
                 let is_car = material.name() == Some("car");
                 light_up(&mut finish, (&colour, glow.as_ref()), is_car);
-                pictures = Some((colour, finish));
+                is_plain = material.name() == Some("small");
+                // Of a car the half is as much as is seen, at some 23 MB on the chip.
+                pictures = Some(if is_car {
+                    (halved(colour), halved(finish))
+                } else {
+                    (colour, finish)
+                });
             }
         }
         if name.starts_with("wheel_") {
@@ -180,7 +189,7 @@ fn read(file: &[u8]) -> Result<Model, String> {
         parts,
         colour,
         finish,
-        // Half as large as the car's own: it is seen for a while, in a fight.
+        is_plain,
         worn: worn.map(|(colour, finish)| Worn {
             colour: halved(colour),
             finish: halved(finish),
@@ -324,6 +333,7 @@ pub fn simple_mine() -> Model {
             pixels: vec![[0, 110, 90, 255], [255, 60, 0, 255]],
         },
         worn: None,
+        is_plain: true,
     }
 }
 
@@ -381,6 +391,7 @@ pub fn simple() -> Model {
             ],
         },
         worn: None,
+        is_plain: true,
     }
 }
 

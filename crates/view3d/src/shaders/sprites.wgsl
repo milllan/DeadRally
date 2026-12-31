@@ -86,7 +86,7 @@ fn corner(@builtin(vertex_index) index: u32, s: Sprite) -> Seen {
     out.fog = air_before(middle);
     var tint = s.tint;
     if is_of == SMOKE {
-        tint = vec4f(tint.rgb * (frame.air.rgb + thrown_on(middle)), tint.a);
+        tint = vec4f(tint.rgb * (frame.air.rgb + lamps_on(middle)), tint.a);
     }
     if (s.look & 0x10000u) != 0u {
         tint.a *= thinned(middle, s.at.w);
@@ -117,6 +117,12 @@ fn pixel(in: Seen) -> @location(0) vec4f {
         let there = much * soft * in.tint.a;
         let colour = in.tint.rgb * mix(0.66, 1.22, shape.g);
         return vec4f(mix(colour, frame.far.rgb, in.fog) * there, there);
+    }
+    if (in.look & 0x40000u) != 0u {
+        // On a wet road: whole in a puddle, broken up beside it.
+        let deep = water_at(in.place).x;
+        let rough = 0.5 + 0.5 * sin(in.place.x * 9.0 + 3.0 * sin(in.place.z * 7.0));
+        much *= mix(0.4 + 0.3 * rough, 1.5, smoothstep(0.49, 0.54, deep));
     }
     return vec4f(in.tint.rgb * much * soft * clear, 0.0);
 }

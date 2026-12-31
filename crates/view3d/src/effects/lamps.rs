@@ -3,9 +3,9 @@
 
 use super::frame::{Frame, of_car};
 use super::lights::{Beam, pulse};
-use super::shapes::GLOW;
+use super::shapes::{BEAM, GLOW};
 use super::space::{Vec3, ahead, dot, on, place, smooth, sub, times, unit};
-use super::sprites::{Lies, Of, Sprite};
+use super::sprites::{Lies, Of, Sprite, WET};
 
 const HEAD: Vec3 = [1.0, 0.84, 0.56];
 const RED: Vec3 = [1.0, 0.045, 0.02];
@@ -26,6 +26,15 @@ impl Frame<'_> {
             for side in [-1.0, 1.0] {
                 let at = of_car(&car, [forward, aside * side, up]);
                 self.lens(at, front, (HEAD, 0.1, 0.52), 0.25 + 0.6 * dark);
+                if self.air.rain > 0.0 && dark > 0.3 {
+                    // Rain and spray show the light itself.
+                    let way = unit([front[0], -0.045, front[2]]);
+                    let beam = Sprite::new(BEAM, Lies::Along, Of::Light)
+                        .at(at)
+                        .along(way, 8.5, 1.5)
+                        .tint(times(HEAD, 0.075 * dark), 1.0);
+                    self.sprites.push(beam);
+                }
             }
             let own = slot == self.player;
             let at = of_car(&car, [forward - 0.1, 0.0, up]);
@@ -63,6 +72,13 @@ impl Frame<'_> {
         let at = of_car(&car, [back - 0.9, 0.0, 0.3]);
         let far = if car.braking { 4.2 } else { 2.4 };
         self.lights.add(at, far, RED, strong * (0.1 + 0.4 * dark));
+        if car.braking {
+            self.mirrored(
+                of_car(&car, [back, 0.0, up]),
+                0.7,
+                times(RED, 0.3 + 0.35 * dark),
+            );
+        }
     }
 
     /// A lamp's glass and the glow round it, as much of it as shines towards the eye.
@@ -83,6 +99,26 @@ impl Frame<'_> {
         self.glow(at, glow * (0.6 + 0.4 * facing), pale, facing * much);
     }
 
+    /// The streak a light leaves on a wet road, from under it towards the eye.
+    pub(super) fn mirrored(&mut self, at: Vec3, wide: f32, colour: Vec3) {
+        if !self.wet {
+            return;
+        }
+        let flat = [self.eye[0] - at[0], 0.0, self.eye[2] - at[2]];
+        let far = dot(flat, flat).sqrt();
+        // Where a mirror on the ground would show it.
+        let there = far * at[1] / (at[1] + self.eye[1]);
+        let way = unit(flat);
+        let half = (there * 0.75).clamp(0.9, 4.5);
+        let middle = on([at[0], 0.03, at[2]], way, there + half * 0.35);
+        let sprite = Sprite::new(GLOW, Lies::Flat, Of::Light)
+            .at(middle)
+            .along(way, half, wide)
+            .tint(colour, 1.0)
+            .with(WET);
+        self.sprites.push(sprite);
+    }
+
     /// Every armed mine's lamp: seen by day too, and through what hangs in the air.
     pub(super) fn mines(&mut self) {
         let pulse = pulse(self.time);
@@ -98,6 +134,7 @@ impl Frame<'_> {
             self.sprites.push(lens);
             self.glow(at, 0.5 + 0.25 * on, RED, 0.55 * on);
             self.lights.add(at, 1.9, RED, on * (0.25 + 0.75 * dark));
+            self.mirrored(at, 0.25, times(RED, 0.3 * on));
         }
     }
 }

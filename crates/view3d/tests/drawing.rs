@@ -3,7 +3,9 @@
 
 use std::sync::Arc;
 
-use deadrally_core::world::{Births, Car, Face, Rgba, SCALE, TILE, Tile, Track3d, View, World};
+use deadrally_core::world::{
+    Births, Car, Face, Rgba, SCALE, Sky, TILE, Tile, Track3d, View, Weather, World,
+};
 use deadrally_view3d::{Adapters, Error, Models, Shape, Tiles, View3d};
 
 const SIZE: [u32; 2] = [640, 400];
@@ -45,6 +47,12 @@ fn world(faces: Vec<Face>) -> World {
             left: 0,
             lead: [0.0; 2],
             shake: [0.0; 2],
+        },
+        weather: Weather {
+            sky: Sky::Day,
+            ticks: 0.0,
+            flash: 0.0,
+            water: None,
         },
         cars: vec![Car {
             kind: 0,

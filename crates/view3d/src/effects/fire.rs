@@ -81,6 +81,7 @@ impl Frame<'_> {
                         FIRELIGHT,
                         0.1 * grown * flicker,
                     );
+                    self.mirrored(at, 1.3, times(FIRELIGHT, 0.3 * grown * flicker));
                 }
                 3 => {
                     // It flares up now and then.
@@ -178,6 +179,7 @@ impl Frame<'_> {
             self.glow(on(from, back, 0.5), 1.15, JETLIGHT, 0.24 * flicker);
             let on_ground = on(place([car.x, car.y], 0.4), back, 3.0);
             self.lights.add(on_ground, 4.6, JETLIGHT, 0.75 * flicker);
+            self.mirrored(from, 0.45, times(JETLIGHT, 0.3 * flicker));
         }
     }
 }

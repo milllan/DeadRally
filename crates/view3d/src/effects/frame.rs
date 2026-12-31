@@ -9,21 +9,7 @@ use super::lights::Lights;
 use super::space::{Vec3, ahead, on, place, right_of};
 use super::sprites::Sprite;
 use super::ways::{CarNow, Way};
-
-/// The air the race is seen in: the light on everything, and how much a lamp shows in it, from 0 on a
-/// bright day to 1 at night.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Air {
-    pub light: Vec3,
-    pub lamps: f32,
-}
-
-impl Air {
-    pub const DAY: Air = Air {
-        light: [1.1, 1.08, 1.04],
-        lamps: 0.0,
-    };
-}
+use crate::air::Air;
 
 /// Where on a car its lamps, its exhaust and its guns are, in metres from its middle on the ground:
 /// ahead, to each side, and up.
@@ -46,7 +32,9 @@ pub struct Frame<'a> {
     pub bodies: &'a [Body],
     pub player: usize,
     pub colours: &'a Colours,
-    pub air: Air,
+    pub air: &'a Air,
+    /// Whether the road is.
+    pub wet: bool,
     pub ground: &'a Ground<'a>,
     pub eye: Vec3,
     pub sprites: Vec<Sprite>,
@@ -59,7 +47,11 @@ impl Frame<'_> {
         // The day outshines most of a light.
         self.lights.strong = self.ground.earth.needs * (0.45 + 0.55 * self.air.lamps);
         self.tires();
-        self.dust();
+        if self.wet {
+            self.spray();
+        } else {
+            self.dust();
+        }
         self.damage();
         self.lamps();
         self.fires();

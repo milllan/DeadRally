@@ -10,6 +10,7 @@ use std::path::PathBuf;
 use deadrally_core::host::Pacer;
 use deadrally_core::world::{BoardsPicture, World};
 use deadrally_core::{Game, Key};
+use deadrally_gamedata::{HdPicture, Sky};
 
 use self::common::{FRAME, frame, game, keep, press, run, view};
 
@@ -146,6 +147,10 @@ fn a_fight_is_drawn_from_start_to_finish() {
     let each = chosen("DEADRALLY_EACH", 2);
     let mut view = view();
     let mut game = quick_race(page, car, rules);
+    let skies = [Sky::Day, Sky::Night, Sky::Rain, Sky::Storm];
+    let sky = skies[chosen("DEADRALLY_SKY", 0)];
+    let picture = game.hd_picture();
+    game.set_hd_picture(HdPicture { sky, ..picture });
     let (mut pacer, mut boards) = (Pacer::new(), BoardsPicture::default());
     let mut kept: BTreeMap<&str, (usize, f64)> = BTreeMap::new();
     let mut shown = 0;
@@ -158,7 +163,12 @@ fn a_fight_is_drawn_from_start_to_finish() {
             continue;
         };
         shown += 1;
-        assert!(drawn.light > 15, "frame {number} is dark: {}", drawn.light);
+        let least = if sky == Sky::Day { 15 } else { 3 };
+        assert!(
+            drawn.light > least,
+            "frame {number} is dark: {}",
+            drawn.light
+        );
         let (seen, ticks) = {
             let now = game.world().expect("it was drawn");
             (to_be_seen(now.world), now.world.ticks)
