@@ -15,7 +15,7 @@ use crate::layer::Pixel;
 
 /// The most columns and rows the course gets, and how far it is from the picture's right side and
 /// from its foot, where the list of keys is; all in the picture's pixels.
-const MOST: [f64; 2] = [208.0, 168.0];
+const MOST: [f64; 2] = [224.0, 176.0];
 const BESIDE: usize = 36;
 const BELOW: usize = 48;
 /// One of the picture's pixels on the screen, in the measure of [`super::shapes`].
@@ -23,14 +23,14 @@ const WIDE: f32 = ACROSS / SCALE as f32;
 const HIGH: f32 = DOWN / SCALE as f32;
 /// Half the line's width, the dark round it, and how much each hides of what is under it.
 const LINE: f32 = 8.0;
-const DARK: f32 = 10.0;
-const LINE_HIDES: f32 = 0.72;
-const DARK_HIDES: f32 = 0.5;
+const DARK: f32 = 13.0;
+const LINE_HIDES: f32 = 0.8;
+const DARK_HIDES: f32 = 0.6;
 /// The finish line: half its length, across the course, and half its width.
 const FINISH: (f32, f32) = (30.0, 8.0);
 /// A car's dot and the player's; the white ring round that one; and the black round either.
-const DOT: f32 = 21.0;
-const OWN: f32 = 25.0;
+const DOT: f32 = 24.0;
+const OWN: f32 = 28.0;
 const RING: f32 = 11.0;
 const BLACK_RIM: f32 = 7.0;
 /// A wreck's cross: half the length and half the width of its two bars.
@@ -73,7 +73,7 @@ impl TrackMap {
         let size = [most(0) - corner[0], most(1) - corner[1]].map(|size| size.max(1.0));
         let scale = (MOST[0] / size[0]).min(MOST[1] / size[1]);
         let out = ((LINE + DARK).max(FINISH.0 + DARK) / WIDE) as usize + 1;
-        let [width, height] = size.map(|size| (size * scale).ceil() as usize + 2 * out);
+        let [width, height] = size.map(|size| (size * scale).round() as usize + 2 * out);
         let mut map = TrackMap {
             out,
             width,
@@ -278,5 +278,96 @@ impl Hd {
             let at = (x + corner.0 as f64, y + corner.1 as f64);
             self.picture.lay_mark(mark, at);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::tests::{all_of, car, hd};
+    use super::*;
+
+    /// A course twice as wide as high round a track of 400x300, its first place on the finish line.
+    const COURSE: [[f64; 2]; 4] = [
+        [100.0, 100.0],
+        [300.0, 100.0],
+        [300.0, 200.0],
+        [100.0, 200.0],
+    ];
+
+    /// A race with cars at `places` of it, the first the player's, and `wrecks` among them.
+    fn race(places: &[(f32, f32)], wrecks: &[usize]) -> Hd {
+        let mut hd = hd(384);
+        all_of(&mut hd, 99);
+        hd.set_course(&COURSE, Some(0));
+        hd.set_map(true);
+        let mut cars: Vec<Car> = places.iter().map(|&at| car(at, 0.0)).collect();
+        for &wreck in wrecks {
+            cars[wreck].handling.damage = 0;
+        }
+        hd.move_view((&cars, 0), [0.0; 2], 0, 64);
+        hd.cars_on_map(&cars);
+        hd.show(None);
+        hd
+    }
+
+    /// The pixel of the picture that shows this place of the track on the map.
+    fn at(x: f64, y: f64) -> (u16, u16) {
+        let scale = MOST[0] / 200.0;
+        let (right, foot) = ((1536 - BESIDE) as f64, (HEIGHT - BELOW) as f64);
+        let place = (right - (300.0 - x) * scale, foot - (200.0 - y) * scale);
+        (place.0 as u16, place.1 as u16)
+    }
+
+    /// The map tells the truth: the course in its shape, and each car in its colour where it is on
+    /// it, the player's ringed in white and over the others. Between them the track shows as it is.
+    #[test]
+    fn the_cars_are_on_the_course_where_they_are_on_the_track() {
+        let hd = race(&[(100.0, 200.0), (300.0, 100.0), (103.0, 200.0)], &[]);
+        let entry = |place| hd.picture.pixel(place).0;
+        let own = |slot: usize| (RAMPS[slot] + LIGHTER) as u8;
+        assert_eq!(entry(at(100.0, 200.0)), own(0));
+        assert_eq!(entry(at(300.0, 100.0)), own(1));
+        let (x, y) = at(100.0, 200.0);
+        assert_eq!((entry((x - 7, y)), entry((x + 6, y))), (WHITE, WHITE));
+        for (x, y) in [
+            (200.0, 100.0),
+            (300.0, 150.0),
+            (200.0, 200.0),
+            (100.0, 150.0),
+        ] {
+            let (under, [entry, light, hides]) = hd.picture.pixel(at(x, y));
+            assert_eq!((under, entry), (99, WHITE), "({x}, {y})");
+            assert!(light > 180 && light < hides && hides < 255, "see-through");
+        }
+        for (x, y) in [(200.0, 150.0), (120.0, 120.0), (280.0, 180.0)] {
+            assert_eq!(hd.picture.pixel(at(x, y)), (99, [0; 3]), "({x}, {y})");
+        }
+    }
+
+    /// A wreck is no car to look out for: a cross, not a dot; and a car beside it lies over it.
+    #[test]
+    fn a_wreck_is_a_cross() {
+        let hd = race(&[(100.0, 200.0), (300.0, 150.0), (300.0, 100.0)], &[1]);
+        let own = |slot: usize| (RAMPS[slot] + LIGHTER) as u8;
+        let beside = |(x, y): (u16, u16), slot| {
+            let there = |x, y| hd.picture.pixel((x, y)).0 == own(slot);
+            (there(x, y), there(x + 3, y), there(x + 3, y + 2))
+        };
+        assert_eq!(beside(at(300.0, 150.0), 1), (true, false, true));
+        assert_eq!(beside(at(300.0, 100.0), 2), (true, true, true));
+    }
+
+    /// Switched off it is gone at once, and on it is back, also while the race stands.
+    #[test]
+    fn it_comes_and_goes_at_once() {
+        let mut hd = race(&[(100.0, 200.0)], &[]);
+        hd.stop();
+        let with = hd.picture.clone();
+        hd.set_map(false);
+        // Left of the view is the status bar, which this race has not.
+        assert!(hd.picture.pixels.iter().all(|at| [0, 99].contains(at)));
+        assert!(hd.picture.layer.hides().iter().all(|&hides| hides == 0));
+        hd.set_map(true);
+        assert!(hd.picture == with);
     }
 }

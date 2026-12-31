@@ -22,6 +22,7 @@ A player finds what there is to choose without knowing the keys, sees what each 
 1. **One place for the settings.** `HdPicture` holds them all, and the menu in the core has it. The keys set it from outside (`Game::set_hd_picture`), the page from inside, and the frontend asks for it after its ticks (`Game::hd_picture`). So the page, the list in a race, the race itself and the file cannot disagree.
 2. **The rows** (`crates/core/src/menu/picture.rs`): slick look, status bar, look ahead, smooth motion, list of keys, since #61 the [lap times](2026-12-30-lap-times-design.md), and since #68 the shake of the view. Smooth motion and the lap times count from the next race on, and there is none under way in Configure. Left out:
     - *The whole screen (`wide`):* its key in the file also says how races without HD look, so setting it here would change those.
+    - *The [map](2026-12-31-track-map-design.md):* there is no room for a ninth row (3), and M in a race sets it where it shows.
     - *The automatic save:* it is no part of the picture, and a player without HD has it too but would not find it here.
     - *Fullscreen:* Alt+Enter switches it, and the desktop can too, behind the page's back.
     - *Vsync:* what it does depends on the system's driver, and whether it causes the stutter of issue #13 is still open.

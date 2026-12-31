@@ -19,6 +19,7 @@ This is a fork of [victortrnka/DeadRally](https://github.com/victortrnka/DeadRal
 - **[A slick look](#the-slick-look)** in HD races: fire, jets, shots and blasts that light the ground, soft headlights, thin smoke, and light and shade on rocks and roofs. F7 switches it at any moment.
 - **The original's status bar made sharp** in HD races, and a view that looks further ahead of a fast car. Keys [compare all of it](#the-keys-to-compare) with the original's look at any moment.
 - **A small jolt of the view** in HD races when a mine goes off beside you, in a hard crash and as your car is wrecked.
+- **[A small map](#the-map)** of the circuit in HD races, with the four cars on it. M hides it.
 - **[Your own car pictures](#your-own-car-pictures)**: HD cars from a folder on your computer, on the track, in the menus and on the status bar.
 - **[Pages in Configure](#the-pages-in-configure)** with `-hd`: how the races look and what DeadRally adds round them, set in the game, explained in a line there and kept for the next start.
 - **[Quick Race](#quick-race)** with `-hd`: any circuit and any car, guns and three opponents, without a campaign, and again with one key.
@@ -79,6 +80,7 @@ slick = true
 panel = "sharp"      # or "original" or "new"
 keys = true          # the list of keys in HD races
 lap_times = true     # each lap's time and gap in HD races
+map = true           # the small map of the circuit in HD races
 shake = true         # false: blasts and crashes do not jolt the view of HD races
 autosave = true      # false: the game does not save itself after each race
 quick_start = true   # false: Esc skips one screen of the start, and the intro plays at full volume
@@ -110,6 +112,7 @@ With `-hd` (or `hd = true` in `config.toml`) races are drawn at 4 times the orig
 - **A view that looks further ahead** of your car at speed, most of all driving up and down.
 - **The original's status bar, made sharp:** the same picture, letters, colours and steps, without the blocky edges.
 - **[Lap times](#lap-times):** each lap ends with its time and the gap to your best.
+- **[A map](#the-map)** of the circuit in the corner, with the cars on it.
 - **A jolt of the view,** three of the original's pixels at the most and over in the sixth part of a second, as a mine goes off near your car, as you crash hard into a wall or a car, and as you are wrecked. The status bar and all there is to read stand still.
 - **Damage that shows** on the cars: scorched paint from 40 % on, a little more at 60 and at 80 %.
 - **Sharp menus,** logos, title and credits, at twice the original's size: the same letters, frames, faces, cars and backgrounds in the same places and colours, made while the intro runs, and [as wide as the screen](#widescreen-races). With [your own car pictures](#your-own-car-pictures) the cars in them are yours.
@@ -129,7 +132,7 @@ These work at any moment, in a pause, behind the help and in the menus too, and 
 | **F10** | how far the view looks ahead: off, 1, 2 or 3 |
 | **F6** | hides the list of these keys, and brings it back |
 
-A race lists them along the foot of the track, each with what it is now, and T for the [stereo](#stereo); the one you press lights up. In a practice it has Backspace, G and Esc too. Elsewhere, or with the list hidden, a short note at the bottom right says it. Only the picture changes. What you set with F6, F7, F8 and F10 is kept for the next start; F9 and F11 are not, so a start always shows HD. With HD on these keys cannot drive the car; without it they are keys like any other.
+A race lists them along the foot of the track, each with what it is now, M for [the map](#the-map) and T for the [stereo](#stereo); the one you press lights up. In a practice it has Backspace, G and Esc too. Elsewhere, or with the list hidden, a short note at the bottom right says it. Only the picture changes. What you set with F6, F7, F8, F10 and M is kept for the next start; F9 and F11 are not, so a start always shows HD. With HD on the F keys cannot drive the car; without it they are keys like any other.
 
 #### Saving a picture
 
@@ -168,6 +171,13 @@ On [the page "HD Picture" in Configure](#the-pages-in-configure), in `config.tom
 | The list of keys | `keys = false` | |
 | The lap times | `lap_times = false` | |
 | The jolts of the view | `shake = false` | |
+| The map | `map = false`, or M in a race: it is not on the page | |
+
+#### The map
+
+At the bottom right of the track is a small see-through map of the circuit: the course as a thin line in its true shape, a stroke across it at the finish line, and a dot for each car in its own colour. Yours is larger, with a white ring. A wreck is a cross. In a [practice](#practice) the ghost has a dot too. It is there in every race, a [Quick Race](#quick-race) and the Arena included.
+
+**M** in a race hides it and brings it back, and what you set is kept for the next start. If you have put one of your controls on M, it stays that control, and `map` in `config.toml` sets the map. The original's picture (F11) has no map, nor has a game without `-hd`.
 
 #### Lap times
 
@@ -301,6 +311,7 @@ These are the original's keys:
 - **In a race:**
   - F1 shows the info screen and P pauses.
   - T switches the [stereo](#stereo) (DeadRally's).
+  - M hides [the map](#the-map) of an HD race and brings it back (DeadRally's).
   - TAB hides the status bar; F2 and F3 switch the music and the effects; F4 and F5 the scene's pictures and the shadows.
   - Esc asks whether to abandon the race; Y does.
 - **Between the races** (DeadRally's): Enter, Space or Esc ends a wait at once, see [quick screens](#quick-screens).
