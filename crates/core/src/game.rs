@@ -4,7 +4,7 @@ use deadrally_gamedata::assets::Assets;
 use deadrally_gamedata::car_pictures::CarPictures;
 use deadrally_gamedata::dr_cfg::DrCfg;
 use deadrally_gamedata::practice::PracticeBest;
-use deadrally_gamedata::{HdPicture, RacePanel};
+use deadrally_gamedata::{GameSettings, HdPicture, RacePanel};
 
 use crate::large::MenuPictures;
 use crate::menu::Menu;
@@ -24,8 +24,9 @@ pub struct Game {
     /// Which opponents they have, when the player can choose (see
     /// [`Game::set_smart_opponents`]), until there is a menu.
     smart_opponents: Option<bool>,
-    /// Whether a key goes on where the original waits (see [`Game::set_quick_screens`]).
-    quick_screens: bool,
+    /// The settings of the page "Game", but the stereo, until there is a menu (see
+    /// [`Game::game_settings`]).
+    settings: GameSettings,
     /// How those look, until there is a menu, whose page changes it (see [`Game::hd_picture`]).
     picture: HdPicture,
     /// Whether it shows the original's pictures (see [`Game::show_original`]).
@@ -98,7 +99,7 @@ impl Game {
             wide_race: None,
             hd_race: false,
             smart_opponents: None,
-            quick_screens: false,
+            settings: GameSettings::default(),
             picture: AT_THE_START,
             original: false,
             car_pictures: CarPictures::default(),
@@ -125,6 +126,7 @@ impl Game {
     pub fn save_itself(&mut self, file: Option<Vec<u8>>) {
         if let Scene::Startup(startup) = &mut self.scene {
             startup.autosave = Some(file);
+            self.settings.autosave = true;
         }
     }
 
@@ -135,6 +137,7 @@ impl Game {
     pub fn quick_start(&mut self) {
         if let Scene::Startup(startup) = &mut self.scene {
             startup.quick_start();
+            self.settings.quick_start = true;
         }
     }
 
@@ -145,7 +148,7 @@ impl Game {
     /// passed over are gone through all the same, several in one [`Game::tick`]. Off at the start,
     /// and always as the Windows version.
     pub fn set_quick_screens(&mut self, on: bool) {
-        self.quick_screens = on;
+        self.settings.quick_screens = on;
         if let Scene::Menu(menu) = &mut self.scene {
             menu.quick_screens = on;
         }
@@ -348,6 +351,38 @@ impl Game {
         stereo == Some(true)
     }
 
+    /// All that the page "Game" in an HD game's Configure sets at once: [`Game::set_quick_screens`],
+    /// [`Game::quick_start`], [`Game::set_stereo`], whether the game saves itself
+    /// ([`Game::save_itself`], which goes first and brings the last such save, also when it does
+    /// not now), and whether the host lets a race pause as the player leaves its window. All off at
+    /// the start; for a game that has not started yet.
+    pub fn set_game_settings(&mut self, settings: GameSettings) {
+        self.settings = settings;
+        self.set_stereo(settings.stereo);
+        if settings.quick_start {
+            self.quick_start();
+        }
+    }
+
+    /// Those settings now. The player changes them on that page, and the stereo with T in a race
+    /// too, so a host that keeps them asks after each tick.
+    #[must_use]
+    pub fn game_settings(&self) -> GameSettings {
+        match &self.scene {
+            Scene::Menu(menu) => menu.game_settings(),
+            _ => GameSettings {
+                stereo: self.stereo(),
+                ..self.settings
+            },
+        }
+    }
+
+    /// Whether a race, or a practice's, is what shows.
+    #[must_use]
+    pub fn is_racing(&self) -> bool {
+        matches!(&self.scene, Scene::Menu(menu) if menu.racing())
+    }
+
     /// Draws a race that shows the movement between its ticks as it is `fraction` of a tick
     /// after the last one, from 0 up to 1 ([`crate::host::Pacer::fraction`]), for
     /// [`Game::frame`] to give out. At 0 it is the frame the race shows without the movement.
@@ -407,7 +442,7 @@ impl Game {
             wide_race: None,
             hd_race: false,
             smart_opponents: None,
-            quick_screens: false,
+            settings: GameSettings::default(),
             picture: AT_THE_START,
             original: false,
             car_pictures: CarPictures::default(),
@@ -439,7 +474,7 @@ impl Game {
             menu.wide_race = self.wide_race;
             menu.set_hd_race(self.hd_race);
             menu.set_smart_opponents(self.smart_opponents);
-            menu.quick_screens = self.quick_screens;
+            menu.begin_with(&self.settings);
             menu.set_practice_best(std::mem::take(&mut self.practice_best));
             menu.set_picture(self.picture);
             menu.original = self.original;

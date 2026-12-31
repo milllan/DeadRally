@@ -1,28 +1,28 @@
-//! Keeps in `config.toml` what the player sets in the game, with the keys or on the page in
+//! Keeps in `config.toml` what the player sets in the game, with the keys or on the pages in
 //! Configure, for the next start: only a setting that has changed since this one.
 
 use std::path::PathBuf;
 
-use deadrally_gamedata::{HdPicture, save_settings};
+use deadrally_gamedata::{GameSettings, HdPicture, save_settings};
 
 /// How long nothing more has changed when it is written, in ticks: half a second, so that a key
 /// held down writes once.
 const SETTLED: u32 = 36;
 
-/// What is kept: how HD races look, the stereo, and who the opponents are.
+/// What is kept: how HD races look, the page "Game", and who the opponents are.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Kept {
     pub picture: HdPicture,
-    pub stereo: bool,
+    pub game: GameSettings,
     pub smart_opponents: bool,
 }
 
 impl Kept {
     /// Each setting's key in the file, and its value there.
     fn settings(self) -> impl Iterator<Item = (&'static str, String)> {
-        let stereo = ("stereo", self.stereo.to_string());
         let smart = ("smart_opponents", self.smart_opponents.to_string());
-        self.picture.settings().into_iter().chain([stereo, smart])
+        let picture = self.picture.settings().into_iter();
+        picture.chain(self.game.settings()).chain([smart])
     }
 }
 
@@ -108,7 +108,13 @@ mod tests {
             lap_times: true,
             shake: true,
         },
-        stereo: true,
+        game: GameSettings {
+            quick_screens: true,
+            autosave: true,
+            stereo: true,
+            pause_unfocused: true,
+            quick_start: true,
+        },
         smart_opponents: false,
     };
 
@@ -135,12 +141,14 @@ mod tests {
             kept.picture.slick = slick;
             keeper.pass(1, kept);
         }
-        (kept.stereo, kept.smart_opponents) = (false, true);
+        (kept.game.stereo, kept.smart_opponents) = (false, true);
+        kept.game.autosave = false;
         keeper.pass(1, kept);
         drop(keeper);
         let config = load_config(&path).unwrap().unwrap();
         assert_eq!(config.slick, Some(false), "kept as the game ends");
-        assert_eq!(config.stereo, Some(false));
+        assert_eq!((config.stereo, config.autosave), (Some(false), Some(false)));
+        assert_eq!((config.quick_start, config.quick_screens), (None, None));
         assert_eq!(config.smart_opponents, Some(true));
         assert_eq!((config.panel, config.keys), (Some(RacePanel::New), None));
     }

@@ -5,6 +5,8 @@ use deadrally_gamedata::{HdPicture, RacePanel};
 use super::*;
 
 const PAGE: (usize, usize) = (95, 118);
+/// Configure with its two rows for the pages.
+const WITH_PAGES: (usize, usize) = (95, 118);
 const START_PICTURE: HdPicture = HdPicture {
     slick: true,
     panel: RacePanel::Sharp,
@@ -16,7 +18,7 @@ const START_PICTURE: HdPicture = HdPicture {
 };
 
 /// A game in Configure, HD or not, as DeadRally or as the Windows version.
-fn configure_of(hd: bool, windows: bool) -> Game {
+pub(super) fn configure_of(hd: bool, windows: bool) -> Game {
     let mut game = Game::new(assets(), common::config());
     if windows {
         game.as_the_windows_version();
@@ -33,42 +35,53 @@ fn configure_of(hd: bool, windows: bool) -> Game {
 /// An HD game on the page.
 fn on_the_page() -> Game {
     let mut game = configure_of(true, false);
-    for key in [Key::Up, Key::Up, Key::Enter] {
+    for key in [Key::Up, Key::Up, Key::Up, Key::Enter] {
         step(&mut game, key);
     }
     game
 }
 
-/// How many letters the page's row `row` has, a letter being 32 wide.
-fn letters(game: &Game, row: usize) -> usize {
-    let font = |letter: usize| pixel(game, (PAGE.0 + 33 + 32 * letter, PAGE.1 + 15 + 28 * row));
+/// How many letters row `row` of the page that begins at `page` has, a letter being 32 wide.
+pub(super) fn letters_at(game: &Game, page: (usize, usize), row: usize) -> usize {
+    let font = |letter: usize| pixel(game, (page.0 + 33 + 32 * letter, page.1 + 15 + 28 * row));
     (0..15)
         .take_while(|&letter| [BIG_A, BIG_B].contains(&font(letter)))
         .count()
 }
 
+fn letters(game: &Game, row: usize) -> usize {
+    letters_at(game, PAGE, row)
+}
+
 #[test]
-fn only_an_hd_game_has_the_row_for_the_page() {
+fn only_an_hd_game_has_the_rows_for_the_pages() {
     // Without HD, and in the runs checked against the original, Configure is the original's to
     // the pixel, wherever the highlight goes.
     for (hd, windows) in [(false, false), (true, true)] {
         let mut original = configure_of(false, true);
         let mut game = configure_of(hd, windows);
         for _ in 0..7 {
-            // Above the panel at the bottom, which names the version.
-            let menu = |game: &Game| game.frame().pixels[..370 * 640].to_vec();
+            // But for the panel's first lines, which name the version.
+            let menu = |game: &Game| {
+                let pixels = game.frame().pixels;
+                [&pixels[..370 * 640], &pixels[450 * 640..]].concat()
+            };
             assert!(menu(&game) == menu(&original));
             step(&mut game, Key::Down);
             step(&mut original, Key::Down);
         }
     }
-    // With HD the row is the last but one, and the last still leaves.
+    // With HD they stand above the last, and the last still leaves.
     let mut game = configure_of(true, false);
-    let seventh = |game: &Game| pixel(game, (CONFIGURE.0 + 33, CONFIGURE.1 + 15 + 28 * 6));
-    assert_eq!(row_fonts(&game, CONFIGURE)[5], BIG_B);
-    assert_eq!(seventh(&game), BIG_B);
+    let fonts = |game: &Game| {
+        let font = |row: usize| pixel(game, (WITH_PAGES.0 + 33, WITH_PAGES.1 + 15 + 28 * row));
+        [5, 6, 7].map(font)
+    };
+    assert_eq!(fonts(&game), [BIG_B; 3]);
+    assert_eq!(letters_at(&game, WITH_PAGES, 5), "HD Picture".len());
+    assert_eq!(letters_at(&game, WITH_PAGES, 6), "Game".len());
     step(&mut game, Key::Up);
-    assert_eq!(seventh(&game), BIG_A);
+    assert_eq!(fonts(&game), [BIG_B, BIG_B, BIG_A]);
     step(&mut game, Key::Enter);
     assert_eq!(selected(&game), 2, "back in the main menu");
 }
@@ -122,7 +135,7 @@ fn each_row_steps_its_own_setting_both_ways() {
     assert_eq!(sound_after(&mut game, Key::Right), SILENT);
     assert_eq!(game.hd_picture(), now);
     step(&mut game, Key::Enter);
-    assert_eq!(row_fonts(&game, CONFIGURE)[5], BIG_A, "back in Configure");
+    assert_eq!(row_fonts(&game, WITH_PAGES)[5], BIG_A, "back in Configure");
 }
 
 #[test]
@@ -148,7 +161,14 @@ fn the_game_and_its_files_know_nothing_of_the_page() {
     // Its drivers and races must not depend on whether a player has looked at the page.
     let mut game = configure_of(true, false);
     let before = game.campaign_trace();
-    for key in [Key::Up, Key::Up, Key::Enter, Key::Right, Key::Enter] {
+    for key in [
+        Key::Up,
+        Key::Up,
+        Key::Up,
+        Key::Enter,
+        Key::Right,
+        Key::Enter,
+    ] {
         step(&mut game, key);
     }
     step(&mut game, Key::Escape);

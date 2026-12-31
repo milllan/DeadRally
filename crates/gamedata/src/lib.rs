@@ -15,6 +15,7 @@ mod config_file;
 pub mod dr_cfg;
 pub mod drive;
 pub mod exe;
+mod game_settings;
 pub mod haf;
 pub mod handling;
 pub mod image;
@@ -38,6 +39,7 @@ pub use config::{
     load_config,
 };
 pub use config_file::{save_data_path, save_settings};
+pub use game_settings::GameSettings;
 pub use known_versions::{KNOWN_VERSIONS, KnownFile, KnownVersion, REQUIRED_FILES};
 pub use locate::{DATA_ENV_VAR, DataSource, LocateError, Located, STEAM_SUBDIR, locate};
 pub use lzw::LzwError;

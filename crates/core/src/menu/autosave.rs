@@ -85,7 +85,8 @@ impl Campaign {
 
 impl Menu {
     /// The game saves itself from now on, but as the Windows version; `file` is the automatic
-    /// save the host found, and a damaged one is as good as none.
+    /// save the host found, and a damaged one is as good as none. It stays here while the player
+    /// has turned that off.
     pub(crate) fn save_itself(&mut self, file: Option<Vec<u8>>) {
         self.saves_itself = !self.campaign.windows_version;
         self.slot_files[AUTOSAVE_SLOT] = file.filter(|file| {
@@ -94,6 +95,16 @@ impl Menu {
         self.fit_main_menu();
         // The highlight starts there.
         self.main.selected = 0;
+    }
+
+    /// Whether it does from now on. Off, nothing is saved and the rows for the last save are gone,
+    /// until it is on again.
+    pub(super) fn turn_autosave(&mut self, on: bool) {
+        let on = on && !self.campaign.windows_version;
+        if on != self.saves_itself {
+            self.saves_itself = on;
+            self.fit_main_menu();
+        }
     }
 
     /// In the first wait of the shop after a race's results, whichever way they led there: the
@@ -124,7 +135,7 @@ impl Menu {
     pub(super) fn fit_slots(&mut self, purpose: Submenu) {
         let file = self.slot_files[AUTOSAVE_SLOT]
             .as_deref()
-            .filter(|_| purpose == Submenu::Load);
+            .filter(|_| purpose == Submenu::Load && self.saves_itself);
         let slots = &mut self.submenus[purpose.table()];
         let table = if file.is_some() {
             NINE_ROWS
@@ -163,7 +174,7 @@ impl Menu {
         let row = self.main.selected;
         let row = row.saturating_sub(usize::from(self.continues()));
         let file = self.slot_files[AUTOSAVE_SLOT].as_deref();
-        let file = file.filter(|_| !self.campaign.started);
+        let file = file.filter(|_| self.saves_itself && !self.campaign.started);
         let Some(driver) = file.and_then(|file| player_of(&SaveGame::decode(file))) else {
             self.main = MenuTable {
                 selected: row,

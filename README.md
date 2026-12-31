@@ -20,7 +20,7 @@ This is a fork of [victortrnka/DeadRally](https://github.com/victortrnka/DeadRal
 - **The original's status bar made sharp** in HD races, and a view that looks further ahead of a fast car. Keys [compare all of it](#the-keys-to-compare) with the original's look at any moment.
 - **A small jolt of the view** in HD races when a mine goes off beside you, in a hard crash and as your car is wrecked.
 - **[Your own car pictures](#your-own-car-pictures)**: HD cars from a folder on your computer, on the track, in the menus and on the status bar.
-- **[A page in Configure](#the-page-in-configure)** with `-hd`: how the races look, set in the game and kept for the next start.
+- **[Pages in Configure](#the-pages-in-configure)** with `-hd`: how the races look and what DeadRally adds round them, set in the game, explained in a line there and kept for the next start.
 - **[Practice](#practice)** with `-hd`: any circuit alone, a quick retry, a ghost of your best lap, the gap to it, and medals to win.
 - **[Stereo](#stereo)**, with HD and without: shots, horns, blasts and screams come from where they are. On by itself.
 - **[Quick screens](#quick-screens)**: a key ends the waits between the races. On by itself.
@@ -132,15 +132,27 @@ A race lists them along the foot of the track, each with what it is now, and T f
 
 With `-hd` **Insert**, or the key left of 1, saves what is on the screen, in a race, a menu or a film: a PNG named by the date and the time, in the folder `DeadRally` of your pictures folder. It has the HD picture's size, 1280x960 or as wide as the race is, without the notes and the list of keys; after F11 it is the original's picture. The game goes on meanwhile, and a note says "PICTURE SAVED", or "PICTURE NOT SAVED" when the folder cannot be written to.
 
-#### The page in Configure
+#### The pages in Configure
 
-With `-hd` "Configure" in the main menu has one more row, "HD Picture". Its page shows what is set now: the slick look, the status bar, the look ahead, the smooth motion, the list of keys, the lap times and the shake. Left and Right change a row at once, Enter steps it on, and Esc goes back. F6 to F11 work there too.
+With `-hd` "Configure" in the main menu has two more rows, each with a page of its own. On these pages, and on the rows that open them, the line at the foot of the screen says in a sentence what the chosen row does. So it does for "Practice" and "Opponents" in the Start Racing menu.
 
-DeadRally writes what you set, on the page or with the keys, into `config.toml`, half a second later or as the game ends. It changes only that setting's line: your other settings and your comments stay as they are. What you give on the command line holds for that start and is not written, unless you then change that setting in the game. If the file cannot be read or written, your change holds until you quit.
+"HD Picture" shows what is set now: the slick look, the status bar, the look ahead, the smooth motion, the list of keys, the lap times and the shake. Left and Right change a row at once, Enter steps it on, and Esc goes back. F6 to F11 work there too.
+
+"Game" has the rest, each on or off, in the same way:
+
+| Row | What it does | In `config.toml` |
+|---|---|---|
+| Skip Waits | [a key goes on at once](#quick-screens) where the original waits before and after a race | `quick_screens` |
+| Autosave | [the game saves itself](#the-automatic-save) after each race; off, "Continue" and the "Autosave" row are gone too, and the last save is kept | `autosave` |
+| Stereo | [you hear where the others are](#stereo); T in a race sets the same | `stereo` |
+| Pause When Away | [a race pauses](#leaving-the-window) when you switch to another window | `pause_unfocused` |
+| Quick Start | [one Esc leads to the main menu](#a-quick-start); it counts from the next start | `quick_start` |
+
+DeadRally writes what you set, on the pages or with the keys, into `config.toml`, half a second later or as the game ends. It changes only that setting's line: your other settings and your comments stay as they are. What you give on the command line holds for that start and is not written, unless you then change that setting in the game. If the file cannot be read or written, your change holds until you quit.
 
 #### To turn a part off
 
-On [the page in Configure](#the-page-in-configure), in `config.toml` for every start, or on the command line for one. The whole screen is not on the page:
+On [the page "HD Picture" in Configure](#the-pages-in-configure), in `config.toml` for every start, or on the command line for one. The whole screen is not on the page:
 
 | | In `config.toml` | On the command line |
 |---|---|---|
@@ -265,7 +277,7 @@ These are the original's keys:
   - Esc asks whether to abandon the race; Y does.
 - **Between the races** (DeadRally's): Enter, Space or Esc ends a wait at once, see [quick screens](#quick-screens).
 - **In a [practice](#practice)** (DeadRally's): Backspace starts again, G hides the ghost and brings it back, and Esc leaves at once; the other keys are the race's.
-- **With `-hd`** (DeadRally's): F9 or F11 switches between HD and the original's picture, F7 the slick look, F8 the status bar and F10 the look ahead, and F6 hides the list of them, see [the keys to compare](#the-keys-to-compare). [A page in Configure](#the-page-in-configure) sets them too.
+- **With `-hd`** (DeadRally's): F9 or F11 switches between HD and the original's picture, F7 the slick look, F8 the status bar and F10 the look ahead, and F6 hides the list of them, see [the keys to compare](#the-keys-to-compare). [A page in Configure](#the-pages-in-configure) sets them too.
 - **Saving a picture** with `-hd` (DeadRally's): Insert, or the key left of 1, see [saving a picture](#saving-a-picture).
 - **On the sign-up** with `-hd` (DeadRally's): P opens the [practice](#practice) of the circuit under the cursor.
 - **In the shop:** F2 saves the game to the quicksave slot and F3 loads it.

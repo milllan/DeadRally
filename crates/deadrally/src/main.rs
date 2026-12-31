@@ -24,7 +24,7 @@
 //! between the original's picture and the HD one, F7 switches the slick look on and off, F8 steps
 //! the panel and F10 the look ahead ([`switches`]), and F6 hides the list of these keys that a race
 //! has at its foot ([`overlay`]). Insert, or the key left of 1, saves a picture ([`snapshots`]).
-//! A page in Configure sets the same but the original's picture,
+//! A page in Configure sets the same but the original's picture, a second one the rest of the game,
 //! and what is set either way is kept in the config file ([`keeper`]). In a race T turns the stereo.
 //! One stats line per second goes to stdout.
 
@@ -52,8 +52,8 @@ use deadrally_core::{
 use deadrally_gamedata::assets::Assets;
 use deadrally_gamedata::car_pictures::CarPictures;
 use deadrally_gamedata::{
-    Config, DATA_ENV_VAR, DataSource, HdPicture, LOOK_AHEAD_MOST, LOOK_AHEAD_USUAL, LocateError,
-    Outcome, RacePanel, config_path, load_config, locate, save_data_path,
+    Config, DATA_ENV_VAR, DataSource, GameSettings, HdPicture, LOOK_AHEAD_MOST, LOOK_AHEAD_USUAL,
+    LocateError, Outcome, RacePanel, config_path, load_config, locate, save_data_path,
 };
 use deadrally_gamedata::{dr_cfg, practice, save_game};
 use sdl3::Sdl;
@@ -489,12 +489,16 @@ fn run() -> Result<(), Box<dyn Error>> {
         original: false,
     };
     game.set_hd_picture(switches.picture);
-    game.set_stereo(config.stereo.unwrap_or(true));
     game.set_smart_opponents(options.smart_opponents.unwrap_or(false));
+    if let Some(dir) = dr_cfg_path.as_deref().and_then(Path::parent) {
+        // Also when it is off: the player may turn it on.
+        game.save_itself(save_game::load_autosave(dir));
+    }
+    game.set_game_settings(GameSettings::of(&config));
     let mut kept = Kept {
         picture: switches.picture,
-        // The test scene has none, which is nothing the player has set.
-        stereo: game.stereo(),
+        // The test scene has no stereo, which is nothing the player has set.
+        game: game.game_settings(),
         smart_opponents: game.smart_opponents(),
     };
     let mut keeper = Keeper::new(config_path(), kept);
@@ -505,15 +509,6 @@ fn run() -> Result<(), Box<dyn Error>> {
         }
         game.set_car_pictures(pictures);
     }
-    if config.autosave.unwrap_or(true)
-        && let Some(dir) = dr_cfg_path.as_deref().and_then(Path::parent)
-    {
-        game.save_itself(save_game::load_autosave(dir));
-    }
-    if config.quick_start.unwrap_or(true) {
-        game.quick_start();
-    }
-    game.set_quick_screens(config.quick_screens.unwrap_or(true));
     // The practice is part of HD races.
     let practice_path = dr_cfg_path
         .as_deref()
@@ -577,7 +572,6 @@ fn run() -> Result<(), Box<dyn Error>> {
 
     let mut pacer = Pacer::new();
     let mut gate = AudioGate::new();
-    let pause_unfocused = config.pause_unfocused.unwrap_or(true);
     let mut focus = Focus::default();
     let mut stats = RunStats::new();
     let mut clock = FrameClock::new(refresh_rate(canvas.window()));
@@ -728,7 +722,7 @@ fn run() -> Result<(), Box<dyn Error>> {
                 Event::Window { win_event, .. } => {
                     // The keys held come up by themselves: SDL lets them go with the focus.
                     match win_event {
-                        WindowEvent::FocusLost => focus.set(!pause_unfocused),
+                        WindowEvent::FocusLost => focus.set(!game.game_settings().pause_unfocused),
                         WindowEvent::FocusGained => focus.set(true),
                         _ => {}
                     }
@@ -771,15 +765,16 @@ fn run() -> Result<(), Box<dyn Error>> {
         while let Some(line) = snapshots.answer() {
             overlay.answer_beside(Scancode::Insert, &[line]);
         }
-        // The page in Configure may have changed it.
+        // The pages in Configure may have changed them.
         switches.picture = game.hd_picture();
-        if game.stereo() != kept.stereo {
-            // T in a race.
-            kept.stereo = !kept.stereo;
-            let line = format!("STEREO {}", switches::on(kept.stereo));
+        let settings = game.game_settings();
+        if settings.stereo != kept.game.stereo && game.is_racing() {
+            // T, not the page.
+            let line = format!("STEREO {}", switches::on(settings.stereo));
             overlay.answer(Scancode::T, &[&line]);
         }
         kept.picture = switches.picture;
+        kept.game = settings;
         kept.smart_opponents = game.smart_opponents();
         keeper.pass(ticks, kept);
         if let (Some(bytes), Some(path)) = (game.take_config(), &dr_cfg_path)
@@ -898,6 +893,7 @@ fn run() -> Result<(), Box<dyn Error>> {
 
     // A key pressed right before the window closed.
     kept.picture = game.hd_picture();
+    kept.game = game.game_settings();
     kept.smart_opponents = game.smart_opponents();
     keeper.pass(0, kept);
     drop(keeper);
