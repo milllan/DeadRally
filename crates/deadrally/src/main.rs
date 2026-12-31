@@ -18,24 +18,28 @@
 //! which needs no game data; `--data <dir>` names the game data directory (else
 //! `DEADRALLY_DATA`, else `data_path` in the config file, else the folder the player chooses
 //! in the system's dialog, which the config file then keeps). The config file can also keep
-//! `window`, `smooth`, `nogl`, `vsync`, `wide`, `hd`, `smooth_motion`, `look_ahead`, `slick`, `panel`, `keys`, `lap_times`, `shake`, `sky`, `autosave`,
+//! `window`, `smooth`, `nogl`, `vsync`, `wide`, `hd`, `smooth_motion`, `look_ahead`, `slick`, `panel`, `keys`, `lap_times`, `shake`, `sky`, `camera`, `autosave`,
 //! `quick_start`, `quick_screens`, `stakes`, `changing_sky`, `pause_unfocused`, `stereo`, `hit_sounds`, `smart_opponents`, `quick_race` and `todays_drive`. Alt+Enter toggles
 //! fullscreen, F12 toggles the smoothing, closing the window quits. With `-hd`, F9 and F11 switch
 //! between the original's picture and the HD one, F7 switches the slick look on and off, F8 steps
 //! the panel and F10 the look ahead ([`switches`]), and K or F6 shows and hides the list of these
 //! keys at a race's foot ([`overlay`]), which fades some seconds after the start ([`key_strip`]). Insert, or the key left of 1, saves a picture ([`snapshots`]).
 //! A page in Configure sets the same but the original's picture, a second one the rest of the game,
-//! and what is set either way is kept in the config file ([`keeper`]). In a race T turns the stereo and N the sky.
+//! and what is set either way is kept in the config file ([`keeper`]). In a race T turns the stereo and N the sky,
+//! and V steps through the views, of which one is in 3D ([`race3d`]); `--bench3d` measures how long its frames take
+//! ([`bench3d`]).
 //! One stats line per second goes to stdout.
 
 // A player's Windows build opens no console window; a debug build keeps it for the stats.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+mod bench3d;
 mod keeper;
 mod key_strip;
 mod keymap;
 mod overlay;
 mod painters;
+mod race3d;
 mod snapshots;
 mod switches;
 
@@ -46,7 +50,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use deadrally_core::host::{
-    AudioGate, Focus, FrameClock, Pacer, RunStats, ShownFrame, letterbox, race_columns, whole_scale,
+    AudioGate, Focus, FrameClock, Pacer, RunStats, ShownFrame, Viewport, letterbox, race_columns,
+    whole_scale,
 };
 use deadrally_core::{
     AUDIO_CHANNELS, AUDIO_SAMPLE_RATE, Game, InputEvent, PadAxis, WINDOW_HEIGHT, WINDOW_WIDTH,
@@ -55,8 +60,9 @@ use deadrally_gamedata::assets::Assets;
 use deadrally_gamedata::car_pictures::CarPictures;
 use deadrally_gamedata::cups::CupKind;
 use deadrally_gamedata::{
-    Config, DATA_ENV_VAR, DataSource, GameSettings, HdPicture, LOOK_AHEAD_MOST, LOOK_AHEAD_USUAL,
-    LocateError, Outcome, RacePanel, Sky, config_path, load_config, locate, save_data_path,
+    Camera, Config, DATA_ENV_VAR, DataSource, GameSettings, HdPicture, LOOK_AHEAD_MOST,
+    LOOK_AHEAD_USUAL, LocateError, Outcome, RacePanel, Sky, config_path, load_config, locate,
+    save_data_path,
 };
 use deadrally_gamedata::{cups, dr_cfg, practice, save_game, today};
 use sdl3::Sdl;
@@ -70,10 +76,12 @@ use sdl3::pixels::{Color, PixelFormat};
 use sdl3::render::{FRect, ScaleMode};
 use sdl3::video::{FullscreenType, Window};
 
+use self::bench3d::Bench;
 use self::keeper::{Keeper, Kept};
 use self::key_strip::KeyStrip;
 use self::overlay::Overlay;
 use self::painters::Painters;
+use self::race3d::Race3d;
 use self::snapshots::Snapshots;
 use self::switches::Switches;
 
@@ -108,6 +116,10 @@ struct Options {
     panel: Option<RacePanel>,
     vsync: bool,
     test_scene: bool,
+    /// Where HD races are seen from: only the config file and the key say.
+    camera: Camera,
+    /// Measures the 3D view's frames and ends ([`bench3d`]).
+    bench3d: bool,
     data: Option<PathBuf>,
 }
 
@@ -132,6 +144,8 @@ fn parse_options(args: impl IntoIterator<Item = OsString>) -> Result<Options, St
         panel: None,
         vsync: true,
         test_scene: false,
+        camera: Camera::Above,
+        bench3d: false,
         data: None,
     };
     let mut args = args.into_iter();
@@ -164,6 +178,7 @@ fn parse_options(args: impl IntoIterator<Item = OsString>) -> Result<Options, St
             }
             Some("-novsync") => options.vsync = false,
             Some("-testscene") => options.test_scene = true,
+            Some("--bench3d") => options.bench3d = true,
             // macOS's Finder may add its process serial number on a first launch.
             Some(arg) if arg.starts_with("-psn_") => {}
             Some("--data") => {
@@ -207,6 +222,7 @@ impl Options {
             shake: config.shake.unwrap_or(true),
             map: config.map.unwrap_or(true),
             sky: config.sky.unwrap_or_default(),
+            camera: config.camera.unwrap_or_default(),
             panel: self.panel.or(config.panel),
             vsync: self.vsync && config.vsync.unwrap_or(true),
             ..self
@@ -237,6 +253,7 @@ impl Options {
             shake: self.shake,
             map: self.map,
             sky: self.sky,
+            camera: self.camera,
         }
     }
 
@@ -353,6 +370,12 @@ fn scale_mode(width: u32, smooth: bool) -> ScaleMode {
     } else {
         ScaleMode::Nearest
     }
+}
+
+/// Where the frame goes on the screen, as SDL has it.
+fn target(view: Viewport) -> FRect {
+    let [x, y, width, height] = [view.x, view.y, view.width, view.height].map(|at| at as f32);
+    FRect::new(x, y, width, height)
 }
 
 /// The player's day, by their own clock and time zone, as a number: the year, the month and the day.
@@ -626,6 +649,9 @@ fn run() -> Result<(), Box<dyn Error>> {
     let mut outgoing = Vec::new();
     let mut smooth = options.smooth;
     let mut overlay = Overlay::default();
+    let models = race3d::models_dir(config_path().as_deref(), options.hd_races());
+    let mut race3d = Race3d::new(models);
+    let mut bench = options.bench3d.then(|| Bench::new(&mut game));
     let mut open_pads: Vec<Gamepad> = Vec::new();
 
     let mut pacer = Pacer::new();
@@ -682,6 +708,14 @@ fn run() -> Result<(), Box<dyn Error>> {
                     scancode: Some(key),
                     repeat: false,
                     ..
+                } if options.hd_races() && snapshots::is_key(key) && race3d.shows() => {
+                    race3d.ask_for_photo();
+                    redraw = true;
+                }
+                Event::KeyDown {
+                    scancode: Some(key),
+                    repeat: false,
+                    ..
                 } if options.hd_races() && snapshots::is_key(key) && texture.is_some() => {
                     // The last frame's colours: those on the screen.
                     snapshots.take(snapshots::Shown {
@@ -710,6 +744,27 @@ fn run() -> Result<(), Box<dyn Error>> {
                     overlay.answer(key, &[&line]);
                     // Like any letter in a race: some of the original's words are typed there.
                     if let Some(key) = keymap::key(key).filter(|_| key != Scancode::F6) {
+                        game.input(InputEvent::Key { key, pressed: true });
+                    }
+                }
+                Event::KeyDown {
+                    scancode: Some(key),
+                    repeat: false,
+                    ..
+                } if options.hd_races()
+                    && game.is_racing()
+                    && Race3d::has(key, game.track_view()) =>
+                {
+                    strip.answer();
+                    let lines = match game.track_view() {
+                        Some(track) if !race3d.is_out() => {
+                            switches.step_view(&mut game, track, race3d.is_ready())
+                        }
+                        _ => Race3d::NO_CHIP.map(str::to_owned).to_vec(),
+                    };
+                    overlay.answer(key, &lines.iter().map(String::as_str).collect::<Vec<_>>());
+                    // As K does.
+                    if let Some(key) = keymap::key(key) {
                         game.input(InputEvent::Key { key, pressed: true });
                     }
                 }
@@ -829,6 +884,8 @@ fn run() -> Result<(), Box<dyn Error>> {
             let (width, height) = canvas.output_size()?;
             game.set_wide_race(Some(race_columns(width, height)));
         }
+        let mut frame_took = bench3d::Frame::default();
+        let part_start = Instant::now();
         for _ in 0..ticks {
             game.tick();
             samples.clear();
@@ -842,6 +899,7 @@ fn run() -> Result<(), Box<dyn Error>> {
                 stream.put_data_i16(&outgoing)?;
             }
         }
+        frame_took.ticks = part_start.elapsed().as_secs_f64();
         stats.add_ticks(ticks);
         overlay.pass(ticks);
         let moves = game.track_view().is_some();
@@ -865,6 +923,13 @@ fn run() -> Result<(), Box<dyn Error>> {
             overlay.answer(Scancode::N, &lines.collect::<Vec<_>>());
         }
         switches.picture = game.hd_picture();
+        if let Some(bench) = &mut bench {
+            let Some(camera) = bench.pass(&mut game, ticks) else {
+                println!("{}", bench.report());
+                break 'running;
+            };
+            switches.picture.camera = camera;
+        }
         let settings = game.game_settings();
         if settings.stereo != kept.game.stereo && game.is_racing() {
             // T, not the page.
@@ -875,7 +940,9 @@ fn run() -> Result<(), Box<dyn Error>> {
         kept.picture = switches.picture;
         kept.game = settings;
         kept.smart_opponents = game.smart_opponents();
-        keeper.pass(ticks, kept);
+        if bench.is_none() {
+            keeper.pass(ticks, kept);
+        }
         if let (Some(bytes), Some(path)) = (game.take_config(), &dr_cfg_path)
             && let Err(error) = dr_cfg::save(path, &bytes)
         {
@@ -916,7 +983,27 @@ fn run() -> Result<(), Box<dyn Error>> {
             break 'running;
         }
 
+        let wants_3d = switches.picture.camera.is_3d() && options.hd_races() && !switches.original;
+        let part_start = Instant::now();
+        let mut problem = race3d.prepare(&mut game, wants_3d);
         game.draw_between(pacer.fraction());
+        frame_took.painted = part_start.elapsed().as_secs_f64();
+        problem = race3d
+            .draw(&mut game, &texture_creator, moment)?
+            .or(problem);
+        frame_took.drew(race3d.took);
+        if let Some(lines) = problem {
+            strip.answer();
+            overlay.answer_beside(Scancode::V, &lines);
+        }
+        if let Some(photo) = race3d.take_photo() {
+            snapshots.take(snapshots::Shown {
+                rgba: photo.rgba,
+                size: photo.size,
+                aspect: photo.size,
+                smoothed: true,
+            });
+        }
         let frame = game.frame();
         let output = canvas.output_size()?;
         // F12 smooths only frames of the original's 320 columns or a few more.
@@ -928,7 +1015,14 @@ fn run() -> Result<(), Box<dyn Error>> {
         let changed = shown.change(&frame) | (shown_as != showing) | redraw;
         (shown_as, redraw) = (showing, false);
         let upload_start = Instant::now();
-        if changed {
+        if changed && race3d.shows() {
+            let viewport = letterbox(output.0, output.1, frame.aspect);
+            canvas.set_draw_color(Color::BLACK);
+            canvas.clear();
+            race3d.lay(&mut canvas, target(viewport))?;
+            overlay.draw(&mut canvas, &texture_creator, viewport)?;
+            frame_took.laid = upload_start.elapsed().as_secs_f64();
+        } else if changed {
             // -nogl: the original's software picture, always 640x480, its pixels kept whole.
             // Only the test scene has screens of other sizes, which are scaled as without it.
             let software =
@@ -954,23 +1048,22 @@ fn run() -> Result<(), Box<dyn Error>> {
                 whole_scale(output.0, output.1, size)
             } else {
                 painters.write_rgba(&frame, &mut rgba);
+                frame_took.drawn = upload_start.elapsed().as_secs_f64();
                 texture.set_scale_mode(scale_mode(frame.width, smooth));
                 letterbox(output.0, output.1, frame.aspect)
             };
             aspect = frame.aspect;
+            let part_start = Instant::now();
             texture.update(None, &rgba, size.0 as usize * 4)?;
+            frame_took.back = part_start.elapsed().as_secs_f64();
+            let part_start = Instant::now();
             canvas.set_draw_color(Color::BLACK);
             canvas.clear();
             if viewport.width > 0 && viewport.height > 0 {
-                let target = FRect::new(
-                    viewport.x as f32,
-                    viewport.y as f32,
-                    viewport.width as f32,
-                    viewport.height as f32,
-                );
-                canvas.copy(texture, None, Some(target))?;
+                canvas.copy(texture, None, Some(target(viewport)))?;
             }
             overlay.draw(&mut canvas, &texture_creator, viewport)?;
+            frame_took.laid = part_start.elapsed().as_secs_f64();
         }
         let mut took = upload_start.elapsed();
         if !options.vsync {
@@ -983,6 +1076,10 @@ fn run() -> Result<(), Box<dyn Error>> {
             let present_start = Instant::now();
             canvas.present();
             took += present_start.elapsed();
+            frame_took.presented = present_start.elapsed().as_secs_f64();
+            if let Some(bench) = &mut bench {
+                bench.add(frame_took, race3d.shows());
+            }
             stats.add_present(u32::try_from(took.as_micros()).unwrap_or(u32::MAX));
         } else if options.vsync {
             sleep_until(start, clock.next());

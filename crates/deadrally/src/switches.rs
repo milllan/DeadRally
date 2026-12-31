@@ -7,8 +7,9 @@
 //! and where there is room Insert, which saves a picture ([`crate::snapshots`]).
 
 use deadrally_core::host::KeyList;
+use deadrally_core::world::Ready;
 use deadrally_core::{Game, TrackView};
-use deadrally_gamedata::{HdPicture, LOOK_AHEAD_MOST};
+use deadrally_gamedata::{Camera, HdPicture, LOOK_AHEAD_MOST};
 use sdl3::keyboard::Scancode;
 
 /// What the list says of the key that saves a picture.
@@ -88,6 +89,27 @@ impl Switches {
         }
     }
 
+    /// V pressed in the race on `track`: the next view, and the lines that say so; `ready` is whether
+    /// the one in 3D could show at once.
+    pub fn step_view(&mut self, game: &mut Game, track: TrackView, ready: bool) -> Vec<String> {
+        self.picture.camera = self.picture.camera.next();
+        game.set_hd_picture(self.picture);
+        let camera = self.picture.camera;
+        let mut lines = vec![match camera {
+            Camera::Above => "VIEW FROM ABOVE".to_owned(),
+            camera => format!("{} VIEW", camera.name().to_uppercase()),
+        }];
+        let why_not = match track.world {
+            _ if !camera.is_3d() => None,
+            _ if self.original => Some("SHOWS IN HD"),
+            Some(Ready::ByDay) => Some("SHOWS BY DAY"),
+            Some(Ready::Now) if ready => None,
+            _ => Some("IN A MOMENT"),
+        };
+        lines.extend(why_not.map(str::to_owned));
+        lines
+    }
+
     fn panel_name(&self) -> String {
         self.picture.panel.name().to_uppercase()
     }
@@ -129,6 +151,10 @@ impl Switches {
         if let Some(sky) = track.sky {
             let sky = sky.name().to_uppercase();
             list.push((Some(Scancode::N), format!("N {sky}")));
+        }
+        if track.world.is_some() {
+            let camera = self.picture.camera.name().to_uppercase();
+            list.push((Some(Scancode::V), format!("V VIEW {camera}")));
         }
         list.push((Some(Scancode::F11), format!("F11 {}", self.picture())));
         if let Some(smooth) = smooth {
@@ -178,6 +204,7 @@ mod tests {
             shake: true,
             map: true,
             sky: Sky::Day,
+            camera: deadrally_gamedata::Camera::Above,
         },
         original: false,
     };
@@ -210,6 +237,42 @@ mod tests {
         press(&mut now, Scancode::F6, &["LIST OF KEYS ON"]);
         assert_eq!(now, START);
         assert!(!Switches::has(Scancode::F12) && !Switches::has(Scancode::F5));
+    }
+
+    /// V goes round, and says why a view in 3D does not show at once: a player who sees nothing change
+    /// would take the key for broken.
+    #[test]
+    fn v_says_why_the_view_is_not_there_yet() {
+        let mut game = Game::test_scene();
+        let track = |world| TrackView {
+            left: 256,
+            columns: 1536,
+            in_window: false,
+            practice: true,
+            retry: true,
+            ghost: None,
+            list_key: true,
+            map: None,
+            sky: None,
+            stereo: None,
+            world: Some(world),
+        };
+        let mut now = START;
+        for (world, ready, original, second) in [
+            (Ready::Now, true, false, None),
+            (Ready::Now, false, false, Some("IN A MOMENT")),
+            (Ready::Soon, false, false, Some("IN A MOMENT")),
+            (Ready::ByDay, true, false, Some("SHOWS BY DAY")),
+            (Ready::Now, true, true, Some("SHOWS IN HD")),
+        ] {
+            now.original = original;
+            let lines = now.step_view(&mut game, track(world), ready);
+            assert_eq!(lines[0], "TILTED VIEW");
+            assert_eq!(lines.get(1).map(String::as_str), second);
+            assert_eq!(game.hd_picture().camera, Camera::Tilted);
+            let back = now.step_view(&mut game, track(world), ready);
+            assert_eq!(back, ["VIEW FROM ABOVE"]);
+        }
     }
 
     /// The list names the keys that do something now and what each is, and lights the one just
@@ -269,12 +332,13 @@ mod tests {
             map: Some(false),
             sky: Some(Sky::Storm),
             stereo: None,
+            world: Some(Ready::ByDay),
             ..race
         };
         assert_eq!(
             text(original.list(practice, Some(Scancode::F9), Some(false))),
             "F6 KEYS  IN HD: F7 SLICK ON  F8 PANEL SHARP  F10 AHEAD OFF  M MAP OFF  N STORM  \
-             <F11 ORIGINAL>  \
+             V VIEW ABOVE  <F11 ORIGINAL>  \
              F12 SMOOTH OFF  BACKSPACE RETRY  G GHOST ON  ESC LEAVE"
         );
     }

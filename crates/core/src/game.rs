@@ -61,6 +61,7 @@ pub(crate) const AT_THE_START: HdPicture = HdPicture {
     keys: false,
     lap_times: false,
     sky: Sky::Day,
+    camera: deadrally_gamedata::Camera::Above,
 };
 
 /// Where the track shows on a moving HD race's frame ([`Game::track_view`]).

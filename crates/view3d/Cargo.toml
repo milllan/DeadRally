@@ -16,5 +16,8 @@ png = "0.18.1"
 # Only the systems' own interfaces: no OpenGL, behind which there may be no chip.
 wgpu = { version = "31.0.1", default-features = false, features = ["std", "wgsl", "vulkan", "dx12", "metal"] }
 
+[dev-dependencies]
+deadrally-gamedata = { path = "../gamedata" }
+
 [lints]
 workspace = true

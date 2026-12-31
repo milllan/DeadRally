@@ -61,14 +61,14 @@ fn pixel(in: Corner, @builtin(front_facing) front: bool) -> Pixel {
     let half_way = normalize(to_eye + to_sun);
 
     let sun = max(dot(way, to_sun), 0.0) * in.state.x;
-    let around = mix(0.34, 0.62, way.y * 0.5 + 0.5) * mix(0.75, 1.0, in.state.x);
+    let around = mix(0.28, 0.52, way.y * 0.5 + 0.5) * mix(0.75, 1.0, in.state.x);
     let shine = mix(220.0, 6.0, sqrt(rough));
     let spark = pow(max(dot(way, half_way), 0.0), shine) * (1.0 - rough) * 1.6 * in.state.x;
     let edge = pow(1.0 - max(dot(way, to_eye), 0.0), 5.0);
     let gives_back = mix(vec3<f32>(0.04 + 0.5 * edge) * (1.0 - rough), base, metal);
     let around_it = mirrored(reflect(-to_eye, way)) * mix(0.6, 1.0, in.state.x);
 
-    var colour = base * (1.0 - metal) * (around + sun * 0.95);
+    var colour = base * (1.0 - metal) * (around + sun * 0.8);
     colour += gives_back * around_it + vec3<f32>(spark);
     // The red glass at its tail.
     let red = own.r > 0.25 && own.g < own.r * 0.35 && own.b < own.r * 0.35 && own.a < 0.5;
