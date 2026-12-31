@@ -1,5 +1,7 @@
 //! What the tests that draw whole races share.
 
+#![allow(dead_code, reason = "each test has its own use for them")]
+
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -75,7 +77,6 @@ pub struct Drawn {
 }
 
 /// Whether a pixel is of this paint, in whatever light.
-#[allow(dead_code)]
 pub fn is_painted(pixel: [u8; 3], paint: [u8; 3]) -> bool {
     let [pixel, paint] = [pixel, paint].map(|colour| colour.map(f32::from));
     let dot = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];

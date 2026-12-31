@@ -40,8 +40,6 @@ pub struct Shared {
     /// until somebody draws it.
     pub lit: TextureView,
     /// The frame's numbers alone, for the pass that draws that.
-    // The effects' (view3d-fight).
-    #[allow(dead_code)]
     pub of_view: BindGroup,
     grain: TextureView,
     /// Black, of one pixel; and one of whole numbers.
@@ -102,10 +100,7 @@ impl Shared {
             of_view,
             numbers,
             lit: view(&lit),
-            grain: grain.create_view(&TextureViewDescriptor {
-                dimension: Some(TextureViewDimension::D2Array),
-                ..Default::default()
-            }),
+            grain: layered(grain),
             blank: view(&blank),
             none: view(&none),
             soft: sampler(AddressMode::ClampToEdge, 1),
@@ -165,6 +160,14 @@ impl Shared {
         let numbers = frame.numbers();
         chip.queue.write_buffer(&self.numbers, 0, &bytes(&numbers));
     }
+}
+
+/// A texture's layers as the shaders take them.
+pub fn layered(texture: &Texture) -> TextureView {
+    texture.create_view(&TextureViewDescriptor {
+        dimension: Some(TextureViewDimension::D2Array),
+        ..Default::default()
+    })
 }
 
 impl Frame<'_> {

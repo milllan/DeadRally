@@ -1,17 +1,15 @@
 //! The cars of a frame: which model each has, where its wheels have got to, what light it is in, and
 //! the shadow under it.
 
-use std::ops::Range;
-
 use deadrally_core::world::{Car, Ghost, Track3d, World};
-use wgpu::{BindGroup, Buffer, BufferUsages, IndexFormat, RenderPass, RenderPipeline};
-use wgpu::{VertexBufferLayout, VertexStepMode, vertex_attr_array};
 
-use crate::chip::{COLOUR, Chip, Over, PLAIN, bytes};
-use crate::colours::{copies_of, light};
+use crate::bodies::{Bodies, Part, State};
+use crate::chip::Chip;
+use crate::colours::light;
+use crate::effects::Body;
 use crate::flat;
 use crate::maths::{Mat4, Vec3};
-use crate::model::{FLOATS, Model, Models, Wheel, simple};
+use crate::model::{FILES, Model, Models, Wheel, simple};
 
 /// How much of a practice's ghost shows: one of a pixel's four samples, so that it has no grain.
 const GHOST: f32 = 0.25;
@@ -24,20 +22,12 @@ const SHADED: f32 = 0.45;
 const HALF: [f32; 2] = [2.0, 0.85];
 const ROUND: f32 = 1.38;
 const DARK: f32 = 0.72;
-/// The numbers of one that is drawn: where, in which paint, and in which state.
-const EACH: usize = 24;
-/// So many cars there may be, the ghost among them, each with so many parts.
-const MOST: usize = 5 * 8;
+/// The state of one that is burnt out, one more than the most damaged that still drives.
+const WRECK: usize = 4;
+/// How bright the brake lights are.
+const BRAKES: f32 = 5.0;
 /// What further than this in a frame, in metres, has been put there and not driven.
 const PUT: f32 = 15.0;
-
-/// A model on the chip.
-struct OnChip {
-    corners: Buffer,
-    order: Buffer,
-    parts: Vec<(Range<u32>, Vec3, Option<Wheel>)>,
-    skin: BindGroup,
-}
 
 /// How far a car's wheels have rolled, in metres, and where it was then.
 #[derive(Clone, Copy, Debug, Default)]
@@ -47,49 +37,12 @@ struct Rolled {
 }
 
 pub struct Cars {
-    models: Vec<OnChip>,
-    /// By the car's number.
-    which: Vec<usize>,
-    each: Buffer,
+    /// The simple one, and by the car's number their models, burnt out too, and their spikes.
+    simple: usize,
+    models: [Option<usize>; FILES.len()],
+    wrecks: [Option<usize>; FILES.len()],
+    spikes: [Option<usize>; FILES.len()],
     rolled: Vec<Rolled>,
-    /// What to draw: which model, which of its parts, and which of `each`.
-    drawn: Vec<(usize, usize, u32)>,
-}
-
-impl OnChip {
-    fn new(chip: &Chip, model: &Model) -> OnChip {
-        let mut corners = Vec::new();
-        let mut order: Vec<u32> = Vec::new();
-        let mut parts = Vec::new();
-        for part in &model.parts {
-            let (first, from) = ((corners.len() / FLOATS) as u32, order.len() as u32);
-            corners.extend_from_slice(&part.corners);
-            order.extend(part.order.iter().map(|at| at + first));
-            parts.push((from..order.len() as u32, part.at, part.wheel));
-        }
-        let texture = |picture, format| {
-            let levels = copies_of(picture);
-            let size = [picture.width as u32, picture.height as u32];
-            let texture = chip.texture(size, (levels.len() as u32, format));
-            for (level, copy) in (0..).zip(&levels) {
-                chip.put((&texture, level), (0, 0), (&copy.pixels, copy.width as u32));
-            }
-            texture
-        };
-        let order_bytes: Vec<u8> = order.iter().flat_map(|at| at.to_le_bytes()).collect();
-        let order = chip.buffer(order_bytes.len() as u64, BufferUsages::INDEX);
-        chip.queue.write_buffer(&order, 0, &order_bytes);
-        OnChip {
-            corners: chip.numbers(&corners, BufferUsages::VERTEX),
-            order,
-            parts,
-            skin: chip.skin(
-                &texture(&model.colour, COLOUR),
-                &texture(&model.finish, PLAIN),
-                false,
-            ),
-        }
-    }
 }
 
 /// A car as it is drawn.
@@ -98,69 +51,84 @@ struct Shown {
     at: Vec3,
     ahead: Vec3,
     steering: f64,
-    paint: [f32; 4],
-    state: [f32; 4],
+    spikes: bool,
+    state: State,
     rolled: f32,
 }
 
 impl Cars {
-    pub fn new(chip: &Chip, models: &Models) -> Cars {
-        let mut on_chip = vec![OnChip::new(chip, &simple())];
-        let which = models.0.iter().map(|model| {
-            model.as_ref().map_or(0, |model| {
-                on_chip.push(OnChip::new(chip, model));
-                on_chip.len() - 1
-            })
-        });
+    pub fn new(chip: &Chip, bodies: &mut Bodies, models: &Models) -> Cars {
+        let mut all = |models: &[Option<Model>; FILES.len()]| {
+            models
+                .each_ref()
+                .map(|model| model.as_ref().map(|model| bodies.add(chip, model)))
+        };
         Cars {
-            which: which.collect(),
-            models: on_chip,
-            each: chip.buffer((MOST * EACH * 4) as u64, BufferUsages::VERTEX),
+            models: all(&models.cars),
+            wrecks: all(&models.wrecks),
+            spikes: all(&models.spikes),
+            simple: bodies.add(chip, &simple()),
             rolled: Vec::new(),
-            drawn: Vec::new(),
         }
     }
 
-    /// The cars of `world`, and the shadow under each.
-    pub fn take(&mut self, chip: &Chip, world: &World) -> Vec<Vec<f32>> {
+    fn model(&self, kind: usize) -> usize {
+        self.models
+            .get(kind)
+            .copied()
+            .flatten()
+            .unwrap_or(self.simple)
+    }
+
+    /// The cars of `world` among the frame's `bodies`, and the shadow under each.
+    pub fn take(&mut self, bodies: &mut Bodies, world: &World) -> Vec<Vec<f32>> {
         self.rolled.resize(world.cars.len(), Rolled::default());
         let cars = world.cars.iter().zip(&mut self.rolled);
         let cars = cars.filter(|(car, _)| car.shows);
         let mut shown: Vec<Shown> = cars
-            .map(|(car, rolled)| car_shown(car, rolled, &world.track))
+            .map(|(car, rolled)| car_shown(car, rolled, world))
             .collect();
         let shadows = shown.iter().map(shadow).collect();
         shown.extend(world.ghost.as_ref().map(ghost_shown));
-        let mut numbers = Vec::new();
-        self.drawn.clear();
         for car in &shown {
-            let model = self.which.get(car.kind).copied().unwrap_or(0);
+            let of = |models: &[Option<usize>]| models.get(car.kind).copied().flatten();
             let body = Mat4::model(car.ahead, car.at);
-            for (part, (_, at, wheel)) in self.models[model].parts.iter().enumerate() {
-                if self.drawn.len() == MOST {
-                    break;
-                }
-                let own = wheel.map_or(Mat4::model(X, *at), |wheel| turned(wheel, *at, car));
-                let placed = body * own;
-                numbers.extend(placed.0.as_flattened());
-                numbers.extend(car.paint);
-                numbers.extend(car.state);
-                self.drawn.push((model, part, self.drawn.len() as u32));
+            if car.state.damage == WRECK
+                && let Some(wreck) = of(&self.wrecks)
+            {
+                let burnt = State {
+                    damage: 0,
+                    ..car.state
+                };
+                bodies.put_whole(wreck, body, &burnt);
+                continue;
+            }
+            let model = self.model(car.kind);
+            for part in 0..bodies.parts(model).len() {
+                let Part { at, wheel, .. } = bodies.parts(model)[part];
+                let own = wheel.map_or(Mat4::model(X, at), |wheel| turned(wheel, at, car));
+                bodies.put((model, part), body * own, &car.state);
+            }
+            if let Some(spikes) = of(&self.spikes).filter(|_| car.spikes) {
+                bodies.put_whole(spikes, body, &car.state);
             }
         }
-        chip.queue.write_buffer(&self.each, 0, &bytes(&numbers));
         shadows
     }
 
-    pub fn draw(&self, pass: &mut RenderPass) {
-        pass.set_vertex_buffer(1, self.each.slice(..));
-        for &(model, part, each) in &self.drawn {
-            let model = &self.models[model];
-            pass.set_bind_group(1, &model.skin, &[]);
-            pass.set_vertex_buffer(0, model.corners.slice(..));
-            pass.set_index_buffer(model.order.slice(..), IndexFormat::Uint32);
-            pass.draw_indexed(model.parts[part].0.clone(), 0, each..each + 1);
-        }
+    /// Where the effects have each car's lamps, exhaust and guns, by its place on the grid.
+    pub fn bodies(&self, bodies: &Bodies, world: &World) -> Vec<Body> {
+        let body = |car: &Car| {
+            let [back, front] = bodies.reach(self.model(car.kind));
+            let aside = front[2] * 0.66;
+            Body {
+                head: [front[0] - 0.12, aside, 0.6],
+                tail: [back[0] + 0.02, aside, 0.64],
+                exhaust: [back[0] + 0.02, 0.0, 0.42],
+                gun_high: 0.72,
+            }
+        };
+        world.cars.iter().map(body).collect()
     }
 }
 
@@ -182,7 +150,7 @@ fn turned(wheel: Wheel, at: Vec3, car: &Shown) -> Mat4 {
     Mat4::placed([x, y, ahead.cross(Vec3::UP)], at)
 }
 
-fn car_shown(car: &Car, rolled: &mut Rolled, track: &Track3d) -> Shown {
+fn car_shown(car: &Car, rolled: &mut Rolled, world: &World) -> Shown {
     let (at, ahead) = (Vec3::on_track(car.at), Vec3::ahead(car.angle));
     let step = (at - rolled.at).dot(ahead);
     rolled.at = at;
@@ -191,14 +159,24 @@ fn car_shown(car: &Car, rolled: &mut Rolled, track: &Track3d) -> Shown {
         rolled.far = (rolled.far + step) % 1000.0;
     }
     let paint = light(car.paint);
-    let sun = 1.0 - (1.0 - SHADED) * in_shadow(at, ahead, track);
+    let sun = 1.0 - (1.0 - SHADED) * in_shadow(at, ahead, &world.track);
     Shown {
         kind: car.kind,
         at,
         ahead,
         steering: car.steering.into(),
-        paint: [paint[0], paint[1], paint[2], 1.0],
-        state: [sun, f32::from(u8::from(car.braking)), 0.0, 0.0],
+        spikes: car.spikes,
+        state: State {
+            paint: [paint[0], paint[1], paint[2], 1.0],
+            sun,
+            glow: match (car.wrecked, car.braking) {
+                // What is left of its fire on the metal.
+                (true, _) => 2.0 + (world.ticks as f32 * 0.21).sin(),
+                (false, true) => BRAKES,
+                (false, false) => 0.0,
+            },
+            damage: if car.wrecked { WRECK } else { car.damage },
+        },
         rolled: rolled.far,
     }
 }
@@ -210,8 +188,11 @@ fn ghost_shown(ghost: &Ghost) -> Shown {
         at: Vec3::on_track(ghost.at),
         ahead: Vec3::ahead(ghost.angle),
         steering: 0.0,
-        paint: [paint[0], paint[1], paint[2], GHOST * ghost.shows],
-        state: [1.0, 0.0, 0.0, 0.0],
+        spikes: false,
+        state: State {
+            paint: [paint[0], paint[1], paint[2], GHOST * ghost.shows],
+            ..State::PLAIN
+        },
         rolled: 0.0,
     }
 }
@@ -250,24 +231,6 @@ fn shadow(car: &Shown) -> Vec<f32> {
     flat::square(corner, DARK)
 }
 
-pub fn pipeline(chip: &Chip) -> RenderPipeline {
-    let corner = VertexBufferLayout {
-        array_stride: FLOATS as u64 * 4,
-        step_mode: VertexStepMode::Vertex,
-        attributes: &vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x2],
-    };
-    let each = VertexBufferLayout {
-        array_stride: EACH as u64 * 4,
-        step_mode: VertexStepMode::Instance,
-        attributes: &vertex_attr_array![
-            3 => Float32x4, 4 => Float32x4, 5 => Float32x4, 6 => Float32x4,
-            7 => Float32x4, 8 => Float32x4
-        ],
-    };
-    let source = include_str!("shaders/car.wgsl");
-    chip.pipeline(source, &[corner, each], Over::Hides { one_sided: false })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -281,8 +244,8 @@ mod tests {
             at: Vec3::default(),
             ahead: X,
             steering,
-            paint: [1.0; 4],
-            state: [1.0; 4],
+            spikes: false,
+            state: State::PLAIN,
             rolled,
         };
         let wheel = Wheel {

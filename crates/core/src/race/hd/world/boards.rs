@@ -11,6 +11,7 @@ use deadrally_gamedata::image::Palette;
 
 use super::super::cutout::Cutout;
 use super::super::field::MARGIN;
+use super::super::letters::{Ink, Letters, SMALL};
 use super::super::moment::{Between, Piece};
 use super::super::picture::Picture;
 use super::super::{HEIGHT, Hd, SCALE, Sheet, pause_box};
@@ -215,6 +216,20 @@ pub(super) fn small(hd: &Hd, sheet: Sheet, which: usize, palette: &Palette) -> w
             .picture
             .paint_effect(effect, (edge as i32, edge as i32));
     }
+    sheer.whole_picture(palette)
+}
+
+/// What a power-up gave, in the letters it has over the track.
+pub(super) fn word(text: &[u8], palette: &Palette) -> world::Picture {
+    // Room for the letters' dark edge.
+    let edge = MARGIN as i32 * 2;
+    let (width, height) = (SMALL.cell * text.len() as i32, SMALL.cell);
+    let mut sheer = Sheer::new(Picture::new(
+        (width + 2 * edge) as usize,
+        (height + 2 * edge) as usize,
+    ));
+    let mut letters = Letters::default();
+    letters.write(&mut sheer.picture, text, (edge, edge), SMALL, Ink::WHITE);
     sheer.whole_picture(palette)
 }
 

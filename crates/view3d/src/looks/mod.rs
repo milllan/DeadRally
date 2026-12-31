@@ -64,9 +64,8 @@ impl Looks {
         pass.draw(0..3, 0..1);
     }
 
-    /// What is laid over the world: the glow of the track's lamps, their streaks on a wet road, and the
-    /// rain with its splashes.
-    pub fn draw_over(&self, pass: &mut RenderPass, track: &TrackLooks, air: &Air) {
+    /// The glow of the track's lamps, and their streaks on a wet road.
+    pub fn draw_lamps(&self, pass: &mut RenderPass, track: &TrackLooks, air: &Air) {
         let lamps = track.lamps_count;
         if lamps > 0 {
             pass.set_vertex_buffer(0, track.lamps.slice(..));
@@ -79,6 +78,10 @@ impl Looks {
                 pass.draw(0..6, 0..lamps);
             }
         }
+    }
+
+    /// The rain and its splashes, over all there is.
+    pub fn draw_rain(&self, pass: &mut RenderPass, air: &Air) {
         if air.rain > 0.0 {
             pass.set_pipeline(&self.pipelines.splashes);
             pass.draw(0..6, 0..(SPLASHES * air.rain) as u32);

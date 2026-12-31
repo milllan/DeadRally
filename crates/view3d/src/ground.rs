@@ -162,8 +162,6 @@ impl GroundTexture {
     }
 
     /// Each tile's light all in all.
-    // The effects' (view3d-fight).
-    #[allow(dead_code)]
     pub fn means(&self) -> &[[f32; 3]] {
         &self.means
     }

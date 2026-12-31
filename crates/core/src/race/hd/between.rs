@@ -82,6 +82,7 @@ impl Hd {
         self.last.clone_from(&self.next);
         self.ticks = self.ticks.wrapping_add(1);
         self.waves = waves;
+        self.forget_births();
         self.moving = true;
         self.moves_again();
         if !self.smooth {
@@ -245,7 +246,7 @@ impl Hd {
             Piece::Scene(order, pictures) => {
                 self.scene(still, order, (*pictures, look.map(|look| &look.lights)));
             }
-            Piece::Note(text, at) => {
+            Piece::Note(text, at, _) => {
                 // It is read, so it stands still on a view that is jolted.
                 let (x, y) = self.in_picture(*at);
                 let at = (x + self.jolted.0, y + self.jolted.1);

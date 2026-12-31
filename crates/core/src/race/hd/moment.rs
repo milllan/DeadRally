@@ -17,6 +17,7 @@ use super::status_bar::Moving;
 use super::world::State;
 use super::{Sheet, TIMES, quarters};
 use crate::trig::{cos, sin};
+use crate::world::Person;
 
 /// The furthest a car moves in a tick, in the original's pixels, that is still driving: its
 /// own length, five times what the fastest does. One further off has been put there.
@@ -76,8 +77,9 @@ pub(super) enum Piece {
     Shadows,
     /// The scene, its objects in this order, with the pictures stuck on them or without.
     Scene(Vec<usize>, bool),
-    /// What a power-up gave, its first letter's top left at this place on the track.
-    Note(Vec<u8>, (i32, i32)),
+    /// What a power-up gave, its first letter's top left at this place on the track, and the ticks it
+    /// still shows.
+    Note(Vec<u8>, (i32, i32), i32),
     /// A practice race's ghost, and how much of it shows.
     Ghost(f32),
     /// What the player is told at the top of the view.
@@ -224,6 +226,8 @@ pub(super) struct Moment {
     /// Where a practice's ghost is, while it shows.
     pub(super) ghost: Option<Place>,
     pub(super) pieces: Vec<Piece>,
+    /// Those on the track, for a view in 3D.
+    pub(super) people: Vec<Person>,
 }
 
 /// Where everything that moves is at a moment between two ticks.

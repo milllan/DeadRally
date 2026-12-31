@@ -38,7 +38,7 @@ impl Hd {
     pub(super) fn show_told(&mut self, told: &Told, pieces: &[Piece]) {
         let area = told.area(LAP.cell, self.middle(), TIMES);
         let mut notes = pieces.iter().filter_map(|piece| match piece {
-            Piece::Note(text, at) => {
+            Piece::Note(text, at, _) => {
                 let (left, top) = self.in_picture(*at);
                 Some(Area {
                     left,
@@ -182,7 +182,11 @@ mod tests {
             let (x, y) = hd.view().expect("the race moves");
             hd.move_view((&[car((200.0, 150.0), 0.0)], 0), [0.0; 2], 0, 64);
             // The view's own columns, from the status bar on.
-            hd.note(b"$500".to_vec(), (x + note.0 * TIMES, y + note.1 * TIMES));
+            hd.note(
+                b"$500".to_vec(),
+                (x + note.0 * TIMES, y + note.1 * TIMES),
+                100,
+            );
             let time = [0, 24, 31];
             hd.tell(Told::Lap(LapEnd {
                 time,

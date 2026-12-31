@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use deadrally_core::world::{
-    Car, Face, Rgba, SCALE, Sky, TILE, Tile, Track3d, View, Weather, World,
+    Births, Car, Face, Rgba, SCALE, Sky, TILE, Tile, Track3d, View, Weather, World,
 };
 use deadrally_view3d::{Adapters, Error, Models, Shape, Tiles, View3d};
 
@@ -64,12 +64,20 @@ fn world(faces: Vec<Face>) -> World {
             braking: false,
             damage: 0,
             wrecked: false,
+            wrecked_at: None,
+            lit: true,
+            jet: false,
+            spikes: false,
             shows: true,
             paint: [20, 60, 220],
         }],
         ghost: None,
         people: Vec::new(),
+        pickups: Vec::new(),
+        mines: Vec::new(),
+        births: Births::default(),
         words: Vec::new(),
+        sways: false,
         painted: Vec::new(),
     }
 }

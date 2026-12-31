@@ -238,8 +238,6 @@ impl Chip {
         }
     }
 
-    // The effects' (view3d-fight).
-    #[allow(dead_code)]
     pub fn layout(&self, entries: &[BindingType]) -> BindGroupLayout {
         layout(&self.device, entries)
     }
@@ -496,8 +494,6 @@ impl Chip {
     }
 
     /// One that adds light to a picture without depths.
-    // The effects' (view3d-fight).
-    #[allow(dead_code)]
     pub fn light_pipeline(&self, source: &str, vertices: &[VertexBufferLayout]) -> RenderPipeline {
         let what = Drawing {
             groups: &[Some(&self.of_view)],
@@ -520,6 +516,10 @@ impl Chip {
             label: None,
             source: ShaderSource::Wgsl(what.source.as_str().into()),
         });
+        // An error by itself does not say what is wrong with it.
+        for message in ready(module.get_compilation_info()).messages {
+            eprintln!("warning: a shader of the 3D view: {}", message.message);
+        }
         let layout = self
             .device
             .create_pipeline_layout(&PipelineLayoutDescriptor {

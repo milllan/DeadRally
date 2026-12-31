@@ -8,8 +8,11 @@
 //! pixel is a fifth higher than wide. Heights are in parts of the original's eye's height over the
 //! ground. Colours are sRGB bytes, red, green, blue and alpha, the alpha never multiplied in.
 
+mod fight;
+
 use std::sync::Arc;
 
+pub use self::fight::{Births, Blast, Hit, Puff, Shot, Spark, Spray};
 pub use deadrally_gamedata::Sky;
 
 pub use crate::race::{Boards, Ground};
@@ -110,8 +113,15 @@ pub struct World {
     /// A practice's ghost, while it shows.
     pub ghost: Option<Ghost>,
     pub people: Vec<Person>,
-    /// What a power-up gave: the words, and where on the track they begin.
-    pub words: Vec<(Vec<u8>, [f32; 2])>,
+    /// The power-ups that lie on the track.
+    pub pickups: Vec<Pickup>,
+    /// Where the mines lie that still go off. Their bodies are painted into the ground as well.
+    pub mines: Vec<[f32; 2]>,
+    /// What was born in the last ticks: smoke, shots, blasts.
+    pub births: Births,
+    pub words: Vec<Word>,
+    /// Whether the player's car has the power-up that has the picture from above waver.
+    pub sways: bool,
     /// The tiles of the ground that have something at this moment that is not in the ground yet: the
     /// tick's tire marks as far as the wheels have got. They hold for this moment alone, in the
     /// place of the ground's own.
@@ -174,10 +184,18 @@ pub struct Car {
     /// 0, as good as new, and up; a wreck is `wrecked` too.
     pub damage: usize,
     pub wrecked: bool,
+    /// The tick it was wrecked in.
+    pub wrecked_at: Option<u32>,
+    /// Whether its lamps shine: not once it is wrecked or has finished.
+    pub lit: bool,
+    /// Whether its rocket burns.
+    pub jet: bool,
     /// Not once the race's rules have put it out.
     pub shows: bool,
     /// Its driver's colour.
     pub paint: [u8; 3],
+    /// Whether it has spikes on its front.
+    pub spikes: bool,
 }
 
 /// A practice's ghost: the player's car as it was.
@@ -198,8 +216,35 @@ pub struct Person {
     pub at: [f32; 2],
     /// What they look like ([`Shown3d::small`]).
     pub picture: Small,
+    /// Who of the three they are, and the way they look, in degrees as a car's.
+    pub kind: usize,
+    pub angle: f32,
+    /// How far they are in what they do, from 0 up.
+    pub step: usize,
     /// Run over: what is left lies on the ground.
     pub lies: bool,
+}
+
+/// A power-up on the track.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Pickup {
+    pub at: [f32; 2],
+    /// 1 ammunition, 2 turbo, 3 money, 4 the mushroom, 5 a repair, 6 pills, 7 much money, 8 a large
+    /// repair.
+    pub kind: usize,
+    pub picture: Small,
+}
+
+/// What a power-up has given, written over its place for a while.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Word {
+    pub text: Vec<u8>,
+    /// How it is written.
+    pub picture: Arc<Picture>,
+    /// Where the power-up was.
+    pub at: [f32; 2],
+    /// How far it has risen, from 0 to 1.
+    pub risen: f32,
 }
 
 /// One of the race's small pictures.

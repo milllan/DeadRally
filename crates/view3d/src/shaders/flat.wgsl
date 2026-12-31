@@ -30,7 +30,8 @@ fn pixel(in: Corner) -> @location(0) vec4<f32> {
     if in.shadow > 0.0 {
         return vec4<f32>(0.0, 0.0, 0.0, dark);
     }
-    let light = picture.rgb / max(picture.a, 0.004) * light_at(in.at, vec3<f32>(0.0, 1.0, 0.0));
-    let colour = through_air(light, in.at) * picture.a;
-    return vec4<f32>(colour, picture.a) * out_of_the_way(in.at);
+    let colour = through_air(picture.rgb / max(picture.a, 0.004), in.at) * picture.a;
+    // People and what lies on the track are for the driver to see, whatever they are before.
+    let shows = select(out_of_the_way(in.at), 1.0, in.shadow < 0.0);
+    return vec4<f32>(colour, picture.a) * shows;
 }

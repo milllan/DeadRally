@@ -10,6 +10,7 @@ use wgpu::{BindGroup, Texture, TextureFormat, TextureView};
 
 use crate::Error;
 use crate::chip::Chip;
+use crate::effects::Earth;
 use crate::frame::{Pictures, Shared};
 use crate::ground::GroundTexture;
 use crate::looks::TrackLooks;
@@ -18,6 +19,8 @@ use crate::signs::Signs;
 pub struct Course {
     pub ground: GroundTexture,
     pub signs: Signs,
+    /// What the effects know of it, from the first frame on.
+    pub earth: Option<Earth>,
     looks: Looks,
     water: Option<(Arc<Water3d>, TextureView)>,
     /// From when the looks are there.
@@ -43,6 +46,7 @@ impl Course {
         Course {
             ground: GroundTexture::new(chip, track),
             signs: Signs::new(chip, track, blank),
+            earth: None,
             looks: known.map_or(Looks::Later, |looks| Looks::Made(Arc::clone(looks))),
             water: None,
             group: None,

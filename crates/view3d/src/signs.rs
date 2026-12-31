@@ -15,6 +15,8 @@ pub struct Signs {
     /// All signs' corners, and the picture of each and its first of six of them.
     corners: Buffer,
     pictures: Vec<(BindGroup, u32)>,
+    /// A picture of nothing.
+    blank: BindGroup,
 }
 
 impl Signs {
@@ -30,7 +32,13 @@ impl Signs {
         Signs {
             corners: chip.numbers(&corners, BufferUsages::VERTEX),
             pictures,
+            blank: chip.skin(blank, blank, false),
         }
+    }
+
+    /// For a pipeline that wants a thing's pictures and draws what has none.
+    pub fn bind(&self, pass: &mut RenderPass) {
+        pass.set_bind_group(1, &self.blank, &[]);
     }
 
     /// By [`pipeline`]'s.

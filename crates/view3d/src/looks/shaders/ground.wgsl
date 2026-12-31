@@ -172,13 +172,14 @@ fn ground_look(at: vec3f) -> vec3f {
     rough *= 1.0 - (1.0 - split) * 0.72 * amounts.z;
     c *= max(rough, 0.12);
     let light = painted_lamps(at);
+    let cars = lamps_at(at) * 1.8;
     let night = frame.zenith.w;
     // By night and in the rain there is less colour in all of it, but for what a lamp lights.
-    let pale = 0.42 * max(night, 0.8 * min(frame.goes.w, 1.0)) * (1.0 - 0.6 * min(bright(light), 1.0));
+    let pale = 0.42 * max(night, 0.8 * min(frame.goes.w, 1.0)) * (1.0 - 0.6 * min(bright(light + cars), 1.0));
     c = mix(c, vec3f(bright(c)), pale);
 
     // By night the painted pools of light are lit by their lamps, and the rest by the sky alone.
-    let lit = frame.ground.rgb + light * night * 1.5 + lamps_at(at);
+    let lit = frame.ground.rgb + light * night * 1.5 + cars;
     if frame.far.w > 0.0 {
         return wet_look(c, lit, at, step(out, 0.0));
     }
