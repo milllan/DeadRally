@@ -147,9 +147,15 @@ fn suburbia_is_drawn_from_start_to_finish() {
         let drawn = view.draw(now.world, &now.ground, &small, shape);
         drawn.unwrap_or_else(|error| panic!("{error}"));
         let picture = view.read(|pixels| {
-            let rows = pixels.bytes.chunks(pixels.row);
-            let rows = rows.map(|row| &row[..SIZE[0] as usize * 4]);
-            rows.collect::<Vec<_>>().concat()
+            let mut whole = vec![0; (SIZE[0] * SIZE[1] * 4) as usize];
+            let (left, across) = (pixels.left as usize * 4, SIZE[0] as usize * 4);
+            for (row, from) in whole
+                .chunks_mut(across)
+                .zip(pixels.bytes.chunks(pixels.row))
+            {
+                row[left..].copy_from_slice(&from[..across - left]);
+            }
+            whole
         });
         let picture = picture.unwrap_or_else(|error| panic!("{error}"));
         shown += 1;

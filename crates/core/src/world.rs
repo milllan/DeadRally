@@ -187,8 +187,12 @@ pub struct BoardsPicture {
     pub height: usize,
     /// Clear but where there is a board.
     pub pixels: Vec<Rgba>,
-    /// The cells that have something.
+    /// The cells that have something; and of the status bar, which race's it is, in which colours, and
+    /// the number of each row of cells as it was taken over.
     pub(crate) used: Vec<bool>,
+    pub(crate) race: Option<Arc<()>>,
+    pub(crate) palette: Vec<Rgba>,
+    pub(crate) bar: Vec<u32>,
 }
 
 /// A part of a picture.

@@ -549,6 +549,9 @@ fn run() -> Result<(), Box<dyn Error>> {
         game.save_itself(save_game::load_autosave(dir));
     }
     game.set_game_settings(GameSettings::of(&config));
+    if options.bench3d {
+        game.quick_start();
+    }
     game.set_hit_sounds(config.hit_sounds.unwrap_or(true));
     let mut kept = Kept {
         picture: switches.picture,
@@ -651,7 +654,7 @@ fn run() -> Result<(), Box<dyn Error>> {
     let mut overlay = Overlay::default();
     let models = race3d::models_dir(config_path().as_deref(), options.hd_races());
     let mut race3d = Race3d::new(models);
-    let mut bench = options.bench3d.then(|| Bench::new(&mut game));
+    let mut bench = options.bench3d.then(Bench::new);
     let mut open_pads: Vec<Gamepad> = Vec::new();
 
     let mut pacer = Pacer::new();

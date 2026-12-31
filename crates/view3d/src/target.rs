@@ -1,12 +1,13 @@
 //! The picture the chip draws on, and the way back from there.
 
 use std::sync::mpsc;
+use std::time::{Duration, Instant};
 
 use wgpu::{
-    Buffer, BufferUsages, Color, Extent3d, LoadOp, MapMode, Operations, PollType, RenderPass,
-    RenderPassColorAttachment, RenderPassDepthStencilAttachment, RenderPassDescriptor, StoreOp,
-    TexelCopyBufferInfo, TexelCopyBufferLayout, Texture, TextureDescriptor, TextureDimension,
-    TextureFormat, TextureUsages,
+    Buffer, BufferUsages, Color, Extent3d, LoadOp, MapMode, Operations, Origin3d, PollType,
+    RenderPass, RenderPassColorAttachment, RenderPassDepthStencilAttachment, RenderPassDescriptor,
+    StoreOp, TexelCopyBufferInfo, TexelCopyBufferLayout, TexelCopyTextureInfo, Texture,
+    TextureDescriptor, TextureDimension, TextureFormat, TextureUsages,
 };
 
 use crate::Error;
@@ -22,13 +23,20 @@ pub struct Target {
     depths: Texture,
     picture: Texture,
     back: Buffer,
+    /// Whether there is a frame to be read, and the first of its columns that was drawn.
     drawn: bool,
+    left: u32,
+    /// How long the last frame was waited for.
+    pub waited: Duration,
 }
 
 /// A picture as it lies in memory: red, green, blue and alpha, 255 all over.
 #[derive(Clone, Copy, Debug)]
 pub struct Pixels<'a> {
+    /// The whole picture's columns and rows, and the first of its columns that is here: what is left
+    /// of it the status bar hides.
     pub size: [u32; 2],
+    pub left: u32,
     pub bytes: &'a [u8],
     /// The bytes from one row to the next, which can be more than there are pixels for.
     pub row: usize,
@@ -64,6 +72,8 @@ impl Target {
                 BufferUsages::MAP_READ,
             ),
             drawn: false,
+            left: 0,
+            waited: Duration::ZERO,
         }
     }
 
@@ -104,17 +114,30 @@ impl Target {
             pass.set_viewport(left, 0.0, width - left, height, 0.0, 1.0);
             draw(&mut pass);
         }
+        self.left = left.min(self.size[0] - 1);
+        let across = self.size[0] - self.left;
         commands.copy_texture_to_buffer(
-            self.picture.as_image_copy(),
+            TexelCopyTextureInfo {
+                origin: Origin3d {
+                    x: self.left,
+                    y: 0,
+                    z: 0,
+                },
+                ..self.picture.as_image_copy()
+            },
             TexelCopyBufferInfo {
                 buffer: &self.back,
                 layout: TexelCopyBufferLayout {
                     offset: 0,
-                    bytes_per_row: Some(row(self.size[0])),
+                    bytes_per_row: Some(row(across)),
                     rows_per_image: None,
                 },
             },
-            self.picture.size(),
+            Extent3d {
+                width: across,
+                height: self.size[1],
+                depth_or_array_layers: 1,
+            },
         );
         chip.queue.submit([commands.finish()]);
         self.drawn = true;
@@ -126,6 +149,7 @@ impl Target {
             return Err(Error::Failed("nothing was drawn".to_owned()));
         }
         let failed = |what: &dyn std::fmt::Display| Error::Failed(what.to_string());
+        let start = Instant::now();
         let (tell, told) = mpsc::channel();
         self.back.slice(..).map_async(MapMode::Read, move |done| {
             // Nobody listens any more only once this has failed.
@@ -135,13 +159,15 @@ impl Target {
         waited.map_err(|error| failed(&error))?;
         let done = told.recv().map_err(|error| failed(&error))?;
         done.map_err(|error| failed(&error))?;
+        self.waited = start.elapsed();
         let taken = {
             let bytes = self.back.slice(..).get_mapped_range();
             let bytes = bytes.map_err(|error| failed(&error))?;
             take(Pixels {
                 size: self.size,
+                left: self.left,
                 bytes: &bytes,
-                row: row(self.size[0]) as usize,
+                row: row(self.size[0] - self.left) as usize,
             })
         };
         self.back.unmap();

@@ -12,6 +12,8 @@ use deadrally_gamedata::{Camera, Sky};
 
 use crate::race3d::Took;
 
+/// So many ticks before it begins: the window has its size then, which the race's shape is by.
+const SETTLED: u32 = 72;
 /// So many ticks to warm up, and turns of each view after it, of so many laps.
 const WARM_UP: u32 = 720;
 const TURNS: usize = 6;
@@ -31,18 +33,21 @@ pub struct Frame {
     pub drawn: f64,
     /// The boards' colours, and to SDL.
     pub boards: f64,
-    /// Waiting for the chip, and the frame to SDL; from above that alone.
+    /// Waiting for the chip.
+    pub waited: f64,
+    /// The frame to SDL, in 3D back from the chip first.
     pub back: f64,
     pub laid: f64,
     /// With vsync mostly the wait for the screen.
     pub presented: f64,
 }
 
-const PARTS: [&str; 9] = [
+const PARTS: [&str; 10] = [
     "ticks",
     "paint",
     "draw",
     "boards",
+    "wait",
     "read+upload",
     "lay",
     "WORK",
@@ -52,11 +57,12 @@ const PARTS: [&str; 9] = [
 
 impl Frame {
     pub fn drew(&mut self, took: Took) {
-        (self.drawn, self.boards, self.back) = (took.draw, took.boards, took.back);
+        (self.drawn, self.boards) = (took.draw, took.boards);
+        (self.waited, self.back) = (took.waited, took.back);
     }
 
     fn work(&self) -> f64 {
-        self.ticks + self.painted + self.drawn + self.boards + self.back + self.laid
+        self.ticks + self.painted + self.drawn + self.boards + self.waited + self.back + self.laid
     }
 }
 
@@ -66,6 +72,7 @@ type Numbers = [Vec<f64>; PARTS.len()];
 pub struct Bench {
     /// Warming up, or in which turn, and the lap it began in.
     turn: Option<(usize, i32)>,
+    racing: bool,
     ticks: u32,
     since_change: u32,
     numbers: [Numbers; 2],
@@ -83,6 +90,34 @@ fn press(game: &mut Game, key: Key) {
     }
 }
 
+/// Goes from the game's start to the race, faster than it is played.
+fn enter(game: &mut Game) {
+    let run = |game: &mut Game, ticks: u32| {
+        let mut unheard = Vec::new();
+        for _ in 0..ticks {
+            game.tick();
+            unheard.clear();
+            game.take_audio(&mut unheard);
+        }
+    };
+    press(game, Key::Escape);
+    run(game, 200);
+    // The start menu's row above the opponents'.
+    for key in [Key::Enter, Key::Up, Key::Up, Key::Up, Key::Enter] {
+        press(game, key);
+        run(game, 10);
+    }
+    run(game, 120);
+    press(game, Key::Enter);
+    for _ in 0..600 {
+        run(game, 1);
+        if game.is_racing() {
+            break;
+        }
+    }
+    game.drive_player();
+}
+
 /// The lap the player's car is in, by the race's trace.
 fn lap(game: &Game) -> Option<i32> {
     let trace = game.race_trace()?;
@@ -92,34 +127,10 @@ fn lap(game: &Game) -> Option<i32> {
 }
 
 impl Bench {
-    /// Goes from the game's start to the race, faster than it is played.
-    pub fn new(game: &mut Game) -> Bench {
-        let run = |game: &mut Game, ticks: u32| {
-            let mut unheard = Vec::new();
-            for _ in 0..ticks {
-                game.tick();
-                unheard.clear();
-                game.take_audio(&mut unheard);
-            }
-        };
-        game.quick_start();
-        press(game, Key::Escape);
-        run(game, 200);
-        for key in [Key::Enter, Key::Up, Key::Up, Key::Enter] {
-            press(game, key);
-            run(game, 10);
-        }
-        run(game, 120);
-        press(game, Key::Enter);
-        for _ in 0..600 {
-            run(game, 1);
-            if game.is_racing() {
-                break;
-            }
-        }
-        game.drive_player();
+    pub fn new() -> Bench {
         Bench {
             turn: None,
+            racing: false,
             ticks: 0,
             since_change: 0,
             numbers: Default::default(),
@@ -138,6 +149,13 @@ impl Bench {
     /// `ticks` have gone by: which view is wanted now, and none once it is over.
     pub fn pass(&mut self, game: &mut Game, ticks: u32) -> Option<Camera> {
         self.ticks += ticks;
+        if !self.racing {
+            if self.ticks >= SETTLED {
+                enter(game);
+                (self.racing, self.ticks) = (true, 0);
+            }
+            return Some(Camera::Tilted);
+        }
         if self.ticks < WARM_UP {
             // The chip gets ready meanwhile.
             return Some(Camera::Tilted);
@@ -209,6 +227,7 @@ impl Bench {
             frame.painted,
             frame.drawn,
             frame.boards,
+            frame.waited,
             frame.back,
             frame.laid,
             frame.work(),

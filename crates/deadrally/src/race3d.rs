@@ -15,7 +15,7 @@ use std::time::Instant;
 
 use deadrally_core::world::{Area, BoardsPicture, Rgba, Shown3d};
 use deadrally_core::{Game, TrackView};
-use deadrally_view3d::{Adapters, Models, Shape, View3d};
+use deadrally_view3d::{Adapters, Models, Pixels, Shape, View3d};
 use sdl3::keyboard::Scancode;
 use sdl3::pixels::PixelFormat;
 use sdl3::rect::Rect;
@@ -60,12 +60,13 @@ pub struct Photo {
     pub size: (u32, u32),
 }
 
-/// How long a frame's parts took: handing the scene to the chip, the boards, and waiting for the chip
-/// with bringing the frame back and to SDL.
+/// How long a frame's parts took: handing the scene to the chip, the boards, waiting for the
+/// chip, and bringing the frame back and to SDL.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Took {
     pub draw: f64,
     pub boards: f64,
+    pub waited: f64,
     pub back: f64,
 }
 
@@ -247,13 +248,20 @@ impl<'a> Race3d<'a> {
             let texture = texture.expect("created above");
             let (kept, photo) = (&self.kept, std::mem::take(&mut self.photo));
             let (updated, taken) = view.read(|pixels| {
-                let taken = photo.then(|| with_boards(pixels.bytes, pixels.row, size, kept));
-                (texture.update(None, pixels.bytes, pixels.row), taken)
+                let taken = photo.then(|| with_boards(&pixels, kept));
+                let across = size[0] - pixels.left;
+                let place = Rect::new(pixels.left as i32, 0, across, size[1]);
+                (texture.update(place, pixels.bytes, pixels.row), taken)
             })?;
             updated?;
             self.taken = taken;
         }
-        self.took.back = start.elapsed().as_secs_f64();
+        self.took.waited = if draws {
+            view.waited().as_secs_f64()
+        } else {
+            0.0
+        };
+        self.took.back = start.elapsed().as_secs_f64() - self.took.waited;
         Ok(())
     }
 
@@ -318,8 +326,9 @@ fn put_boards<'a>(
 }
 
 /// The frame with the boards on it, as SDL lays them.
-fn with_boards(frame: &[u8], row: usize, size: [u32; 2], boards: &BoardsPicture) -> Photo {
-    let [width, height] = size.map(|side| side as usize);
+fn with_boards(frame: &Pixels, boards: &BoardsPicture) -> Photo {
+    let [width, height] = frame.size.map(|side| side as usize);
+    let left = frame.left as usize;
     // A place in the boards between two of their pixels, and how much of the second.
     let place = |at: usize, side: usize, boards: usize| {
         let at = ((at as f32 + 0.5) * boards as f32 / side as f32 - 0.5).max(0.0);
@@ -327,9 +336,13 @@ fn with_boards(frame: &[u8], row: usize, size: [u32; 2], boards: &BoardsPicture)
         (first, (first + 1).min(boards - 1), at - first as f32)
     };
     let mut rgba = Vec::with_capacity(width * height * 4);
-    for (y, line) in frame.chunks(row).take(height).enumerate() {
+    for (y, line) in frame.bytes.chunks(frame.row).take(height).enumerate() {
         let (above, below, down) = place(y, height, boards.height);
-        for (x, pixel) in line[..width * 4].as_chunks::<4>().0.iter().enumerate() {
+        for x in 0..width {
+            // What is left of it is under the status bar.
+            let pixel = x
+                .checked_sub(left)
+                .map_or(&[0; 4][..], |x| &line[x * 4..][..4]);
             let (left, right, across) = place(x, width, boards.width);
             let four = [
                 (above, left, (1.0 - down) * (1.0 - across)),
@@ -352,7 +365,7 @@ fn with_boards(frame: &[u8], row: usize, size: [u32; 2], boards: &BoardsPicture)
     }
     Photo {
         rgba,
-        size: (size[0], size[1]),
+        size: (frame.size[0], frame.size[1]),
     }
 }
 
