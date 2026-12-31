@@ -267,7 +267,13 @@ impl Menu {
                 );
                 let cost = menu.texts.campaign.cars[shown].price;
                 draw_price(canvas, menu, &dollars(cost), CAR_BOX.0, CAR_PRICE_Y);
-                shop.cars[shown][weapons].clone()
+                let mut info = shop.cars[shown][weapons].clone();
+                if self.shows_stakes()
+                    && let Some(last) = info.last_mut()
+                {
+                    *last = self.car_deal(shown);
+                }
+                info
             }
             ENGINE | TIRES | ARMOUR => {
                 let kind = item - ENGINE;
@@ -510,6 +516,10 @@ impl Menu {
         }
         let mut screen = std::mem::take(&mut self.screen);
         self.draw_side_panel(&mut screen);
+        if self.shows_stakes() && self.shop.selected == CAR {
+            // What is left of the money after the car.
+            self.draw_item(&mut screen, CAR);
+        }
         self.screen = screen;
         self.shown = self.screen.clone();
     }
@@ -527,10 +537,15 @@ impl Menu {
 
     /// What the dealer gives for the player's car (`enterShop`, 0x4373B0): its trade-in
     /// value rounded down to tens.
-    fn refund(&self) -> i32 {
+    pub(super) fn refund(&self) -> i32 {
         let refund = i64::from(self.trade_in());
         // `itoa`, its last digit made '0', `atoi`.
         (refund - refund % 10) as i32
+    }
+
+    /// What `car` costs after that; less than nothing when money comes back.
+    pub(super) fn due_for(&self, car: usize) -> i32 {
+        self.assets.menu.texts.campaign.cars[car].price - self.refund()
     }
 
     /// A quarter of the car's worth rounded up, less the damage's repair, never below 0.
@@ -544,8 +559,7 @@ impl Menu {
     fn offer_car(&mut self) -> State {
         let refund = self.refund();
         let car = self.shop.car;
-        let price = self.assets.menu.texts.campaign.cars[car].price;
-        let due = price - refund;
+        let due = self.due_for(car);
         if self.short_of(due) {
             return State::Shop { second: false };
         }
@@ -671,12 +685,12 @@ impl Menu {
             self.config.effects_volume(),
             super::licence::VOICE_PITCH,
         );
-        let refund = self.refund();
         let car = self.shop.car;
         let price = self.assets.menu.texts.campaign.cars[car].price;
+        let due = self.due_for(car);
         let player = self.campaign.player_mut();
         player.car = car as i32;
-        player.money += refund - price;
+        player.money -= due;
         player.car_price = price;
         player.damage = 0;
         player.engine = 0;

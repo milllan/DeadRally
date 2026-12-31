@@ -2,6 +2,8 @@
 //! sign-up the points of each race and how far the campaign is. All of it from the numbers the game
 //! itself goes by, in the original's letters.
 
+use deadrally_gamedata::text::GAP;
+
 use super::Menu;
 use super::draw::{PANEL_TEXT, Panel};
 use super::results::POINTS;
@@ -14,6 +16,8 @@ use crate::canvas::{Canvas, at};
 /// line at their right.
 const POINTS_Y: usize = 258;
 const BOX: (usize, usize) = (22, 146);
+/// The columns of a line of the shop's text: what a word on missing money clears.
+const DEAL_WIDTH: usize = 346;
 
 impl Menu {
     /// Shows it from now on or not ([`crate::Game::set_stakes`]).
@@ -61,6 +65,37 @@ impl Menu {
         let hunted = |racer: &Racer| racer.driver == campaign.hit_victim;
         let marks = self.shows_stakes() && campaign.hit > 0;
         marks.then(|| campaign.racers.iter().rposition(hunted))?
+    }
+
+    /// What the car in the shop's box costs the player: what the dealer gives for their own, what is
+    /// then to pay or comes back, and the money after it or what is missing. For the last line of
+    /// the car's text, which the original leaves empty.
+    pub(super) fn car_deal(&self, car: usize) -> Vec<u8> {
+        let refund = self.refund();
+        let due = self.due_for(car);
+        let left = i64::from(self.campaign.player().money) - i64::from(due);
+        let deal = if due < 0 {
+            format!("[${}{{ back", due.unsigned_abs())
+        } else {
+            format!("pay [${due}{{")
+        };
+        let rest = if left < 0 { "short" } else { "left" };
+        let text = format!("Refund [${refund}{{, {deal}, {rest} [${}{{", left.abs());
+        self.fitted(&text, DEAL_WIDTH)
+    }
+
+    /// `text`, for the small letters, with its words closer together where it would be wider.
+    fn fitted(&self, text: &str, width: usize) -> Vec<u8> {
+        let small = &self.graphics.small[1];
+        let shown: Vec<u8> = text.bytes().filter(|c| !b"[{".contains(c)).collect();
+        let over = small.width(&shown).saturating_sub(width);
+        let spaces = shown.iter().filter(|&&c| c == b' ').count().max(1);
+        let between = small.width(b" ").saturating_sub(over.div_ceil(spaces));
+        if over == 0 {
+            return text.into();
+        }
+        let words: Vec<&[u8]> = text.as_bytes().split(|&c| c == b' ').collect();
+        words.join(&vec![GAP; between][..])
     }
 
     /// Which race of the campaign comes, counted as the Hall of Fame counts them; how many points

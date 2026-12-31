@@ -32,3 +32,21 @@ Which race to enter, whom to hunt and which car to buy decide a campaign. The ga
 3. **Who it is** the race is told by the place on the grid, found as the books find it after the race. So it is right whatever the order of the boards, also when the player is not first on the grid.
 4. **On all three panels.** For the original's boards and the sharp ones it is seven rows of the original's pixels, put into the HD picture's copy of the bar and made sharp with it; the new panel draws it as it draws its flag. The original's own picture, which F11 shows, knows nothing of it.
 5. **Not on the small board** (TAB). It was tried there: between "DAMAGE" and the number there are seven columns, and a red sight in them, beside a red word, reads as something about the player's own car. That board names nobody.
+
+## 5. The shop
+
+1. **The line,** "Refund $1570, pay $930, left $8820", is the last of the car's text, which is empty for all six cars, as the price of the whole repair is the last of the repair's. "Refund" is the offer's own word for it.
+2. **The three ways it goes:** a car that costs less than the refund says "$810 back" for "pay", and one the money is not enough for "short $180" for "left".
+3. **What was tried** at full size: the panel's first line, as on the sign-up, is far from the car and its price; under the car's name the text lost the gap that tells its title.
+4. **One line for the longest.** With five digits in each sum it would be wider than the box. The words then stand closer together, as far as it needs; for the sums up to some $10,000 they stand as the original's do.
+5. **The same sum everywhere:** the line, the offer after Enter and the sale all ask `refund` and `due_for`. The refund is rounded down to tens there, after the worth's quarter was rounded up and the damage taken off.
+6. **It follows the money.** The one thing that changes that while a car is chosen, but for buying one, are the original's cheat words; the line is written again after them.
+
+## 6. Tests
+
+- **The sign-up** beside the one without it, plus the expected words in the original's letters, is the same to the pixel: behind the leader, by one point and level; the campaigns of another difficulty and of another driver left out, the shortest of the player's own taken.
+- **The contract** in five runs: the driver on each of the three boards shot to a wreck, another one shot instead, and a player in the middle of the grid. At every tick the same race, sound and campaign; on each panel nothing differs but round the mark; F11 shows the same picture. A deal turned down marks nobody.
+- **The new panel** put together part by part is the one drawn at once, with a mark on a board.
+- **The shop:** every car's line against what the money is after buying it, with a trade-in that is rounded twice; what is shown after that is the original's. The longest line stays in its box, and a cheat word changes it.
+- **The setting:** its row, its sentence at the foot, its key in the file.
+- **By eye** at 2560x1600, and in the real window.

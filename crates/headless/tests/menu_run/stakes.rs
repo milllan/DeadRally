@@ -12,8 +12,14 @@ use super::*;
 /// The tick a sign-up is in at.
 const SIGN_UP: u64 = 2_560;
 /// A driver's numbers in a saved game, by their place there.
-const RACES: usize = 17;
+const DAMAGE: usize = 0;
+const ENGINE: usize = 1;
+const TIRES: usize = 2;
+const CAR: usize = 4;
+const MONEY: usize = 9;
+const CAR_PRICE: usize = 12;
 const POINTS: usize = 14;
+const RACES: usize = 17;
 const PLAYER: usize = 19;
 
 /// The test game with these of the player's numbers.
@@ -64,14 +70,16 @@ fn draw(pixels: &mut [u8], (font, advances): (&[Image], &[u8]), text: &str, at: 
     }
 }
 
-/// The same in the menus' small letters, white from "[" to "{", as the original's own texts are.
-fn write(pixels: &mut [u8], text: &str, (x, y): (usize, usize)) {
+/// The same in the menus' small letters, white from "[" to "{", as the original's own texts are, and
+/// with spaces `closer` than its.
+fn write(pixels: &mut [u8], text: &str, (x, y): (usize, usize), closer: u8) {
     let assets = Assets::load(&located().validation).unwrap_or_else(|error| panic!("{error}"));
-    let advances = &assets.menu.texts.small.advances;
+    let mut advances = assets.menu.texts.small.advances.clone();
+    advances[0] -= closer;
     let (mut left, mut font) = (x, &assets.menu.small_b);
     for part in text.split_inclusive(['[', '{']) {
         let words = part.trim_end_matches(['[', '{']);
-        draw(pixels, (font, advances), words, (left, y));
+        draw(pixels, (font, &advances), words, (left, y));
         let wide = words
             .bytes()
             .map(|letter| usize::from(advances[usize::from(letter - 32)]));
@@ -125,7 +133,7 @@ fn the_sign_up_says_what_each_race_brings_and_where_the_campaign_stands() {
         for (text, x) in [("+3 +2 +1", 59), ("+5 +3 +1", 219), ("+10 +7 +4", 374)] {
             draw(&mut meant, medium, text, (x, 258));
         }
-        write(&mut meant, line, (12, 378));
+        write(&mut meant, line, (12, 378), 0);
         assert!(shown == meant, "{line}");
     }
 }
@@ -166,7 +174,13 @@ fn the_driver_under_contract_is_marked_and_crossed_out_as_a_wreck() {
     // another car wrecked instead, and the player in the middle of the grid, whose board is first
     // all the same. The race is the one without the mark at every tick, on every panel nothing else
     // of the picture differs, and what F11 shows does not at all.
-    let best_car = save(&[(4, 5), (12, 45_000), (0, 0), (1, 0), (2, 0)]);
+    let best_car = save(&[
+        (CAR, 5),
+        (CAR_PRICE, 45_000),
+        (DAMAGE, 0),
+        (ENGINE, 0),
+        (TIRES, 0),
+    ]);
     let sorted = ranked(&best_car, 14);
     // The seed, how long the car turns before it shoots, the victim's board and place on the grid,
     // and whether the shots are for them.
@@ -266,4 +280,142 @@ fn a_deal_turned_down_marks_nobody() {
         game.frame().pixels.to_vec()
     });
     assert!(shown == plain);
+}
+
+/// From the shop's way on to the car's box, and to the cars after the one it shows.
+fn to_the_car(steps: usize) -> Vec<(u64, Key)> {
+    let ways = [Key::Left, Key::Left, Key::Left, Key::Left, Key::Up];
+    let ways = ways
+        .into_iter()
+        .chain(std::iter::repeat_n(Key::Right, steps));
+    let keys = RACE_START_KEYS[..6].iter().copied();
+    keys.chain((0..).map(|step| IN_THE_SHOP + 20 * step).zip(ways))
+        .collect()
+}
+
+/// The shop is in, and the car chosen there shows.
+const IN_THE_SHOP: u64 = 2_170;
+const CHOSEN: u64 = 2_400;
+/// The last line of the shop's text, and where a word on missing money ends.
+const DEAL: (usize, usize) = (170, 204);
+const DEAL_END: usize = 517;
+
+/// The player's money as the game has it.
+fn money(game: &Game) -> i64 {
+    let trace = game.campaign_trace().expect("a game");
+    let player = trace.split("Driver {").nth(PLAYER + 1).expect("the player");
+    let money = player
+        .split(" money: ")
+        .nth(1)
+        .and_then(|money| money.split(',').next());
+    money
+        .and_then(|money| money.parse().ok())
+        .expect("a number")
+}
+
+#[test]
+#[ignore = "needs game data (DEADRALLY_DATA)"]
+fn the_shop_says_beforehand_what_each_car_does_to_the_money() {
+    // Each car is bought, or not to be had: what the line has said is what the money then is. The
+    // Dervish has 37 % damage and an odd worth, so the trade-in is rounded twice.
+    let assets = Assets::load(&located().validation).unwrap_or_else(|error| panic!("{error}"));
+    let cars = &assets.menu.texts.campaign.cars;
+    let file = save(&[(CAR_PRICE, 9_333)]);
+    let mut kinds = [0; 3];
+    let mut refund = None;
+    // From the Vagabond, the box's sixth, on: the first tells the refund for all.
+    for (steps, car) in [(5, 0), (0, 1), (1, 2), (2, 3), (3, 4), (4, 5)] {
+        let mut games = [true, false].map(|on| {
+            let mut game = game(&file, SEED, on, &[]);
+            play(&mut game, &to_the_car(steps), CHOSEN);
+            game
+        });
+        let before = money(&games[0]);
+        let meant = games[1].frame().pixels.to_vec();
+        let shown = games[0].frame().pixels.to_vec();
+        for game in &mut games {
+            // The offer, "yes" and the paint; or the word on missing money.
+            play(
+                game,
+                &[(0, Key::Enter), (40, Key::Enter), (80, Key::Enter)],
+                120,
+            );
+        }
+        let after = money(&games[0]);
+        assert_eq!(after, money(&games[1]));
+        let price = i64::from(cars[car].price);
+        let refund = *refund.get_or_insert(after - before + price);
+        let due = price - refund;
+        let (kind, line) = if due > before {
+            assert_eq!(after, before, "car {car} not bought");
+            let missing = due - before;
+            (0, format!("pay [${due}{{, short [${missing}"))
+        } else {
+            assert_eq!(after, before - due, "car {car}");
+            let deal = if due < 0 {
+                format!("[${}{{ back", -due)
+            } else {
+                format!("pay [${due}{{")
+            };
+            (
+                if due < 0 { 1 } else { 2 },
+                format!("{deal}, left [${after}"),
+            )
+        };
+        let line = format!("Refund [${refund}{{, {line}");
+        // As far apart as the original's words, or closer if the line would be too long.
+        let same = (0..6).any(|closer| {
+            let mut meant = meant.clone();
+            write(&mut meant, &line, DEAL, closer);
+            shown == meant
+        });
+        assert!(same, "car {car}: {line}");
+        assert!(
+            games[0].frame().pixels == games[1].frame().pixels,
+            "car {car}, then"
+        );
+        kinds[kind] += 1;
+    }
+    assert!(kinds.iter().all(|&count| count > 0), "{kinds:?}");
+}
+
+#[test]
+#[ignore = "needs game data (DEADRALLY_DATA)"]
+fn the_longest_deal_stays_in_its_box_and_follows_the_money() {
+    // The most money there can be and the dearest car to give for it, and what a cheat word typed
+    // on the car's box makes of it: the old sum would be wrong.
+    let file = save(&[
+        (CAR, 5),
+        (CAR_PRICE, 99_000),
+        (DAMAGE, 0),
+        (MONEY, 9_900_000),
+    ]);
+    let word = [Key::D, Key::R, Key::O, Key::O, Key::L];
+    let typed: Vec<_> = (0..).step_by(6).zip(word).collect();
+    for steps in [0, 5] {
+        let mut games = [true, false].map(|on| {
+            let mut game = game(&file, SEED, on, &[]);
+            play(&mut game, &to_the_car(steps), CHOSEN);
+            game
+        });
+        let line = |games: &[Game; 2]| {
+            let frames = games.each_ref().map(|game| game.frame().pixels.to_vec());
+            let differ = (0..frames[0].len()).filter(|&at| frames[0][at] != frames[1][at]);
+            let line: Vec<_> = differ
+                .map(|at| (at % 640, at / 640, frames[0][at]))
+                .collect();
+            assert!(line.len() > 500);
+            for &(x, y, _) in &line {
+                let inside = (DEAL.0..DEAL_END).contains(&x) && (DEAL.1..DEAL.1 + 16).contains(&y);
+                assert!(inside, "({x}, {y})");
+            }
+            line
+        };
+        let rich = line(&games);
+        for game in &mut games {
+            play(game, &typed, 40);
+        }
+        assert_eq!(money(&games[0]), 500_000);
+        assert!(line(&games) != rich);
+    }
 }
