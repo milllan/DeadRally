@@ -4,6 +4,7 @@
 //! turns or fades entries does to them what it does to the pixels round them.
 
 use std::ops::RangeInclusive;
+use std::sync::atomic::{AtomicU16, Ordering};
 
 use deadrally_gamedata::image::Palette;
 
@@ -29,9 +30,28 @@ pub(super) struct Entries {
     /// been asked for (0 for none yet, or one more than the entry).
     any: Vec<u8>,
     any_colours: Vec<[[f32; 8]; 3]>,
-    found: Vec<u16>,
+    found: Kept,
     /// For each two whether every table turns them alike.
     alike: Vec<bool>,
+}
+
+/// What has been found, by whichever thread: it is the same whoever finds it, so there is nothing to
+/// wait for.
+#[derive(Debug)]
+struct Kept(Vec<AtomicU16>);
+
+impl Clone for Kept {
+    fn clone(&self) -> Kept {
+        let found = self.0.iter().map(|found| found.load(Ordering::Relaxed));
+        Kept(found.map(AtomicU16::new).collect())
+    }
+}
+
+impl PartialEq for Kept {
+    /// What has been asked for so far changes nothing.
+    fn eq(&self, _: &Kept) -> bool {
+        true
+    }
 }
 
 /// The entries near a pixel, and all their reds, greens and blues, as many as the compiler works
@@ -113,7 +133,11 @@ impl Entries {
             any,
             alike: alike.collect(),
             colours,
-            found: vec![0; STEPS * STEPS * STEPS],
+            found: Kept(
+                (0..STEPS * STEPS * STEPS)
+                    .map(|_| AtomicU16::new(0))
+                    .collect(),
+            ),
         }
     }
 
@@ -141,16 +165,17 @@ impl Entries {
     /// The entry of all that is nearest to the colour at `step` of `found`, `other` if there is
     /// none.
     #[inline(always)]
-    fn nearest(&mut self, step: u32, other: u8) -> u8 {
+    fn nearest(&self, step: u32, other: u8) -> u8 {
         let step = step as usize;
-        match self.found[step] {
+        let kept = &self.found.0[step];
+        match kept.load(Ordering::Relaxed) {
             0 => {
                 let steps = [step / STEPS / STEPS, step / STEPS % STEPS, step % STEPS];
                 let colour = weighted(steps.map(|step| step as f32));
                 let entry = self
                     .search(&colour, |_| true)
                     .map_or(other, |(entry, _)| entry);
-                self.found[step] = u16::from(entry) + 1;
+                kept.store(u16::from(entry) + 1, Ordering::Relaxed);
                 entry
             }
             found => (found - 1) as u8,
@@ -181,7 +206,7 @@ impl Entries {
     /// The entries that show `colours` at the places of a pixel, the middle one of the nine `near`.
     #[inline(always)]
     pub(super) fn show<const N: usize>(
-        &mut self,
+        &self,
         colours: &[Places<PLACES>; N],
         near: &[u8; 9],
     ) -> [u8; PLACES] {

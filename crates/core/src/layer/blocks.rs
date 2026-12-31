@@ -44,6 +44,12 @@ impl Blocks {
         self.used.is_empty()
     }
 
+    /// Whether there may be something in `columns` of row `y`.
+    #[inline]
+    pub(super) fn has_any(&self, y: usize, columns: &Range<usize>) -> bool {
+        self.used.has_any(y, columns)
+    }
+
     /// What is in `columns` of row `y`, block after block where there may be something: the column
     /// it starts at, and its pixels.
     #[inline]

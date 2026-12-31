@@ -11,6 +11,7 @@ use deadrally_gamedata::image::Palette;
 
 use super::{FIRST_ROW, HEIGHT, LETTERBOX_COLOURS, WIDTH};
 use crate::expand_6bit;
+use crate::share::Helping;
 use crate::sharp::{Brush, CHANNELS, Found, Original, Source, near_their_own, weighted};
 
 pub(super) const TIMES: usize = 4;
@@ -29,10 +30,12 @@ type FilmBrush = Brush<TIMES, PLACES>;
 pub(crate) struct Letterbox {
     screen: Vec<Colour>,
     palette: Palette,
+    /// Who helps to make the films' frames.
+    helpers: Helping,
 }
 
 impl Letterbox {
-    pub(crate) fn new(picture: &Picture) -> Letterbox {
+    pub(crate) fn new(picture: &Picture, helpers: Helping) -> Letterbox {
         let palette = letterbox_palette(&picture.palette);
         let mut brush = FilmBrush::for_a_film();
         brush.take(palette.0.iter().map(|&rgb| weighted(rgb.map(f32::from))));
@@ -46,7 +49,11 @@ impl Letterbox {
             screen.resize(first + count * TIMES * SHARP_ROW, [0; 4]);
             paint(&brush, &palette, &part, (0, count), &mut screen[first..]);
         }
-        Letterbox { screen, palette }
+        Letterbox {
+            screen,
+            palette,
+            helpers,
+        }
     }
 }
 
@@ -66,6 +73,7 @@ pub(super) struct Sharp {
     /// The letterbox's colours and those of the frame being made.
     palette: Palette,
     making: Option<Making>,
+    helpers: Helping,
 }
 
 /// The frame that is being made: its number, itself, and how many of its rows are done.
@@ -86,6 +94,7 @@ impl Sharp {
             next: letterbox.screen.clone(),
             palette: letterbox.palette.clone(),
             making: None,
+            helpers: letterbox.helpers.clone(),
         }
     }
 
@@ -142,10 +151,19 @@ impl Sharp {
             return;
         };
         let rows = rows.min(FRAME_ROWS - making.done);
-        let first = (FIRST_ROW + making.done) * TIMES * SHARP_ROW;
-        let to = &mut self.next[first..];
-        let part = (making.done, rows);
-        paint(&self.brush, &self.palette, &making.picture, part, to);
+        if rows == 0 {
+            return;
+        }
+        const SIZE: usize = TIMES * SHARP_ROW;
+        let first = (FIRST_ROW + making.done) * SIZE;
+        // Each hand has as many: they take about as long.
+        let each = rows.div_ceil(self.helpers.hands());
+        let parts = self.next[first..][..rows * SIZE].chunks_mut(each * SIZE);
+        let parts = (making.done..).step_by(each).zip(parts);
+        self.helpers.each(parts, |(first, to)| {
+            let part = (*first, to.len() / SIZE);
+            paint(&self.brush, &self.palette, &making.picture, part, to);
+        });
         making.done += rows;
     }
 }
