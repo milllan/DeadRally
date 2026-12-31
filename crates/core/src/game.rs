@@ -28,6 +28,8 @@ pub struct Game {
     smart_opponents: Option<bool>,
     /// Whether there are races without a game on (see [`Game::set_free_races`]).
     free_races: bool,
+    /// Whether an HD race's help has its keys (see [`Game::set_hd_help`]).
+    hd_help: bool,
     /// The settings of the page "Game", but the stereo, until there is a menu (see
     /// [`Game::game_settings`]).
     settings: GameSettings,
@@ -117,6 +119,7 @@ impl Game {
             hd_race: false,
             smart_opponents: None,
             free_races: false,
+            hd_help: false,
             settings: GameSettings::default(),
             picture: AT_THE_START,
             original: false,
@@ -252,6 +255,16 @@ impl Game {
         self.free_races = on;
         if let Scene::Menu(menu) = &mut self.scene {
             menu.set_free_races(on);
+        }
+    }
+
+    /// An HD race's help has a page more when `on`, after the original's keys, with those an HD race
+    /// has besides, the frontend's own among them ([`Game::track_view`]). Off at the start, and
+    /// always as the Windows version.
+    pub fn set_hd_help(&mut self, on: bool) {
+        self.hd_help = on;
+        if let Scene::Menu(menu) = &mut self.scene {
+            menu.hd_help = on;
         }
     }
 
@@ -580,6 +593,7 @@ impl Game {
             hd_race: false,
             smart_opponents: None,
             free_races: false,
+            hd_help: false,
             settings: GameSettings::default(),
             picture: AT_THE_START,
             original: false,
@@ -614,6 +628,7 @@ impl Game {
             let mut menu = startup.into_menu();
             menu.wide_race = self.wide_race;
             menu.set_free_races(self.free_races);
+            menu.hd_help = self.hd_help;
             menu.set_hd_race(self.hd_race);
             menu.set_smart_opponents(self.smart_opponents);
             menu.begin_with(&self.settings);

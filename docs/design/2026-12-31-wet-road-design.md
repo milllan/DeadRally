@@ -2,6 +2,7 @@
 
 - **Date:** 2026-12-31
 - **Status:** built for issue #93; the aim is the owner's, the first numbers and the Four Seasons Cup are the council's, the decisions of section 3 were taken while building it.
+- **Since then:** "Changing Sky" is the last of the row ["Sky"](2026-12-31-easy-to-find-design.md).
 - **Scope:** beyond the original, in HD games, after the [sky](2026-12-31-sky-design.md), the [Quick Race](2026-12-31-quick-race-design.md), its [rules](2026-12-31-race-rules-design.md) and the [cup](2026-12-31-cup-design.md).
 
 ## 1. Goal

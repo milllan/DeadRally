@@ -2,6 +2,7 @@
 
 - **Date:** 2026-12-31
 - **Status:** built for issue #81; the aim is the owner's, the decisions of section 2 were taken while building it.
+- **Since then:** "HD Picture" has nine rows, and "Changing Sky" has become ["Sky"](2026-12-31-easy-to-find-design.md).
 - **Scope:** beyond the original, in HD games, after [the page for the HD picture](2026-12-30-hd-settings-design.md): the menus explain what DeadRally added to them, and no setting a player may want to change is in the file alone.
 
 ## 1. Goal

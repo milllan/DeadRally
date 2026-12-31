@@ -4,17 +4,25 @@
 
 use std::borrow::Cow;
 
+use deadrally_gamedata::dr_cfg::KEY_COUNT;
+
 use super::draw::Panel;
 use super::pages::{GAME_ROW, PICTURE_ROW};
 use super::practice::PRACTICE_ROW;
 use super::{Menu, Submenu, picture};
 use crate::canvas::{WIDTH, at};
+use crate::race::MAP_KEY;
 
 /// The panel's rows of the screen, which [`super::draw::Graphics::panel_text`] draws.
 const PANEL_TOP: usize = 380;
 const PANEL_LINES: usize = 89;
 
 impl Menu {
+    /// Whether `key` is one of the player's controls, and then nothing else in a race.
+    pub(super) fn drives_with(&self, key: u8) -> bool {
+        (0..KEY_COUNT).any(|control| self.config.key(control) == u32::from(key))
+    }
+
     /// What the row chosen in `menu`, or in the main menu, does, as it is set now, or which game it
     /// goes on with; none for the original's own.
     fn explained(&self, menu: Option<Submenu>) -> Option<Cow<'static, str>> {
@@ -44,7 +52,7 @@ impl Menu {
                 })
             }
             (Submenu::Start, PRACTICE_ROW) => {
-                Some("Drive any circuit alone, with your best lap as a ghost.")
+                Some("Drive alone for medals, with your best lap as a ghost.")
             }
             (Submenu::Configure, PICTURE_ROW) => {
                 Some("Choose how the races look and what they show.")
@@ -52,7 +60,9 @@ impl Menu {
             (Submenu::Configure, GAME_ROW) => {
                 Some("Choose how the game waits, saves, sounds and pauses.")
             }
-            (Submenu::Picture, row) => picture::explained(&self.picture, row),
+            (Submenu::Picture, row) => {
+                picture::explained(&self.picture, row, self.drives_with(MAP_KEY))
+            }
             (Submenu::Game, row) => self.game_row_explained(row),
             _ => None,
         }

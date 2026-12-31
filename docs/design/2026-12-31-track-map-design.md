@@ -2,6 +2,7 @@
 
 - **Date:** 2026-12-31
 - **Status:** built for issue #90; the aim is the owner's, the decisions of section 3 were taken while building it.
+- **Since then:** it has [a row in "HD Picture"](2026-12-31-easy-to-find-design.md) as well.
 - **Scope:** beyond the original, a part of the [HD races](2026-12-26-hd-races-design.md): a small map of the circuit with the cars on it. Only in HD games, never as the Windows version.
 
 ## 1. Goal

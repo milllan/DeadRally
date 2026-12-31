@@ -520,6 +520,7 @@ fn run() -> Result<(), Box<dyn Error>> {
     game.set_hd_picture(switches.picture);
     game.set_smart_opponents(options.smart_opponents.unwrap_or(false));
     game.set_free_races(options.quick_race);
+    game.set_hd_help(true);
     if let Some(dir) = dr_cfg_path.as_deref().and_then(Path::parent) {
         // Also when it is off: the player may turn it on.
         game.save_itself(save_game::load_autosave(dir));
@@ -850,7 +851,8 @@ fn run() -> Result<(), Box<dyn Error>> {
         }
         // The pages in Configure may have changed them, and in a race M the map and N the sky.
         let map = game.hd_picture().map;
-        if map != switches.picture.map {
+        if map != switches.picture.map && game.is_racing() {
+            // M, not the page.
             let lines = switches.shows_in_hd(format!("MAP {}", switches::on(map)));
             let lines = lines.iter().map(String::as_str);
             strip.answer();

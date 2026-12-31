@@ -45,10 +45,8 @@ impl Menu {
         let (first_row, rows) = match menu {
             Submenu::Start => (92, 275),
             // The game's page may take away the main menu's row above the original's.
-            Submenu::Configure | Submenu::Game => (84, 283),
-            Submenu::Keyboard | Submenu::Pad | Submenu::Load | Submenu::Save | Submenu::Picture => {
-                (105, 262)
-            }
+            Submenu::Configure | Submenu::Game | Submenu::Picture => (84, 283),
+            Submenu::Keyboard | Submenu::Pad | Submenu::Load | Submenu::Save => (105, 262),
         };
         self.screen
             .copy_rows(&self.graphics.background, first_row, rows);

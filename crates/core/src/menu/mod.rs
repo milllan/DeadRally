@@ -499,6 +499,8 @@ pub(crate) struct Menu {
     pub(crate) smart_opponents: Option<bool>,
     /// Whether there are races without a game on (see [`crate::Game::set_free_races`]).
     free_races: bool,
+    /// Whether an HD race's help has its keys (see [`crate::Game::set_hd_help`]).
+    pub(crate) hd_help: bool,
     /// Whether they are HD ones (see [`crate::Game::set_hd_race`]).
     hd_race: bool,
     /// How HD ones look (see [`crate::Game::hd_picture`]).
@@ -621,6 +623,7 @@ impl Menu {
             wide_race: None,
             smart_opponents: None,
             free_races: false,
+            hd_help: false,
             hd_race: false,
             picture: crate::game::AT_THE_START,
             sky_turned: None,
