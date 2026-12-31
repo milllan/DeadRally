@@ -991,4 +991,50 @@ mod tests {
         assert_eq!(car.speed, 0.0);
         assert!(car.push[0] < 0.0, "{:?}", car.push);
     }
+
+    /// The degrees a car that faces `angle` has turned to its left after `ticks` at speed with `keys`
+    /// held, the ground wet as far to its left as `is_wet` says of the pixels from its middle.
+    fn turned(angle: f32, keys: u32, ticks: usize, is_wet: impl Fn(f32) -> bool) -> f32 {
+        let mut car = car();
+        (car.angle, car.speed) = (angle, 2.4);
+        let left = f64::from(angle + 270.0) * RADIANS;
+        let left = [sin(left) as f32, cos(left) as f32];
+        let side = WIDTH as usize / 2;
+        let water = Water::where_it((side, side), |x, y| {
+            is_wet((x - 200.0) * left[0] + (y - 200.0) * left[1])
+        });
+        let mask = open_road();
+        let ground = Ground {
+            mask: &mask,
+            width: WIDTH,
+            height: WIDTH,
+            water: Some(&water),
+        };
+        let sprites = vec![5u8; FRAME * FRAMES];
+        let mut rand = Rand::new(1);
+        for _ in 0..ticks {
+            // As the race's tick does round the cars' own.
+            car.place_wheels();
+            car.drive(keys, 0, &ground, &sprites, &mut rand, None);
+            car.spin = (f64::from(car.spin) / 1.2) as f32;
+        }
+        (car.angle - angle + 540.0).rem_euclid(360.0) - 180.0
+    }
+
+    /// A puddle under the wheels of one side turns the car to that side, whichever way it drives, and
+    /// one under all four to none; and who steers against it is stronger. The other way round it
+    /// would push cars out of the water, and what a player sees and feels would not agree.
+    #[test]
+    fn a_puddle_pulls_the_car_to_its_side() {
+        for angle in [0.0, 90.0, 180.0, 270.0, 37.5] {
+            let left = turned(angle, ACCELERATE, 12, |off| off > 0.0);
+            let right = turned(angle, ACCELERATE, 12, |off| off < 0.0);
+            assert!((2.0..15.0).contains(&left), "{angle}: {left}");
+            assert!((-15.0..-2.0).contains(&right), "{angle}: {right}");
+            let all = turned(angle, ACCELERATE, 12, |_| true);
+            assert!(all.abs() < 0.01, "{angle}: {all}");
+            assert!(turned(angle, ACCELERATE | RIGHT, 12, |off| off > 0.0) < -10.0);
+            assert!(turned(angle, ACCELERATE | LEFT, 12, |off| off < 0.0) > 10.0);
+        }
+    }
 }

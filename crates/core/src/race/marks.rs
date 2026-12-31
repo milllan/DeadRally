@@ -103,18 +103,7 @@ pub(super) fn roll(
     bloody: bool,
 ) {
     let f = f64::from;
-    let angle = f(car.angle);
-    let (x, y) = (f(car.x), f(car.y));
-    let wheel = |degrees: f64| {
-        let r = degrees * RADIANS;
-        [(sin(r) * 12.0 + x) as f32, (cos(r) * 9.999_996 + y) as f32]
-    };
-    car.wheels = [
-        wheel((angle + 180.0) - 22.0),
-        wheel(angle + 202.0),
-        wheel(angle - 22.0),
-        wheel(angle + 22.0),
-    ];
+    car.place_wheels();
     let speed = f(car.speed);
     let engine = f(car.handling.engine);
     let pulling = speed > 0.0 && speed < engine * 0.55 && keys & ACCELERATE != 0;
@@ -189,6 +178,23 @@ fn steps(car: &Car) -> (i32, [[f32; 2]; 4]) {
 }
 
 impl Car {
+    /// Its wheels where it is now: the front right and left one, the rear left and right one.
+    pub(super) fn place_wheels(&mut self) {
+        let f = f64::from;
+        let angle = f(self.angle);
+        let (x, y) = (f(self.x), f(self.y));
+        let wheel = |degrees: f64| {
+            let r = degrees * RADIANS;
+            [(sin(r) * 12.0 + x) as f32, (cos(r) * 9.999_996 + y) as f32]
+        };
+        self.wheels = [
+            wheel((angle + 180.0) - 22.0),
+            wheel(angle + 202.0),
+            wheel(angle - 22.0),
+            wheel(angle + 22.0),
+        ];
+    }
+
     fn on_trail(&self, wheel: usize, step: &[[f32; 2]; 4]) -> Wheel {
         Wheel {
             number: self.trail.len() * self.slot() + wheel,

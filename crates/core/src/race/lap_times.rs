@@ -32,6 +32,11 @@ impl LapTimes {
         }
     }
 
+    /// Whether a lap's end shows.
+    pub(super) fn tells(&self) -> bool {
+        self.teller.telling().is_some()
+    }
+
     /// `between` ticks go by in which something else has its place.
     pub(super) fn wait(&mut self, between: i32) {
         self.teller.wait(between);

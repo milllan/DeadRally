@@ -179,11 +179,17 @@ impl Menu {
         self.sound(STEP_SOUND);
     }
 
-    /// What the page says of the sky: the one a surprise turned out to be after its race.
-    pub(super) fn quick_forecast(&self) -> Forecast {
+    /// What the page says of the sky: after its race also what a surprise turned out to be, as the
+    /// next one is another.
+    pub(super) fn quick_forecast(&self) -> Vec<u8> {
         let raced = self.quick_race.raced_under;
         let raced = raced.filter(|_| !self.quick_race.result.is_empty());
-        raced.map_or(self.quick_race.sky, Forecast::Is)
+        match (self.quick_race.sky, raced) {
+            (Forecast::Surprise, Some(sky)) => {
+                [b"SURPRISE: ", &large_name(sky).to_ascii_uppercase()[..]].concat()
+            }
+            (chosen, _) => chosen.text().to_vec(),
+        }
     }
 
     /// The sky of the race that starts now: a cup's own, if it has one, or the page's. None is the one

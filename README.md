@@ -274,11 +274,11 @@ Who is out sees their place at once. A cup is always of ordinary races.
 S on the Quick Race's page steps through day, night, rain, storm and a surprise, which is one of the four and another from race to race. The race has that sky whatever you have set with N, and keeps it for its rules: in rain and storm the road is wet, for everybody and to the end.
 
 - **Less grip:** cars slide further in bends and take longer to brake.
-- **Puddles** lie on the inside of many bends and at the side of long straights, always in the same places. A wheel in one throws up water, and you hear it. The puddle slows the car, pulls it to its side and has hardly any grip. The middle of the road is dry everywhere, and so is the start.
+- **Puddles** lie on the inside of many bends and at the side of long straights, always in the same places. A wheel in one throws up water, and you hear it. The puddle slows the car a good deal and has hardly any grip, and with two wheels in it the car is pulled to that side until you steer against it. The middle of the road is dry everywhere, and so is the start.
 - **Two mines each:** one beside a puddle takes the dry way round it. A mine run has its six.
 - The race says WET ROAD as it starts. With N, F7 or F11 you change only its look, and with N only in this race: the road stays wet and the puddles still show, and with N and F11 the race says so again.
 
-It goes with all the [other rules](#other-rules). Laps take some 6 % longer than on a dry road. No best lap or record is kept of a Quick Race, wet or dry, and the practice is always dry.
+It goes with all the [other rules](#other-rules). Laps take some 7 % longer than on a dry road. No best lap or record is kept of a Quick Race, wet or dry, and the practice is always dry.
 
 ### Cup
 

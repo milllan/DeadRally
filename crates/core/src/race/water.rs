@@ -233,6 +233,23 @@ impl Water {
         }
     }
 
+    /// Water of so many squares wherever `is_wet` says so of the track's pixel there.
+    #[cfg(test)]
+    pub(super) fn where_it(
+        (across, down): (usize, usize),
+        is_wet: impl Fn(f32, f32) -> bool,
+    ) -> Water {
+        let square = |at: usize| (at * SQUARE) as f32 + 1.0;
+        let deep = (0..across * down).map(|at| {
+            let wet = is_wet(square(at % across), square(at / across));
+            if wet { 255 } else { 0 }
+        });
+        Water {
+            across,
+            deep: deep.collect(),
+        }
+    }
+
     /// Whether a puddle is under the track's pixel at (`x`, `y`).
     pub(super) fn is_at(&self, x: f64, y: f64) -> bool {
         let (column, row) = (x / SQUARE as f64, y / SQUARE as f64);

@@ -10,17 +10,22 @@ use super::water::Water;
 /// puddle.
 const GRIP: [f64; 2] = [0.86, 0.62];
 const BRAKES: [f64; 2] = [0.86, 0.6];
-/// What the water of a puddle takes off the speed a tick, with all wheels in it.
-const DRAG: f64 = 0.026;
-/// The degrees a tick by which each wheel in one turns the car to its side, and the speed it does
-/// all of that at.
-const PULL: f64 = 0.055;
-const PULLS_AT: f64 = 2.0;
+/// What the water of a puddle takes off the speed a tick, with all wheels in it, at speed.
+const DRAG: f64 = 0.16;
+/// The degrees a tick by which each wheel in one turns the car to its side, at speed; and the speeds
+/// up to which there is nothing of both and from which on all. Were a car held slower than that, its
+/// turning circle would fit into a puddle, and one of the original's opponents went round in it for
+/// good.
+const PULL: f64 = 0.07;
+const AT_SPEED: [f64; 2] = [1.2, 2.4];
+/// Which way each of its wheels pulls it (`Car::place_wheels`): the left ones to the left, where the
+/// angle grows.
+const SIDES: [f64; 4] = [-1.0, 1.0, 1.0, -1.0];
 /// The mines everybody has on a wet road, where the race's rules give none.
 pub(super) const MINES: i32 = 2;
 /// How the opponents drive on it: what they take of a dry bend's speed, and the original's of the
 /// speed its zones ask for.
-pub(super) const BENDS: f64 = 0.86;
+pub(super) const BENDS: f64 = 0.87;
 pub(super) const ZONES: f32 = 0.95;
 
 /// What a car has under its wheels in a tick, from 0 for a wet road to 1 for all in a puddle.
@@ -70,19 +75,19 @@ impl Car {
     }
 
     /// What the puddle does to a car that rolls through it: slower, and round to the side with more
-    /// wheels in it. The first of each axle's wheels is the left one.
+    /// wheels in it.
     pub(super) fn splash(&mut self) {
         let wheels = self.wet_wheels();
         if wheels == 0.0 {
             return;
         }
         let speed = f64::from(self.speed);
-        let pulls = PULL * (speed.abs() / PULLS_AT).min(1.0);
-        for (wheel, _) in self.in_puddle.iter().enumerate().filter(|(_, wet)| **wet) {
-            let side = if wheel % 2 == 0 { pulls } else { -pulls };
-            self.spin = (f64::from(self.spin) + side) as f32;
+        let [least, most] = AT_SPEED;
+        let much = ((speed.abs() - least) / (most - least)).clamp(0.0, 1.0);
+        for (_, side) in self.in_puddle.iter().zip(SIDES).filter(|(wet, _)| **wet) {
+            self.spin = (f64::from(self.spin) + side * PULL * much) as f32;
         }
-        self.speed = (speed - speed * DRAG * wheels / 4.0) as f32;
+        self.speed = (speed - speed * DRAG * much * wheels / 4.0) as f32;
     }
 }
 
@@ -91,8 +96,7 @@ mod tests {
     use super::*;
 
     /// A puddle costs a car more of its speed than the wet road, which costs it nothing but on the
-    /// brakes and in bends; and with two wheels in one it is pulled to that side, or nobody would go
-    /// round it.
+    /// brakes and in bends; or nobody would go round it.
     #[test]
     fn a_wet_road_slides_and_a_puddle_more() {
         let [road, half, puddle] = [0.0, 0.5, 1.0].map(Footing);

@@ -109,8 +109,8 @@ impl Menu {
             (true, Rules::Laps) => SKY_Y,
             _ => SKY_UNDER_RULES_Y,
         };
-        let pen = at(middle - medium.width(sky.text()) / 2, sky_y);
-        medium.draw(canvas, sky.text(), pen);
+        let pen = at(middle - medium.width(&sky) / 2, sky_y);
+        medium.draw(canvas, &sky, pen);
         let rules = rules_text(self.quick_race.rules, laps.as_bytes());
         if let Some(standing) = result.get(player) {
             let place = ordinal(standing.place);
@@ -136,7 +136,7 @@ impl Menu {
             } else {
                 b"THREE OPPONENTS"
             };
-            let weapons: &[u8] = if sky.is_wet() {
+            let weapons: &[u8] = if self.quick_race.sky.is_wet() {
                 b"GUNS, TWO MINES"
             } else {
                 b"WITH WEAPONS"
