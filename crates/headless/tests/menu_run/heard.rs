@@ -110,8 +110,8 @@ fn the_music_is_itself_again_however_the_race_goes_on() {
     after(&[(3_520, Key::Escape, 7), (3_610, Key::Y, 7)]);
 }
 
-/// A practice begun again or left with the car just run into a wall: the music that plays on comes
-/// back, and the page's own begins as it is.
+/// A practice begun again with the car just run into a wall: its music plays on and comes back. Left
+/// then, the page's own music is as it is without.
 #[test]
 #[ignore = "needs game data (DEADRALLY_DATA)"]
 fn a_practice_begun_again_in_a_crash_has_its_music_back() {
@@ -146,7 +146,8 @@ fn a_practice_begun_again_in_a_crash_has_its_music_back() {
             game.take_audio(&mut Vec::new());
         }
         let heard: Vec<bool> = (0..600).map(|_| same(&mut games)).collect();
-        assert!(!heard[0], "still low");
+        // Leaving, it ends with the race.
+        assert_eq!(heard[0], key == Key::Escape, "still low");
         assert!(heard[150..].iter().all(|same| *same), "{key:?}");
     }
 }
