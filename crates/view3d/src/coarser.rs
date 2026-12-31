@@ -13,7 +13,7 @@ type Cell = [i32; 3];
 
 /// Which of a few ways a surface looks: a thin sheet's two sides stay two.
 fn side(way: &[f32]) -> Cell {
-    [0, 1, 2].map(|k| (way[k] * 1.4).round() as i32)
+    [0, 1, 2].map(|k| (way[k] * 0.72).round() as i32)
 }
 
 /// `part` with its corners on a grid of `cell` metres, as corners and three of them for each triangle.
