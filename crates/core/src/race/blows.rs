@@ -8,8 +8,8 @@ use crate::audio::{Blow, Sound};
 use super::driving::Car;
 use super::{Race, guns, hd};
 
-/// The least ticks from one hit that is heard to the next, so many in a second as there are knocks
-/// on a door: every second of the sparks' sprays that a gun makes which hits all the time.
+/// The least ticks from one hit that is heard to the next, six in a second: each second one of the
+/// sparks' sprays that a gun makes which hits all the time.
 const EVERY: i32 = 12;
 /// After so many ticks without a hit the next is the first of a burst again, which is heard best.
 const PAUSE: i32 = 36;
