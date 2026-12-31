@@ -1,7 +1,8 @@
 //! What DeadRally's practice page (docs/design/2026-12-28-practice-design.md) has beside the
 //! circuit's snapshot: on its left the car, the player's own or one of the six as it is sold, which
 //! Up and Down choose; on its right the best practice lap on the circuit with that car and the last
-//! ones of this start.
+//! ones of this start; and under all three the medal that lap is worth and the times for each
+//! ([`crate::medals`]).
 
 use std::collections::{BTreeMap, VecDeque};
 
@@ -10,6 +11,7 @@ use deadrally_gamedata::practice::AS_SOLD;
 use super::Menu;
 use super::personal_best::{Arrow, crop, time_text};
 use crate::canvas::{Canvas, at};
+use crate::medals::{Goals, Medal};
 
 /// The two boxes' columns and their headings' line.
 const CAR_COLUMN: (usize, usize) = (40, 160);
@@ -32,6 +34,11 @@ const LAP_STEP: usize = 15;
 const WORDS: usize = 12;
 const TIMES_RIGHT: usize = 136;
 const MARK: usize = 142;
+/// The medals' headings' line, their columns and widths, and what is under them: the player's own as
+/// wide as the table's cars, the three times over its times.
+const MEDALS_Y: usize = 302;
+const MEDALS: [(usize, usize); 4] = [(40, 132), (186, 135), (327, 135), (468, 138)];
+const UNDER: usize = 26;
 /// How many laps show.
 const LAST_LAPS: usize = 5;
 
@@ -106,7 +113,42 @@ impl Menu {
         self.practice.ride = self.practice.ride.step(down);
     }
 
-    /// The page's boxes beside the snapshot of `circuit`.
+    /// The medals' times on `circuit` with the page's car, the player's own as it is upgraded now.
+    pub(super) fn practice_goals(&self, circuit: usize) -> Goals {
+        let (car, own) = self.practice_car();
+        let player = self.campaign.player();
+        let [engine, tires] = if own {
+            [player.engine, player.tires]
+        } else {
+            [0, 0]
+        };
+        Goals::of(circuit, car, engine, tires)
+    }
+
+    /// The medal of the best lap on `circuit`, and the times for all three.
+    fn draw_medals(&self, canvas: &mut Canvas, circuit: usize) {
+        let goals = self.practice_goals(circuit);
+        let best = self.practice.best.lap(circuit, self.practice_laps_car());
+        let own = best.and_then(|lap| goals.won(lap));
+        let own = own.map_or("NONE", Medal::name).as_bytes().to_vec();
+        let mut columns = vec![(b"YOUR MEDAL:".to_vec(), own)];
+        columns.extend(Medal::ALL.map(|medal| {
+            let heading = format!("{}:", medal.name()).into_bytes();
+            (heading, time_text(Some(goals.time(medal))))
+        }));
+        let places = MEDALS.into_iter().zip(columns);
+        let (headings, under): (Vec<_>, Vec<_>) = places
+            .map(|((x, width), (heading, under))| ((x, width, heading), (x + width / 2, under)))
+            .unzip();
+        self.draw_headings(canvas, &headings, MEDALS_Y);
+        let medium = &self.graphics.medium;
+        for (middle, text) in under {
+            let pen = middle - medium.width(&text) / 2;
+            medium.draw(canvas, &text, at(pen, MEDALS_Y + UNDER));
+        }
+    }
+
+    /// The page's boxes beside the snapshot of `circuit`, and the medals under them.
     pub(super) fn draw_practice_boxes(&self, canvas: &mut Canvas, circuit: usize) {
         let (car, own) = self.practice_car();
         let heading = if own {
@@ -121,6 +163,7 @@ impl Menu {
         canvas.draw(&menu.car_names[car], at(x, y), false);
         canvas.draw(&menu.side_cars[car], at(x, y + NAME_LINES), false);
         self.draw_car_arrows(canvas, None);
+        self.draw_medals(canvas, circuit);
 
         let (x, width) = LAPS_COLUMN;
         self.draw_heading(canvas, b"PRACTICE LAPS:", (x, HEADINGS_Y, width));

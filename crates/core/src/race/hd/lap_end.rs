@@ -1,5 +1,5 @@
 //! What the player is told over the HD race's track (DeadRally's, [`super::super::told`]): at a
-//! lap's end its time, and under it the gap to the best, and within a practice's lap the gap alone,
+//! lap's end its time, and under it the gap to the best and the medal it wins, and within a practice's lap the gap alone,
 //! in the middle of the view's top, wherever the status bar leaves off.
 
 use super::super::told::{Area, LapEnd, Told, Tone, gap_text};
@@ -11,6 +11,8 @@ use super::{Hd, TIMES};
 pub(in crate::race) const TIME_ROW: i32 = 8;
 pub(in crate::race) const GAP_ROW: i32 = 17;
 pub(in crate::race) const WITHIN_ROW: i32 = 18;
+/// A medal's without a gap over it, and with one.
+pub(in crate::race) const MEDAL_ROWS: [i32; 2] = [18, 30];
 
 fn ink(tone: Tone) -> Ink {
     // The turbo bar's green and red, and the light of each at the top.
@@ -69,6 +71,9 @@ impl Hd {
         if let Some((gap, tone)) = ended.gap() {
             self.write_in_the_middle(&gap, GAP_ROW, GAP, ink(tone));
         }
+        if let Some((medal, row)) = ended.medal() {
+            self.write_in_the_middle(&medal, row, LAP, Ink::WHITE);
+        }
     }
 
     fn middle(&self) -> i32 {
@@ -98,7 +103,11 @@ mod tests {
         all_of(hd, 99);
         hd.move_view((&[car((200.0, 150.0), 0.0)], 0), [0.0; 2], 0, left);
         let time = [0, 24, 31];
-        hd.tell(Told::Lap(LapEnd { time, gap }));
+        hd.tell(Told::Lap(LapEnd {
+            time,
+            gap,
+            medal: None,
+        }));
         if left == HUD as i32 {
             hd.status_bar(alone(), bar(&alone()));
         } else {
@@ -172,6 +181,7 @@ mod tests {
             hd.tell(Told::Lap(LapEnd {
                 time,
                 gap: Some(37),
+                medal: None,
             }));
             hd.show(None);
             let red = |pixel: &&u8| (72..80).contains(*pixel);

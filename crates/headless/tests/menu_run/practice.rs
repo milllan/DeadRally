@@ -456,3 +456,38 @@ fn a_borrowed_car_drives_as_it_is_sold_and_keeps_its_own_laps() {
     assert!(game.campaign_trace() == before, "another game");
     assert!(game.take_saved_game().is_none() && game.take_config().is_none());
 }
+
+/// The medal the page shows is what the best lap of the file is worth, so a lap from before there
+/// were medals counts, and the times are the page's car's: a player's upgraded Dervish has others
+/// than the Dervish as it is sold.
+#[test]
+#[ignore = "needs game data (DEADRALLY_DATA)"]
+fn the_page_has_the_medal_of_the_best_lap_and_the_car_s_own_times() {
+    let mut best = PracticeBest::default();
+    best.keep_lap(CIRCUIT, 1, [0, 5, 0], None);
+    let [mut with, mut without] = [best, PracticeBest::default()].map(|best| {
+        let mut game = game_on(|_| {});
+        game.set_practice_best(best);
+        to_the_page(&mut game, PAGE);
+        game
+    });
+    // The line under the medals' headings: the player's, and the three times.
+    let line = |game: &Game, columns: std::ops::Range<usize>| -> Vec<u8> {
+        let frame = game.frame();
+        let rows = frame.pixels.chunks(frame.width as usize).skip(328).take(12);
+        rows.flat_map(|row| row[columns.clone()].to_vec()).collect()
+    };
+    let (medal, times) = (40..172, 186..606);
+    let (gold, none) = (line(&with, medal.clone()), line(&without, medal.clone()));
+    assert!(gold != none, "the file's lap");
+    let own = line(&with, times.clone());
+    assert!(own == line(&without, times.clone()));
+    for game in [&mut with, &mut without] {
+        for _ in 0..2 {
+            press(game, Key::Down);
+            run(game, 20);
+        }
+        assert!(line(game, medal.clone()) == none, "not the borrowed car's");
+        assert!(line(game, times.clone()) != own, "without the upgrades");
+    }
+}

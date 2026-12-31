@@ -40,17 +40,19 @@ const ARROW_WAITS: u32 = 8;
 /// column 40, 132 wide, and the times' from 186, 100 wide and 106 apart; the cars' rows from
 /// line 330, 22 apart.
 const HEADINGS_Y: usize = 302;
+const ROWS: usize = 28;
+const ROW_STEP: usize = 22;
+/// The practice's page has the medals there, and the table under them, closer together.
+const PRACTICE_TABLE: (usize, usize, usize) = (349, 26, 16);
 const HEADING_TEXT: usize = 5;
 /// The line joining the heading boxes, as on the records bar: its colour on its line 57
 /// between the first two boxes (column 345), 10 lines down the boxes.
 const JOIN: (usize, usize) = (345, 57);
-const JOIN_Y: usize = HEADINGS_Y + 10;
+const JOIN_Y: usize = 10;
 const CAR_COLUMN: (usize, usize) = (40, 132);
 const TIME_COLUMNS: usize = 186;
 const TIME_WIDTH: usize = 100;
 const TIME_STEP: usize = 106;
-const ROWS_Y: usize = 330;
-const ROW_STEP: usize = 22;
 /// A time never driven.
 const NONE: &[u8] = b"--:--.--";
 /// Effect 26 sounds as Left or Right change the circuit, as on the records.
@@ -151,6 +153,25 @@ impl Menu {
         canvas.draw(&self.assets.menu.arrows[frame], at(at_x, y + 14), false);
     }
 
+    /// `headings` in their boxes, each its column, its width and its text, from line `y` and joined
+    /// as on the records bar.
+    pub(super) fn draw_headings(
+        &self,
+        canvas: &mut Canvas,
+        headings: &[(usize, usize, Vec<u8>)],
+        y: usize,
+    ) {
+        let bar = &self.assets.menu.records_bar;
+        let join = bar.pixels[JOIN.1 * bar.width as usize + JOIN.0];
+        for pair in headings.windows(2) {
+            let (from, to) = (pair[0].0 + pair[0].1, pair[1].0);
+            canvas.fill(at(from, y + JOIN_Y), to - from, 1, join);
+        }
+        for (x, width, text) in headings {
+            self.draw_heading(canvas, text, (*x, y, *width));
+        }
+    }
+
     /// `text` centred in a heading box of the records bar's, `width` wide from (`x`, `y`).
     pub(super) fn draw_heading(
         &self,
@@ -205,21 +226,18 @@ impl Menu {
             headings.push((TIME_COLUMNS + TIME_STEP * column, TIME_WIDTH, text));
         }
         let medium = &self.graphics.medium;
-        let join = bar.pixels[JOIN.1 * bar.width as usize + JOIN.0];
-        for pair in headings.windows(2) {
-            let (from, to) = (pair[0].0 + pair[0].1, pair[1].0);
-            canvas.fill(at(from, JOIN_Y), to - from, 1, join);
-        }
-        for (x, width, text) in &headings {
-            self.draw_heading(canvas, text, (*x, HEADINGS_Y, *width));
-        }
+        let (headings_y, rows, step) = match pages {
+            Pages::PersonalBest => (HEADINGS_Y, ROWS, ROW_STEP),
+            Pages::Practice => PRACTICE_TABLE,
+        };
+        self.draw_headings(canvas, &headings, headings_y);
         if pages == Pages::Practice {
             self.draw_practice_boxes(canvas, circuit);
         }
         let best = &self.campaign.personal_best;
         for row in 0..6 {
             let car = 5 - row;
-            let y = ROWS_Y + ROW_STEP * row;
+            let y = headings_y + rows + step * row;
             medium.draw(
                 canvas,
                 &hall.cars[car].to_ascii_uppercase(),

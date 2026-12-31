@@ -237,6 +237,7 @@ impl Menu {
                 lap: time(lap),
                 drive: self.practice.best.drive(circuit, kept).cloned(),
                 ghost: self.practice.ghost,
+                goals: self.practice_goals(circuit),
             }),
             session: self.practice.session.unwrap_or(self.campaign.race_session),
             // Never come to.
