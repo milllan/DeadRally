@@ -2,9 +2,9 @@
 //! have (docs/design/2026-12-31-wet-road-design.md).
 
 use deadrally_core::trials::{self, Drive, Pilot, Rules};
-use deadrally_gamedata::{GameSettings, Sky};
+use deadrally_gamedata::{GameSettings, HdPicture, Sky};
 
-use super::practice::{hold, press, run, without_a_game};
+use super::practice::{hold, press, run, seen, without_a_game};
 use super::quick_race::{abandon, start, to_the_page};
 use super::*;
 
@@ -82,6 +82,69 @@ fn another_look_is_the_same_race() {
         assert!(wet == storm && dry == night);
         assert!(wet != dry);
     });
+}
+
+/// The original's picture of a race in the rain at its tick `at` and the `ticks` after it, of a player
+/// who drives well or stands still; F11 is pressed again just before it, which says WET ROAD, if
+/// `asked`. And the tick the player was out or home, or 0.
+fn pictures(rules: u32, drives: bool, at: u32, ticks: u32, asked: bool) -> (Vec<Vec<u8>>, u32) {
+    let mut game = without_a_game(None);
+    game.set_smart_opponents(true);
+    game.set_hd_picture(HdPicture {
+        lap_times: true,
+        ..game.hd_picture()
+    });
+    to_the_page(&mut game, 3);
+    choose(&mut game, Sky::Rain);
+    for _ in 0..rules {
+        press(&mut game, Key::R);
+        run(&mut game, 5);
+    }
+    start(&mut game);
+    game.show_original(true);
+    if drives {
+        game.drive_player();
+    }
+    let (mut pictures, mut over) = (Vec::new(), 0);
+    for tick in 0..at + ticks {
+        if tick == at && asked {
+            game.show_original(true);
+        }
+        game.tick();
+        if tick >= at {
+            pictures.push(game.frame().pixels.to_vec());
+        }
+        let car = seen(&game).expect("a race");
+        if over == 0 && (car.finished || drives && car.lap > 1) {
+            over = tick;
+        }
+    }
+    (pictures, over)
+}
+
+/// WET ROAD makes way for what the race has to say, on whose lines it would be written: a lap's
+/// time, that the player is last and about to be out, and that they are. After the lap's time it is
+/// said still.
+#[test]
+#[ignore = "needs game data (DEADRALLY_DATA)"]
+fn wet_road_makes_way_for_the_race_s_own_words() {
+    // The lap's end shows for 210 ticks; the last quarter of a lap takes longer than 60.
+    for (rules, drives, before, same) in [(0, true, 0, 195), (1, false, 60, 160)] {
+        let (_, over) = pictures(rules, drives, 0, 6_000, false);
+        assert!(over > 500, "{over}");
+        let at = over + 1 - before;
+        let shown = |asked: bool| pictures(rules, drives, at, 300, asked).0;
+        let (asked, not) = (shown(true), shown(false));
+        for (tick, (asked, not)) in asked.iter().zip(&not).enumerate().take(same) {
+            assert!(
+                asked == not,
+                "over the race's words at {tick}, rules {rules}"
+            );
+        }
+        if drives {
+            assert!(asked[240] != not[240], "said after the lap's time");
+        }
+    }
 }
 
 /// A surprise is one of the four skies, not always the same, and what it was drives as that does.

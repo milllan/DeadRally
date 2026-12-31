@@ -134,7 +134,7 @@ impl Menu {
             if rules != Rules::Laps {
                 centred(canvas, name, RULES_AFTER_Y);
             }
-            centred(canvas, sky.text(), SKY_AFTER_Y);
+            centred(canvas, &sky, SKY_AFTER_Y);
             if let Some(word) = self.quick_race.word {
                 centred(canvas, &word.text(|slot| grid[slot].name.clone()), WORD_Y);
             }
@@ -167,7 +167,7 @@ impl Menu {
             let weapons: &[u8] = match rules {
                 Rules::MineRun => b"SIX MINES, NO GUNS",
                 Rules::LastStanding => b"GUNS, TWO MINES",
-                _ if sky.is_wet() => b"GUNS, TWO MINES",
+                _ if self.quick_race.sky.is_wet() => b"GUNS, TWO MINES",
                 _ => b"WITH WEAPONS",
             };
             let opponents: &[u8] = if self.races_smart_ones() {
@@ -175,7 +175,7 @@ impl Menu {
             } else {
                 b"THREE OPPONENTS"
             };
-            let lines = [laps.as_bytes(), weapons, opponents, sky.text()];
+            let lines = [laps.as_bytes(), weapons, opponents, &sky[..]];
             for (text, y) in lines.into_iter().zip(RACE_LINES) {
                 centred(canvas, text, y);
             }
@@ -186,7 +186,7 @@ impl Menu {
             for (slot, y) in (0..grid.len()).zip(rows.clone()) {
                 row(canvas, slot, y, [driver.0, car.0]);
             }
-            let wet = sky.is_wet().then_some(WET);
+            let wet = self.quick_race.sky.is_wet().then_some(WET);
             for (text, y) in how.iter().copied().chain(wet).zip(rows) {
                 medium.draw(canvas, text, at(RULES.0 + WORDS, y));
             }

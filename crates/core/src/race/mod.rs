@@ -2439,7 +2439,11 @@ impl Race {
             practice.draw(&mut self.buffer, &self.hud, left, self.clock.between);
         }
         let at = (left, self.clock.between);
-        self.opening.draw(&mut self.buffer, &self.hud, at, &notes);
+        // What the race has to say comes first: this waits until that is told.
+        let lap_times = self.lap_times.as_ref();
+        if !lap_times.is_some_and(LapTimes::tells) && self.rules.teller.telling().is_none() {
+            self.opening.draw(&mut self.buffer, &self.hud, at, &notes);
+        }
         let at = (left, self.clock.between);
         if let Some(lap_times) = &mut self.lap_times {
             if self.rules.on_top() {
@@ -2801,7 +2805,8 @@ impl Race {
         self.sky_turned.take().map(|sky| (sky, self.own_sky))
     }
 
-    /// Another look does not dry a wet road: that is said as the player turns to one.
+    /// Another look does not dry a wet road: that is said as the player turns to one, or as soon as
+    /// there is room for it.
     pub(crate) fn tell_wet_road(&mut self) {
         if self.water.is_some() {
             self.opening
