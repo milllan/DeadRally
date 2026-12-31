@@ -27,6 +27,8 @@ const LONGEST: u32 = 30_000;
 /// A car slower than this share of its engine is held up, once it has had time to start.
 const HELD_UP: f64 = 0.2;
 const STARTING: u32 = 100;
+/// And one no further than this from where it was has got nowhere, whatever its speed.
+const NOWHERE: f32 = 100.0;
 
 mod alone;
 mod cup;
@@ -88,7 +90,7 @@ pub struct Drive {
     pub raced: u32,
     pub at_walls: u32,
     pub held_up: u32,
-    /// Those with a wheel in a puddle, and the longest it was held up at once.
+    /// Those with a wheel in a puddle, and the longest it took to get away from where it was.
     pub in_puddles: u32,
     pub longest_held_up: u32,
     /// The ticks it was at another car.
@@ -407,7 +409,8 @@ struct Way {
     lap_from: u32,
     /// The side it steered to last, and how long ago.
     side: (u32, u32),
-    /// How long it has been held up now.
+    /// Where it last got to, and how long ago.
+    got_to: (f32, f32),
     held_up: u32,
 }
 
@@ -418,6 +421,7 @@ impl Way {
             at: (car.lap, car.zone),
             lap_from: 0,
             side: (0, 0),
+            got_to: (car.x, car.y),
             held_up: 0,
         }
     }
@@ -445,7 +449,11 @@ impl Way {
         let slow = f64::from(car.speed) < HELD_UP * f64::from(car.handling.engine);
         let held_up = slow && tick > STARTING;
         drive.held_up += u32::from(held_up);
-        self.held_up = if held_up { self.held_up + 1 } else { 0 };
+        let (x, y) = (car.x - self.got_to.0, 1.2 * (car.y - self.got_to.1));
+        if x * x + y * y > NOWHERE * NOWHERE || tick <= STARTING {
+            (self.got_to, self.held_up) = ((car.x, car.y), 0);
+        }
+        self.held_up += 1;
         drive.longest_held_up = drive.longest_held_up.max(self.held_up);
         drive.in_puddles += u32::from(car.in_puddle.contains(&true));
         let keys = car.keys[0];
