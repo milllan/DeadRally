@@ -33,6 +33,9 @@ pub(super) fn collide(cars: &mut [Car], sprites: &[u8], spikes: &[bool]) {
     let n = cars.len();
     for a in 0..n.saturating_sub(1) {
         for b in a + 1..n {
+            if cars[a].out > 0 || cars[b].out > 0 {
+                continue;
+            }
             let (front, back) = cars.split_at_mut(b);
             meet(&mut front[a], &mut back[0], sprites, spikes[a]);
         }

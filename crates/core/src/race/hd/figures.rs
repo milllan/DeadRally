@@ -1,6 +1,8 @@
 //! What changes on the status bar's boards: the numbers, the places, the mines, the flag and the
 //! cross.
 
+use super::super::hud::{FRAME, RED};
+use super::super::rules::NO_END;
 use super::letters::{AFTER, DIGITS, Ink, Letters, OTHER_AFTER, OTHER_PLACE, PLACE, SMALL, at};
 use super::picture::Picture;
 use super::shapes::{ACROSS, DOWN, blend, inside};
@@ -196,6 +198,20 @@ pub(super) fn cross(picture: &mut Picture, top: f32) {
     }
 }
 
+/// The red frame round the board of who is about to be out, its first row `top`.
+pub(super) fn red_frame(picture: &mut Picture, top: f32) {
+    let (foot, wide) = (top + 32.0, FRAME as f32);
+    let bars = [
+        [0.0, top, 64.0, top + wide],
+        [0.0, foot - wide, 64.0, foot],
+        [0.0, top, wide, foot],
+        [64.0 - wide, top, 64.0, foot],
+    ];
+    for bar in bars {
+        picture.draw(bar, |_| (f32::from(RED), 1.0));
+    }
+}
+
 /// A count of laps from column `column`; two digits close together.
 pub(super) fn lap(picture: &mut Picture, letters: &mut Letters, laps: i32, column: i32, row: i32) {
     let ink = Ink {
@@ -204,7 +220,11 @@ pub(super) fn lap(picture: &mut Picture, letters: &mut Letters, laps: i32, colum
         edge: 1.0,
         by: 1.0,
     };
-    let text = digits(laps);
+    let text = if laps == NO_END {
+        b"-".to_vec()
+    } else {
+        digits(laps)
+    };
     let left = at(column, row);
     for (index, digit) in (0..).zip(&text) {
         let step = if text.len() > 1 { 22 * index - 8 } else { 0 };

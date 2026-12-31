@@ -111,7 +111,8 @@ fn car_near(
     cars.iter().enumerate().filter_map(move |(other, car)| {
         let dx = x.wrapping_sub(ftol(f64::from(car.x)));
         let dy = y.wrapping_sub(ftol(f64::from(car.y)));
-        (other != slot && dx.abs() < NEAR && dy.abs() < NEAR).then_some((other, dx, dy))
+        (other != slot && car.out == 0 && dx.abs() < NEAR && dy.abs() < NEAR)
+            .then_some((other, dx, dy))
     })
 }
 

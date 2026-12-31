@@ -702,6 +702,8 @@ pub(super) mod tests {
             damage_bar: 102_400,
             finished: false,
             hunted: false,
+            out: false,
+            danger: false,
         };
         Shown {
             instruments: Instruments {

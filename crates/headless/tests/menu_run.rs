@@ -27,6 +27,8 @@ mod practice;
 mod quick;
 #[path = "menu_run/quick_race.rs"]
 mod quick_race;
+#[path = "menu_run/rules.rs"]
+mod rules;
 #[path = "menu_run/shake.rs"]
 mod shake;
 #[path = "menu_run/sharp.rs"]

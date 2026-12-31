@@ -22,7 +22,7 @@ This is a fork of [victortrnka/DeadRally](https://github.com/victortrnka/DeadRal
 - **[A small map](#the-map)** of the circuit in HD races, with the four cars on it. M hides it.
 - **[Your own car pictures](#your-own-car-pictures)**: HD cars from a folder on your computer, on the track, in the menus and on the status bar.
 - **[Pages in Configure](#the-pages-in-configure)** with `-hd`: how the races look and what DeadRally adds round them, set in the game, explained in a line there and kept for the next start.
-- **[Quick Race](#quick-race)** with `-hd`: any circuit and any car, guns and three opponents, without a campaign, and again with one key; or [a cup](#cup) of four races with a winner.
+- **[Quick Race](#quick-race)** with `-hd`: any circuit and any car, guns and three opponents, without a campaign, and again with one key; [other rules](#other-rules), a knockout among them; or [a cup](#cup) of four races with a winner.
 - **[Practice](#practice)** with `-hd`: any circuit alone, a quick retry, a ghost of your best lap, the gap to it, and medals to win.
 - **[Stereo](#stereo)**, with HD and without: shots, horns, blasts and screams come from where they are. On by itself.
 - **[Quick screens](#quick-screens)**: a key ends the waits between the races. On by itself.
@@ -240,6 +240,16 @@ With `-hd`, "Quick Race" in the main menu, where the original has the "Multiplay
 - **After the race** the page shows your place, and everybody's time and best lap. Enter races again, and the arrows choose another circuit or car. The choice stays until you close the game.
 - Esc in the race asks, as in any race; who gives up comes back to the page without a result.
 - Nothing of a campaign changes: no money, points, damage, records, personal best or saved game.
+
+### Other rules
+
+R on the Quick Race's page steps through the rules of the race. The circuit, the car and the opponents stay the same.
+
+- **Knockout:** from lap 2 on the last car is out each time the leader comes to the line, and the last one left wins. A car wrecked in a lap is the one that is out in it. In the last quarter of a lap three falling beeps sound, and the last driver's board and their dot on the map flash red. If it is you, the top of the view says so.
+- **Mine run:** the usual laps with six mines for everybody and no guns. What you lay on this lap is there on the next.
+- **Last car standing:** no finish line. Everybody has full ammunition and two mines, each lap brings a quarter of the ammunition back, and there are no repairs. After a minute, with a countdown before it, every car loses 1 % of its health a second. The places are by health.
+
+Who is out sees their place at once. A cup is always of ordinary races.
 
 ### Cup
 

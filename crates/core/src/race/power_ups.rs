@@ -13,6 +13,7 @@ use super::buffer::{Buffer, HEIGHT};
 use super::driving::Car;
 use super::hd::{Hd, Sheet};
 use super::raster::ftol;
+use super::rules::Rules;
 use super::told::Area;
 
 /// The places, the ones power-ups come and go at, and a power-up's picture: 16x16, drawn
@@ -55,17 +56,18 @@ pub(crate) struct PowerUps {
     wait: i32,
     /// The power-ups' pictures one after another.
     pictures: Vec<u8>,
-    /// Whether some of them are money.
+    /// Whether some of them are money, and the race's rules, which have others in the place of some.
     money: bool,
+    rules: Rules,
 }
 
 impl PowerUps {
     /// The start's power-ups (`generateBigPowerUps`) on `image`, the track's picture: a wait
     /// of 100 to 149 ticks for each place, then one time in four a big power-up at the 13th
-    /// or 14th place, if the track has it. `spots` are the places, and whether money may lie there.
+    /// or 14th place, if the track has it. `spots` are the places, and whether money may lie there, and by which rules the race is.
     pub(crate) fn new(
         image: &mut Image,
-        (spots, money): (&[[i32; 2]], bool),
+        (spots, money, rules): (&[[i32; 2]], bool, Rules),
         pictures: Vec<u8>,
         rand: &mut Rand,
     ) -> PowerUps {
@@ -87,6 +89,7 @@ impl PowerUps {
             wait: FIRST,
             pictures,
             money,
+            rules,
         };
         if rand.next() % 4 == 0 {
             let place = (rand.next() % 2 + 12) as usize;
@@ -106,6 +109,7 @@ impl PowerUps {
             7 if !self.money => 8,
             kind => kind,
         };
+        let kind = self.rules.pick_up(kind);
         let spot = &mut self.places[place];
         spot.kind = kind;
         let width = image.width as i32;
@@ -487,7 +491,12 @@ mod tests {
         for seed in 0..64 {
             let mut rand = Rand::new(seed);
             let mut image = track();
-            let power_ups = PowerUps::new(&mut image, (&spots, true), pictures(), &mut rand);
+            let power_ups = PowerUps::new(
+                &mut image,
+                (&spots, true, Rules::Laps),
+                pictures(),
+                &mut rand,
+            );
             let mut expected = Rand::new(seed);
             for place in 0..20 {
                 assert_eq!(power_ups.places[place].wait, expected.next() % 50 + 100);
@@ -530,7 +539,12 @@ mod tests {
         let spots: Vec<[i32; 2]> = (0..16).map(|i| [10 + 3 * i, 30]).collect();
         let mut rand = Rand::new(7);
         let mut image = track();
-        let mut power_ups = PowerUps::new(&mut image, (&spots, true), pictures(), &mut rand);
+        let mut power_ups = PowerUps::new(
+            &mut image,
+            (&spots, true, Rules::Laps),
+            pictures(),
+            &mut rand,
+        );
         for place in &mut power_ups.places {
             place.wait = 0;
         }
@@ -555,7 +569,12 @@ mod tests {
         let spots: Vec<[i32; 2]> = (0..16).map(|i| [10 + 3 * i, 30]).collect();
         let mut rand = Rand::new(7);
         let mut image = track();
-        let mut power_ups = PowerUps::new(&mut image, (&spots, true), pictures(), &mut rand);
+        let mut power_ups = PowerUps::new(
+            &mut image,
+            (&spots, true, Rules::Laps),
+            pictures(),
+            &mut rand,
+        );
         for place in &mut power_ups.places {
             place.wait = 0;
             place.kind = 0;
@@ -577,7 +596,12 @@ mod tests {
         spots[0] = [30, 30];
         let mut rand = Rand::new(5);
         let mut image = track();
-        let mut power_ups = PowerUps::new(&mut image, (&spots, true), pictures(), &mut rand);
+        let mut power_ups = PowerUps::new(
+            &mut image,
+            (&spots, true, Rules::Laps),
+            pictures(),
+            &mut rand,
+        );
         power_ups.lay(&mut image, 0, 8);
         let handling = Handling {
             car: 0,
@@ -630,7 +654,12 @@ mod tests {
         let mut rand = Rand::new(3);
         let mut image = track();
         image.pixels[20 * 64 + 20] = 99;
-        let mut power_ups = PowerUps::new(&mut image, (&spots, true), pictures(), &mut rand);
+        let mut power_ups = PowerUps::new(
+            &mut image,
+            (&spots, true, Rules::Laps),
+            pictures(),
+            &mut rand,
+        );
         power_ups.lay(&mut image, 0, 2);
         power_ups.wait = 50;
         assert_eq!(image.pixels[20 * 64 + 20], 2);

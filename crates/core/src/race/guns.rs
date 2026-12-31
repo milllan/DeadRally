@@ -117,7 +117,7 @@ pub(super) fn fire(
         let bx = (step * sx + 0x80) >> 8;
         let by = (step * sy + 0x80) >> 8;
         for target in 0..cars.len() {
-            if target == shooter {
+            if target == shooter || cars[target].out > 0 {
                 continue;
             }
             let t = &cars[target];

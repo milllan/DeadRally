@@ -35,7 +35,7 @@ impl Hd {
     }
 
     /// It, but not over a note of the original's on the track among the frame's `pieces`.
-    pub(super) fn show_told(&mut self, told: Told, pieces: &[Piece]) {
+    pub(super) fn show_told(&mut self, told: &Told, pieces: &[Piece]) {
         let area = told.area(LAP.cell, self.middle(), TIMES);
         let mut notes = pieces.iter().filter_map(|piece| match piece {
             Piece::Note(text, at) => {
@@ -53,15 +53,21 @@ impl Hd {
             return;
         }
         match told {
-            Told::Lap(ended) => self.show_lap_end(ended),
+            Told::Lap(ended) => self.show_lap_end(*ended),
             Told::Within(gap) => {
-                let (gap, tone) = gap_text(gap);
+                let (gap, tone) = gap_text(*gap);
                 self.write_in_the_middle(&gap, WITHIN_ROW, WITHIN, ink(tone));
             }
             Told::Ghost(on) => {
-                self.write_in_the_middle(Told::ghost(on), TIME_ROW, LAP, Ink::WHITE);
+                self.write_in_the_middle(Told::ghost(*on), TIME_ROW, LAP, Ink::WHITE);
             }
             Told::Smart => self.write_in_the_middle(Told::SMART, TIME_ROW, LAP, Ink::WHITE),
+            Told::Rules(lines) => {
+                for line in &**lines {
+                    let size = if line.big { GAP } else { LAP };
+                    self.write_in_the_middle(&line.text, line.row, size, ink(line.tone));
+                }
+            }
         }
     }
 

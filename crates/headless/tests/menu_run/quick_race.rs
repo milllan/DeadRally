@@ -1,7 +1,7 @@
 //! The Quick Race of an HD game (docs/design/2026-12-31-quick-race-design.md): real races in which the
 //! player wins, gives up, is wrecked or goes away, and the campaign that knows nothing of them.
 
-use deadrally_core::trials::{self, Pilot};
+use deadrally_core::trials::{self, Pilot, Rules};
 
 use super::practice::{Driver, PAGE, game_on, hold, press, run, seen, without_a_game};
 use super::*;
@@ -261,7 +261,8 @@ fn the_rivals_can_be_beaten_and_can_win() {
         let races = [Pilot::Original, Pilot::Smart].map(|opponents| {
             let circuits = [0, 3, 7, 12];
             circuits.map(|circuit| {
-                let raced = trials::quick(&assets, (circuit, car), (player, opponents), 1);
+                let raced =
+                    trials::quick(&assets, (circuit, car), (player, opponents), 1, Rules::Laps);
                 assert!(raced[3].player && raced.len() == 4);
                 u32::from(raced[3].place == 1)
             })

@@ -49,6 +49,20 @@ const ROCKET_HEALTH: i32 = FULL_BAR / 2;
 const STANDING: f64 = 0.06;
 const HELD_UP: i32 = 10;
 const BACK: i32 = 22;
+/// Where there is no finish line to be first at, who has nobody on so much of the road ahead goes no
+/// faster than this share of its engine, for the others to catch up.
+const FAR: f64 = 400.0;
+const WAITING: f64 = 0.55;
+
+/// What a race's rules make an opponent do beyond driving well: to spend its turbo, on the last lap
+/// or about to be knocked out; to lay a mine; and to stay with the others.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Tactics {
+    pub(super) all_out: bool,
+    pub(super) lay_mine: bool,
+    pub(super) together: bool,
+}
+
 /// An opponent under way.
 #[derive(Clone, Debug)]
 struct Under {
@@ -193,7 +207,7 @@ impl Smart {
         cars: &mut [Car],
         slot: usize,
         tick: usize,
-        (things, ground, last_lap): (&Things, &Ground, bool),
+        (things, ground, tactics): (&Things, &Ground, Tactics),
         most_steering: f32,
     ) {
         let f = f64::from;
@@ -203,6 +217,7 @@ impl Smart {
         let (at, going) = motion(car);
         self.opponents[slot].at = self.whereabouts(slot, at, ground);
         let wanted = self.lane(cars, slot, things);
+        let waits = tactics.together && self.far_ahead(cars, slot);
         let me = &mut self.opponents[slot];
         let change = LANE_CHANGE.min(0.3 * speed.abs());
         me.lane += (wanted.lane - me.lane).clamp(-change, change);
@@ -226,7 +241,12 @@ impl Smart {
             keys |= if me.turning > 0.0 { LEFT } else { RIGHT };
             me.turning -= most.copysign(me.turning);
         }
-        keys |= me.pedals(car, heading, wanted.speed, last_lap);
+        let fast = if waits {
+            wanted.speed.min(WAITING * f(car.handling.engine))
+        } else {
+            wanted.speed
+        };
+        keys |= me.pedals(car, heading, fast, tactics.all_out);
         let at_wall = car.stuck > 0 && !clear(ground, at, facing(car.angle), NOSE, &WIDTH);
         me.come_free(car, at_wall);
 
@@ -242,13 +262,29 @@ impl Smart {
         }
         if me.mine_wait > 0 {
             me.mine_wait -= 1;
-        } else if keys & BRAKE == 0 && followed(cars, slot) {
+        } else if keys & BRAKE == 0 && (tactics.lay_mine || followed(cars, slot)) {
             keys |= MINE;
             me.mine_wait = MINE_WAIT;
         }
         let car = &mut cars[slot];
         car.turn = most as f32;
         car.keys[tick] = keys;
+    }
+
+    /// Whether nobody still racing is on the next piece of the road before the opponent in place
+    /// `slot`.
+    fn far_ahead(&self, cars: &[Car], slot: usize) -> bool {
+        let n = self.line.0.len();
+        let from = self.opponents[slot].at;
+        let mut others = cars
+            .iter()
+            .enumerate()
+            .filter(|&(other, car)| other != slot && !car.finished && car.handling.damage > 0);
+        others.all(|(_, car)| {
+            let at = [f64::from(car.x), f64::from(car.y) * TALL];
+            let there = self.line.nearest(at, 0, usize::MAX).0;
+            (there + n - from) % n > (FAR / STEP) as usize
+        })
     }
 
     /// The track's point the opponent in place `slot`, at `at`, is nearest to.

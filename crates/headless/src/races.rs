@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use deadrally_core::trials::{self, Cupped, Drive, Pilot, Trial};
+use deadrally_core::trials::{self, Cupped, Drive, Pilot, Rules, Trial};
 use deadrally_gamedata::assets::Assets;
 
 const CIRCUITS: usize = 18;
@@ -32,6 +32,8 @@ struct Races {
     season: Option<usize>,
     /// Or the Quick Race's, with each car or with one.
     quick: bool,
+    /// By which rules those are, to be told of as [`by_rules`] does.
+    rules: Option<Rules>,
     /// Or cups of four of them.
     cup: bool,
     car: Option<usize>,
@@ -51,6 +53,7 @@ fn parse(args: &[OsString]) -> Result<Races, String> {
         rows: false,
         season: None,
         quick: false,
+        rules: None,
         cup: false,
         car: None,
     };
@@ -85,6 +88,7 @@ fn parse(args: &[OsString]) -> Result<Races, String> {
             "--rank" => races.rank = Some(within(2, 20)?),
             "--race" => races.race = Some(within(1, 3)? - 1),
             "--car" => races.car = Some(within(1, CARS)? - 1),
+            "--rules" => races.rules = Some(rules(&value)?),
             "--season" => races.season = Some(within(1, 1000)?),
             "--difficulty" => races.difficulty = Some(within(0, 2)?),
             "--player" => races.player = pilot(&value)?,
@@ -102,6 +106,16 @@ fn pilot(name: &str) -> Result<Pilot, String> {
         "good" => Ok(Pilot::Good),
         "simple" => Ok(Pilot::Simple),
         _ => Err(format!("no driver is called {name}")),
+    }
+}
+
+fn rules(name: &str) -> Result<Rules, String> {
+    match name {
+        "laps" => Ok(Rules::Laps),
+        "knockout" => Ok(Rules::Knockout),
+        "mines" => Ok(Rules::MineRun),
+        "last" => Ok(Rules::LastStanding),
+        _ => Err(format!("no rules are called {name}")),
     }
 }
 
@@ -123,6 +137,7 @@ impl Races {
                         player: self.player,
                         opponents: self.opponents,
                         even: self.even,
+                        rules: Rules::Laps,
                     };
                     if trials.last() != Some(&trial) {
                         trials.push(trial);
@@ -228,6 +243,9 @@ fn quick(assets: &Assets, races: &Races) {
     let pilots = (races.player, races.opponents);
     let circuits = races.trials().into_iter().map(|trial| trial.circuit);
     let circuits: std::collections::BTreeSet<usize> = circuits.collect();
+    if let Some(rules) = races.rules {
+        return by_rules(assets, races, rules, &circuits);
+    }
     println!("car  races  won %  place  wrecked %  behind s  the others wrecked %  lap s  race s");
     for car in races.car.map_or(0..CARS, |car| car..car + 1) {
         let starts: Vec<(usize, u32)> = circuits
@@ -235,7 +253,7 @@ fn quick(assets: &Assets, races: &Races) {
             .flat_map(|&circuit| (1..=races.seeds).map(move |seed| (circuit, seed)))
             .collect();
         let raced = in_parallel(&starts, |&(circuit, seed)| {
-            trials::quick(assets, (circuit, car), pilots, seed)
+            trials::quick(assets, (circuit, car), pilots, seed, Rules::Laps)
         });
         let of = |player: bool| -> Vec<&Drive> {
             let drives = raced.iter().flatten();
@@ -264,6 +282,106 @@ fn quick(assets: &Assets, races: &Races) {
             mean(&home, &time),
         );
     }
+}
+
+/// Quick Races by `rules` with each of the cars: how often the player's driver wins and has each
+/// place, how long the race takes (its mean, the shortest and the longest), and of all cars how many
+/// are wrecked by others or by themselves, how many wear out, the mines dropped, the shots that hit,
+/// the health in percent a car lost by others and by itself, how often the last but one was wrecked
+/// by others, and the share of the time at a wall or hardly moving.
+fn by_rules(
+    assets: &Assets,
+    races: &Races,
+    rules: Rules,
+    circuits: &std::collections::BTreeSet<usize>,
+) {
+    let pilots = (races.player, races.opponents);
+    println!(
+        "car  races  won %  2nd %  3rd %  4th %  wrecked %  race s  least  most  wrecks  worn  \
+         by one %  mines  hits  health by others  by itself  ended by others %  walls %  held up %"
+    );
+    for car in races.car.map_or(0..CARS, |car| car..car + 1) {
+        let starts: Vec<(usize, u32)> = circuits
+            .iter()
+            .flat_map(|&circuit| (1..=races.seeds).map(move |seed| (circuit, seed)))
+            .collect();
+        let raced = in_parallel(&starts, |&(circuit, seed)| {
+            trials::quick(assets, (circuit, car), pilots, seed, rules)
+        });
+        let count = raced.len() as f64;
+        let mine: Vec<&Drive> = raced
+            .iter()
+            .flatten()
+            .filter(|drive| drive.player)
+            .collect();
+        let share = |of: &dyn Fn(&Drive) -> bool| {
+            100.0 * mine.iter().filter(|drive| of(drive)).count() as f64 / count
+        };
+        let times = raced.iter().map(|drives| {
+            let longest = drives.iter().map(|drive| drive.raced).max();
+            seconds(longest.unwrap_or(0).into())
+        });
+        let times: Vec<f64> = times.collect();
+        let all = |of: &dyn Fn(&Drive) -> f64| raced.iter().flatten().map(of).sum::<f64>() / count;
+        let yes = |yes: bool| f64::from(u8::from(yes));
+        // How often one of the four wins more than the others do.
+        let wins = (0..4).map(|slot| {
+            raced
+                .iter()
+                .filter(|drives| drives[slot].place == 1)
+                .count()
+        });
+        let raced_ticks = all(&|drive| drive.raced.into());
+        print!("{:>3}  {:>5}", car + 1, raced.len());
+        for place in 1..=4 {
+            print!("  {:>5.0}", share(&|drive| drive.place == place));
+        }
+        println!(
+            "  {:>9.0}  {:>6.0}  {:>5.0}  {:>4.0}  {:>6.2}  {:>4.2}  {:>8.0}  {:>5.1}  {:>4.0}  {:>16.0}  {:>9.0}  {:>17.0}  {:>7.1}  {:>9.1}",
+            share(&|drive| drive.damage >= 100),
+            times.iter().sum::<f64>() / count,
+            times.iter().copied().fold(f64::MAX, f64::min),
+            times.iter().copied().fold(0.0, f64::max),
+            all(&|drive| yes(drive.damage >= 100 && !drive.worn)),
+            all(&|drive| yes(drive.worn)),
+            100.0 * wins.max().unwrap_or(0) as f64 / count,
+            all(&|drive| drive.mines.into()),
+            all(&|drive| drive.hits.into()),
+            all(&|drive| f64::from(drive.damage) - drive.wear) / 4.0,
+            all(&|drive| drive.wear) / 4.0,
+            100.0
+                * raced
+                    .iter()
+                    .filter(|drives| ended_by_others(drives))
+                    .count() as f64
+                / count,
+            100.0 * all(&|drive| drive.at_walls.into()) / raced_ticks,
+            100.0 * all(&|drive| drive.held_up.into()) / raced_ticks,
+        );
+        if races.rows {
+            for ((circuit, seed), drives) in starts.iter().zip(&raced) {
+                for drive in drives {
+                    println!(
+                        "  {},{seed},{},{},{},{},{},{},{}",
+                        circuit + 1,
+                        u8::from(drive.player),
+                        drive.place,
+                        drive.raced,
+                        drive.damage,
+                        drive.worn,
+                        drive.mines,
+                        drive.hits,
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// Whether the second was wrecked by somebody or something, and did not wear out.
+fn ended_by_others(drives: &[Drive]) -> bool {
+    let mut second = drives.iter().filter(|drive| drive.place == 2);
+    second.any(|drive| drive.damage >= 100 && !drive.worn)
 }
 
 /// Cups with each of the cars: how often the player's driver wins one, whether it is open until the

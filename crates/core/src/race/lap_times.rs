@@ -32,6 +32,11 @@ impl LapTimes {
         }
     }
 
+    /// `between` ticks go by in which something else has its place.
+    pub(super) fn wait(&mut self, between: i32) {
+        self.teller.wait(between);
+    }
+
     /// The last lap's end over the track's view, which starts at column `left`, `between` ticks
     /// after the last frame; but not over the original's own `notes` on the track.
     pub(super) fn draw(
