@@ -28,6 +28,7 @@ mod simple;
 mod sway;
 mod target;
 mod things;
+mod together;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -112,19 +113,27 @@ impl View3d {
         let blank = chip.texture([1, 1], (1, TextureFormat::Rgba8Unorm));
         chip.put((&blank, 0), (0, 0), (&[[255; 4]], 1));
         let mut bodies = Bodies::new(&chip);
+        // Both take long.
+        let (grain, cars, things) = std::thread::scope(|scope| {
+            let grain = scope.spawn(|| looks::grain(&chip));
+            let cars = Cars::new(&chip, &mut bodies, models);
+            let things = Things::new(&chip, &mut bodies, models);
+            (grain.join(), cars, things)
+        });
+        let grain = grain.map_err(|_| Error::Failed("there is no grain".to_owned()))?;
         let view = View3d {
             pipelines: Pipelines {
                 flat: flat::pipeline(&chip),
                 signs: signs::pipeline(&chip),
             },
-            cars: Cars::new(&chip, &mut bodies, models),
-            things: Things::new(&chip, &mut bodies, models),
+            cars,
+            things,
             bodies,
             effects: Effects::new(&chip),
             lamps: Lamps::new(&chip),
             sway: Sway::default(),
             flats: Flats::new(&chip),
-            shared: Shared::new(&chip, &looks::grain(&chip)),
+            shared: Shared::new(&chip, &grain),
             looks: Looks::new(&chip),
             blank,
             course: None,
@@ -163,7 +172,7 @@ impl View3d {
         if looks.is_some() {
             self.known = looks;
         }
-        self.chip.sound()?;
+        self.chip.hand_over()?;
         Ok(made)
     }
 
@@ -284,8 +293,10 @@ impl View3d {
             pass.set_pipeline(&pipelines.flat);
             course.signs.bind(pass);
             flats.draw(pass);
-            pass.set_pipeline(&pipelines.signs);
-            course.signs.draw(pass);
+            if world.signs {
+                pass.set_pipeline(&pipelines.signs);
+                course.signs.draw(pass);
+            }
             looks.draw_lamps(pass, &track, &air);
             effects.draw(pass);
             looks.draw_rain(pass, &air);

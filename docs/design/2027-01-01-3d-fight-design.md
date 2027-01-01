@@ -18,6 +18,19 @@ Every HD race can be driven in 3D: all that shoots, burns, smokes, lies on the t
 ## 3. What the view makes of it
 
 1. **Effects** (`crates/view3d/src/effects/`) are functions of a birth and the time since. Only the cars' last 150 ticks are kept, for the smoke and dust they leave behind. All are flat pictures drawn by code, in the palette's own fire and smoke, sorted and drawn in one go. The light they throw is a small picture of the ground from above that every shader reads, so a light costs the same whatever it falls on.
-2. **Bodies** (`bodies.rs`, `cars.rs`, `things.rs`) are the player's own models or simple ones; people and power-ups without one are the original's pictures, turned to the camera. A damaged car goes from its clean pictures to its worn ones place by place; one without those gets soot. From 12 m away a model has fewer triangles (`coarser.rs`), its corners missed by less than a pixel.
+2. **Bodies** (`bodies.rs`, `cars.rs`, `things.rs`) are the player's own models or simple ones; people and power-ups without one are the original's pictures, turned to the camera. A damaged car goes from its clean pictures to its worn ones place by place; one without those gets soot. From 12 m away, which is all the tilted camera sees, a model has fewer triangles (`coarser.rs`), its corners missed by less than a pixel: a car of 20,000 has some 5,000. The pictures of the cars are half as large on the chip as in the files, 23 MB a car and not 90; the player's own gets them in full, on a thread of their own once the race says which car that is (`sharp.rs`). People go from pose to pose by the two poses' corners mixed in the shader.
 3. **What matters to the driver** is not thinned by the camera: people, power-ups, mines, their lamps, sparks and shots. Smoke is, round the line to the player's car and close to the camera. Words stand over their place, as large from anywhere, with nothing before them.
 4. **The mushroom** pulls the original's picture apart in waves. Here the whole view leans, pulls and swells by the same waves for as long (`sway.rs`).
+
+## 4. What it costs
+
+`deadrally -hd -novsync --bench3d=race` drives Quick Races of four cars and takes turns between the picture from above and the tilted camera. On the laptop of the first design (Intel Iris Xe), at 1.2 to 1.5 GHz with other work beside it:
+
+| work, in ms | median | 95 % | 99 % | later than 17.5 ms |
+|---|---|---|---|---|
+| from above | 3.9 | 6.1 | 8.7 | 0.4 % |
+| tilted | 10.1 | 13.1 | 16.2 | 1.1 % |
+| from above, without vsync | 3.9 | 5.9 | 8.1 | 1.5 % |
+| tilted, without vsync | 10.4 | 13.7 | 16.0 | 2.1 % |
+
+So few frames come late, but the gate of 12 ms for 95 % of them is missed by 1 to 2 ms in a full fight. Half of a frame is the wait for the chip: of its time the cars and things take about 0.6 ms, the effects 0.2, the ground 0.8 and the walls 0.3, measured by leaving each out in turn.

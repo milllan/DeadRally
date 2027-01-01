@@ -109,6 +109,14 @@ impl Switches {
         lines
     }
 
+    /// This computer cannot do it: the view from above from now on, also for the next start.
+    pub fn leave_3d(&mut self, game: &mut Game) {
+        if self.picture.camera.is_3d() {
+            self.picture.camera = Camera::Above;
+            game.set_hd_picture(self.picture);
+        }
+    }
+
     fn panel_name(&self) -> String {
         self.picture.panel.name().to_uppercase()
     }
@@ -271,6 +279,10 @@ mod tests {
             let back = now.step_view(&mut game, track(world), ready);
             assert_eq!(back, ["VIEW FROM ABOVE"]);
         }
+        // Without a chip V does nothing, so it has to go by itself.
+        now.step_view(&mut game, track(Ready::Now), false);
+        now.leave_3d(&mut game);
+        assert_eq!(game.hd_picture().camera, Camera::Above);
     }
 
     /// The list names the keys that do something now and what each is, and lights the one just

@@ -971,19 +971,22 @@ fn run() -> Result<(), Box<dyn Error>> {
             eprintln!("warning: cannot write {}: {error}", path.display());
         }
         if let (Some(bytes), Some(path)) = (game.take_practice_best(), &practice_path)
-            // The laps of a measurement are not the player's.
+            // The laps of a measurement are not the player's, nor are its cups or its drive of the day.
             && bench.is_none()
             && let Err(error) = practice::save(path, &bytes)
         {
             eprintln!("warning: cannot write {}: {error}", path.display());
         }
-        if let (Some((kind, bytes)), Some(dr_cfg)) = (game.take_cups_won(), beside_cups) {
+        if let (Some((kind, bytes)), Some(dr_cfg)) = (game.take_cups_won(), beside_cups)
+            && bench.is_none()
+        {
             let path = kind.path_beside(dr_cfg);
             if let Err(error) = practice::save(&path, &bytes) {
                 eprintln!("warning: cannot write {}: {error}", path.display());
             }
         }
         if let (Some(bytes), Some(path)) = (game.take_todays_drive(), &today_path)
+            && bench.is_none()
             && let Err(error) = practice::save(path, &bytes)
         {
             eprintln!("warning: cannot write {}: {error}", path.display());
@@ -1012,10 +1015,11 @@ fn run() -> Result<(), Box<dyn Error>> {
         let mut problem = race3d.prepare(&mut game, wants_3d);
         game.draw_between(pacer.fraction());
         frame_took.painted = part_start.elapsed().as_secs_f64();
-        problem = race3d
-            .draw(&mut game, &texture_creator, moment)?
-            .or(problem);
+        problem = race3d.draw(&mut game, &texture_creator, moment).or(problem);
         frame_took.drew(race3d.took);
+        if race3d.is_out() {
+            switches.leave_3d(&mut game);
+        }
         if let Some(lines) = problem {
             strip.answer();
             overlay.answer_beside(Scancode::V, &lines);

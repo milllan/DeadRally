@@ -70,7 +70,8 @@ fn suburbia_is_drawn_from_start_to_finish() {
         let painted = pixels
             .filter(|&&[r, g, b, _]| is_painted([r, g, b], drawn.paint))
             .count();
-        assert!(painted > 300, "no car in frame {frames}: {painted}");
+        // As a lap begins the ghost is in the same place and takes a part of the paint.
+        assert!(painted > 150, "no car in frame {frames}: {painted}");
     }
     assert!(shown > 60 * (seconds - 15), "{shown} of {frames}");
 }

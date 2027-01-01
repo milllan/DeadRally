@@ -1,7 +1,7 @@
 //! The cars of a frame: which model each has, where its wheels have got to, what light it is in, and
 //! the shadow under it.
 
-use deadrally_core::world::{Car, Ghost, Track3d, World};
+use deadrally_core::world::{Car, Ghost, World};
 
 use crate::air::SUN;
 use crate::bodies::{Bodies, Lamps, Part, State};
@@ -72,16 +72,15 @@ struct Shown {
 
 impl Cars {
     pub fn new(chip: &Chip, bodies: &mut Bodies, models: &Models) -> Cars {
-        let mut all = |models: &[Option<Model>; FILES.len()]| {
-            models
-                .each_ref()
-                .map(|model| model.as_ref().map(|model| bodies.add(chip, model)))
-        };
+        let all = models.cars.iter().chain(&models.wrecks);
+        let all: Vec<Option<&Model>> = all.chain(&models.spikes).map(Option::as_ref).collect();
+        let all = bodies.add(chip, &all);
+        let of = |first: usize| std::array::from_fn(|kind| all[first * FILES.len() + kind]);
         Cars {
-            models: all(&models.cars),
-            wrecks: all(&models.wrecks),
-            spikes: all(&models.spikes),
-            simple: bodies.add(chip, &simple::car()),
+            models: of(0),
+            wrecks: of(1),
+            spikes: of(2),
+            simple: bodies.add_one(chip, &simple::car()),
             sharp: Sharp::new(models.dir.clone()),
             rolled: Vec::new(),
         }
@@ -174,6 +173,16 @@ fn turned(wheel: Wheel, at: Vec3, car: &Shown) -> Mat4 {
     Mat4::placed([x, y, ahead.cross(Vec3::UP)], at)
 }
 
+/// The painted shadows that darken cars, as they do in the original and nothing else there: none if the
+/// player has them off.
+fn shadows_of(world: &World) -> &[[[f32; 2]; 3]] {
+    if world.shadows {
+        &world.track.shadows
+    } else {
+        &[]
+    }
+}
+
 fn car_shown(car: &Car, rolled: &mut Rolled, world: &World) -> Shown {
     let (at, ahead) = (Vec3::on_track(car.at), Vec3::ahead(car.angle));
     let step = (at - rolled.at).dot(ahead);
@@ -183,7 +192,7 @@ fn car_shown(car: &Car, rolled: &mut Rolled, world: &World) -> Shown {
         rolled.far = (rolled.far + step) % 1000.0;
     }
     let paint = light(car.paint);
-    let sun = 1.0 - (1.0 - SHADED) * in_shadow(at, ahead, &world.track);
+    let sun = 1.0 - (1.0 - SHADED) * in_shadow(at, ahead, shadows_of(world));
     Shown {
         kind: car.kind,
         at,
@@ -230,14 +239,14 @@ fn ghost_shown(ghost: &Ghost) -> Shown {
 }
 
 /// How much of a car is in the ground's painted shadows.
-fn in_shadow(at: Vec3, ahead: Vec3, track: &Track3d) -> f32 {
+fn in_shadow(at: Vec3, ahead: Vec3, shadows: &[[[f32; 2]; 3]]) -> f32 {
     const ALONG: [f32; 4] = [-1.0, -0.33, 0.33, 1.0];
     let right = ahead.cross(Vec3::UP);
     let places = ALONG.map(|along| [-0.6, 0.6].map(|across| (along, across)));
     let places = places.as_flattened().iter().filter(|(along, across)| {
         let at = at + ahead * (along * HALF[0]) + right * (across * HALF[1]);
         let place = at.to_track();
-        track.shadows.iter().any(|corners| holds(corners, place))
+        shadows.iter().any(|corners| holds(corners, place))
     });
     places.count() as f32 / (2 * ALONG.len()) as f32
 }
