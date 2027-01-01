@@ -17,6 +17,8 @@ pub struct Signs {
     /// All signs' corners, and the picture of each and its first of six of them.
     corners: Buffer,
     pictures: Vec<(BindGroup, u32)>,
+    /// So many of them, the first ones, are below the ground.
+    deep: usize,
     /// A picture of nothing.
     blank: BindGroup,
 }
@@ -31,7 +33,9 @@ impl Signs {
             .signs
             .iter()
             .filter(|sign| flat::shows(&sign.picture) && !lamps.contains(&sign.object));
-        let signs: Vec<&Sign> = signs.collect();
+        let (mut signs, others): (Vec<&Sign>, _) = signs.partition(|sign| sign.corner[2] < 0.0);
+        let deep = signs.len();
+        signs.extend::<Vec<&Sign>>(others);
         // They are large.
         let textures = together(&signs, |sign| flat::texture(chip, &sign.picture));
         for (sign, texture) in signs.into_iter().zip(textures) {
@@ -42,6 +46,7 @@ impl Signs {
         Signs {
             corners: chip.numbers(&corners, BufferUsages::VERTEX),
             pictures,
+            deep,
             blank: chip.skin(blank, blank, false),
         }
     }
@@ -51,10 +56,11 @@ impl Signs {
         pass.set_bind_group(1, &self.blank, &[]);
     }
 
-    /// By [`pipeline`]'s.
-    pub fn draw(&self, pass: &mut RenderPass) {
+    /// By [`pipeline`]'s: those below the ground, which has to be drawn after them, or the others.
+    pub fn draw(&self, pass: &mut RenderPass, below: bool) {
+        let (deep, others) = self.pictures.split_at(self.deep);
         pass.set_vertex_buffer(0, self.corners.slice(..));
-        for (skin, first) in &self.pictures {
+        for (skin, first) in if below { deep } else { others } {
             pass.set_bind_group(1, skin, &[]);
             pass.draw(*first..first + 6, 0..1);
         }

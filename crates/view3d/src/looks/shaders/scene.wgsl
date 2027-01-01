@@ -41,6 +41,37 @@ fn corner(corner: Given) -> Corner {
     return out;
 }
 
+// The ground is open over a pit: all of that pressed flat is as large as the opening. It lies with the ground,
+// but nearer to the eye by a 500th of the way: only its depth is another, or there was a gap at the rim.
+@vertex
+fn opening(corner: Given) -> @builtin(position) vec4f {
+    let at = frame.seen * vec4f(corner.place.x, 0.0, corner.place.z, 1.0);
+    let eye = frame.seen * vec4f(frame.eye.xyz, 1.0);
+    return vec4f(at.xy, at.z + eye.z * 0.002, at.w);
+}
+
+@fragment
+fn nothing() -> @location(0) vec4f {
+    return vec4f(0.0);
+}
+
+struct Under { @builtin(position) at: vec4f, @location(0) place: vec3f }
+
+// What is seen through that where there is nothing else, as far off as the sky: a canyon is open where it
+// goes on past the track's side.
+@vertex
+fn under(corner: Given) -> Under {
+    let place = vec3f(corner.place.x, 0.0, corner.place.z);
+    let at = frame.seen * vec4f(place, 1.0);
+    return Under(at.xyww, place);
+}
+
+@fragment
+fn earth(in: Under) -> @location(0) vec4f {
+    let c = frame.beyond.rgb * frame.ground.rgb * frame.beyond.w * 0.12;
+    return vec4f(unbanded(through_air(c, in.place), in.at.xy), 1.0);
+}
+
 const PLAIN = 0u;
 const HOUSE = 1u;
 const ROOF = 2u;
