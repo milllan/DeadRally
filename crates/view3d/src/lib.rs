@@ -23,6 +23,7 @@ mod ground;
 mod looks;
 mod maths;
 mod model;
+mod people;
 mod place;
 mod sharp;
 mod signs;
