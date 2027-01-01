@@ -21,6 +21,8 @@ const LONGEST: f32 = 0.1;
 const NEAR: f32 = 0.5;
 const NEAR_IN_CAR: f32 = 0.25;
 const FAR: f32 = 700.0;
+/// From so many metres more than others have on an eye is far off ([`Seen::nearer`]).
+const FAR_OFF: f32 = 40.0;
 
 /// So many other cars and mines are seen through what is in the way of them, as far from the player's
 /// car as the picture from above shows them. They go out over the last so many metres of that, and over
@@ -55,6 +57,10 @@ pub struct Seen {
     pub hides_car: bool,
     /// The way that is up in the picture, in degrees as a car's angle: 0 up the track's picture.
     pub turned: f32,
+    /// So many metres before the eye count for nothing in what is less to be seen the further off it is.
+    pub nearer: f32,
+    /// Half of the picture's height at a distance of 1.
+    pub half: f32,
 }
 
 impl Seen {
@@ -68,6 +74,35 @@ impl Seen {
         let ((x, wide), (y, high), (away, near)) = (row(0), row(1), row(3));
         let side = away + near;
         side > 0.0 && x.abs() < side + wide && y.abs() < side + high
+    }
+
+    /// What is drawn round the place the camera looks at, as the rain and the lamps' light are, is round this:
+    /// `usual`, or for an eye far off, which looks down on it, the ground in the picture's middle.
+    pub fn round(&self, usual: Vec3) -> Vec3 {
+        usual + (self.middle() - usual) * self.is_far_off()
+    }
+
+    /// How much it is an eye far off that looks down.
+    pub fn is_far_off(&self) -> f32 {
+        (self.nearer / FAR_OFF).clamp(0.0, 1.0)
+    }
+
+    /// The ground in the picture's middle.
+    fn middle(&self) -> Vec3 {
+        let way = (self.to - self.eye).unit();
+        self.eye + way * (self.eye.0[1] / (-way.0[1]).max(0.1))
+    }
+
+    /// Where its eye and the player's car are, for [`Seen::went`] in the next frame.
+    pub fn stands(&self) -> [Vec3; 2] {
+        [self.eye, self.car]
+    }
+
+    /// How far the camera went from where it `stood`. An eye far off goes as the car does: on its way
+    /// there and back it goes far and fast, and the rain is not to lie down for that.
+    pub fn went(&self, stood: [Vec3; 2]) -> Vec3 {
+        let [eye, car] = [0, 1].map(|k| self.stands()[k] - stood[k]);
+        eye + (car - eye) * self.is_far_off()
     }
 
     /// Where the player's car is to be drawn if only its bonnet shows.
@@ -218,6 +253,8 @@ fn seen(shot: &Shot, shake: [f64; 2], (across, left): (f32, f32)) -> Seen {
     let wide = 1.0 / (shot.lens / 2.0).tan();
     let free = (1.0 - left).max(0.1);
     let near = if shot.hides_car { NEAR_IN_CAR } else { NEAR };
+    // Nothing is so near to an eye far off, not the words written over the race either, and depths are finer so.
+    let near = near + (shot.nearer - FAR_OFF).max(0.0) / 8.0;
     let mut projection = Mat4::project([wide / free, wide * across], near, FAR);
     // Its way on the track is one in the picture, up being ahead.
     let ([x, y, _], up) = (to_camera(Vec3::on_track(shake)), shot.up);
@@ -239,11 +276,15 @@ fn seen(shot: &Shot, shake: [f64; 2], (across, left): (f32, f32)) -> Seen {
         others: Default::default(),
         hides_car: shot.hides_car,
         turned: (-sin).atan2(cos).to_degrees(),
+        nearer: shot.nearer,
+        half: 1.0 / (wide * across),
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use deadrally_core::world;
+
     use super::*;
 
     /// Straight down on the ground at `at`, as the picture from above is.
@@ -257,6 +298,7 @@ mod tests {
             shift: 0.0,
             see_through: 0.0,
             shakes,
+            nearer: 0.0,
             past: [[at[0], at[1], 0.0]; 2],
             hides_car: false,
         };
@@ -304,6 +346,7 @@ mod tests {
                 shift: 0.0,
                 see_through: 0.0,
                 shakes: 1.0,
+                nearer: 0.0,
                 past: [[0.0; 3]; 2],
                 hides_car: false,
             };
@@ -348,6 +391,125 @@ mod tests {
         }
     }
 
+    /// A car at `at` of an empty track, both in the ground's pixels as all of the picture from above is, whose
+    /// first column is `corner`'s and whose status bar takes `left` of them.
+    fn world(at: [f64; 2], corner: [i32; 2], left: i32) -> World {
+        World {
+            track: std::sync::Arc::new(Track3d {
+                number: 1,
+                reversed: false,
+                palette: [[0; 3]; 256],
+                kinds: Vec::new(),
+                size: [2048; 2],
+                faces: Vec::new(),
+                signs: Vec::new(),
+                shadows: Vec::new(),
+                road: Vec::new(),
+            }),
+            painting: Default::default(),
+            ticks: 0.0,
+            view: world::View {
+                player: 0,
+                corner,
+                left,
+                shake: [0.0; 2],
+            },
+            weather: world::Weather {
+                sky: Default::default(),
+                ticks: 0.0,
+                flash: 0.0,
+                water: None,
+            },
+            cars: vec![world::Car {
+                kind: 0,
+                at: at.map(|at| at / SCALE as f64),
+                angle: 200.0,
+                speed: 1.0,
+                steering: 0.0,
+                braking: false,
+                damage: 0,
+                wrecked: false,
+                wrecked_at: None,
+                lit: true,
+                jet: false,
+                spikes: false,
+                shows: true,
+                paint: [0; 3],
+            }],
+            ghost: None,
+            people: Vec::new(),
+            pickups: Vec::new(),
+            mines: Vec::new(),
+            births: Default::default(),
+            words: Vec::new(),
+            sways: false,
+            signs: true,
+            shadows: true,
+            painted: Vec::new(),
+        }
+    }
+
+    /// As a race has it, with the status bar and without, on screens of three shapes: the car is as high in
+    /// what the bar leaves free as in the picture from above, and all that this shows there is in Tilted too.
+    #[test]
+    fn beside_the_status_bar_tilted_shows_what_is_there_from_above() {
+        for (width, height) in [(4, 3), (16, 10), (21, 9)] {
+            for bar in [0, 256] {
+                let across = width as f32 / height as f32;
+                // The rows are a fifth higher than the columns are wide.
+                let columns = (ROWS as f32 * 1.2 * across).round() as i32;
+                let (free, left) = (columns - bar, bar as f32 / columns as f32);
+                let corner = [900, 700];
+                let of_free = |x: f64, y: f64| {
+                    let at = [x * f64::from(free), y * ROWS as f64];
+                    [0, 1].map(|k| f64::from(corner[k]) + at[k])
+                };
+                for place in [
+                    [0.5, 0.5],
+                    [0.2, 0.2],
+                    [0.8, 0.3],
+                    [0.35, 0.85],
+                    [0.7, 0.75],
+                ] {
+                    let world = world(of_free(place[0], place[1]), corner, bar);
+                    let cameras = cameras(&world.track);
+                    let seen = |view| {
+                        let of = (&world, &cameras);
+                        let seat = |_| [0.45, 1.4];
+                        let shape = (across, left);
+                        Follower::new(view)
+                            .follow(of, (view, 0.016), seat, shape)
+                            .expect("there is a car")
+                    };
+                    let (above, tilted) = (seen(View::Above), seen(View::Tilted));
+                    let on = |seen: &Seen, x: f64, y: f64| {
+                        let at = of_free(x, y).map(|at| at / SCALE as f64);
+                        let [a, b, _, far] = seen.projection.apply(Vec3::on_track(at));
+                        [a / far, b / far]
+                    };
+                    let told = format!("{width}:{height}, bar {bar}, {place:?}");
+                    for (x, y) in [0.0, 0.25, 0.5, 0.75, 1.0]
+                        .into_iter()
+                        .flat_map(|x| [0.0, 0.5, 1.0].map(|y| (x, y)))
+                    {
+                        let [a, b] = on(&above, x, y);
+                        let is = [x as f32 * 2.0 - 1.0, 1.0 - y as f32 * 2.0];
+                        assert!((a - is[0]).abs() + (b - is[1]).abs() < 4e-3, "{told}");
+                        let [a, b] = on(&tilted, x, y);
+                        assert!(a.abs() < 1.004 && b.abs() < 1.004, "{told}: {a}, {b}");
+                    }
+                    let car = [&above, &tilted].map(|seen| on(seen, place[0], place[1]));
+                    assert!((car[0][1] - car[1][1]).abs() < 2e-3, "{told}: {car:?}");
+                    assert!((car[0][0] - car[1][0]).abs() < 0.07, "{told}: {car:?}");
+                    assert_eq!(tilted.turned, 0.0);
+                    // And what a power-up gave is written as large: a pixel of it is a row there.
+                    let row = crate::flat::written(&tilted) / tilted.half / 2.0 * ROWS as f32;
+                    assert!((row - 1.0).abs() < 1e-3, "{told}: {row}");
+                }
+            }
+        }
+    }
+
     /// What is left out must not be missed: a car half in at the picture's side is still drawn, and one
     /// behind the camera is not.
     #[test]
@@ -364,6 +526,8 @@ mod tests {
             others: Default::default(),
             hides_car: false,
             turned: 0.0,
+            nearer: 0.0,
+            half: 0.4,
         };
         let within = |at: Vec3| {
             let [x, y, _, away] = seen.projection.apply(at);

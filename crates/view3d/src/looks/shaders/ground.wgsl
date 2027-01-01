@@ -131,6 +131,7 @@ fn grain_at(p: vec2f, scale: f32, layer: i32, size: f32) -> vec4f {
 // there, and `there` 0 past the track's sides.
 fn wet_look(c: vec3f, lit: vec3f, at: vec3f, cloudy: vec2f, there: f32) -> vec3f {
     let far = distance(frame.eye.xyz, at);
+    let seems = seems_far(at);
     let to = (at - frame.eye.xyz) / far;
     // A puddle's shore is uneven, as the road is.
     let rough = cloudy.x * 0.45 + cloudy.y * 0.55;
@@ -146,9 +147,9 @@ fn wet_look(c: vec3f, lit: vec3f, at: vec3f, cloudy: vec2f, there: f32) -> vec3f
     let size = far * frame.ahead.w * (1.0 + 0.5 / max(-to.y, 0.1));
     let flow = frame.eye.w * vec2f(0.05, 0.31) * min(frame.goes.w, 1.0);
     let ruffled = grain_at(at.xz + flow * 1.8, 0.55, 1, size).ba - 0.5;
-    var slope = ruffled * 0.2 / (1.0 + far * 0.05);
-    if frame.goes.w > 0.0 && far < 30.0 {
-        let near = 1.0 - smoothstep(14.0, 30.0, far);
+    var slope = ruffled * 0.2 / (1.0 + seems * 0.05);
+    if frame.goes.w > 0.0 && seems < 30.0 {
+        let near = 1.0 - smoothstep(14.0, 30.0, seems);
         slope += (rings(at.xz, 0.7, 1.0) + rings(at.xz + 0.31, 0.5, 7.0)) * 0.16 * near;
     }
     let mirrored = reflect(to, normalize(vec3f(slope.x, 1.0, slope.y)));

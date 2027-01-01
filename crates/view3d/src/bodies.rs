@@ -19,7 +19,7 @@ use crate::together::together;
 /// The numbers of a part that is drawn: where, in which paint, and in which state.
 const EACH: usize = 28;
 /// From so far away on, in metres, a model is drawn with fewer triangles, none of its corners missed by
-/// more than this all in all: by each plane round it a part of that, less than a pixel of the tilted
+/// more than this all in all: by each plane round it a part of that, less than a pixel of the high
 /// camera's picture.
 const FAR: f32 = 12.0;
 const FINE: f32 = 0.05;

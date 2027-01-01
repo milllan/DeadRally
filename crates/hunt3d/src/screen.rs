@@ -241,6 +241,7 @@ impl Screen {
             (View::Above, _) => "above",
             (_, true) => "flying",
             (View::Tilted, _) => "tilted",
+            (View::High, _) => "high",
             (View::Chase, _) => "chase",
             (View::Bonnet, _) => "bonnet",
         };

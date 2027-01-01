@@ -1,6 +1,9 @@
-//! The cameras of the 3D view: Tilted, Chase and Bonnet, and the change from one to the next.
+//! The cameras of the 3D view: Tilted, High, Chase and Bonnet, and the change from one to the next.
 //!
-//! A camera looks along the road, not along the car: the way the car really goes, led into the
+//! Tilted is the picture from above leaned back a little ([`lean`]): its up is the track's north, and the
+//! car is where that picture has it. It knows nothing but the frame, and the rest here is not for it.
+//!
+//! The others look along the road, not along the car: the way the car really goes, led into the
 //! bend by the road ahead. So a spin turns the car in the picture and not the picture, and a bend
 //! is seen before it is steered into. Off the road and the wrong way round it goes by what the car
 //! does.
@@ -18,6 +21,9 @@ pub mod solid;
 pub mod tuning;
 
 mod going;
+mod lean;
+#[cfg(test)]
+mod lean_tests;
 mod rail;
 mod rig;
 mod seen;
@@ -27,21 +33,36 @@ mod tests;
 use std::f32::consts::{PI, TAU};
 
 use going::Going;
+use lean::Lean;
 use rail::Rail;
 use rig::{Pose, Rig};
 use road::Road;
 pub use seen::{Follower, Seen, cameras};
 use shot::Shot;
 use solid::{Solid, between};
-use tuning::{BONNET, CHASE, TILTED, Tuning};
+use tuning::{BONNET, CHASE, HIGH, Tuning};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum View {
-    Tilted,
+    High,
     Chase,
     Bonnet,
+    /// As from above, leaned back a little.
+    Tilted,
     /// As the picture from above has it: where the change to it ends, and the one from it begins.
     Above,
+}
+
+impl View {
+    /// Whether the track's north is up in it, always: it does not turn.
+    fn is_fixed(self) -> bool {
+        matches!(self, View::Tilted | View::Above)
+    }
+
+    /// How much such a view is leaned.
+    fn leans(self) -> f32 {
+        f32::from(u8::from(self == View::Tilted))
+    }
 }
 
 /// The player's car in a frame. Metres, y up the original's picture; `heading` in radians, 0 up
@@ -75,10 +96,13 @@ pub struct Moment {
     pub bar: f32,
 }
 
-/// From one view to the next, in seconds; and how much longer that takes from and to the picture from
-/// above, whose up is the track's and not the car's, for half a turn.
+/// From one view to the next, in seconds; and how much longer that takes from and to a view whose up is the
+/// track's north and not the way ahead, for half a turn.
 const CHANGE: f32 = 0.6;
 const HALF_TURN: f32 = 0.5;
+/// The road before the car may be the other way from one frame to the next, as that is believed to go round the
+/// other way; the strip that is seen through goes over there in some three times so many seconds.
+const TURNS: f32 = 0.1;
 /// On the way from one view to another what hides the car is seen through, also where one of them sees
 /// through nothing, as the one from above and the one from the car: at least so near to the line, in
 /// metres, but for so much of the way at that one's end.
@@ -193,7 +217,7 @@ pub struct Cameras {
 
 impl Cameras {
     pub fn new(circuit: Circuit) -> Cameras {
-        Cameras::tuned(circuit, [TILTED, CHASE, BONNET])
+        Cameras::tuned(circuit, [HIGH, CHASE, BONNET])
     }
 
     pub fn tuned(circuit: Circuit, tunings: [Tuning; 3]) -> Cameras {
@@ -215,8 +239,12 @@ impl Cameras {
 pub struct Camera {
     view: View,
     going: Option<Going>,
-    /// None from above.
+    /// None where the view does not turn.
     rig: Option<Rig>,
+    /// How much it is leaned from the picture from above, where the view does not turn.
+    leaned: f32,
+    /// From the car to the road before it that such a view sees through what hides it, none until it has one.
+    strip: Option<[f32; 2]>,
     left: Option<Left>,
     /// How much of the line from the car to its place the eye had in the last frame: less than 1 where that
     /// was in a building.
@@ -234,6 +262,8 @@ impl Camera {
             view,
             going: None,
             rig: None,
+            leaned: view.leans(),
+            strip: None,
             left: None,
             near: 1.0,
             is_out: true,
@@ -247,16 +277,20 @@ impl Camera {
         if view == self.view {
             return;
         }
-        let above = [self.view, view].contains(&View::Above);
+        let (was, fixed) = (self.view, self.view.is_fixed() || view.is_fixed());
         self.view = view;
+        if was.is_fixed() && view.is_fixed() && self.left.is_none() {
+            // It only leans.
+            return;
+        }
+        (self.leaned, self.strip) = (view.leans(), None);
         self.left = self.now.map(|now| {
             // Looking down on the track the picture turns with the camera.
-            let turn = if view == View::Above { now.yaw } else { 0.0 };
             let turn = match &self.going {
-                Some(going) if view != View::Above => turned(now.yaw, going.heading),
-                _ => turn,
+                Some(going) if !view.is_fixed() => turned(now.yaw, going.heading),
+                _ => now.yaw,
             };
-            let longer = if above {
+            let longer = if fixed {
                 turn.abs() / PI * HALF_TURN
             } else {
                 0.0
@@ -270,7 +304,7 @@ impl Camera {
             }
         });
         // The new view starts as the old one looks, so that a change does not whirl.
-        self.rig = self.rig.take().filter(|_| view != View::Above);
+        self.rig = self.rig.take().filter(|_| !view.is_fixed());
         if let Some(rig) = &mut self.rig {
             rig.becomes(view);
         }
@@ -278,7 +312,7 @@ impl Camera {
 
     /// Whether it is on its way from one view to another.
     pub fn is_changing(&self) -> bool {
-        self.left.is_some()
+        self.left.is_some() || (self.view.is_fixed() && self.leaned != self.view.leans())
     }
 
     /// The picture of this `moment`.
@@ -289,11 +323,18 @@ impl Camera {
             _ => {
                 self.going = Some(Going::new(car, &cameras.circuit.road));
                 (self.rig, self.left, self.near) = (None, None, 1.0);
+                (self.leaned, self.strip) = (self.view.leans(), None);
             }
         }
         let going = self.going.expect("set above");
-        let mut pose = if self.view == View::Above {
-            Pose::above(moment)
+        let mut pose = if self.view.is_fixed() {
+            let (step, to) = (moment.time / CHANGE, self.view.leans());
+            self.leaned += (to - self.leaned).clamp(-step, step);
+            let to = lean::ahead(&going, &cameras.circuit.road);
+            let strip = self.strip.get_or_insert(to);
+            let part = eased(moment.race, TURNS);
+            *strip = [0, 1].map(|k| strip[k] + (to[k] - strip[k]) * part);
+            Lean::new(level(self.leaned)).pose(moment, *strip)
         } else {
             let new = || Rig::new(self.view, &going, cameras);
             let rig = self.rig.get_or_insert_with(new);
@@ -318,9 +359,13 @@ impl Camera {
             }
         }
         self.now = Some(Round::new(&pose, &going));
-        // Neither on the way from one view to another nor after a knock in a wall.
-        if far3(at, pose.eye) > IN_CAR {
+        // Neither on the way from one view to another nor after a knock in a wall. No building is as high as the
+        // picture from above is seen from.
+        let over = self.view.is_fixed() && self.left.is_none();
+        if !over && far3(at, pose.eye) > IN_CAR {
             let near = self.reach(cameras, (at, pose.eye), soon, moment.time);
+            // What of the way counts for nothing is at its far end.
+            pose.nearer = (pose.nearer - far3(at, pose.eye) * (1.0 - near)).max(0.0);
             pose.eye = between(at, pose.eye, near);
         } else {
             (self.near, self.is_out, self.goes_through) = (1.0, true, false);
@@ -422,20 +467,26 @@ impl Round {
     fn to(&self, to: &Round, turn: f32, part: f32) -> Round {
         let mix = |a: f32, b: f32| a + (b - a) * part;
         let (a, b) = (&self.pose, &to.pose);
+        // By how large things are, or from far off with a narrow lens to near by with a wide one they would be
+        // small on the way.
+        let [near, sees_to] = [a, b].map(|pose| (pose.lens / 2.0).tan());
+        let half = mix(near, sees_to);
+        let far = mix(self.far * near, to.far * sees_to) / half;
         let sees = |far: f32| level(far / SEES);
         let most = a.see_through.max(b.see_through).max(THROUGH);
         let through = |own: f32, far: f32| own + (most - own) * sees(far);
         let see_through = through(a.see_through, part).min(through(b.see_through, 1.0 - part));
         Round {
             at: between(self.at, to.at, part),
-            far: mix(self.far, to.far),
+            far,
             yaw: self.yaw + turn * part,
             pose: Pose {
                 down: mix(a.down, b.down),
-                lens: mix(a.lens, b.lens),
+                lens: 2.0 * half.atan(),
                 see_through,
-                before: mix(a.before, b.before),
+                before: [0, 1].map(|k| mix(a.before[k], b.before[k])),
                 shakes: mix(a.shakes, b.shakes),
+                nearer: (far - mix(self.far - a.nearer, to.far - b.nearer)).max(0.0),
                 ..*b
             },
         }

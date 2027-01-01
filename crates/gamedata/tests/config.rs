@@ -317,6 +317,22 @@ fn settings_are_written_into_the_player_s_own_file() {
     assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1, "nothing left");
 }
 
+/// Who had chosen Tilted before there were two such views finds the one that now has the name.
+#[test]
+fn every_view_s_name_is_read_and_v_goes_through_them_all() {
+    let names = ["above", "tilted", "high", "chase", "bonnet"];
+    assert_eq!(Camera::ALL.map(Camera::name), names);
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("config.toml");
+    let mut camera = Camera::Above;
+    for name in names {
+        fs::write(&path, format!("camera = \"{name}\"\n")).unwrap();
+        assert_eq!(load_config(&path).unwrap().unwrap().camera, Some(camera));
+        camera = camera.next();
+    }
+    assert_eq!(camera, Camera::Above);
+}
+
 #[test]
 fn settings_written_are_read_back() {
     // Without a file yet, and in one whose end belongs to a table.

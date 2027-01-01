@@ -150,7 +150,7 @@ fn get_ready(view: &mut View3d, world: &World, ground: &dyn Tiles) {
 
 /// The frame's pixels, red, green and blue.
 fn drawn(view: &mut View3d, world: &World, ground: &dyn Tiles) -> Vec<[u8; 3]> {
-    drawn_as(view, world, ground, deadrally_view3d::View::Tilted)
+    drawn_as(view, world, ground, deadrally_view3d::View::High)
 }
 
 fn drawn_as(
@@ -642,7 +642,7 @@ fn the_ground_is_open_over_a_pit() {
     let seen = |faces: Vec<Face>| {
         let (world, mut view) = (world(faces), view());
         get_ready(&mut view, &world, &ground);
-        drawn_as(&mut view, &world, &ground, View::Tilted)
+        drawn_as(&mut view, &world, &ground, View::High)
     };
     let (flat, closed, open) = (seen(Vec::new()), seen(pit(4)), seen(pit(3)));
     let count = |frame: &[[u8; 3]], of: fn([u8; 3]) -> bool| {

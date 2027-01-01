@@ -144,15 +144,23 @@ pub enum Camera {
     /// From above, as the original has it.
     #[default]
     Above,
-    /// In 3D: from behind the car and high over it, turning with the road.
+    /// In 3D: the same, leaned back a little.
     Tilted,
+    /// From behind the car and high over it, turning with the road.
+    High,
     /// From close behind it, and off its bonnet.
     Chase,
     Bonnet,
 }
 
 impl Camera {
-    pub const ALL: [Camera; 4] = [Camera::Above, Camera::Tilted, Camera::Chase, Camera::Bonnet];
+    pub const ALL: [Camera; 5] = [
+        Camera::Above,
+        Camera::Tilted,
+        Camera::High,
+        Camera::Chase,
+        Camera::Bonnet,
+    ];
 
     /// What the player calls it.
     #[must_use]
@@ -160,6 +168,7 @@ impl Camera {
         match self {
             Camera::Above => "above",
             Camera::Tilted => "tilted",
+            Camera::High => "high",
             Camera::Chase => "chase",
             Camera::Bonnet => "bonnet",
         }
@@ -176,7 +185,8 @@ impl Camera {
     pub fn next(self) -> Camera {
         match self {
             Camera::Above => Camera::Tilted,
-            Camera::Tilted => Camera::Chase,
+            Camera::Tilted => Camera::High,
+            Camera::High => Camera::Chase,
             Camera::Chase => Camera::Bonnet,
             Camera::Bonnet => Camera::Above,
         }
@@ -470,7 +480,7 @@ pub fn load_config(path: &Path) -> Result<Option<Config>, ConfigError> {
                 config.camera = value.as_str().and_then(Camera::named);
                 if config.camera.is_none() {
                     config.warnings.push(format!(
-                        "`camera` in {} must be \"above\", \"tilted\", \"chase\" or \"bonnet\" (ignored)",
+                        "`camera` in {} must be \"above\", \"tilted\", \"high\", \"chase\" or \"bonnet\" (ignored)",
                         path.display()
                     ));
                 }

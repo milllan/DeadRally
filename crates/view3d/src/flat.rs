@@ -9,6 +9,7 @@ use deadrally_core::world::{Picture, Small, Word, World};
 use wgpu::{BindGroup, Buffer, BufferUsages, RenderPass, RenderPipeline, Texture, VertexStepMode};
 use wgpu::{VertexBufferLayout, vertex_attr_array};
 
+use crate::camera::Seen;
 use crate::chip::{COLOUR, Chip, Over, bytes};
 use crate::colours::see_through;
 use crate::maths::Vec3;
@@ -29,6 +30,9 @@ const PICKUP: f32 = PERSON * 0.85;
 /// part of how far that is: some 26 pixels of 960 are a letter.
 const WRITTEN_AT: f32 = 0.2;
 const WRITTEN: f32 = 0.001_35;
+/// An eye far off has too narrow a lens for that: there each is one of the 800 rows of the picture from above,
+/// which has the word as large.
+const FROM_ABOVE: f32 = 1.0 / 400.0;
 /// In the place of how dark a shadow is: a picture that is never made way for.
 const AS_IT_IS: f32 = -1.0;
 
@@ -137,13 +141,13 @@ impl Flats {
         self.pictures.clear();
     }
 
-    /// The frame's `shadows`, each the corners of a [`square`], what `stands` there as seen from `eye`,
-    /// and the words of its `world`.
+    /// The frame's `shadows`, each the corners of a [`square`], what `stands` there as `seen`, and the words
+    /// of its `world`.
     pub fn take(
         &mut self,
         (chip, blank): (&Chip, &Texture),
         shadows: &[Vec<f32>],
-        (stands, eye): (Vec<Stands>, Vec3),
+        (stands, seen): (Vec<Stands>, &Seen),
         (world, small): (&World, &dyn Fn(Small) -> Option<Picture>),
     ) {
         let shadows = &shadows[..shadows.len().min(MOST / 2)];
@@ -175,7 +179,7 @@ impl Flats {
                     new.insert((skin, size)).1
                 }
             };
-            numbers.extend(corners(&one, size, eye));
+            numbers.extend(corners(&one, size, seen));
             self.written += usize::from(one.how == How::Written);
             self.shown.push(one.which);
         }
@@ -209,8 +213,14 @@ pub fn shows(picture: &Picture) -> bool {
     !picture.pixels.is_empty()
 }
 
+/// How large a pixel of what is written is at a distance of 1.
+pub fn written(seen: &Seen) -> f32 {
+    WRITTEN + (seen.half * FROM_ABOVE - WRITTEN) * seen.is_far_off()
+}
+
 /// Its square, of a picture so many pixels wide and high.
-fn corners(one: &Stands, [width, height]: [f32; 2], eye: Vec3) -> Vec<f32> {
+fn corners(one: &Stands, [width, height]: [f32; 2], seen: &Seen) -> Vec<f32> {
+    let eye = seen.eye;
     let away = eye - one.at;
     let to_eye = away.unit();
     let (right, up) = if one.how == How::Lies {
@@ -233,7 +243,7 @@ fn corners(one: &Stands, [width, height]: [f32; 2], eye: Vec3) -> Vec<f32> {
         // On the way to it, so near the eye that nothing is before it.
         How::Written => (
             eye - away * WRITTEN_AT,
-            away.length() * WRITTEN_AT * WRITTEN,
+            away.length() * WRITTEN_AT * written(seen),
         ),
     };
     let corner = |[across, down]: [f32; 2]| {

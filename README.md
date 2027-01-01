@@ -24,7 +24,7 @@ This is a fork of [victortrnka/DeadRally](https://github.com/victortrnka/DeadRal
 - **[Pages in Configure](#the-pages-in-configure)** with `-hd`: how the races look and what DeadRally adds round them, set in the game, explained in a line there and kept for the next start.
 - **[Quick Race](#quick-race)** with `-hd`: any circuit and any car, guns and three opponents, without a campaign, and again with one key; [other rules](#other-rules), a knockout among them; [a sky of your choice](#the-sky-and-a-wet-road), with a road that is wet in the rain; or [a cup](#cup) of four races with a winner.
 - **[Practice](#practice)** with `-hd`: any circuit alone, a quick retry, a ghost of your best lap, the gap to it, and medals to win.
-- **[A view in 3D](#the-view-in-3d)** of every HD race, with three cameras: high behind your car, close behind it, and from in it. V steps through them and back to the picture from above, with which you begin.
+- **[A view in 3D](#the-view-in-3d)** of every HD race, from four places: as from above but leaned back a little, high behind your car, close behind it, and from in it. V steps through them and back to the picture from above, with which you begin.
 - **[Night, rain and storm](#night-rain-and-storm)** in HD races, seen and heard: headlights, lamps and blasts that light a dark track, a wet road that mirrors them, and lightning. N steps through them; races start by day.
 - **[Stereo](#stereo)**, with HD and without: shots, horns, blasts and screams come from where they are. On by itself.
 - **[Hits you can hear](#hits-you-can-hear)** in HD races: metal when your shots hit, a duller knock when you are hit, and music that steps back for a crash. On by itself.
@@ -87,7 +87,7 @@ lap_times = true     # each lap's time and gap in HD races
 map = true           # the small map of the circuit in HD races
 shake = true         # false: blasts and crashes do not jolt the view of HD races
 sky = "day"          # or "night", "rain" or "storm" in HD races
-camera = "above"     # or "tilted", "chase", "bonnet": HD races in 3D
+camera = "above"     # or "tilted", "high", "chase", "bonnet": HD races in 3D
 view_rows = 800      # or 1200, 960 or 640: how fine the 3D picture is; the game finds that out and writes it
 autosave = true      # false: the game does not save itself after each race
 quick_start = true   # false: Esc skips one screen of the start, and the intro plays at full volume
@@ -142,7 +142,7 @@ These work at any moment, in a pause, behind the help and in the menus too, and 
 | **F11** or **F9** | the original's picture and back, in races as wide as the HD one: one key for the original's look, whatever else is on |
 | **F7** | the slick look on and off |
 | **F8** | the status bar: the original's made sharp, a new one, the original's own pixels |
-| **F10** | how far the view looks ahead: off, 1, 2 or 3 |
+| **F10** | how far the view looks ahead: off, 1, 2 or 3; from above and in Tilted |
 | **K** or **F6** | in a race, shows the list of these keys and hides it again. F1 has them too, with what they do |
 
 A race begins with a list of them along the foot of the track, which fades after ten seconds; K brings it back, and then it stays until you press K again. It says what each is now, M for [the map](#the-map), N for the [sky](#night-rain-and-storm), V for the [view in 3D](#the-view-in-3d) and T for the [stereo](#stereo); the one you press lights up. If you drive with K, F6 does it. In a practice it has Backspace, G and Esc too. Elsewhere, or with the list hidden, a short note at the bottom right says it. Only the picture changes. What you set with F7, F8, F10, M, N, V and T is kept for the next start, but for N in a race whose sky was chosen before it or changes by itself, where it counts for that race; F9 and F11 are not, so a start always shows HD. With `keys = false`, "List of Keys" on the page in Configure or F6 outside a race, races begin without the list, and K still shows it. With HD on the F keys cannot drive the car; without it they are keys like any other.
@@ -236,16 +236,17 @@ A frame takes up to 1.4 times as long to draw as without it.
 
 **V** in an HD race turns it into 3D: the same track, its buildings, lamps and rocks with their sides. Each V goes on to the next view, and the camera flies there:
 
-- **Tilted**: from behind your car and high over it, with much of the road ahead in sight.
+- **Tilted**: the picture from above, leaned back a little. It never turns, so left and right stay what they are from above; your car is where it was on the screen, and you see at least as far to every side.
+- **High**: from behind your car and high over it, with much of the road ahead in sight.
 - **Chase**: from close behind your car.
 - **Bonnet**: from in your car, over its bonnet.
 - **From above**: the picture as it always was, until you press V for the first time.
 
-The cameras look to where the road goes, so they turn into a bend a little before you do, and not with the car when it spins. If you get stuck across the road, Tilted and Chase come round behind you after a second, so that you see where your nose points. The first V takes about two seconds until all is ready; the race goes on from above, and a note stays until then. The race itself stays the same, tick by tick. A note says which view it is, and it is kept for the next start, as `camera` in `config.toml`. What stands between you and your car, the road just before it, or another car or a mine near by, is see-through. It is there in every HD race: the campaign, Quick Races and cups by all rules, and the practice, on all circuits both ways round and in the Arena.
+High, Chase and Bonnet look to where the road goes, so they turn into a bend a little before you do, and not with the car when it spins. If you get stuck across the road, High and Chase come round behind you after a second, so that you see where your nose points. The first V takes about two seconds until all is ready; the race goes on from above, and a note stays until then. The race itself stays the same, tick by tick. A note says which view it is, and it is kept for the next start, as `camera` in `config.toml`. What stands between you and your car, the road just before it, or another car or a mine near by, is see-through. It is there in every HD race: the campaign, Quick Races and cups by all rules, and the practice, on all circuits both ways round and in the Arena.
 
 The houses have windows, the road is clean asphalt or sand with sharp lines instead of the original's large dots, and beyond the track's edge the town, the rocks or the jungle go on. [Night, rain and storm](#night-rain-and-storm) show too, and N turns them there as from above: headlights and street lamps light the road, windows are lit, and the puddles lie where they lie in the picture from above, so on a wet road they are the ones to drive round.
 
-All of a fight is in it: shots with their flashes and where they hit, smoke, dust and spray off the wheels, mines with their lamps, blasts, rockets, wrecks that burn, people, power-ups and what they gave, brake lights, and cars that look the more shot up the more they are damaged. People, power-ups and mines are never made see-through. While the mushroom works the whole view sways. F7, the slick look, and F10, the look ahead, are for the picture from above: in 3D they are not on the list of keys, and a note says where they show. If you have put one of your controls on V, it stays that control, and `camera` in `config.toml` sets the view.
+All of a fight is in it: shots with their flashes and where they hit, smoke, dust and spray off the wheels, mines with their lamps, blasts, rockets, wrecks that burn, people, power-ups and what they gave, brake lights, and cars that look the more shot up the more they are damaged. People, power-ups and mines are never made see-through. While the mushroom works the whole view sways. F10, the look ahead, works in Tilted as it does from above. In the other three, and F7, the slick look, in all four, it changes nothing: there they are not on the list of keys, and a note says where they show. If you have put one of your controls on V, it stays that control, and `camera` in `config.toml` sets the view.
 
 The picture is as fine as your computer gets to the screen in time: 640, 800, 960 or 1200 rows, the last where the game's window has at least as many. The first race has 800. After one in which more than a frame in a hundred came too late the next has a size less, and after an easy one a size more; but what was too much is tried again only after three easy races in a row, and the next time nine. Within a race it never changes, the status bar and the texts are as sharp at every size, and the next start goes on with it (`view_rows` in `config.toml`).
 
@@ -402,7 +403,7 @@ These are the original's keys:
   - F1 shows the info screen, with `-hd` also the keys of an HD race, and P pauses.
   - T switches the [stereo](#stereo) (DeadRally's).
   - M hides [the map](#the-map) of an HD race and brings it back (DeadRally's).
-  - V steps an HD race through [its views](#the-view-in-3d): from above, tilted, chase and bonnet (DeadRally's).
+  - V steps an HD race through [its views](#the-view-in-3d): from above, tilted, high, chase and bonnet (DeadRally's).
   - N steps an HD race through [day, night, rain and storm](#night-rain-and-storm) (DeadRally's).
   - TAB hides the status bar; F2 and F3 switch the music and the effects; F4 and F5 the scene's pictures and the shadows.
   - Esc asks whether to abandon the race; Y does.

@@ -84,8 +84,8 @@ pub struct View3d {
     known: Option<Arc<TrackLooks>>,
     camera: Follower,
     sway: Sway,
-    /// Where the camera was in the last frame, and how far that was turned.
-    was: Option<Vec3>,
+    /// Where the camera was in the last frame ([`camera::Seen::stands`]), and how far that was turned.
+    was: Option<[Vec3; 2]>,
     turned: f32,
     target: Option<Target>,
     coming_target: Option<Receiver<Result<Target, Error>>>,
@@ -313,7 +313,7 @@ impl View3d {
         kit.flats.take(
             (chip, &self.blank),
             &shadows,
-            (stands, seen.eye),
+            (stands, &seen),
             (world, picture),
         );
         let target = self.target.take().filter(|known| known.size == shape.size);
@@ -328,8 +328,8 @@ impl View3d {
         };
         let number = world.track.number;
         let air = Air::of(&world.track, track.land, &world.weather);
-        let was = self.was.replace(seen.eye).unwrap_or(seen.eye);
-        let goes = (seen.eye - was) * (1.0 / shape.elapsed.max(0.001));
+        let was = self.was.replace(seen.stands()).unwrap_or(seen.stands());
+        let goes = seen.went(was) * (1.0 / shape.elapsed.max(0.001));
         kit.shared.write(
             chip,
             &Frame {
@@ -388,7 +388,7 @@ impl View3d {
                 }
                 kit.looks.draw_lamps(pass, &track, &air);
                 kit.effects.draw(pass);
-                kit.looks.draw_rain(pass, &air);
+                kit.looks.draw_rain(pass, &air, seen.is_far_off());
                 pass.set_pipeline(&kit.flat);
                 kit.flats.draw_written(pass);
             },

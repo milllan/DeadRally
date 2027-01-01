@@ -33,7 +33,7 @@ pub struct Tuning {
 /// The speed from which on a view is as at full speed: what fast cars reach without the turbo.
 pub const FAST: f32 = 35.0;
 
-pub const TILTED: Tuning = Tuning {
+pub const HIGH: Tuning = Tuning {
     usual: [18.0, 15.5],
     steep: [10.0, 20.5],
     low: None,

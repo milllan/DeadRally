@@ -1,7 +1,7 @@
 # A view of the race in 3D: design
 
 - **Date:** 2026-12-31
-- **Status:** steps A, C and D of issue #112: every race on every circuit under every sky, from three cameras. The plan is the council's.
+- **Status:** steps A, C and D of issue #112: every race on every circuit under every sky, from three cameras; a fourth, the picture from above leaned back, came after the first race the owner drove in them. The plan is the council's.
 - **Scope:** beyond the original, in HD games.
 
 ## 1. Goal

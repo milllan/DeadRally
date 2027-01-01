@@ -367,6 +367,7 @@ impl<'a> Race3d<'a> {
             _ if self.comes => View::Above,
             Camera::Above => View::Above,
             Camera::Tilted => View::Tilted,
+            Camera::High => View::High,
             Camera::Chase => View::Chase,
             Camera::Bonnet => View::Bonnet,
         };

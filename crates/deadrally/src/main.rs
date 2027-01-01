@@ -26,7 +26,7 @@
 //! keys at a race's foot ([`overlay`]), which fades some seconds after the start ([`key_strip`]). Insert, or the key left of 1, saves a picture ([`snapshots`]).
 //! A page in Configure sets the same but the original's picture, a second one the rest of the game,
 //! and what is set either way is kept in the config file ([`keeper`]). In a race T turns the stereo and N the sky,
-//! and V steps through the views, of which three are in 3D ([`race3d`]); `--bench3d` measures how long its frames take
+//! and V steps through the views, of which four are in 3D ([`race3d`]); `--bench3d` measures how long its frames take
 //! ([`bench3d`]).
 //! One stats line per second goes to stdout.
 
@@ -823,7 +823,7 @@ fn run() -> Result<(), Box<dyn Error>> {
                     let in_3d = race3d.shows();
                     let lines = switches.press(key, &mut game, in_3d);
                     let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
-                    if in_3d && Switches::is_for_above(key) {
+                    if in_3d && switches.is_for_above(key) {
                         // The list has nothing of it there.
                         overlay.answer_beside(key, &lines);
                     } else {

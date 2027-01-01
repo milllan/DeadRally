@@ -25,12 +25,12 @@ fn hunt(args: &[&str]) -> (bool, String) {
 #[ignore = "needs game data (DEADRALLY_DATA) and a graphics chip or lavapipe"]
 fn a_race_and_a_game_are_the_same_with_the_3d_view() {
     // One in frames of fewer rows than the screen has, one in frames of more.
-    for (args, rows) in [
+    for (args, rows, views) in [
         (
             &[
                 "drives",
                 "--from",
-                "4",
+                "20",
                 "--count",
                 "1",
                 "--ticks",
@@ -39,6 +39,7 @@ fn a_race_and_a_game_are_the_same_with_the_3d_view() {
                 "100",
             ][..],
             800,
+            &["tilted", "high"][..],
         ),
         (
             &[
@@ -51,11 +52,15 @@ fn a_race_and_a_game_are_the_same_with_the_3d_view() {
                 "100",
             ],
             1200,
+            &["tilted"],
         ),
     ] {
         let (fine, said) = hunt(args);
         assert!(fine, "{args:?}: {said}");
-        assert!(said.contains("frames in 3D, tilted"), "{args:?}: {said}");
+        for view in views {
+            let shows = format!("frames in 3D, {view}, ");
+            assert!(said.contains(&shows), "{args:?}, {view}: {said}");
+        }
         let compared = format!("  frames of {rows} rows compared");
         let compared = said.lines().find_map(|line| line.strip_suffix(&compared));
         let compared = compared.map_or(0, |count| count.trim().parse::<u32>().unwrap());
