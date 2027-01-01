@@ -15,7 +15,7 @@ use std::time::Instant;
 
 use deadrally_core::world::{Area, BoardsPicture, Ready, Rgba, Track3d};
 use deadrally_core::{Game, TrackView};
-use deadrally_gamedata::{Camera, VIEW_ROWS};
+use deadrally_gamedata::Camera;
 use deadrally_view3d::{Adapters, Models, Pixels, Shape, View, View3d};
 use sdl3::keyboard::Scancode;
 use sdl3::pixels::PixelFormat;
@@ -82,8 +82,10 @@ pub struct Took {
     pub boards: f64,
     pub waited: f64,
     pub back: f64,
-    /// Whether it was also made into a picture to save.
+    /// Whether it was also made into a picture to save, and whether the race stands while the camera
+    /// flies on.
     pub saved: bool,
+    pub stands: bool,
 }
 
 impl<'a> Race3d<'a> {
@@ -192,8 +194,9 @@ impl<'a> Race3d<'a> {
 
     /// The frame drawn last took so many seconds of work in all.
     pub fn weigh(&mut self, work: f64) {
-        // One of a pause is none, and one that is saved as a picture takes longer than the race does.
-        if self.shows() && self.took.back > 0.0 && !self.took.saved {
+        // One of a pause says nothing, and one that is saved as a picture takes longer than the race does.
+        let of_race = self.took.back > 0.0 && !self.took.stands && !self.took.saved;
+        if self.shows() && of_race {
             self.pace.add(work);
         }
     }
@@ -298,9 +301,8 @@ impl<'a> Race3d<'a> {
         };
         // In a pause the world stands, and its frame with it: only the boards move, and the camera from
         // one view to another.
-        let stands = std::ptr::eq(self.drawn.as_ptr(), Arc::as_ptr(&shown.world.painting))
-            && self.from == from
-            && !view.is_changing();
+        self.took.stands = std::ptr::eq(self.drawn.as_ptr(), Arc::as_ptr(&shown.world.painting));
+        let stands = self.took.stands && self.from == from && !view.is_changing();
         let elapsed = moment.saturating_sub(std::mem::replace(&mut self.at, moment));
         let draws = !stands || self.photo;
         let rows = self.pace.rows();
@@ -436,33 +438,28 @@ fn put_boards<'a>(
     Ok(())
 }
 
-/// The frame with the boards on it, as SDL lays them: as large as the largest frame, or a small one would
-/// take the sharpness of the boards too.
+/// The frame with the boards on it, as SDL lays them: as large as the boards are, or a small one would take
+/// their sharpness too.
 fn with_boards(frame: &Pixels, boards: &BoardsPicture) -> Photo {
     let [columns, rows] = frame.size.map(|side| side as usize);
-    let height = rows.max(VIEW_ROWS[0] as usize);
-    let width = columns * height / rows;
+    let [width, height] = [boards.width, boards.height];
     let left = frame.left as usize;
     // What is left of the frame is under the status bar.
     let of_frame = |row: usize, column: usize| -> &[u8] {
         let at = column.checked_sub(left);
         at.map_or(&[0; 4], |at| &frame.bytes[row * frame.row + at * 4..][..4])
     };
-    let of_boards =
-        |row: usize, column: usize| -> &[u8] { &boards.pixels[row * boards.width + column] };
     let places = |side: usize, of: usize| -> Vec<Between> {
         (0..side).map(|at| Between::new(at, side, of)).collect()
     };
-    let (across, board_across) = (places(width, columns), places(width, boards.width));
-    let (down, board_down) = (places(height, rows), places(height, boards.height));
+    let (down, across) = (places(height, rows), places(width, columns));
     let mut rgba = Vec::with_capacity(width * height * 4);
-    for (down, board_down) in down.iter().zip(&board_down) {
-        for (across, board_across) in across.iter().zip(&board_across) {
+    for (down, over) in down.iter().zip(boards.pixels.chunks_exact(width)) {
+        for (across, over) in across.iter().zip(over) {
             let under = mixed(of_frame, down, across);
-            let over = mixed(of_boards, board_down, board_across);
-            let there = over[3] / 255.0;
+            let there = f32::from(over[3]) / 255.0;
             for k in 0..3 {
-                rgba.push((under[k] * (1.0 - there) + over[k] * there + 0.5) as u8);
+                rgba.push((under[k] * (1.0 - there) + f32::from(over[k]) * there + 0.5) as u8);
             }
             rgba.push(255);
         }
@@ -566,7 +563,8 @@ mod tests {
     /// edge, and not what a third fewer pixels leave of it.
     #[test]
     fn a_saved_picture_of_a_small_frame_has_sharp_boards() {
-        let (rows, columns) = (640, 1024);
+        // As many columns as the widest picture has at so many rows: a little less than two thirds.
+        let (rows, columns) = (640, 1130);
         let bytes = vec![100; rows * columns * 4];
         let frame = Pixels {
             size: [columns as u32, rows as u32],
@@ -575,15 +573,15 @@ mod tests {
             row: columns * 4,
         };
         let mut boards = BoardsPicture::default();
-        (boards.width, boards.height) = (1536, 960);
-        boards.pixels = vec![[0; 4]; 1536 * 960];
+        (boards.width, boards.height) = (1696, 960);
+        boards.pixels = vec![[0; 4]; 1696 * 960];
         // Every other column of it is white.
         let whites = boards.pixels.iter_mut().skip(1).step_by(2);
         whites.for_each(|pixel| *pixel = [255; 4]);
         let photo = with_boards(&frame, &boards);
-        assert_eq!(photo.size, (1536, 960));
+        assert_eq!(photo.size, (1696, 960));
         assert_eq!(
-            photo.rgba[1536 * 4 * 300..][..8],
+            photo.rgba[1696 * 4 * 300 + 1600 * 4..][..8],
             [100, 100, 100, 255, 255, 255, 255, 255]
         );
     }
@@ -605,14 +603,15 @@ mod tests {
         assert!(!race3d.changes());
     }
 
-    /// A picture that the player saves takes long, which says nothing of the race.
+    /// A picture that the player saves takes long, and the camera's flight in a pause has no race to work
+    /// on: neither says anything of it.
     #[test]
     fn only_a_race_s_own_frames_are_weighed() {
         let (mut race3d, painting) = (Race3d::new(None, 800), Arc::new(()));
         race3d.drawn = Arc::downgrade(&painting);
         race3d.took.back = 0.001;
-        for saved in [true, false] {
-            race3d.took.saved = saved;
+        for (saved, stands) in [(true, false), (false, true), (false, false)] {
+            (race3d.took.saved, race3d.took.stands) = (saved, stands);
             race3d.weigh(0.024);
         }
         let mut one = Pace::new(800);

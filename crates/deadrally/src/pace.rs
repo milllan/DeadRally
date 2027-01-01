@@ -9,24 +9,24 @@ use deadrally_gamedata::VIEW_ROWS;
 const LIMIT: f64 = 0.012;
 const MAY: u32 = 15;
 const WEIGHED: u32 = 300;
-/// A race is easy if all but one of so many of its frames took no longer than this. The next size has
-/// 1.44 or 1.56 times as many pixels, so that it takes at most 11 ms where this one takes 7: a computer
-/// that goes up does not have to come down again, unless it gets slower.
+/// A race is easy if at no time more of them than that took longer than this. The next size has 1.44 or
+/// 1.56 times as many pixels, so that it takes at most 11 ms where this one takes 7: a computer that goes
+/// up does not have to come down again, unless it gets slower.
 const EASY: f64 = 0.007;
-const BUT: u32 = 20;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Pace {
     /// The rows of this race's frames, and of the next one's.
     rows: u32,
     next: u32,
-    /// The last frames, and how many of them took too long; whether they were too many at any time.
+    /// The last frames, and how many of them took too long or were not easy; whether so many as are
+    /// weighed have been there, and whether too many of them were the one or the other at any time.
     frames: u32,
     late: u32,
-    too_slow: bool,
-    /// All of the race's, and how many of them were not easy.
-    all: u32,
     hard: u32,
+    weighed: bool,
+    too_slow: bool,
+    too_hard: bool,
 }
 
 impl Pace {
@@ -37,31 +37,32 @@ impl Pace {
             next: rows,
             frames: 0,
             late: 0,
-            too_slow: false,
-            all: 0,
             hard: 0,
+            weighed: false,
+            too_slow: false,
+            too_hard: false,
         }
     }
 
     /// A frame took so many seconds of work.
     pub fn add(&mut self, work: f64) {
-        self.all += 1;
-        self.hard += u32::from(work > EASY);
         self.frames += 1;
         self.late += u32::from(work > LIMIT);
+        self.hard += u32::from(work > EASY);
+        self.too_hard |= self.hard > MAY;
         if self.frames == WEIGHED {
             if self.late > MAY {
                 // At once, for the player may end the game in the middle of a race that stutters.
                 self.too_slow = true;
                 self.next = self.size(1);
             }
-            (self.frames, self.late) = (0, 0);
+            (self.frames, self.late, self.hard, self.weighed) = (0, 0, 0, true);
         }
     }
 
     /// Another race begins, or this one has ended; a race of a few seconds says nothing.
     pub fn end_race(&mut self) {
-        if !self.too_slow && self.all >= WEIGHED && self.hard * BUT <= self.all {
+        if self.weighed && !self.too_slow && !self.too_hard {
             self.next = self.size(-1);
         }
         *self = Pace {
@@ -150,5 +151,14 @@ mod tests {
             pace.end_race();
             assert_eq!(pace.next(), larger);
         }
+        // Few in all, but all at once, as in a storm: up there they would be too many.
+        let mut pace = Pace::new(800);
+        pace.begin_race();
+        for frame in 0..1000 {
+            let in_storm = (310..330).contains(&frame);
+            pace.add(if in_storm { 0.009 } else { 0.006 });
+        }
+        pace.end_race();
+        assert_eq!(pace.next(), 800);
     }
 }

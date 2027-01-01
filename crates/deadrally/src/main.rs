@@ -1149,6 +1149,7 @@ fn run() -> Result<(), Box<dyn Error>> {
     kept.picture = game.hd_picture();
     kept.game = game.game_settings();
     kept.smart_opponents = game.smart_opponents();
+    kept.view_rows = race3d.next_rows();
     // What a measurement has set is not the player's.
     if bench.is_none() {
         keeper.pass(0, kept);
