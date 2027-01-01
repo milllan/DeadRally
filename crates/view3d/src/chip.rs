@@ -31,7 +31,7 @@ pub const COLOUR: TextureFormat = TextureFormat::Rgba8UnormSrgb;
 pub const PLAIN: TextureFormat = TextureFormat::Rgba8Unorm;
 pub const DEPTH: TextureFormat = TextureFormat::Depth32Float;
 /// The largest side of a texture wanted: the longest track's ground is 5632 pixels.
-const LARGEST: u32 = 8192;
+pub const LARGEST: u32 = 8192;
 /// How many of a texture's pixels are looked at where it is seen at a slant.
 const SLANT: u16 = 8;
 
