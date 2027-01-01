@@ -2993,9 +2993,14 @@ impl Race {
         self.buffer.hd.as_ref()?.world_ground()
     }
 
-    /// The world of an HD race that shows it.
+    /// The world of an HD race that shows it, darker as the help comes and goes.
     pub(crate) fn world(&self) -> Option<Shown3d<'_>> {
-        self.buffer.hd.as_ref()?.world()
+        let world = self.buffer.hd.as_ref()?.world()?;
+        let light = match &self.stage {
+            Stage::Help { help, .. } => help.race_light(),
+            _ => 1.0,
+        };
+        Some(Shown3d { light, ..world })
     }
 
     /// Its boards, in the `palette` shown.

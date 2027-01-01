@@ -799,8 +799,15 @@ fn run() -> Result<(), Box<dyn Error>> {
                     ..
                 } if options.hd_races() && Switches::has(key) => {
                     strip.answer();
-                    let lines = switches.press(key, &mut game);
-                    overlay.answer(key, &lines.iter().map(String::as_str).collect::<Vec<_>>());
+                    let in_3d = race3d.shows();
+                    let lines = switches.press(key, &mut game, in_3d);
+                    let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+                    if in_3d && Switches::is_for_above(key) {
+                        // The list has nothing of it there.
+                        overlay.answer_beside(key, &lines);
+                    } else {
+                        overlay.answer(key, &lines);
+                    }
                 }
                 Event::KeyUp {
                     scancode: Some(Scancode::F12),
@@ -1046,7 +1053,10 @@ fn run() -> Result<(), Box<dyn Error>> {
         // F12 smooths only frames of the original's 320 columns or a few more.
         let smoothed = (frame.width < WINDOW_WIDTH).then_some(smooth);
         let track = game.track_view().filter(|_| strip.shows() > 0);
-        let list = track.map(|track| (track, switches.list(track, overlay.lit(), smoothed)));
+        let list = track.map(|track| {
+            let shown = (track, race3d.shows());
+            (track, switches.list(shown, overlay.lit(), smoothed))
+        });
         // F12, the window's size and what is laid over the frame change the screen too.
         let showing = Some((output, smooth, overlay.choose(list, strip.shows())));
         let changed = shown.change(&frame) | race3d.changes() | (shown_as != showing) | redraw;

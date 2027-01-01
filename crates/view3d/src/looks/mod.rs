@@ -48,6 +48,8 @@ pub struct Shown {
     /// The same as few parts as there can be, by whether the camera is within them: what is seen of each
     /// is known by the time they are drawn.
     parts: Vec<(bool, Range<u32>)>,
+    /// The pits among them.
+    pits: Vec<Range<u32>>,
 }
 
 impl Shown {
@@ -56,12 +58,15 @@ impl Shown {
         let shown = track.lumps.iter().filter(|lump| lump.shows(seen, ahead));
         let mut shown: Vec<(f32, &Lump)> = shown.map(|lump| (lump.away(seen.eye), lump)).collect();
         shown.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let pits = shown.iter().filter(|(_, lump)| lump.is_pit());
+        let pits = pits.map(|(_, lump)| lump.corners.clone()).collect();
         let shape = |(_, lump): (f32, &Lump)| (lump.way(seen), lump.corners.clone());
         let shapes: Vec<(Way, Range<u32>)> = shown.into_iter().map(shape).collect();
         let parts = shapes.iter().cloned();
         Shown {
             parts: joined(parts.map(|(way, corners)| (way == Way::Within, corners))),
             shapes,
+            pits,
         }
     }
 }
@@ -102,9 +107,8 @@ impl Looks {
         }
     }
 
-    /// What hides what is behind it: the colours of the scene, whose shapes are there, the ground, and the
-    /// sky where nothing else is.
-    pub fn draw(&self, pass: &mut RenderPass, track: &TrackLooks, shown: &Shown) {
+    /// The colours of the scene, whose shapes are there.
+    pub fn draw_colours(&self, pass: &mut RenderPass, track: &TrackLooks, shown: &Shown) {
         pass.set_vertex_buffer(0, track.corners.slice(..));
         let mut last = None;
         for (within, corners) in &shown.parts {
@@ -112,6 +116,20 @@ impl Looks {
                 pass.set_pipeline(self.pipelines.colours(*within));
             }
             pass.draw(corners.clone(), 0..1);
+        }
+    }
+
+    /// The ground, and the sky where nothing else is. All that is in the pits has to be there before: the
+    /// ground is left out over them.
+    pub fn draw_ground(&self, pass: &mut RenderPass, track: &TrackLooks, shown: &Shown) {
+        if !shown.pits.is_empty() {
+            pass.set_vertex_buffer(0, track.corners.slice(..));
+            for pipeline in &self.pipelines.open {
+                pass.set_pipeline(pipeline);
+                for corners in &shown.pits {
+                    pass.draw(corners.clone(), 0..1);
+                }
+            }
         }
         pass.set_pipeline(&self.pipelines.ground);
         pass.draw(0..6, 0..1);

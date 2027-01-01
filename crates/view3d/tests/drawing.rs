@@ -5,7 +5,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use deadrally_core::world::{
-    Births, Car, Face, Picture, Rgba, SCALE, Sign, Sky, TILE, Tile, Track3d, View, Weather, World,
+    Births, Car, Face, Ghost, Picture, Rgba, SCALE, Sign, Sky, TILE, Tile, Track3d, View, Weather,
+    World,
 };
 use deadrally_view3d::{Adapters, Error, Shape, Tiles, View3d};
 
@@ -597,6 +598,71 @@ fn leaves_over_the_road_give_way_to_the_eye() {
     assert!(stands > 0.3, "{stands}");
 }
 
+/// A canyon beside the road, a river at its bottom, was a dark spot on the ground, which lay over it: the
+/// ground is open there, and only there. One that is open at its far end, as where it goes on past the
+/// track's side, does not show the sky in the ground.
+#[test]
+#[ignore = "needs a graphics chip or lavapipe"]
+fn the_ground_is_open_over_a_pit() {
+    use deadrally_view3d::View;
+    let middle = [ACROSS, DOWN].map(|tiles| (tiles * TILE / SCALE / 2) as f32);
+    // So many metres ahead of the car and aside, and so high.
+    let at = |ahead: f32, aside: f32, up: f32| {
+        let down = middle[1] - ahead * 6.75 / 1.2;
+        [middle[0] + aside * 6.75, down, up * 6.75 / 200.0]
+    };
+    let pit = |sides: usize| -> Vec<Face> {
+        let corner = |k: usize, by: f32, up: f32| {
+            let (ahead, aside) = [(-by, -by), (-by, by), (by, by), (by, -by)][k % 4];
+            at(12.0 + ahead, aside, up)
+        };
+        let face = |corners, colour| Face {
+            corners,
+            colours: [colour; 3],
+            object: 0,
+        };
+        let (rim, foot) = (|k| corner(k, 6.0, 0.0), |k| corner(k, 3.0, -4.0));
+        let river = [[foot(0), foot(1), foot(2)], [foot(0), foot(2), foot(3)]];
+        // The one on its far side is the last.
+        let walls = [0, 1, 3, 2].into_iter().take(sides).flat_map(|k| {
+            let [a, b] = [k, k + 1];
+            [[rim(a), foot(a), foot(b)], [rim(a), foot(b), rim(b)]]
+        });
+        let walls = walls.map(|corners| face(corners, [60, 40, 30]));
+        river
+            .map(|corners| face(corners, [220, 0, 220]))
+            .into_iter()
+            .chain(walls)
+            .collect()
+    };
+    let ground = Plain([30, 120, 30, 255], vec![1; ACROSS * DOWN]);
+    let seen = |faces: Vec<Face>| {
+        let (world, mut view) = (world(faces), view());
+        get_ready(&mut view, &world, &ground);
+        drawn_as(&mut view, &world, &ground, View::Tilted)
+    };
+    let (flat, closed, open) = (seen(Vec::new()), seen(pit(4)), seen(pit(3)));
+    let count = |frame: &[[u8; 3]], of: fn([u8; 3]) -> bool| {
+        frame.iter().filter(|&&pixel| of(pixel)).count() as f32 / frame.len() as f32
+    };
+    let river = |[r, g, b]: [u8; 3]| r / 2 > g && b / 2 > g;
+    let grass = |[r, g, b]: [u8; 3]| g > r && g > b;
+    // How much of a picture is lighter than the ground is there, but for the river.
+    let light = |[r, g, b]: [u8; 3]| u32::from(r) + u32::from(g) + u32::from(b);
+    let lighter = |frame: &[[u8; 3]]| {
+        let both = frame.iter().zip(&flat);
+        let both = both.filter(|&(&pixel, &flat)| !river(pixel) && light(pixel) > light(flat) + 40);
+        both.count() as f32 / frame.len() as f32
+    };
+    assert!(count(&flat, river) < 0.001);
+    for frame in [&closed, &open] {
+        let (river, grass) = (count(frame, river), count(frame, grass));
+        assert!(river > 0.004, "{river} of it is the river");
+        assert!(grass > 0.8, "{grass} of it is still ground");
+        assert!(lighter(frame) < 0.002, "{} is the sky", lighter(frame));
+    }
+}
+
 /// Who looks over the bonnet of their own wreck sees the race go on: its flames stood all round the eye, and
 /// the picture was white and flickered. From behind it they are to be seen.
 #[test]
@@ -631,7 +697,46 @@ fn a_wreck_s_flames_do_not_fill_the_view_from_it() {
     assert!(behind.iter().all(|&part| part > 0.005), "{behind:?}");
 }
 
-/// Who has the signs off (F5) has none, and who has the shadows off (F4) a car as light in one as beside
+/// As a lap begins the ghost is where the player's car is, which lies over it as from above: whose car it is
+/// was told by a mixture of both colours, from behind it and from its seat.
+#[test]
+#[ignore = "needs a graphics chip or lavapipe"]
+fn a_ghost_in_the_car_s_place_takes_nothing_of_its_paint() {
+    let mut world = world(Vec::new());
+    let mut view = view();
+    let ground = Plain(ROAD, vec![1; ACROSS * DOWN]);
+    get_ready(&mut view, &world, &ground);
+    let car = world.cars[0];
+    let ghost = |aside: f64, turned: f64| Ghost {
+        kind: car.kind,
+        at: [car.at[0] + aside, car.at[1] - aside],
+        angle: (car.angle + turned).rem_euclid(360.0),
+        shows: 1.0,
+        paint: [230, 30, 20],
+    };
+    for from in [
+        deadrally_view3d::View::Chase,
+        deadrally_view3d::View::Bonnet,
+    ] {
+        let mut seen = |ghost: Option<Ghost>| {
+            world.ghost = ghost;
+            drawn_as(&mut view, &world, &ground, from)
+        };
+        // Until the camera has got there.
+        let alone = (0..90).map(|_| seen(None)).last().expect("frames");
+        // A drive is kept to a sixteenth of a pixel and a 1024th of a turn, the nearest.
+        let [off, turned] = [1.0 / 32.0, 180.0 / 1024.0];
+        for (off, turned) in [(0.0, 0.0), (off, turned), (-off, -turned)] {
+            assert!(seen(Some(ghost(off, turned))) == alone, "{from:?}, {off}");
+        }
+        assert!(
+            seen(Some(ghost(25.0, 0.0))) != alone,
+            "{from:?}: none at all"
+        );
+    }
+}
+
+/// Who has the signs off (F4) has none, and who has the shadows off (F5) a car as light in one as beside
 /// it.
 #[test]
 #[ignore = "needs a graphics chip or lavapipe"]
@@ -720,7 +825,7 @@ fn another_car_is_seen_through_a_house() {
     assert!(there > away + 80, "{there} {away}");
 }
 
-/// A house has windows, by night lit ones, and without the pictures (F5) bare walls.
+/// A house has windows, by night lit ones, and without the pictures (F4) bare walls.
 #[test]
 #[ignore = "needs a graphics chip or lavapipe"]
 fn windows_go_with_the_pictures() {

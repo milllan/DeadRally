@@ -372,13 +372,18 @@ impl View3d {
             |pass| {
                 pass.set_bind_group(0, &group, &[]);
                 kit.bodies.draw(pass);
-                kit.looks.draw(pass, &track, &shown);
+                kit.looks.draw_colours(pass, &track, &shown);
+                if world.signs {
+                    pass.set_pipeline(&kit.signs);
+                    course.signs.draw(pass, true);
+                }
+                kit.looks.draw_ground(pass, &track, &shown);
                 pass.set_pipeline(&kit.flat);
                 course.signs.bind(pass);
                 kit.flats.draw(pass);
                 if world.signs {
                     pass.set_pipeline(&kit.signs);
-                    course.signs.draw(pass);
+                    course.signs.draw(pass, false);
                 }
                 kit.looks.draw_lamps(pass, &track, &air);
                 kit.effects.draw(pass);

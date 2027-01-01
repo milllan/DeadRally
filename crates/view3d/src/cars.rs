@@ -23,6 +23,8 @@ use crate::together::together;
 
 /// How much of a practice's ghost shows: one of a pixel's four samples, so that it has no grain.
 const GHOST: f32 = 0.25;
+/// A drive is kept to so much of the original's pixels and of a degree (`deadrally_gamedata::drive`).
+const KEPT: [f64; 2] = [1.0 / 16.0, 360.0 / 1024.0];
 /// The front wheels turn so far, in degrees.
 const STEERS: f64 = 24.0;
 /// How much of the light a car has left in a painted shadow.
@@ -214,7 +216,12 @@ impl Cars {
         // knock may have left behind the eye.
         shown.retain(|car| own == Some(car.at) || seen.shows(car.at, REACH));
         let shadows = shown.iter().map(shadow).collect();
-        shown.extend(world.ghost.as_ref().map(ghost_shown));
+        // The ghost is the first, under the player's car as from above. Where it is in that, as when a race
+        // begins, it is left out: their sides are in one place, and it would show through here and there.
+        let player = world.cars.get(world.view.player);
+        let ghost = world.ghost.as_ref();
+        let ghost = ghost.filter(|ghost| player.is_none_or(|car| !is_in(ghost, car)));
+        shown.splice(..0, ghost.map(ghost_shown));
         for car in &shown {
             let is_own = own == Some(car.at);
             let body = Mat4::model(car.ahead, bonnet.filter(|_| is_own).unwrap_or(car.at));
@@ -342,6 +349,14 @@ fn car_shown(car: &Car, rolled: &mut Rolled, world: &World) -> Shown {
         },
         rolled: rolled.far,
     }
+}
+
+/// Whether the ghost is where the car is, but for how its drive is kept.
+fn is_in(ghost: &Ghost, car: &Car) -> bool {
+    let [off, turned] = KEPT;
+    let turn = (ghost.angle - car.angle).rem_euclid(360.0);
+    let mut at = ghost.at.iter().zip(car.at);
+    at.all(|(at, its)| (at - its).abs() <= off) && turn.min(360.0 - turn) <= turned
 }
 
 fn ghost_shown(ghost: &Ghost) -> Shown {

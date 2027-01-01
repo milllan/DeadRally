@@ -30,7 +30,7 @@ What may have a reason is odd. It is told with its numbers, and the first ones w
 5. The camera is in the ground, goes through a wall, or has a wall so near that it is cut open. The walls are made from the track's faces by the tool itself.
 6. The eye leaps or the view whirls from one frame to the next, more than the car did.
 7. The player's car is off the picture, or behind a wall that is not seen through.
-8. A frame is dark or empty, unlike both its neighbours while those are alike, or all another than the last under the same sky.
+8. A frame is dark or empty, but where the race fades to the help and back; unlike both its neighbours while those are alike; or all another than the last under the same sky.
 9. A flight from or to the picture from above begins or ends with another picture than that.
 10. Looked at closely, which is one frame in 300 or so: the moment is drawn again by a second view that has nothing of the frames before, and what the screen has must be that. Then again without one of the things the picture from above shows near the car, the words and five others in turns: an opponent, a mine, a power-up, a person; and without the player's own car. Where that changes no pixel, the thing was not to be seen.
 11. A picture the player saves is what the screen has.
@@ -77,7 +77,7 @@ No race and no game was another with the 3D view than without, none failed, and 
 - **The eye to and fro at a wall.** On its way from one view to another the camera looked ahead at four moments, and a wall is between two of them every few frames: the eye went nearer to the car and back by 1 to 5 m, up to nine times in one flight. Mended ([#137](https://github.com/milllan/DeadRally/pull/137)).
 - **Rain that leans for a frame.** Without smooth motion the rain of the picture from above leaned for one frame as N, F7, F8 or V changed that. Mended ([#146](https://github.com/milllan/DeadRally/pull/146)).
 - **Leaves in one's face.** On circuit 9 a plant's leaves went through the eye in the view from the car ([#145](https://github.com/milllan/DeadRally/issues/145)). Mended ([#148](https://github.com/milllan/DeadRally/pull/148)).
-- **A dark rock.** The golden top of a rock on circuit 4 is dark in 3D, which shows as a flight begins or ends there. Open ([#151](https://github.com/milllan/DeadRally/issues/151)).
+- **A dark rock.** The golden top of a rock on circuit 4 is dark in 3D, which shows as a flight begins or ends there. It was a pit, and the 3D view had its ground over that and over the canyons of circuit 6 and the shafts of circuit 3. Mended ([#151](https://github.com/milllan/DeadRally/issues/151)).
 - **Memory** does not grow from race to race. Of 50 races on all circuits the chip's driver has 880 MB after the first, 924 after ten, 938 after 25 and 945 after the last, since it keeps what it has had once; with 60 short races on one circuit it is 870 and 873 from the tenth to the last. The computer's goes up and down between 870 and 1,110 MB.
 
 What is left and as it is meant to be: Chase comes nearer to the car at once where the car has run up against a wall, once and then slowly back, mostly by 1 to 2 m and five times by more, up to 5.5 m, and a few times in a flight, by 10.7 m at most, where V is pressed with the camera just over the edge of a wall; the eye passes through fences and lamp posts, which are seen through; a lamp over the road hides the car as a flight from or to the picture from above begins or ends, as it does in that; and one's own mine lights up the whole picture of the view from the car for a moment.

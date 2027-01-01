@@ -12,6 +12,10 @@ use crate::maths::Vec3;
 const RAGGED: f32 = 90.0;
 /// And so near leaves that hang begin to give way (there too).
 const GIVES: f32 = 4.0;
+/// A pit goes deeper than this into the ground and is wider, and its rim is no higher over it than that, in
+/// metres.
+const DEEP: f32 = 1.0;
+const RIM: f32 = 0.2;
 
 /// How a lump is drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -80,6 +84,13 @@ impl Lump {
         (self.middle() - from).length() - self.far()
     }
 
+    /// Whether it is a pit in the ground, which is open there: walls that go down from its rim, and a floor.
+    pub fn is_pit(&self) -> bool {
+        let size = self.high - self.low;
+        let is_wide = size.0[0].min(size.0[2]) > DEEP;
+        self.low.0[1] < -DEEP && (0.0..RIM).contains(&self.high.0[1]) && is_wide
+    }
+
     /// Whether any of it can be before the camera, which looks `ahead`.
     pub fn shows(&self, seen: &Seen, ahead: Vec3) -> bool {
         (self.middle() - seen.eye).dot(ahead) > -self.far()
@@ -103,6 +114,10 @@ impl Lump {
     }
 
     pub fn way(&self, seen: &Seen) -> Way {
+        // Nothing of it is in the way of what is on the ground, and a hole in it would be one in the world.
+        if self.is_pit() {
+            return Way::Whole;
+        }
         let is_in = |k: usize| self.low.0[k] < seen.eye.0[k] && seen.eye.0[k] < self.high.0[k];
         if self.own && !self.hangs && (0..3).all(is_in) {
             return Way::Within;
@@ -119,5 +134,38 @@ impl Lump {
         } else {
             Way::Whole
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use deadrally_core::world::Face;
+
+    use super::*;
+    use crate::place::Place;
+
+    /// The ground is open over a canyon and not over what else goes down into it: a house's cellar, a post,
+    /// and what hangs below the Arena with no wall up to the ground.
+    #[test]
+    fn a_pit_goes_down_from_the_ground() {
+        let is_pit = |wide: f32, [low, high]: [f32; 2]| {
+            let at = |x: f32, z: f32, up: f32| [x * 6.75, z * 6.75 / 1.2, up * 6.75 / 200.0];
+            let corners = [at(10.0, 10.0, high), at(10.0 + wide, 30.0, high)];
+            let face = |third| Face {
+                corners: [corners[0], corners[1], third],
+                colours: [[60, 40, 30]; 3],
+                object: 0,
+            };
+            let faces = [face(at(10.0, 20.0, low)), face(at(10.0 + wide, 20.0, low))];
+            let walls = Walls::new(&faces, Place::Rock);
+            let lumps = Lump::all(&walls, walls.corners.len());
+            assert_eq!(lumps.len(), 1);
+            lumps[0].is_pit()
+        };
+        assert!(is_pit(12.0, [-5.0, 0.0]) && is_pit(12.0, [-3.5, 0.12]));
+        assert!(!is_pit(12.0, [-5.0, 6.0]));
+        assert!(!is_pit(0.3, [-1.4, 0.0]));
+        assert!(!is_pit(12.0, [-4.6, -1.0]));
+        assert!(!is_pit(12.0, [0.0, 0.12]));
     }
 }

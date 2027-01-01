@@ -219,6 +219,7 @@ impl Hd {
         Some(Shown3d {
             world: own.world.as_ref()?,
             ground: self.world_ground()?.1,
+            light: 1.0,
         })
     }
 
