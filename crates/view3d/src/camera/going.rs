@@ -4,7 +4,7 @@
 use std::f32::consts::PI;
 
 use super::road::{Road, heading};
-use super::{Car, Circuit, ROOF, eased, facing, turned};
+use super::{Car, Circuit, ROOF, eased, facing, level, turned};
 
 /// A car further from where it was going to be than this, or than it could be at so many metres a
 /// second more, has been knocked or shaken there; the camera makes up for it in so many seconds.
@@ -16,6 +16,13 @@ const SLIP_EASE: f32 = 0.12;
 const SLOW: [f32; 2] = [2.0, 7.0];
 /// So long it must go the other way round for the camera to believe it.
 const BELIEVE: f32 = 0.6;
+/// Slower than the first of these, in metres a second, for the first of so many seconds, a car is no
+/// longer on its way along the road: whoever drives it has to see where its nose points, to get it out of
+/// where it is. By the second of the seconds no view is further off the nose than so much; and back on
+/// the road from the second speed on.
+const STANDS: [f32; 2] = [6.0, 12.0];
+const SOON: [f32; 2] = [0.9, 2.1];
+const NOSE: f32 = PI / 4.0;
 
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Going {
@@ -32,6 +39,8 @@ pub(super) struct Going {
     pub(super) on: f32,
     pub(super) round: f32,
     against: f32,
+    /// For how long it has been slow.
+    slow: f32,
 }
 
 impl Going {
@@ -46,6 +55,7 @@ impl Going {
             on: 0.0,
             round: 1.0,
             against: 0.0,
+            slow: 0.0,
         };
         going.find(road, None);
         if let Some(along) = going.along
@@ -98,7 +108,12 @@ impl Going {
             self.slip = [0.0; 2];
         }
         self.find(road, self.along);
-        self.turn_round(car, road, time);
+        // A wreck goes nowhere any more, and its view stays as it is.
+        if !car.wrecked {
+            self.turn_round(car, road, time);
+            let more = if self.speed < STANDS[0] { time } else { -time };
+            self.slow = (self.slow + more).clamp(0.0, SOON[1]);
+        }
     }
 
     /// Whether it goes the other way round now.
@@ -136,5 +151,13 @@ impl Going {
         let to = road.at(along + self.round * lead / road.step);
         let by_road = turned(yaw, heading([to[0] - self.at[0], to[1] - self.at[1]]));
         yaw + own + turned(own, by_road) * self.on
+    }
+
+    /// What a camera that is to look to `aim` looks to, so that it sees the nose of a car that is stuck.
+    pub(super) fn with_nose(&self, aim: f32) -> f32 {
+        let slow = level((self.slow - SOON[0]) / (SOON[1] - SOON[0]));
+        let stuck = slow * level((STANDS[1] - self.speed) / (STANDS[1] - STANDS[0]));
+        let off = turned(aim, self.heading);
+        aim + (off - off.clamp(-NOSE, NOSE)) * stuck
     }
 }

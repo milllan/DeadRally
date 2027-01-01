@@ -156,7 +156,9 @@ impl Rig {
         let circuit = &cameras.circuit;
         let road = (&circuit.road, tuning.leads_by(going.speed));
         let mut aim = going.aim(road.0, road.1, self.turning.yaw);
-        if !tuning.has_arm() {
+        if tuning.has_arm() {
+            aim = going.with_nose(aim);
+        } else {
             // In the car it looks over the nose until that goes somewhere.
             let part = (going.speed / DRIVES).min(1.0);
             aim = going.heading + turned(going.heading, aim) * part;
