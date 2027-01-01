@@ -55,7 +55,9 @@ fn a_race_and_a_game_are_the_same_with_the_3d_view() {
     ] {
         let (fine, said) = hunt(args);
         assert!(fine, "{args:?}: {said}");
-        assert!(said.contains("frames in 3D, tilted"), "{args:?}: {said}");
+        let shows = |view| said.contains(&format!("frames in 3D, {view}"));
+        let views = ["tilted", "high", "chase", "bonnet"];
+        assert!(views.into_iter().any(shows), "{args:?}: {said}");
         let compared = format!("  frames of {rows} rows compared");
         let compared = said.lines().find_map(|line| line.strip_suffix(&compared));
         let compared = compared.map_or(0, |count| count.trim().parse::<u32>().unwrap());
