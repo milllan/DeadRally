@@ -58,8 +58,8 @@ impl Told {
             }
             Told::Lap(_) | Told::Within(_) | Told::Ghost(_) => return middle,
         };
-        // And the dark edge of its last letter.
-        let end = right - (semaphore::WIDTH as i32 + 2) * times;
+        // With a little room between them.
+        let end = right - (semaphore::WIDTH as i32 + 4) * times;
         middle.min(end - widest / 2)
     }
 }
