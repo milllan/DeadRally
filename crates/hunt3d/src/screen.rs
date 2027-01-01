@@ -339,6 +339,9 @@ impl Screen {
     }
 
     pub fn step(&mut self, from: Camera, to: Camera) {
+        if self.race3d.view().is_some_and(|view| view.is_changing()) {
+            self.told.count("V in a flight");
+        }
         self.race3d.step(from, to);
     }
 

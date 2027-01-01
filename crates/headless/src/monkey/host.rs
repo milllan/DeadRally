@@ -118,6 +118,8 @@ pub struct Host<'a> {
     film: u32,
     /// What was wrong with the frame before a key.
     broken: Option<Fault>,
+    /// The tick drawn last, at whatever part of it.
+    drawn: Option<u32>,
     pub tally: Tally,
     /// The screens passed and since when.
     pub screens: Vec<(u32, String)>,
@@ -193,6 +195,7 @@ impl<'a> Host<'a> {
             eye: None,
             film: 0,
             broken: None,
+            drawn: None,
             tally: Tally::new(),
             screens: Vec::new(),
             list: KeyList::default(),
@@ -394,8 +397,12 @@ impl<'a> Host<'a> {
         }
     }
 
-    /// The eye shows the tick as it is: a frame of no account but for a fault in it.
+    /// The eye shows the tick as it is, a frame of no account but for a fault in it; if it has not yet: a
+    /// frame that goes back in time would end a flight.
     fn draw_for_key(&mut self) {
+        if self.drawn.replace(self.tick) == Some(self.tick) {
+            return;
+        }
         let look = self.look(0.0);
         if let Some(eye) = &mut self.eye
             && let Err(fault) = eye.show(&mut self.game, &look)
@@ -456,6 +463,7 @@ impl<'a> Host<'a> {
     /// The frame so far after the last tick as the app draws it, whose size must be the window's.
     fn frame(&mut self, fraction: f64) -> Result<(), Fault> {
         self.frames += 1;
+        self.drawn = Some(self.tick);
         let look = self.look(fraction);
         match &mut self.eye {
             Some(eye) => {
