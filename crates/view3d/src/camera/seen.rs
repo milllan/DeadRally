@@ -4,7 +4,7 @@
 use deadrally_core::world::{SCALE, Track3d, World};
 
 use super::shot::Shot;
-use super::{Camera, Cameras, Car, Circuit, Moment, View};
+use super::{Camera, Cameras, Car, Circuit, MIDDLE, Moment, View};
 use crate::maths::{Mat4, Vec3};
 
 /// The race's ticks, in seconds.
@@ -24,6 +24,16 @@ const NEAR: f32 = 0.5;
 const NEAR_IN_CAR: f32 = 0.25;
 const FAR: f32 = 700.0;
 
+/// So many other cars and mines are seen through what is in the way of them, as far from the player's
+/// car as the picture from above shows them, less and less over the last metres; and how near to the
+/// line to one something is in its way, where it is [`Seen::see_through`] of this to the player's.
+const OTHERS: usize = 4;
+const AROUND: f32 = 30.0;
+const LAST: f32 = 5.0;
+const CAR_WAY: f32 = 2.2;
+const MINE_WAY: f32 = 1.2;
+const OWN_WAY: f32 = 2.8;
+
 /// A frame as the camera has it.
 #[derive(Clone, Copy, Debug)]
 pub struct Seen {
@@ -36,6 +46,8 @@ pub struct Seen {
     pub car: Vec3,
     pub before: Vec3,
     pub see_through: f32,
+    /// The same of the others near by: where one is, and its metres, none for nothing.
+    pub others: [(Vec3, f32); OTHERS],
     /// Whether the eye is in the player's car, which must not be drawn then.
     pub hides_car: bool,
 }
@@ -139,8 +151,34 @@ impl Follower {
         };
         self.camera.show(view);
         let shot = self.camera.follow(&moment, cameras);
-        Some(seen(&shot, world.view.shake, (across, left)))
+        let seen = seen(&shot, world.view.shake, (across, left));
+        Some(Seen {
+            others: others(world, &seen),
+            ..seen
+        })
     }
+}
+
+/// The cars nearest to the player's, and then the mines, as [`Seen::others`].
+fn others(world: &World, seen: &Seen) -> [(Vec3, f32); OTHERS] {
+    let cars = world.cars.iter().enumerate();
+    let cars = cars.filter(|(slot, car)| *slot != world.view.player && car.shows);
+    let cars = cars.map(|(_, car)| (Vec3::on_track(car.at) + Vec3::UP * MIDDLE, CAR_WAY));
+    let mines = world.mines.iter();
+    let mines = mines.map(|at| (Vec3::on_track(at.map(f64::from)), MINE_WAY));
+    let part = (seen.see_through / OWN_WAY).min(1.0);
+    let way = |(at, way): (Vec3, f32)| {
+        let far = (at - seen.car).length();
+        let way = way * part * ((AROUND - far) / LAST).clamp(0.0, 1.0);
+        (way > 0.0).then_some((far, (at, way)))
+    };
+    let by_far = |a: &(f32, (Vec3, f32)), b: &(f32, (Vec3, f32))| a.0.total_cmp(&b.0);
+    let mut cars: Vec<_> = cars.filter_map(way).collect();
+    let mut mines: Vec<_> = mines.filter_map(way).collect();
+    cars.sort_by(by_far);
+    mines.sort_by(by_far);
+    let mut near = cars.into_iter().chain(mines).map(|(_, other)| other);
+    std::array::from_fn(|_| near.next().unwrap_or_default())
 }
 
 /// The middle of the picture from above on the ground: of the part the status bar leaves free.
@@ -179,6 +217,7 @@ fn seen(shot: &Shot, shake: [f64; 2], (across, left): (f32, f32)) -> Seen {
         car: to_world(shot.past[0]),
         before: to_world(shot.past[1]),
         see_through: shot.see_through,
+        others: Default::default(),
         hides_car: shot.hides_car,
     }
 }
@@ -242,6 +281,7 @@ mod tests {
             car: Vec3::default(),
             before: Vec3::default(),
             see_through: 0.0,
+            others: Default::default(),
             hides_car: false,
         };
         let within = |at: Vec3| {

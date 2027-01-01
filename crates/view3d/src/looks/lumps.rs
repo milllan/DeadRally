@@ -77,13 +77,15 @@ impl Lump {
             return Way::Within;
         }
         // As far as the shaders have it in the way (`out_of_the_way`).
-        let hides = |to: Vec3| {
+        let hides = |to: Vec3, way: f32| {
             let line = to - seen.eye;
             let along = (self.middle() - seen.eye).dot(line) / line.dot(line).max(1e-3);
             let nearest = seen.eye + line * along.clamp(0.0, 1.0);
-            seen.see_through > 0.0 && self.away(nearest) < seen.see_through * 1.1
+            way > 0.0 && self.away(nearest) < way * 1.1
         };
-        if self.leaves || hides(seen.car) || hides(seen.before) {
+        let own = [seen.car, seen.before].map(|to| (to, seen.see_through));
+        let mut all = own.iter().chain(&seen.others);
+        if self.leaves || all.any(|&(to, way)| hides(to, way)) {
             Way::Holes
         } else {
             Way::Whole

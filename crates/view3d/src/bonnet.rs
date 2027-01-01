@@ -9,6 +9,10 @@ use crate::model::{FLOATS, Model, Part};
 
 /// The bonnet begins so far before the car's middle, at the foot of the windscreen.
 const FROM: f32 = 0.95;
+/// Its sides begin further back, beside the eye, or the view into a bend would show where they are cut:
+/// from so far off the middle on, and there so much for each metre.
+const SIDE: f32 = 0.45;
+const BACK: f32 = 1.2;
 /// The eye is so far before the middle, and no lower nor higher than this.
 const AHEAD: f32 = 0.45;
 const UP: [f32; 2] = [1.25, 1.6];
@@ -29,10 +33,17 @@ pub fn with_bonnet(car: &Model) -> (Model, [f32; 2]) {
         at: Vec3::default(),
         wheel: None,
     };
-    for part in car.parts.iter().filter(|part| part.wheel.is_none()) {
-        for triangle in part.order.chunks(3) {
-            add(part, triangle, &mut bonnet);
-        }
+    let triangles = || {
+        let parts = car.parts.iter().filter(|part| part.wheel.is_none());
+        parts.flat_map(|part| {
+            part.order
+                .chunks(3)
+                .map(|triangle| corners_of(part, triangle))
+        })
+    };
+    let front = |at: &Corner| at[0] - FROM;
+    for triangle in triangles() {
+        add(&cut(&triangle, front), &mut bonnet);
     }
     let corners = || bonnet.corners.chunks(FLOATS);
     let slope = |x: f32| (x - AHEAD) * DOWN.tan();
@@ -42,14 +53,22 @@ pub fn with_bonnet(car: &Model) -> (Model, [f32; 2]) {
     for at in bonnet.corners.chunks_mut(FLOATS) {
         at[1] = at[1].min(up - slope(at[0]).max(BELOW));
     }
+    // Of the sides what is higher is the cabin's.
+    let beside = |at: &Corner| at[0] - FROM + BACK * (at[2].abs() - SIDE).max(0.0);
+    for triangle in triangles() {
+        let side = cut(&cut(&triangle, |at| -front(at)), beside);
+        add(&cut(&side, |at| up - BELOW - at[1]), &mut bonnet);
+    }
     let mut car = car.clone();
     car.parts.push(bonnet);
     (car, [AHEAD, up])
 }
 
-/// What of a triangle of `part` is before the windscreen.
-fn add(part: &Part, triangle: &[u32], to: &mut Part) {
-    let corner = |at: u32| {
+type Corner = [f32; FLOATS];
+
+/// The corners of a triangle of `part` where that is on its car.
+fn corners_of(part: &Part, triangle: &[u32]) -> Vec<Corner> {
+    let corner = |&at: &u32| {
         let mut corner = [0.0; FLOATS];
         corner.copy_from_slice(&part.corners[at as usize * FLOATS..][..FLOATS]);
         for (place, off) in corner.iter_mut().zip(part.at.0) {
@@ -57,21 +76,30 @@ fn add(part: &Part, triangle: &[u32], to: &mut Part) {
         }
         corner
     };
-    let corners: Vec<[f32; FLOATS]> = triangle.iter().map(|&at| corner(at)).collect();
-    let mut left: Vec<[f32; FLOATS]> = Vec::with_capacity(4);
+    triangle.iter().map(corner).collect()
+}
+
+/// What is left of a shape with these corners where `inside` is not below 0.
+fn cut(corners: &[Corner], inside: impl Fn(&Corner) -> f32) -> Vec<Corner> {
+    let mut left = Vec::with_capacity(corners.len() + 1);
     for (at, a) in corners.iter().enumerate() {
-        let b = &corners[(at + 1) % 3];
-        if a[0] >= FROM {
+        let b = &corners[(at + 1) % corners.len()];
+        let (in_a, in_b) = (inside(a), inside(b));
+        if in_a >= 0.0 {
             left.push(*a);
         }
-        if (a[0] >= FROM) != (b[0] >= FROM) {
-            let part = (FROM - a[0]) / (b[0] - a[0]);
+        if (in_a >= 0.0) != (in_b >= 0.0) {
+            let part = in_a / (in_a - in_b);
             left.push(std::array::from_fn(|k| a[k] + (b[k] - a[k]) * part));
         }
     }
+    left
+}
+
+fn add(corners: &[Corner], to: &mut Part) {
     let first = (to.corners.len() / FLOATS) as u32;
-    to.corners.extend(left.iter().flatten());
-    for at in 2..left.len() as u32 {
+    to.corners.extend(corners.iter().flatten());
+    for at in 2..corners.len() as u32 {
         to.order.extend([first, first + at - 1, first + at]);
     }
 }
@@ -94,8 +122,11 @@ mod tests {
             let down = |at: &[f32]| ((seat[1] - at[1]) / (at[0] - seat[0])).atan();
             let bonnet = model.parts.last().unwrap();
             let corners = || bonnet.corners.chunks(FLOATS);
-            assert!(corners().all(|at| at[0] >= FROM - 1e-4 && down(at) > DOWN - 1e-3));
-            let least = corners().map(down).fold(f32::MAX, f32::min);
+            // Before the eye and below what is to be seen, all of it.
+            assert!(corners().all(|at| at[0] > seat[0] - 0.4 && at[1] < seat[1] - BELOW + 1e-3));
+            assert!(corners().all(|at| at[0] <= seat[0] || down(at) > DOWN - 1e-3));
+            let before = corners().filter(|at| at[0] > FROM);
+            let least = before.map(down).fold(f32::MAX, f32::min);
             assert!(least < DOWN + 0.1, "{least}");
         }
     }

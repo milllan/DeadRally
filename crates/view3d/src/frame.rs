@@ -15,7 +15,7 @@ use crate::place::Place;
 
 /// The side of the picture of the lamps' and the fires' light, in pixels and in metres.
 pub const LIT: (u32, f32) = (256, 96.0);
-const NUMBERS: usize = 16 + 22 * 4;
+const NUMBERS: usize = 16 + 26 * 4;
 /// The weather's clock is kept so short, in seconds, that the shaders' numbers stay fine.
 const CLOCK: f64 = 4096.0;
 const TICK: f64 = 0.014;
@@ -195,6 +195,7 @@ impl Frame<'_> {
         ];
         let mut numbers = self.seen.projection.0.as_flattened().to_vec();
         numbers.extend(view.as_flattened());
+        numbers.extend(self.seen.others.iter().flat_map(|&(at, way)| with(at, way)));
         numbers.extend(self.air.rows(number, land).as_flattened());
         numbers.extend([x, z, 1.0 / LIT.1, f32::from(u8::from(self.pictures))]);
         debug_assert_eq!(numbers.len(), NUMBERS);

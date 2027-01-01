@@ -130,14 +130,28 @@ fn beside(at: vec3f, to: vec3f) -> f32 {
     return select(distance(at, frame.eye.xyz + line * max(along, 0.0)), 1000.0, along > 0.95);
 }
 
-// How much shows of what is at `at`: less where it hides the player's car or the road before it.
+// How much shows of what is at `at`, from 0 to 1, where nothing is to be within `way` metres of the line
+// to `to`.
+fn beside_way(at: vec3f, to: vec3f, way: f32) -> f32 {
+    return smoothstep(way * 0.35, way * 1.1, beside(at, to));
+}
+
+// How much shows of what is at `at`: less where it hides the player's car, the road before it, or
+// another car or a mine near by.
 fn out_of_the_way(at: vec3f) -> f32 {
     let way = frame.car.w;
     if way <= 0.0 {
         return 1.0;
     }
-    let off = min(beside(at, frame.car.xyz), beside(at, frame.before.xyz));
-    return mix(LEFT, 1.0, smoothstep(way * 0.35, way * 1.1, off));
+    var shows = min(beside_way(at, frame.car.xyz, way), beside_way(at, frame.before.xyz, way));
+    for (var k = 0; k < 4; k++) {
+        let other = frame.others[k];
+        if other.w <= 0.0 {
+            break;
+        }
+        shows = min(shows, beside_way(at, other.xyz, other.w));
+    }
+    return mix(LEFT, 1.0, shows);
 }
 
 // The samples of a pixel that are covered by what shows so much. Two walls one behind the other cover

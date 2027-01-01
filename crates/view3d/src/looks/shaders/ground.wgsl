@@ -111,10 +111,12 @@ fn wet_look(c: vec3f, lit: vec3f, at: vec3f, cloudy: vec2f, there: f32) -> vec3f
     }
     let mirrored = reflect(to, normalize(vec3f(slope.x, 1.0, slope.y)));
     // Straight overhead the sky is nearly black, and a puddle there would be a hole in the road: what
-    // the clouds have of light is in it too.
+    // the clouds have of light is in it too. From low down it mirrors the sky over the horizon, which has
+    // light of its own.
+    let steep = mix(0.22, 1.0, smoothstep(0.08, 0.50, -to.y));
     let clouds = grain_at(at.xz + mirrored.xz * 16.0, 0.065, 0, size).a;
     let sky = sky_at(normalize(vec3f(mirrored.x, abs(mirrored.y) + 0.02, mirrored.z)))
-        + frame.drops.rgb * vec3f(0.80, 0.97, 1.18) * mix(0.03, 0.85, smoothstep(0.34, 0.68, clouds));
+        + frame.drops.rgb * vec3f(0.80, 0.97, 1.18) * mix(0.03, 0.85, smoothstep(0.34, 0.68, clouds)) * steep;
     // And light on it from beside is a glint.
     let shines = vec3f(at.x + slope.x * 5.0, 0.0, at.z + slope.y * 5.0);
     let glint = lamps_at(shines) * 0.14 + painted_lamps(shines) * frame.zenith.w * 0.10;
