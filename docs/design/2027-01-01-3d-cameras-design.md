@@ -66,3 +66,12 @@ What is left: Chase has the car partly off the picture in 1.2 % of the time, whe
 | From above, in the same runs | 6.1 to 6.3, 8.7 to 9.5, 1.6 to 1.8 % | 4.1 to 4.2, 5.9 to 6.2, 1.3 to 1.8 % | 3.8 to 3.9, 5.7 to 5.9 | |
 
 So the 12 ms of the 3D view's gate do not hold at the large size in any of them there, and at 1280x800 only just or not quite. That is why there is a smaller one still. Half of it is the wait for the chip. In turns of 100 frames within one run, seeing through what is in the way takes 0.2 to 0.6 ms of that, and where High stands, further back and higher than the first tilted camera, 0.4 to 0.7.
+
+**Tilted** came while that laptop's clocks were stuck at their least, so its time on a real chip is not measured yet. On a server whose processor draws as a chip would (lavapipe, two threads), the same 42 frames of 1536x960 from each camera in turns, drawn and read back, in ms, median:
+
+| | Tilted | High | Chase | Bonnet | The 3D view straight from above |
+|---|---|---|---|---|---|
+| Suburbia, storm | 140 | 179 | 200 | 161 | 139 |
+| Downtown, day | 149 | 165 | 210 | 176 | 139 |
+
+So it is the cheapest of the four there, by 10 to 22 % against High. Only the order is worth something, not the times.
