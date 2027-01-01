@@ -112,8 +112,9 @@ struct Options {
     view_rows: u32,
     /// Measures the 3D view's frames and ends ([`bench3d`]), in a race or not.
     bench3d: Option<bool>,
-    /// On which page of the practice, from 1 up, and under which sky.
+    /// On which page of the practice, from 1 up, and under which sky; with how many rows all along.
     bench3d_on: (usize, Sky),
+    bench3d_rows: Option<u32>,
     data: Option<PathBuf>,
 }
 
@@ -142,6 +143,7 @@ fn parse_options(args: impl IntoIterator<Item = OsString>) -> Result<Options, St
         view_rows: VIEW_ROWS_USUAL,
         bench3d: None,
         bench3d_on: (1, Sky::Day),
+        bench3d_rows: None,
         data: None,
     };
     let mut args = args.into_iter();
@@ -182,6 +184,10 @@ fn parse_options(args: impl IntoIterator<Item = OsString>) -> Result<Options, St
                 let sky = next().and_then(|sky| Sky::named(&sky));
                 options.bench3d_on = page.zip(sky).ok_or("--bench3d-on: a page and a sky")?;
                 options.bench3d = options.bench3d.or(Some(false));
+            }
+            Some("--bench3d-rows") => {
+                let rows = args.next().and_then(|rows| rows.to_str()?.parse().ok());
+                options.bench3d_rows = Some(rows.ok_or("--bench3d-rows: how many")?);
             }
             // macOS's Finder may add its process serial number on a first launch.
             Some(arg) if arg.starts_with("-psn_") => {}
@@ -661,6 +667,7 @@ fn run() -> Result<(), Box<dyn Error>> {
     let mut overlay = Overlay::default();
     let models = race3d::models_dir(config_path().as_deref(), options.hd_races());
     let mut race3d = Race3d::new(models, options.view_rows);
+    race3d.pin(options.bench3d_rows);
     let on = options.bench3d_on;
     let mut bench = options
         .bench3d

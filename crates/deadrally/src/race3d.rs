@@ -69,6 +69,8 @@ pub struct Race3d<'a> {
     /// The player wants a picture of the next one; and that.
     photo: bool,
     taken: Option<Photo>,
+    /// The rows of every race's frames, for a measurement.
+    pinned: Option<u32>,
     /// How long the parts of the last frame took, in seconds.
     pub took: Took,
 }
@@ -118,6 +120,7 @@ impl<'a> Race3d<'a> {
             goes: false,
             photo: false,
             taken: None,
+            pinned: None,
             took: Took::default(),
         }
     }
@@ -125,6 +128,11 @@ impl<'a> Race3d<'a> {
     /// For tools, which draw on a program that pretends to be a chip too.
     pub fn take_any_adapter(&mut self) {
         self.adapters = Adapters::Any;
+    }
+
+    /// For measurements: frames of so many rows, whatever they take.
+    pub fn pin(&mut self, rows: Option<u32>) {
+        self.pinned = rows;
     }
 
     /// The view itself, once there is one: for tools that look at what it has drawn.
@@ -241,13 +249,13 @@ impl<'a> Race3d<'a> {
 
     /// The columns and rows of the race's frames on a screen of this shape.
     fn size(&self, aspect: (u32, u32)) -> [u32; 2] {
-        let rows = self.pace.rows();
+        let rows = self.rows();
         [rows * aspect.0 / aspect.1, rows]
     }
 
     /// The rows of the race's frames.
     pub fn rows(&self) -> u32 {
-        self.pace.rows()
+        self.pinned.unwrap_or(self.pace.rows())
     }
 
     /// Those of the next race, for the next start.
