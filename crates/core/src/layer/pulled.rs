@@ -1,8 +1,8 @@
 //! Squares of a picture pulled to other places of it, as the effect power-up's waves pull an HD
-//! race's view apart: some 16,000 in a frame, each from a row and a column of its own. What a
-//! plane has at a square is so little that to look whether it has any takes as long as to take it.
-//! So each plane takes all the squares of some rows, one after the other, and looks only then where
-//! those rows have something.
+//! race's view apart: some 16,000 in a frame, each from a row and a column of its own. To take each
+//! of their rows by itself, and to look in each plane each time what is there, takes ten times as
+//! long as to paint the picture. So each plane takes all the squares of eight rows, one after the
+//! other and each whole, and looks only then where it has something.
 
 use std::ops::Range;
 
@@ -10,6 +10,7 @@ use super::blocks::Blocks;
 use super::plane::Plane;
 use super::takes::Takes;
 use super::under::Under;
+use super::used::BLOCK;
 use super::{Layer, ROWS, Strip};
 
 /// A square's side. Its rows are all in one strip.
@@ -96,16 +97,29 @@ impl<'a> Pulled<'a> {
             return;
         }
         let width = to.width();
+        // The blocks that are written to.
+        let mut written = vec![false; width.div_ceil(BLOCK)];
         let below = to.rows_from_mut(y);
         for square in self.squares {
+            let columns = square.from.0..square.from.0 + square.count;
             for (strip, first, rows) in square.parts() {
-                if let Some(plane) = of(&self.strips[strip - self.first]) {
-                    square.take(below, plane.rows_from(first), (width, rows));
-                }
+                let plane = of(&self.strips[strip - self.first]);
+                let in_rows = first..first + rows.len();
+                // To leave the others alone spares the memory, which is what this waits for.
+                let Some(plane) = plane.filter(|plane| plane.has_some_in(in_rows, &columns)) else {
+                    continue;
+                };
+                square.take(below, plane.rows_from(first), (width, rows));
+                written[square.x / BLOCK] = true;
+                written[(square.x + square.count - 1) / BLOCK] = true;
             }
         }
-        for y in y..y + SIDE {
-            to.look_over(y, columns_of(self.squares));
+        for (block, _) in written
+            .iter()
+            .enumerate()
+            .filter(|(_, is_written)| **is_written)
+        {
+            to.look_over(y..y + SIDE, block);
         }
     }
 

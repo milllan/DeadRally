@@ -56,18 +56,24 @@ impl Plane {
         &mut self.values[y * self.width..]
     }
 
-    /// Finds out where there is something in the blocks `columns` of row `y` are in.
-    pub(super) fn look_over(&mut self, y: usize, columns: Range<usize>) {
-        let row = &self.values[y * self.width..][..self.width];
-        let (blocks, rest) = row.as_chunks::<BLOCK>();
-        let whole = columns.start / BLOCK..(columns.end.div_ceil(BLOCK)).min(blocks.len());
-        for (at, block) in whole.clone().zip(&blocks[whole]) {
-            if *block != [self.usual; BLOCK] {
-                self.used.add(y, at);
+    /// Whether there may be something in `columns` of these `rows`, which are some.
+    #[inline]
+    pub(super) fn has_some_in(&self, rows: Range<usize>, columns: &Range<usize>) -> bool {
+        self.used.has_some_in(rows, columns)
+    }
+
+    /// Finds out in which of these `rows` there is something in this `block`.
+    pub(super) fn look_over(&mut self, rows: Range<usize>, block: usize) {
+        let columns = block * BLOCK..((block + 1) * BLOCK).min(self.width);
+        for y in rows {
+            let values = &self.values[y * self.width..][columns.clone()];
+            let has_some = match values.first_chunk::<BLOCK>() {
+                Some(whole) => *whole != [self.usual; BLOCK],
+                None => values.iter().any(|&value| value != self.usual),
+            };
+            if has_some {
+                self.used.add(y, block);
             }
-        }
-        if rest.iter().any(|&value| value != self.usual) {
-            self.used.add(y, blocks.len());
         }
     }
 
