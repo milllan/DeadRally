@@ -411,20 +411,17 @@ fn sleep_until(start: Instant, until: u64) {
     }
 }
 
-/// How many times a second the screen the window is on is refreshed, and how many rows of pixels it has,
-/// also where the desktop is enlarged and the window has fewer; 0 when it does not tell.
-fn screen(window: &Window) -> (f64, u32) {
+/// How many times a second the screen the window is on is refreshed; 0 when it does not tell.
+fn refresh_rate(window: &Window) -> f64 {
     let mode = window.get_display().and_then(|display| display.get_mode());
-    mode.map_or((0.0, 0), |mode| {
-        let rows = (mode.h as f32 * mode.pixel_density).round() as u32;
+    mode.map_or(0.0, |mode| {
         // The rate itself is rounded to hundredths: off by that, the beat would run through the
         // screen's every few minutes.
-        let rate = if mode.refresh_rate_numerator > 0 && mode.refresh_rate_denominator > 0 {
+        if mode.refresh_rate_numerator > 0 && mode.refresh_rate_denominator > 0 {
             f64::from(mode.refresh_rate_numerator) / f64::from(mode.refresh_rate_denominator)
         } else {
             f64::from(mode.refresh_rate)
-        };
-        (rate, rows)
+        }
     })
 }
 
@@ -636,6 +633,12 @@ fn run() -> Result<(), Box<dyn Error>> {
 
     let mut window = video.window("DR", 640, 480);
     window.resizable();
+    // Where the desktop is enlarged the window has fewer pixels than the screen, unless it asks for all.
+    // Only Wayland and macOS want to be asked, and on a Mac nobody could look at it yet. The original's
+    // software picture stays as it was: at a whole scale it would be smaller in a window.
+    if cfg!(not(target_os = "macos")) && !options.nogl {
+        window.high_pixel_density();
+    }
     if !options.windowed {
         window.fullscreen();
     }
@@ -683,8 +686,7 @@ fn run() -> Result<(), Box<dyn Error>> {
     let mut gate = AudioGate::new();
     let mut focus = Focus::default();
     let mut stats = RunStats::new();
-    let (rate, mut rows) = screen(canvas.window());
-    let mut clock = FrameClock::new(rate);
+    let mut clock = FrameClock::new(refresh_rate(canvas.window()));
     let mut shown = ShownFrame::default();
     let mut shown_as = None;
     let mut redraw = true;
@@ -916,9 +918,7 @@ fn run() -> Result<(), Box<dyn Error>> {
                     }
                     // It may have been uncovered, or be on another screen.
                     redraw = true;
-                    let rate;
-                    (rate, rows) = screen(canvas.window());
-                    clock.set_refresh(rate);
+                    clock.set_refresh(refresh_rate(canvas.window()));
                 }
                 Event::RenderTargetsReset { .. } | Event::RenderDeviceReset { .. } => {
                     redraw = true;
@@ -1045,6 +1045,7 @@ fn run() -> Result<(), Box<dyn Error>> {
         let camera = switches.picture.camera;
         let wants_3d = race3d.wants(camera) && options.hd_races() && !switches.original;
         let part_start = Instant::now();
+        let rows = canvas.output_size()?.1;
         let mut problem = race3d.prepare(&mut game, wants_3d, rows);
         game.draw_between(pacer.fraction());
         frame_took.painted = part_start.elapsed().as_secs_f64();

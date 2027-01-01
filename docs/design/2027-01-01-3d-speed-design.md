@@ -84,9 +84,9 @@ The sum was worked out afterwards from the recorded frames. Its 0.8 was chosen o
 - **No to and fro:** after a size that was too much, three easy races in a row are wanted for a larger one, and after the next such nine, until the game ends. So where days and storms take turns, at most one race in ten is at a size too large.
 - **Within a race** the size never changes. Less than 300 frames say nothing, nor do a pause or a frame that is saved as a picture. After 3600 frames the older ones count half.
 - **What the window waits** counts as the player sees it, the driver's own work in a present too: 15 ms of work and 18 of present are 30 frames a second, and too late. Only a wait of 50 ms or more is left out. SDL gives up then where nobody sees the window: on another workspace 99 frames waited 50.3 to 50.9 ms. In a window that is seen no present of 53,610 frames took more than 28 ms.
-- **1200 rows** only on a screen that has as many. They are the screen's own and not the window's, which has fewer where the desktop is enlarged: there, at 1.6 times, a frame of 1200 rows still has a sixth more sharpness than one of 960 (#158).
+- **1200 rows** only where the window has as many, which in fullscreen are the screen's own. On an enlarged desktop under Wayland it has them all (#158). At 2560x1600 and 1.6 times that costs the chip 0.3 to 0.4 million cycles more for a frame in 3D, 0.7 to 0.9 ms at 430 MHz, and 0.14 million from above. On a Mac, and as an X11 window on an enlarged desktop, it has the desktop's units, often fewer than 1200, and so there are 960 at the most.
 - **Faster screens:** a frame may stay for as many whole refreshes as go into a sixtieth of a second. On 120 and 144 Hz these are two, so 60 and 72 frames a second will do; on 75 Hz each refresh has to have its frame.
-- **Without vsync** the game keeps the screen's beat by itself, and the same sum holds.
+- **Without vsync** the game keeps the screen's beat by itself, and the same sum holds. At 1200 rows in a fight in Suburbia's storm it counted none of 412 frames as too late, at 960 rows there alone none of 771. The screen missed 7 and 19 refreshes, of which 7 and 15 because it had 61 a second and the game makes 60. The game's sleeps end 0.05 ms late at the median and at most 1.7 ms in 99 of 100. Where very many frames are late the sum counts too few, at worst half of what the screen missed; that never changed what it said.
 
 **What it gives,** on the laptop, plugged in, with its power-saving profile, 69 to 92 °C and other work beside it, at 2560x1600 and 60 Hz. Three cameras together, the sizes in turns within each race:
 
@@ -119,6 +119,10 @@ So 1200 rows are in time there for most of the while, and no key is slower. Not 
 
 **The worst a player meets** is one race at a size too large: after easy ones by day a fight in a storm, where 1 to 4 of 100 refreshes, up to two or three a second, had no new frame. The next race is a size smaller, and a larger one comes only after three easy races in a row, later nine. That count is not kept in the file, where an older version would warn of a word it does not know: so it may happen once after each start, and after that in one race of ten at most. Where 960 rows are too much as well, the race after it is another such one; on the laptop they never were. If another program takes the computer for a moment, nothing changes as long as it spoils less than one frame in a hundred of the race; more, and the next races are a size smaller than they might be, until three were easy.
 
+**Would the smaller size have helped?** One could fear that a busy processor makes frames late at every size, and that a smaller picture is then coarser for nothing. In nine recorded pieces of races with more than one late frame in a hundred, under a load of 6 to 18, the next smaller size would have had a third to nine tenths fewer by the same sum. None was late whatever the size, so the rule does not ask.
+
+**At very low clocks,** with the chip at 100 MHz and the processor held down too, Oasis by day in Tilted took 25, 30, 37 and 50 ms a frame at 640, 800, 960 and 1200 rows, measured beside another program that took a core. 640 rows are right there and still not smooth. Once the clocks were better, an easy race went from 800 to 960 again.
+
 **How much sharper it is:** one moment held, the same at each size, on the screen of 2560x1600, as the mean step of brightness from one pixel to the next:
 
 | rows | storm, Chase | rocks by day, Chase | Downtown by day, Tilted |
@@ -130,4 +134,4 @@ So 1200 rows are in time there for most of the while, and no key is slower. Not 
 
 One sees it in the stones and the grain of the road, in the rain and along slanting edges; cars and houses close by look much the same from 960 up.
 
-**Not measured:** the laptop on its battery, and a real screen of 120 or 144 Hz; those were the compositor's own, without a screen.
+**Not measured:** several races without vsync on a laptop at its usual clocks, the laptop on its battery, and a real screen of 120 or 144 Hz; those were the compositor's own, without a screen.

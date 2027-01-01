@@ -120,6 +120,7 @@
 - HD races stay smooth while the mushroom makes the view waver. Seen from above, each frame took several times as long to draw as others for those eight seconds. Every picture is the same as before.
 - Rain in HD races without smooth motion no longer leans for one frame as N, F7, F8 or V changes the picture.
 - The view in 3D is easier to find: the list of keys says "V 3D OFF", the help's page "VIEWS IN 3D", and Configure names the key on the row "HD Picture". They spoke of a view from above, tilted, chase and bonnet, and nothing on the screen said 3D.
+- On an enlarged desktop under Wayland everything is as sharp as the screen can show it: films, menus, races from above and in 3D, and all there is to read, in the same places and as large as before. The game drew fewer pixels there, and the desktop enlarged them. `-nogl` is as it was. On every system the 3D view has more than 960 rows only in a window that is so high.
 
 ## 1.0.0 (2026-10-10)
 

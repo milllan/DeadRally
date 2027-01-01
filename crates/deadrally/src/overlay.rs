@@ -126,6 +126,7 @@ impl<'a> Overlay<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use deadrally_core::host::letterbox;
 
     /// A busy computer may take its time to get the view in 3D ready: the note says so all the while and
     /// not a moment longer, and one that comes in its place has its own time.
@@ -145,5 +146,49 @@ mod tests {
         overlay.wait(false);
         assert!(overlay.lit().is_some());
         assert!(!passes(&mut overlay, false));
+    }
+
+    /// Where the desktop is enlarged the window has more pixels than the desktop has units in it. A text that
+    /// went by its pixels would be smaller to the eye there: each keeps its share of the picture.
+    #[test]
+    fn a_text_is_as_large_on_an_enlarged_desktop() {
+        let (mut note, mut list) = (Note::default(), KeyList::default());
+        note.show(&["SMART OPPONENTS"]);
+        list.picture(&["K KEYS", "F8 PANEL SHARP"].map(|text| (text.to_owned(), false)));
+        let track = TrackView {
+            left: 256,
+            columns: 1536,
+            in_window: false,
+            practice: false,
+            retry: false,
+            ghost: None,
+            list_key: true,
+            map: None,
+            sky: None,
+            stereo: None,
+            world: None,
+        };
+        for (units, scale) in [
+            ((1600, 1000), 1.6),
+            ((2048, 1280), 1.25),
+            ((1280, 800), 2.0),
+            ((640, 480), 1.6),
+        ] {
+            let places = |(width, height): (u32, u32)| {
+                let view = letterbox(width, height, (16, 10));
+                let at = [list.place(track, view), note.shown().unwrap().1.place(view)];
+                let all = at.map(|at| [at.x, at.y, at.width, at.height]);
+                all.concat()
+            };
+            let pixels = |units: u32| (f64::from(units) * scale).round() as u32;
+            let enlarged = places((pixels(units.0), pixels(units.1)));
+            for (units, pixels) in places(units).into_iter().zip(enlarged) {
+                let off = f64::from(pixels) / scale - f64::from(units);
+                assert!(
+                    off.abs() <= 3.0,
+                    "{units} units are {pixels} pixels at {scale}"
+                );
+            }
+        }
     }
 }
