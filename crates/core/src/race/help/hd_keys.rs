@@ -48,7 +48,7 @@ impl Race {
             (
                 self.world_ready().is_some() && !self.own(VIEW_KEY),
                 "V",
-                "TILTED/CHASE/BONNET",
+                "VIEWS IN 3D",
             ),
             (self.stereo_key(stereo).is_some(), "T", "STEREO ON/OFF"),
             (true, "F7", "SLICK LOOK ON/OFF"),

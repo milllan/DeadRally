@@ -11,7 +11,7 @@ use super::pages::{GAME_ROW, PICTURE_ROW};
 use super::practice::PRACTICE_ROW;
 use super::{Menu, Submenu, picture};
 use crate::canvas::{WIDTH, at};
-use crate::race::MAP_KEY;
+use crate::race::{MAP_KEY, VIEW_KEY};
 
 /// The panel's rows of the screen, which [`super::draw::Graphics::panel_text`] draws.
 const PANEL_TOP: usize = 380;
@@ -54,9 +54,12 @@ impl Menu {
             (Submenu::Start, PRACTICE_ROW) => {
                 Some("Drive alone for medals, with your best lap as a ghost.")
             }
-            (Submenu::Configure, PICTURE_ROW) => {
-                Some("Choose how the races look and what they show.")
-            }
+            (Submenu::Configure, PICTURE_ROW) => Some(if self.drives_with(VIEW_KEY) {
+                "Choose how the races look and what they show."
+            } else {
+                // Its page has no row for that.
+                "Choose how the races look. V in a race shows them in 3D."
+            }),
             (Submenu::Configure, GAME_ROW) => {
                 Some("Choose how the game waits, saves, sounds and pauses.")
             }

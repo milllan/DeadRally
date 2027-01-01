@@ -167,8 +167,12 @@ impl Switches {
             list.push((Some(Scancode::N), format!("N {sky}")));
         }
         if track.world.is_some() {
-            let camera = self.picture.camera.name().to_uppercase();
-            list.push((Some(Scancode::V), format!("V VIEW {camera}")));
+            // By the word a player looks for who has never pressed it.
+            let in_3d = match self.picture.camera {
+                Camera::Above => "OFF".to_owned(),
+                camera => camera.name().to_uppercase(),
+            };
+            list.push((Some(Scancode::V), format!("V 3D {in_3d}")));
         }
         list.retain(|(key, _)| !(in_3d && key.is_some_and(Switches::is_for_above)));
         list.push((Some(Scancode::F11), format!("F11 {}", self.picture())));
@@ -393,7 +397,7 @@ mod tests {
         assert_eq!(
             text(original.list((practice, false), Some(Scancode::F9), Some(false))),
             "F6 KEYS  IN HD: F7 SLICK ON  F8 PANEL SHARP  F10 AHEAD OFF  M MAP OFF  N STORM  \
-             V VIEW ABOVE  <F11 ORIGINAL>  \
+             V 3D OFF  <F11 ORIGINAL>  \
              F12 SMOOTH OFF  BACKSPACE RETRY  G GHOST ON  ESC LEAVE"
         );
     }
