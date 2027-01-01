@@ -315,10 +315,16 @@ impl Watch {
         told.most(&format!("the eye's leap{flies}"), eye);
         told.most(&format!("the view's turn{flies}"), whirls);
         let flew = kept.changing || last.changing;
-        let times = if flew { FLIES } else { 1.0 };
         // From far off a step is so much smaller in the picture.
         let far = [&before, &last, kept].map(|kept| length(less(kept.eye, kept.car)));
-        let eye = eye * (NEAR_BY / far.into_iter().fold(0.0, f32::max)).min(1.0);
+        let far = far.into_iter().fold(0.0, f32::max);
+        let eye = eye * (NEAR_BY / far).min(1.0);
+        // It has a long way from there to one near the car.
+        let times = match flew {
+            true if far > 2.0 * NEAR_BY => 2.0 * FLIES,
+            true => FLIES,
+            false => 1.0,
+        };
         if eye > LEAPS * times + 1.2 * car {
             let text = at(&format!("{eye:.2} m and the car {car:.2} m"));
             told.odd(
