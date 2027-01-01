@@ -146,9 +146,9 @@ pub fn car() -> Model {
 
 /// Three spikes for the front of a car, which is where they begin, for who has no model of them.
 pub fn spikes() -> Model {
-    const HIGH: f32 = 0.42;
-    const LONG: f32 = 0.5;
-    const WIDE: f32 = 0.09;
+    const HIGH: f32 = 0.56;
+    const LONG: f32 = 0.8;
+    const WIDE: f32 = 0.13;
     let mut part = Part {
         name: "spikes".to_owned(),
         corners: Vec::new(),
