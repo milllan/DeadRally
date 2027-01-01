@@ -11,7 +11,7 @@ use deadrally_core::host::Pacer;
 use deadrally_core::world::BoardsPicture;
 use deadrally_core::{Game, Key};
 
-use self::common::{FRAME, frame, game, is_painted, keep, press, run, view};
+use self::common::{FRAME, frame, game, keep, press, run, view};
 
 /// The practice of the circuit on page `page`, the first being Suburbia, from its first tick, with the
 /// game's own look, the computer at the wheel.
@@ -39,7 +39,7 @@ fn practice(page: usize) -> Game {
 }
 
 /// Two laps of a circuit at the game's own pace: nothing fails, no frame is black or empty, and the
-/// player's car is in the picture, in its paint, in every one of them.
+/// player's car is in the picture, in its paint, all the way, in every view and on the way between them.
 #[test]
 #[ignore = "needs game data (DEADRALLY_DATA) and a graphics chip or lavapipe"]
 fn suburbia_is_drawn_from_start_to_finish() {
@@ -48,7 +48,7 @@ fn suburbia_is_drawn_from_start_to_finish() {
     let page = std::env::var("DEADRALLY_PAGE").map_or(0, |page| page.parse().expect("a page"));
     let (mut view, mut game) = (view(), practice(page));
     let (mut pacer, mut boards) = (Pacer::new(), BoardsPicture::default());
-    let (mut frames, mut shown) = (0u32, 0u32);
+    let (mut frames, mut shown, mut hidden) = (0u32, 0u32, 0u32);
     let seconds = if look.is_some() { 26 } else { 45 };
     while frames < 60 * seconds {
         frames += 1;
@@ -66,12 +66,10 @@ fn suburbia_is_drawn_from_start_to_finish() {
             keep(&mut game, look, &name, (&drawn.picture, &boards));
         }
         assert!(drawn.light > 15, "frame {frames} is dark: {}", drawn.light);
-        let pixels = drawn.picture.as_chunks::<4>().0.iter().step_by(3);
-        let painted = pixels
-            .filter(|&&[r, g, b, _]| is_painted([r, g, b], drawn.paint))
-            .count();
         // As a lap begins the ghost is in the same place and takes a part of the paint.
-        assert!(painted > 150, "no car in frame {frames}: {painted}");
+        // On its way into the car the eye goes through the roof.
+        hidden = if drawn.has_car(150) { 0 } else { hidden + 1 };
+        assert!(hidden < 7, "no car before frame {frames}");
     }
     assert!(shown > 60 * (seconds - 15), "{shown} of {frames}");
 }

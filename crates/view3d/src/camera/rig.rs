@@ -1,0 +1,238 @@
+//! One view under way: how it turns after the car, how its arm goes round buildings, and where that
+//! has its eye.
+
+use super::going::Going;
+use super::shot::Shot;
+use super::solid::between;
+use super::tuning::{FAST, Tuning};
+use super::{
+    Cameras, Circuit, IN_CAR, MIDDLE, Moment, ROOF, View, eased, eye, facing, far3, level, turned,
+};
+
+/// The steps the turning is worked out in, whatever the frames' rate.
+const STEP: f32 = 0.004;
+/// The views' lenses are for a picture so many times as wide as high; a wider one shows more to the
+/// sides.
+const ACROSS: f32 = 1.6;
+/// The eye of the original's picture is 200 of its pixels over the ground, and sees 200 rows, each 1.2
+/// pixels high; so many are a metre.
+const ABOVE: f32 = 200.0 / 6.75;
+const ABOVE_SEES: f32 = 0.6;
+/// The fastest the arm goes from the usual to the steep one or back, in ways a second.
+const FASTEST_LIFT: f32 = 1.6;
+/// From this speed on, in metres a second, the view from the car is of the road and not of its nose.
+const DRIVES: f32 = 12.0;
+/// So much higher in the picture the car is at no distance at all.
+const HIGHER: f32 = 0.2;
+/// It looks out for buildings the arm would be in so many seconds on.
+const SOON: [f32; 8] = [0.0, 0.05, 0.1, 0.16, 0.22, 0.29, 0.36, 0.44];
+/// So fast it comes nearer to the car for one it sees coming, in arms a second.
+const GLIDES: f32 = 1.6;
+
+/// Where a camera is and looks.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Pose {
+    pub(super) eye: [f32; 3],
+    pub(super) yaw: f32,
+    /// Down from level, and how wide it sees; radians.
+    pub(super) down: f32,
+    pub(super) lens: f32,
+    pub(super) see_through: f32,
+    pub(super) before: f32,
+    /// [`Shot::shakes`].
+    pub(super) shakes: f32,
+}
+
+impl Pose {
+    /// As the original's picture has it.
+    pub(super) fn above(moment: &Moment) -> Pose {
+        let [x, y] = moment.above;
+        Pose {
+            eye: [x, y, ABOVE],
+            yaw: 0.0,
+            down: std::f32::consts::FRAC_PI_2,
+            lens: 2.0 * (ABOVE_SEES * moment.across).atan(),
+            see_through: 0.0,
+            before: 0.0,
+            shakes: 0.0,
+        }
+    }
+
+    /// The way it looks, of length 1.
+    pub(super) fn way(&self) -> [f32; 3] {
+        let (f, (sin, cos)) = (facing(self.yaw), self.down.sin_cos());
+        [f[0] * cos, f[1] * cos, -sin]
+    }
+
+    pub(super) fn shot(&self, going: &Going, bar: f32) -> Shot {
+        let (f, at) = (facing(self.yaw), going.place());
+        let (into, (sin, cos)) = (self.way(), self.down.sin_cos());
+        let before = [0, 1].map(|k| at[k] + self.before * f[k]);
+        Shot {
+            eye: self.eye,
+            target: [0, 1, 2].map(|k| self.eye[k] + 10.0 * into[k]),
+            up: [f[0] * sin, f[1] * sin, cos],
+            lens: self.lens,
+            shift: bar,
+            see_through: self.see_through,
+            shakes: self.shakes,
+            past: [[at[0], at[1], MIDDLE], [before[0], before[1], 0.0]],
+            hides_car: far3(self.eye, [going.at[0], going.at[1], MIDDLE]) < IN_CAR,
+        }
+    }
+}
+
+/// The way a camera looks and how fast that turns.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct Turning {
+    pub(super) yaw: f32,
+    speed: f32,
+}
+
+impl Turning {
+    /// Turns towards `aim` for so long: a damped spring, never faster nor starting harder than so
+    /// much.
+    pub(super) fn follow(&mut self, aim: f32, tuning: &Tuning, time: f32) {
+        let steps = (time / STEP).ceil().max(1.0);
+        let step = time / steps;
+        let ease = tuning.ease / 2.0;
+        let (fastest, hardest) = (tuning.fastest.to_radians(), tuning.hardest.to_radians());
+        for _ in 0..steps as usize {
+            let wanted = (turned(self.yaw, aim) / (2.0 * ease)).clamp(-fastest, fastest);
+            let pull = ((wanted - self.speed) * 2.0 / ease).clamp(-hardest, hardest);
+            self.speed += pull * step;
+            self.yaw += self.speed * step;
+        }
+        self.yaw = turned(0.0, self.yaw);
+    }
+}
+
+/// One view under way.
+#[derive(Clone, Debug)]
+pub(super) struct Rig {
+    view: View,
+    pub(super) turning: Turning,
+    lift: f32,
+    /// How far up over the car a building at its back has it.
+    over: f32,
+    /// How much of its arm it has: less than 1 where a building would have the eye.
+    long: f32,
+    /// The same gently, for how far down it looks.
+    near: f32,
+}
+
+impl Rig {
+    pub(super) fn new(view: View, going: &Going, cameras: &Cameras) -> Rig {
+        let tuning = cameras.tuning(view);
+        let yaw = going.aim(&cameras.circuit.road, tuning.leads_by(going.speed), 0.0);
+        let mut rig = Rig {
+            view,
+            turning: Turning { yaw, speed: 0.0 },
+            lift: 0.0,
+            over: 0.0,
+            long: 1.0,
+            near: 1.0,
+        };
+        rig.lift = rig.rail(going, cameras);
+        rig
+    }
+
+    /// Another view goes on from here.
+    pub(super) fn becomes(&mut self, view: View) {
+        self.view = view;
+        (self.lift, self.over, self.long, self.near) = (0.0, 0.0, 1.0, 1.0);
+    }
+
+    fn rail(&self, going: &Going, cameras: &Cameras) -> f32 {
+        let rail = &cameras.rails[self.view as usize];
+        going
+            .along
+            .map_or(0.0, |along| rail.at(along, going.round) * going.on)
+    }
+
+    pub(super) fn follow(&mut self, going: &Going, cameras: &Cameras, moment: &Moment) -> Pose {
+        let time = moment.race;
+        let tuning = cameras.tuning(self.view);
+        let circuit = &cameras.circuit;
+        let road = (&circuit.road, tuning.leads_by(going.speed));
+        let mut aim = going.aim(road.0, road.1, self.turning.yaw);
+        if !tuning.has_arm() {
+            // In the car it looks over the nose until that goes somewhere.
+            let part = (going.speed / DRIVES).min(1.0);
+            aim = going.heading + turned(going.heading, aim) * part;
+        }
+        self.turning.follow(aim, tuning, time);
+        let yaw = self.turning.yaw;
+        let lift = (self.rail(going, cameras) - self.lift) * eased(time, 0.12);
+        self.lift += lift.clamp(-FASTEST_LIFT * time, FASTEST_LIFT * time);
+        let fast = level(going.speed / FAST);
+        let mix = |[slow, full]: [f32; 2]| slow + (full - slow) * fast;
+        let at = going.place();
+        let half = (mix(tuning.lens).to_radians() / 2.0).tan();
+        let high = half / ACROSS.min(moment.across);
+        let mut pose = Pose {
+            eye: eye(at, yaw, tuning.usual),
+            yaw,
+            down: mix(tuning.row),
+            lens: 2.0 * (high * moment.across).atan(),
+            see_through: tuning.see_through,
+            before: mix(tuning.before),
+            shakes: 1.0,
+        };
+        if tuning.has_arm() {
+            let arm = self.arm(going, tuning, circuit, time);
+            // From near by the car is large: higher in the picture all of it shows.
+            self.near += (self.long - self.near) * eased(time, 0.2);
+            let row = mix(tuning.row) + tuning.row_steep * self.lift.max(0.0);
+            let row = row - (1.0 - self.near) * HIGHER;
+            let under = ((2.0 * row - 1.0) * high).atan();
+            pose.down = (arm[1] - MIDDLE).atan2(arm[0]) - under;
+            pose.eye = self.reach((going, yaw), arm, circuit, time);
+        } else {
+            // On the car, wherever that points: its bonnet is before it in the picture.
+            let ([ahead, up], f) = (moment.seat, facing(going.heading));
+            pose.eye = [at[0] + ahead * f[0], at[1] + ahead * f[1], up];
+        }
+        pose
+    }
+
+    /// How much of `arm` the eye may have at each of the times to come, as the car and the camera go.
+    fn frees(&self, going: &Going, arm: [f32; 2], circuit: &Circuit) -> [f32; SOON.len()] {
+        SOON.map(|soon| {
+            let at = going.place_in(soon);
+            let yaw = self.turning.yaw + self.turning.speed * soon;
+            circuit.free([at[0], at[1], ROOF], eye(at, yaw, arm))
+        })
+    }
+
+    /// The arm it has now, over the car where the usual one is in a building or is about to be.
+    fn arm(&mut self, going: &Going, tuning: &Tuning, circuit: &Circuit, time: f32) -> [f32; 2] {
+        let arm = tuning.arm(self.lift);
+        let free = self.frees(going, arm, circuit);
+        // Halfway there is no room at all.
+        let over = ((1.0 - free.into_iter().fold(1.0, f32::min)) * 2.0).min(1.0);
+        let step = (over - self.over) * eased(time, 0.25);
+        self.over += step.clamp(-FASTEST_LIFT * time, FASTEST_LIFT * time);
+        [0, 1].map(|k| arm[k] + (tuning.over[k] - arm[k]) * self.over)
+    }
+
+    /// The eye at the end of `arm`, looking to `yaw`: gently nearer to the car for a building that it
+    /// is about to be in, at once if it is in one, and slowly back, but not through a wall.
+    fn reach(
+        &mut self,
+        (going, yaw): (&Going, f32),
+        arm: [f32; 2],
+        circuit: &Circuit,
+        time: f32,
+    ) -> [f32; 3] {
+        let at = going.place();
+        let (car, eye) = ([at[0], at[1], ROOF], eye(at, yaw, arm));
+        let frees = self.frees(going, arm, circuit);
+        let least = frees.into_iter().fold(1.0, f32::min);
+        let long = self.long + (1.0 - self.long) * eased(time, 0.4);
+        self.long = long.min(least.max(self.long - GLIDES * time));
+        self.long = self.long.min(frees[0]);
+        self.long *= circuit.free(car, between(car, eye, self.long));
+        between(car, eye, self.long)
+    }
+}

@@ -8,13 +8,15 @@
 //! the game plays as a WAV, and `compare-audio` checks it against a recording of the original
 //! (spec M1b sections 4.4 and 5). `bench` measures how long a race's ticks take, or the
 //! menus' (`--menus`), and `motion` how evenly an HD race's track moves on a screen. `races` runs
-//! races nobody plays and tells how the opponents drive ([`races`]).
+//! races nobody plays and tells how the opponents drive ([`races`]). `monkey` presses keys at random
+//! and looks for faults ([`monkey`]).
 
 mod audio_compare;
 mod bench;
 mod drives;
 mod dump;
 mod medals;
+mod monkey;
 mod races;
 mod rgb;
 mod wav;
@@ -52,6 +54,7 @@ const USAGE: &str = "usage:
   deadrally-headless motion [--data PATH] [--tick FROM] --ticks N [--hz N] [--key-at T[:KEY[+N]]]... [--save SLOT:FILE]... [--cfg DR.CFG] [--wide WIDTHxHEIGHT] [--look-ahead N]
   deadrally-headless races [--data PATH] [--seeds N] [--circuit N] [--race N] [--rank N] [--difficulty N] [--player original|smart|good|simple] [--opponents original|smart] [--even] [--season ROUNDS | --quick [--rules laps|knockout|mines|last] [--sky day|night|rain|storm] [--car N] | --cup [--car N] | --seasons [--car N]] [--rows]
   deadrally-headless drives [--data PATH] [--circuit N] [--car N] [--rules laps|knockout|mines|last|practice] [--sky day|night|rain|storm] [--look plain|slick] [--seeds N] [--times N] [--ticks N] [--no-keys] [--hd-pictures DIR] [--out DIR [--shot TICK]] [--rows]
+  deadrally-headless monkey [--data PATH] [--hd-pictures DIR] [--seed N] [--seeds N | --minutes N] [--ticks N] [--jobs N] [--out DIR] [--keys FILE]
   deadrally-headless compare A.png B.png
   deadrally-headless find [--data PATH] [--key-at T[:KEY[+N]]]... [--sabotage-clock MS] [--no-ai] [--smooth] [--cfg DR.CFG] [--ticks N] SHOT.png...
   deadrally-headless render-audio [--data PATH] --startup [--key-at T[:KEY[+N]]]... [--save SLOT:FILE]... [--no-ai] [--stereo] [--cfg DR.CFG] [--seconds S] --out FILE.wav
@@ -193,6 +196,12 @@ fn main() -> ExitCode {
     }
     if args.first().is_some_and(|command| command == "drives") {
         return drives::main(&args[1..]).unwrap_or_else(|message| {
+            eprintln!("error: {message}");
+            ExitCode::FAILURE
+        });
+    }
+    if args.first().is_some_and(|command| command == "monkey") {
+        return monkey::main(&args[1..]).unwrap_or_else(|message| {
             eprintln!("error: {message}");
             ExitCode::FAILURE
         });

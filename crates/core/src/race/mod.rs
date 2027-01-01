@@ -1601,6 +1601,19 @@ impl Race {
         )
     }
 
+    /// Whether it has come to its end, and was not given up: the box says so, or it has been answered.
+    pub(crate) fn is_over(&self) -> bool {
+        matches!(
+            self.stage,
+            Stage::Pause { ending: true, .. }
+                | Stage::Ended(Outcome::Over)
+                | Stage::Outro {
+                    outcome: Outcome::Over,
+                    ..
+                }
+        )
+    }
+
     /// The timer's ticks so far, for how many a [`Race::tick`] took.
     pub(crate) fn timer(&self) -> u32 {
         self.clock.timer

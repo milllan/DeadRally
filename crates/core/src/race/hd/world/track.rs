@@ -85,6 +85,7 @@ impl Hd {
             faces,
             signs: signs.collect(),
             shadows: shadows.triangles.iter().map(|t| t.map(point)).collect(),
+            road: self.course.clone(),
         }
     }
 }

@@ -14,6 +14,7 @@ use crate::menu::preview::ARENA_TRACK;
 
 use super::driving::{Car, LEFT, RIGHT, TURBO};
 use super::raster::ftol;
+use super::smart::Smart;
 use super::{Driver, Outcome, Race, Session, Setup};
 
 pub use super::Rules;
@@ -137,24 +138,27 @@ impl Watch {
 }
 
 impl Race {
-    /// The race under way goes on with the player's car driven by [`Pilot::Good`]; not where the
-    /// opponents are the original's. In a practice there are none, and it gets that driving here.
+    /// The race under way goes on with the player's car driven by [`Pilot::Good`], and the others as
+    /// before; not where no way leads round the track.
     pub(crate) fn drive_player(&mut self) {
-        if self.practice.is_some() && self.smart.is_none() {
-            let (cars, water) = (&self.cars, self.water.as_deref());
-            let rand = &mut Rand::new(0);
-            self.smart = super::smart::Smart::new(&self.track, cars, &self.drivers, water, rand);
-        }
+        let others = if self.smart.is_some() {
+            Pilot::Smart
+        } else {
+            let (track, cars, drivers) = (&self.track, &self.cars, &self.drivers);
+            let water = self.water.as_deref();
+            self.smart = Smart::new(track, cars, drivers, water, &mut Rand::new(0));
+            Pilot::Original
+        };
         let Some(smart) = &mut self.smart else {
             return;
         };
         smart.at_its_best(self.player, &self.cars[self.player]);
         let cars = self.cars.len();
-        let mut pilots = vec![Pilot::Smart; cars];
+        let mut pilots = vec![others; cars];
         pilots[self.player] = Pilot::Good;
         self.watch = Some(Box::new(Watch {
             pilots,
-            even: true,
+            even: others == Pilot::Smart,
             shots: vec![0; cars],
             hits: vec![0; cars],
         }));

@@ -142,6 +142,7 @@ mod tests {
             faces: Vec::new(),
             signs: Vec::new(),
             shadows: Vec::new(),
+            road: Vec::new(),
         };
         let weather = Weather {
             sky: Sky::Day,

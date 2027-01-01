@@ -1,169 +1,366 @@
-//! Where the race is seen from. The camera knows the player's car and the time that has gone by, and
-//! nothing of how things are drawn.
+//! The cameras of the 3D view: Tilted, Chase and Bonnet, and the change from one to the next.
+//!
+//! A camera looks along the road, not along the car: the way the car really goes, led into the
+//! bend by the road ahead. So a spin turns the car in the picture and not the picture, and a bend
+//! is seen before it is steered into. Off the road and the wrong way round it goes by what the car
+//! does.
+//!
+//! Buildings: for every place on the road it is worked out beforehand how the camera has to be
+//! there to see the car past them ([`rail`]), so it rises in time and gently. What is left is drawn
+//! see-through ([`Shot::see_through`]), and the eye is never within a building: it comes nearer to
+//! the car instead.
+//!
+//! Nothing here draws, and nothing reads a clock: a frame is given the time since the last one.
 
-use deadrally_core::world::World;
+pub mod road;
+pub mod shot;
+pub mod solid;
+pub mod tuning;
 
-use crate::maths::{Mat4, Vec3};
-
-/// The tilted camera: how far behind the car it is and how high over the ground, how far ahead of the
-/// car it looks, and how wide it sees, across the whole of the picture.
-const BEHIND: f32 = 13.0;
-const HIGH: f32 = 15.0;
-const AHEAD: f32 = 5.0;
-const WIDE: f32 = 62.0;
-/// How long it takes to turn most of the way after the car, in seconds.
-const TURNS: f32 = 0.25;
-/// A car further off its last place than this, in metres, has been put there: it goes at most 12 in a
-/// tenth of a second, the longest a frame counts for.
-const PUT: f32 = 15.0;
-const LONGEST: f32 = 0.1;
-/// What is nearer or further is not seen.
-const NEAR: f32 = 0.5;
-const FAR: f32 = 700.0;
-
-/// What the player's car is taken to be high, for what is in the way of seeing it.
-const CAR: f32 = 0.7;
-
-#[derive(Debug, Default)]
-pub struct Tilted {
-    /// The car's place in the last frame, and the way the camera looked, in degrees as the race's, and
-    /// how fast that turned.
-    last: Option<(Vec3, f32, f32)>,
-}
-
-/// A frame as the camera has it.
-#[derive(Clone, Copy, Debug)]
-pub struct Seen {
-    pub projection: Mat4,
-    pub eye: Vec3,
-    /// What it looks at.
-    pub to: Vec3,
-    /// The middle of the player's car.
-    pub car: Vec3,
-}
-
-impl Seen {
-    /// Whether anything of what is within `reach` metres of a place can be in the picture.
-    pub fn shows(&self, at: Vec3, reach: f32) -> bool {
-        let row = |k: usize| {
-            let row = self.projection.0.map(|column| column[k]);
-            let way = Vec3([row[0], row[1], row[2]]);
-            (way.dot(at) + row[3], way.length() * reach)
-        };
-        let ((x, wide), (y, high), (away, near)) = (row(0), row(1), row(3));
-        let side = away + near;
-        side > 0.0 && x.abs() < side + wide && y.abs() < side + high
-    }
-}
-
-/// `by` as the shorter way round a circle.
-fn short(by: f32) -> f32 {
-    (by + 540.0).rem_euclid(360.0) - 180.0
-}
-
-impl Tilted {
-    /// The race `elapsed` seconds after the last frame, on a picture `across` times as wide as high,
-    /// of which the part from `left` on, from 0 to 1, is free: its middle is the view's.
-    pub fn follow(&mut self, world: &World, elapsed: f32, across: f32, left: f32) -> Option<Seen> {
-        let car = world.cars.get(world.view.player)?;
-        let at = Vec3::on_track(car.at);
-        let angle = car.angle as f32;
-        let drove = |last: &(Vec3, f32, f32)| (at - last.0).length() < PUT;
-        let (turned, speed) = match self.last.take_if(|last| drove(last)) {
-            Some((_, was, speed)) => turn((was, speed), angle, elapsed.clamp(0.0, LONGEST)),
-            None => (angle, 0.0),
-        };
-        self.last = Some((at, turned, speed));
-
-        let ahead = Vec3::ahead(turned.into());
-        // The original's picture is jolted, so this one is as far.
-        let shake = Vec3::on_track(world.view.shake);
-        let eye = at - ahead * BEHIND + Vec3::UP * HIGH + shake;
-        let to = at + ahead * AHEAD + shake;
-        let wide = 1.0 / (WIDE / 2.0).to_radians().tan();
-        let free = (1.0 - left).max(0.1);
-        let projection = Mat4::project([wide / free, wide * across], NEAR, FAR);
-        Some(Seen {
-            projection: projection * Mat4::look(eye, to),
-            eye,
-            to,
-            car: at + Vec3::UP * CAR,
-        })
-    }
-}
-
-/// A spring without a swing: from `was`, turning at `speed`, towards `to` after `elapsed` seconds. The
-/// same for one long step as for several short ones, so that it does not depend on the frames.
-fn turn((was, speed): (f32, f32), to: f32, elapsed: f32) -> (f32, f32) {
-    let stiff = 2.0 / TURNS;
-    let off = -short(to - was);
-    let push = speed + stiff * off;
-    let left = (-stiff * elapsed).exp();
-    let now = (off + push * elapsed) * left;
-    let speed = (speed - stiff * push * elapsed) * left;
-    ((to + now).rem_euclid(360.0), speed)
-}
-
+mod going;
+mod rail;
+mod rig;
+mod seen;
 #[cfg(test)]
-mod tests {
-    use super::*;
+mod tests;
 
-    /// What is left out must not be missed: a car half in at the picture's side is still drawn, and one
-    /// behind the camera is not.
-    #[test]
-    fn only_what_cannot_be_seen_is_left_out() {
-        let (eye, to) = (Vec3::new(0.0, 15.0, 13.0), Vec3::new(0.0, 0.0, -5.0));
-        let projection = Mat4::project([1.6, 2.5], NEAR, FAR) * Mat4::look(eye, to);
-        let seen = Seen {
-            projection,
-            eye,
-            to,
-            car: Vec3::default(),
-        };
-        let within = |at: Vec3| {
-            let [x, y, _, away] = seen.projection.apply(at);
-            away > 0.0 && x.abs() <= away && y.abs() <= away
-        };
-        let mut left_out = 0;
-        for at in (0..60 * 60).map(|at| [at % 60, at / 60].map(|at| at as f32 * 3.0 - 90.0)) {
-            let at = Vec3::new(at[0], 0.0, at[1]);
-            let shows = seen.shows(at, 3.0);
-            left_out += usize::from(!shows);
-            for off in [[3.0, 0.0], [-3.0, 0.0], [0.0, 3.0], [0.0, -3.0]] {
-                assert!(
-                    shows || !within(at + Vec3::new(off[0], 0.0, off[1])),
-                    "{at:?}"
-                );
-            }
+use std::f32::consts::{PI, TAU};
+
+use going::Going;
+use rail::Rail;
+use rig::{Pose, Rig};
+use road::Road;
+pub use seen::{Follower, Seen, cameras};
+use shot::Shot;
+use solid::{Solid, between};
+use tuning::{BONNET, CHASE, TILTED, Tuning};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum View {
+    Tilted,
+    Chase,
+    Bonnet,
+    /// As the picture from above has it: where the change to it ends, and the one from it begins.
+    Above,
+}
+
+/// The player's car in a frame. Metres, y up the original's picture; `heading` in radians, 0 up
+/// the picture and growing to the left, so that it faces (-sin, cos).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Car {
+    pub at: [f32; 2],
+    pub heading: f32,
+    /// Metres a second, below 0 backwards.
+    pub speed: f32,
+    /// Whether it has been put here since the last frame and has not driven: on the grid again.
+    pub put: bool,
+}
+
+/// What a frame goes by.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Moment {
+    pub car: Car,
+    /// The seconds of the race since the last frame, none while it stands, and those that have gone
+    /// by for the player.
+    pub race: f32,
+    pub time: f32,
+    /// The middle of the picture from above.
+    pub above: [f32; 2],
+    /// Where the player's eye is on the bonnet view: so far before the car's middle, and so high.
+    pub seat: [f32; 2],
+    /// How many times as wide as high the picture is, and how much of its width the status bar has.
+    pub across: f32,
+    pub bar: f32,
+}
+
+/// From one view to the next, in seconds; and how much longer that takes from and to the picture from
+/// above, whose up is the track's and not the car's, for half a turn.
+const CHANGE: f32 = 0.6;
+const HALF_TURN: f32 = 0.5;
+/// The eye keeps this far from walls, and the car is looked at so high up.
+const OFF_WALLS: f32 = 0.7;
+const ROOF: f32 = 1.2;
+const MIDDLE: f32 = 0.7;
+/// The eye nearer to the car's middle than this would see its inside.
+const IN_CAR: f32 = 2.3;
+
+/// The turn from one heading to another, the short way.
+pub(crate) fn turned(from: f32, to: f32) -> f32 {
+    (to - from + PI).rem_euclid(TAU) - PI
+}
+
+fn facing(heading: f32) -> [f32; 2] {
+    [-heading.sin(), heading.cos()]
+}
+
+/// 0 to 1 and level at both ends.
+fn level(part: f32) -> f32 {
+    let part = part.clamp(0.0, 1.0);
+    part * part * (3.0 - 2.0 * part)
+}
+
+/// How much of the way to its goal something that eases there in `ease` makes in `time`.
+fn eased(time: f32, ease: f32) -> f32 {
+    1.0 - (-time / ease).exp()
+}
+
+fn eye(at: [f32; 2], yaw: f32, [back, up]: [f32; 2]) -> [f32; 3] {
+    let f = facing(yaw);
+    [at[0] - back * f[0], at[1] - back * f[1], up]
+}
+
+fn far3(a: [f32; 3], b: [f32; 3]) -> f32 {
+    let d = solid::less(a, b);
+    solid::dot(d, d).sqrt()
+}
+
+/// What the cameras know of a circuit.
+#[derive(Clone, Debug, Default)]
+pub struct Circuit {
+    solid: Solid,
+    road: Road,
+}
+
+impl Circuit {
+    /// Of the triangles of each of the scene's objects and the road's middle ([`Road`]).
+    pub fn new(objects: Vec<Vec<solid::Triangle>>, road: Vec<[f32; 2]>) -> Circuit {
+        Circuit {
+            solid: Solid::new(objects),
+            road: Road::new(road),
         }
-        assert!(left_out > 1200, "{left_out}");
-        assert!(!seen.shows(Vec3::new(0.0, 0.0, 40.0), 3.0));
     }
 
-    /// The camera turns after the car the short way round, without swinging past it, and gets there
-    /// whatever the frames' length: past 0 degrees, or with a frame dropped, it would jerk.
-    #[test]
-    fn it_turns_after_the_car_evenly() {
-        for (from, to) in [(350.0, 20.0), (20.0, 350.0), (100.0, 190.0)] {
-            let mut now = (from, 0.0);
-            let mut off = short(to - from).abs();
-            for _ in 0..60 {
-                now = turn(now, to, 1.0 / 60.0);
-                let next = short(to - now.0).abs();
-                assert!(next <= off + 1e-3, "{from} to {to}");
-                off = next;
-            }
-            assert!(off < 0.5, "{off}");
-            let half = turn(turn((from, 0.0), to, 0.05), to, 0.05);
-            let once = turn((from, 0.0), to, 0.1);
-            assert!(short(half.0 - once.0).abs() < 0.01);
+    /// How much of the line from the car `to` where the eye is to be it may have: all of it if that
+    /// is in the open, else what lies before the building it would be in. It is in one when the line
+    /// has gone in there and not come out and there are walls all round: only the first is so behind
+    /// what has no back, only the second in a tunnel with the car.
+    fn free(&self, car: [f32; 3], to: [f32; 3]) -> f32 {
+        let long = far3(car, to).max(1e-3);
+        let past = between(car, to, 1.0 + OFF_WALLS / long);
+        if !self.solid.is_within(to) && !self.solid.is_within(past) {
+            return 1.0;
         }
-        let still = turn((350.0, 40.0), 20.0, 0.0);
-        assert!(
-            short(still.0 - 350.0).abs() < 1e-3,
-            "no time, no turn: {still:?}"
-        );
-        let quarter = short(turn((0.0, 0.0), 90.0, TURNS).0).abs();
-        assert!((50.0..60.0).contains(&quarter), "most of it: {quarter}");
+        // Parts of the line to `past`.
+        let end = long / (long + OFF_WALLS);
+        let (mut deep, mut into) = (0, 1.0);
+        for hit in self.solid.all(car, past) {
+            if deep > 0 && hit.part > end {
+                break;
+            }
+            if hit.enters {
+                if deep == 0 {
+                    into = hit.part;
+                }
+                deep += 1;
+            } else if deep > 0 {
+                deep -= 1;
+            }
+        }
+        if deep > 0 {
+            ((into - 1.0) / end + 1.0).clamp(0.0, 1.0)
+        } else {
+            1.0
+        }
+    }
+}
+
+/// The views of a circuit, worked out once a race.
+#[derive(Clone, Debug)]
+pub struct Cameras {
+    circuit: Circuit,
+    tunings: [Tuning; 3],
+    rails: [Rail; 3],
+}
+
+impl Cameras {
+    pub fn new(circuit: Circuit) -> Cameras {
+        Cameras::tuned(circuit, [TILTED, CHASE, BONNET])
+    }
+
+    pub fn tuned(circuit: Circuit, tunings: [Tuning; 3]) -> Cameras {
+        let rails = tunings.map(|tuning| Rail::new(&circuit, &tuning));
+        Cameras {
+            circuit,
+            tunings,
+            rails,
+        }
+    }
+
+    fn tuning(&self, view: View) -> &Tuning {
+        &self.tunings[view as usize]
+    }
+}
+
+/// The camera of a race.
+#[derive(Clone, Debug)]
+pub struct Camera {
+    view: View,
+    going: Option<Going>,
+    /// None from above.
+    rig: Option<Rig>,
+    left: Option<Left>,
+    /// The last frame's.
+    now: Option<Round>,
+}
+
+impl Camera {
+    pub fn new(view: View) -> Camera {
+        Camera {
+            view,
+            going: None,
+            rig: None,
+            left: None,
+            now: None,
+        }
+    }
+
+    /// Goes over to `view`, from wherever it is.
+    pub fn show(&mut self, view: View) {
+        if view == self.view {
+            return;
+        }
+        let above = [self.view, view].contains(&View::Above);
+        self.view = view;
+        self.left = self.now.map(|now| {
+            // Looking down on the track the picture turns with the camera.
+            let turn = if view == View::Above { now.yaw } else { 0.0 };
+            let turn = match &self.going {
+                Some(going) if view != View::Above => turned(now.yaw, going.heading),
+                _ => turn,
+            };
+            let longer = if above {
+                turn.abs() / PI * HALF_TURN
+            } else {
+                0.0
+            };
+            Left {
+                from: now,
+                part: 0.0,
+                takes: CHANGE + longer,
+                turn: None,
+            }
+        });
+        // The new view starts as the old one looks, so that a change does not whirl.
+        self.rig = self.rig.take().filter(|_| view != View::Above);
+        if let Some(rig) = &mut self.rig {
+            rig.becomes(view);
+        }
+    }
+
+    /// Whether it is on its way from one view to another.
+    pub fn is_changing(&self) -> bool {
+        self.left.is_some()
+    }
+
+    /// The picture of this `moment`.
+    pub fn follow(&mut self, moment: &Moment, cameras: &Cameras) -> Shot {
+        let Moment { car, race, .. } = moment;
+        match &mut self.going {
+            Some(going) if !car.put => going.follow(car, &cameras.circuit, *race),
+            _ => {
+                self.going = Some(Going::new(car, &cameras.circuit.road));
+                (self.rig, self.left) = (None, None);
+            }
+        }
+        let going = self.going.expect("set above");
+        let mut pose = if self.view == View::Above {
+            Pose::above(moment)
+        } else {
+            let new = || Rig::new(self.view, &going, cameras);
+            let rig = self.rig.get_or_insert_with(new);
+            rig.follow(&going, cameras, moment)
+        };
+        if let Some(left) = &mut self.left {
+            left.part += moment.time / left.takes;
+            pose = left.on_the_way(&Round::new(&pose, &going)).pose(&going);
+            if left.part >= 1.0 {
+                self.left = None;
+            }
+        }
+        self.now = Some(Round::new(&pose, &going));
+        // Neither on the way from one view to another nor after a knock in a wall.
+        let at = [going.at[0], going.at[1], ROOF];
+        if far3(at, pose.eye) > IN_CAR {
+            pose.eye = between(at, pose.eye, cameras.circuit.free(at, pose.eye));
+        }
+        pose.shot(&going, moment.bar)
+    }
+}
+
+/// The view it comes from.
+#[derive(Clone, Copy, Debug)]
+struct Left {
+    /// Where it was as it left that, how much of the change is over and how long it takes.
+    from: Round,
+    part: f32,
+    takes: f32,
+    /// How far it has to turn in all: the short way as it began, and on from there.
+    turn: Option<f32>,
+}
+
+impl Left {
+    fn on_the_way(&mut self, to: &Round) -> Round {
+        let turn = turned(self.from.yaw, to.yaw);
+        let turn = self.turn.map_or(turn, |was| was + turned(was, turn));
+        self.turn = Some(turn);
+        self.from.to(to, turn, level(self.part))
+    }
+}
+
+/// A pose as one goes round the car from it: what it looks at, from the car's middle, and how far off.
+#[derive(Clone, Copy, Debug)]
+struct Round {
+    at: [f32; 3],
+    far: f32,
+    yaw: f32,
+    pose: Pose,
+}
+
+impl Round {
+    fn new(pose: &Pose, going: &Going) -> Round {
+        let [x, y] = going.place();
+        let car = [x, y, MIDDLE];
+        let into = pose.way();
+        let far = solid::dot(solid::less(car, pose.eye), into).max(0.0);
+        let at = [0, 1, 2].map(|k| pose.eye[k] + into[k] * far - car[k]);
+        Round {
+            at,
+            far,
+            yaw: pose.yaw,
+            pose: *pose,
+        }
+    }
+
+    /// `part` of the way to another, which is `turn` round from here.
+    fn to(&self, to: &Round, turn: f32, part: f32) -> Round {
+        let mix = |a: f32, b: f32| a + (b - a) * part;
+        let (a, b) = (&self.pose, &to.pose);
+        Round {
+            at: between(self.at, to.at, part),
+            far: mix(self.far, to.far),
+            yaw: self.yaw + turn * part,
+            pose: Pose {
+                down: mix(a.down, b.down),
+                lens: mix(a.lens, b.lens),
+                see_through: mix(a.see_through, b.see_through),
+                before: mix(a.before, b.before),
+                shakes: mix(a.shakes, b.shakes),
+                ..*b
+            },
+        }
+    }
+
+    fn pose(&self, going: &Going) -> Pose {
+        let [x, y] = going.place();
+        let car = [x, y, MIDDLE];
+        let pose = Pose {
+            yaw: self.yaw,
+            ..self.pose
+        };
+        let into = pose.way();
+        Pose {
+            eye: [0, 1, 2].map(|k| car[k] + self.at[k] - into[k] * self.far),
+            ..pose
+        }
     }
 }

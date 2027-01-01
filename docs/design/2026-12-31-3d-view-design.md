@@ -1,7 +1,7 @@
 # A view of the race in 3D: design
 
 - **Date:** 2026-12-31
-- **Status:** steps A, C and D of issue #112: every race on every circuit under every sky, from the tilted camera. The plan is the council's.
+- **Status:** steps A, C and D of issue #112: every race on every circuit under every sky, from three cameras. The plan is the council's.
 - **Scope:** beyond the original, in HD games.
 
 ## 1. Goal
@@ -15,7 +15,7 @@ V in an HD race steps the camera: from above, the HD picture as it is and the de
 3. **Two steps to get there.** `Game::prepare_world` has the rest of the ground made, three ticks' shares in each; `Game::world_ground` then gives it, and the view takes 32 tiles a frame over while the picture from above still shows; `Game::show_world` changes over once every tile has been there once. What changes meanwhile comes with the frames, some tiles in each and those near the car first: in the rain more changes than a frame could take. Nothing waits. A race that starts with the view in 3D makes its ground while it loads.
 4. **The boards** are painted by their own painters onto a clear picture (`race/hd/world/boards.rs`). Clear is an entry of the palette no board has; the painters mix a letter's soft edge with what is under it, so a pixel is see-through by as much as it is that. The frontend gets only the parts that have changed.
 5. **`crates/view3d`** draws with wgpu, off the screen, 4 samples a pixel, and reads the frame back; SDL shows it, and the boards over it, as any other picture. No `unsafe`, only Vulkan, Direct3D 12 and Metal. Textures and target are sRGB, so light adds up as light. Tiles lie on a grid of their size, so each brings its own smaller copies, and the chain ends where a tile is one pixel.
-6. **The camera** is 13 m behind the car, 15 m up, looks 5 m ahead of it, 62 degrees wide, and turns after it with a spring of 0.25 s. The middle of the view is that of what the status bar leaves free. A wall within 1.5 m of the line between camera and car covers one of a pixel's four samples: that is the dithering, without dots, and two walls one behind the other hide no more than one. The scene's faces have one side, as the original draws them, so a house the camera is in is not seen.
+6. **The cameras** (`crates/view3d/src/camera`) have a note of their own: [2027-01-01-3d-cameras-design.md](2027-01-01-3d-cameras-design.md). The middle of each view is that of what the status bar leaves free. What is near the line between the eye and the car, or the road just before it, covers one of a pixel's four samples and more of them further from the line: that is the dithering, without dots, and two walls one behind the other hide no more than one. The scene's faces have one side, as the original draws them.
 7. **What shows** is worked out for every frame in `crates/deadrally/src/race3d.rs`: the wish (`HdPicture::camera`), the race, the chip, F11. An error gives the picture from above, painted for that same frame, with a note; the next race tries again. A software adapter counts as none. The chip is looked for as a race that can show it loads, not in the menus; where there is none the wish goes back to the picture from above, in the config file too.
 
 ## 3. Looks
@@ -48,9 +48,24 @@ With the looks it does not hold at 1536x960 there, and it does at 1280x800, but 
 | Downtown, rain | 11.1, 11.5 | 14.9, 15.3 | 9.0, 8.6 | 11.8, 12.3 |
 | Suburbia, storm | 10.9, 10.2 | 15.1, 14.3 | 8.4, 8.6 | 10.9, 10.9 |
 
-Most of it is the chip, which draws while the boards are painted. So a race begins at 1536x960, and if more than 15 of 300 frames took longer than 12 ms, the next race has 1280x800, until the game ends (`race3d.rs`, `Pace`). Within a race the size does not change.
+Most of it is the chip, which draws while the boards are painted. So a race has 960, 800 or 640 rows (`crates/deadrally/src/pace.rs`), and within it the size does not change:
+
+- **One size less** for the next race if more than 15 of 300 frames took longer than 12 ms.
+- **One size more** if at most 5 % of all its frames took longer than 7 ms. The next size has 1.44 or 1.56 times the pixels, so what took 7 ms takes at most 11 there, and a computer does not go to and fro. A race of less than 300 frames says nothing.
+- **Kept** for the next start as `view_rows` in `config.toml`. Who has none begins at 800: a first race that is smooth is worth more than one that is sharp, and a fast computer goes up after it. What `--bench3d` finds is not kept.
+
+Chase on Suburbia in a storm, the hardest there is so far, on the same laptop, hot and at 1.0 to 1.3 GHz, one run for each size:
+
+| work, in ms | median | 95 % | later than 17.5 ms |
+|---|---|---|---|
+| 1536x960 | 13.2 | 17.3 | 7.6 % |
+| 1280x800 | 10.9 | 13.6 | 1.9 % |
+| 1024x640 | 8.3 | 10.8 | 1.8 % |
+
+So there it comes to 640 rows and stays at them: they hold the 12 ms, and are not easy.
+
+At 1024x640, laid on a screen of 2560x1600 with linear scaling, the road and the car are softer and not ugly. The boards are a picture of their own over it and as sharp at every size, also in a picture saved with Insert, which has at least 960 rows.
 
 ## 5. Not yet
 
-- **B:** the camera behind the car, and buildings a low camera runs into. What such a camera sees, the sky, a skyline and the town past the track, is drawn already, but the tilted one hardly ever shows it.
-- **E:** larger sizes than 1536x960, and a choice that outlasts the game; the row in Configure and the line in the race's help.
+- **E:** larger sizes than 1536x960; the row in Configure.

@@ -1,6 +1,7 @@
 //! Whole races of four cars that shoot at each other, drawn in 3D from the original game's data; what
 //! it needs is as in `race.rs`. With `DEADRALLY_LOOK=DIR` it leaves a picture of each kind of thing
-//! that a fight has, as it is near the player, with the same moment from above beside it.
+//! that a fight has, as it is near the player, with the same moment from above beside it; and with
+//! `DEADRALLY_EVERY=N` one of every so many frames too.
 
 mod common;
 
@@ -145,6 +146,7 @@ fn a_fight_is_drawn_from_start_to_finish() {
     let rules = chosen("DEADRALLY_RULES", 0);
     let seconds = chosen("DEADRALLY_SECONDS", 90) as u32;
     let each = chosen("DEADRALLY_EACH", 2);
+    let every = chosen("DEADRALLY_EVERY", usize::MAX);
     let mut view = view();
     let mut game = quick_race(page, car, rules);
     let skies = [Sky::Day, Sky::Night, Sky::Rain, Sky::Storm];
@@ -173,6 +175,10 @@ fn a_fight_is_drawn_from_start_to_finish() {
             let now = game.world().expect("it was drawn");
             (to_be_seen(now.world), now.world.ticks)
         };
+        if let Some(look) = look.as_ref().filter(|_| shown % every == 0) {
+            let name = format!("{page}-frame-{shown:05}");
+            keep(&mut game, look, &name, (&drawn.picture, &boards));
+        }
         for name in seen {
             let (count, last) = kept.entry(name).or_insert((0, -1000.0));
             // Not the same one again.

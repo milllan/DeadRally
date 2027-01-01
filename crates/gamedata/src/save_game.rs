@@ -54,13 +54,7 @@ pub fn load_autosave(own_dir: &std::path::Path) -> Option<Vec<u8>> {
 ///
 /// When the folder cannot be made or the file written.
 pub fn write_slot(own_dir: &std::path::Path, slot: usize, bytes: &[u8]) -> std::io::Result<()> {
-    std::fs::create_dir_all(own_dir)?;
-    // Written beside it and renamed over it, so an interrupted write never leaves half a
-    // game where a whole one was.
-    let path = own_dir.join(file_name(slot));
-    let partial = own_dir.join(format!("{}.partial", file_name(slot)));
-    std::fs::write(&partial, bytes)?;
-    std::fs::rename(&partial, &path)
+    crate::whole_file::write(&own_dir.join(file_name(slot)), bytes)
 }
 const DRIVERS_AT: usize = NAME_AT + NAME_BYTES;
 

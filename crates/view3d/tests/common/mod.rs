@@ -3,16 +3,34 @@
 #![allow(dead_code, reason = "each test has its own use for them")]
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use deadrally_core::world::BoardsPicture;
 use deadrally_core::{Game, InputEvent, Key};
 use deadrally_gamedata::assets::Assets;
 use deadrally_gamedata::{DATA_ENV_VAR, HdPicture, RacePanel, Sky, locate};
-use deadrally_view3d::{Adapters, Models, Shape, View3d};
+use deadrally_view3d::{Adapters, Models, Shape, View, View3d};
 
+/// The views, and how many frames each shows for before the next.
+const VIEWS: [View; 4] = [View::Tilted, View::Chase, View::Bonnet, View::Above];
+const FOR: u32 = 200;
 pub const SIZE: [u32; 2] = [1536, 960];
 pub const FRAME: Duration = Duration::from_nanos(16_666_667);
+
+/// From where the next frame is seen, by `DEADRALLY_VIEW`: `tilted`, `chase`, `bonnet` or `above`, or else
+/// each for a while, and in between from one to the next, as V has it.
+fn seen_from() -> View {
+    static FRAMES: AtomicU32 = AtomicU32::new(0);
+    let frame = FRAMES.fetch_add(1, Ordering::Relaxed);
+    match std::env::var("DEADRALLY_VIEW").as_deref() {
+        Ok("tilted") => View::Tilted,
+        Ok("chase") => View::Chase,
+        Ok("bonnet") => View::Bonnet,
+        Ok("above") => View::Above,
+        _ => VIEWS[(frame / FOR) as usize % VIEWS.len()],
+    }
+}
 
 pub fn press(game: &mut Game, key: Key) {
     for pressed in [true, false] {
@@ -74,6 +92,22 @@ pub struct Drawn {
     pub picture: Vec<u8>,
     pub light: u32,
     pub paint: [u8; 3],
+    pub view: View,
+}
+
+impl Drawn {
+    /// Whether the player's car shows: so many of the pixels a test looks at are of its paint, or, as
+    /// it is small from above, a fifth of that there.
+    pub fn has_car(&self, least: usize) -> bool {
+        let pixels = self.picture.as_chunks::<4>().0.iter().step_by(3);
+        let painted = pixels.filter(|&&[r, g, b, _]| is_painted([r, g, b], self.paint));
+        let least = if self.view == View::Above {
+            least / 5
+        } else {
+            least
+        };
+        painted.count() > least
+    }
 }
 
 /// Whether a pixel is of this paint, in whatever light.
@@ -110,6 +144,7 @@ pub fn frame(
         size: SIZE,
         left: now.world.view.left as f32 / boards.width as f32,
         elapsed: FRAME.as_secs_f32(),
+        view: seen_from(),
     };
     let paint = now.world.cars[now.world.view.player].paint;
     let small = |small| game.small_picture(small);
@@ -136,6 +171,7 @@ pub fn frame(
         picture,
         light,
         paint,
+        view: shape.view,
     })
 }
 

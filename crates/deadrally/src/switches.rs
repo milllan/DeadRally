@@ -276,8 +276,10 @@ mod tests {
             assert_eq!(lines[0], "TILTED VIEW");
             assert_eq!(lines.get(1).map(String::as_str), second);
             assert_eq!(game.hd_picture().camera, Camera::Tilted);
-            let back = now.step_view(&mut game, track(world), ready);
-            assert_eq!(back, ["VIEW FROM ABOVE"]);
+            for next in ["CHASE VIEW", "BONNET VIEW", "VIEW FROM ABOVE"] {
+                assert_eq!(now.step_view(&mut game, track(world), ready)[0], next);
+            }
+            assert_eq!(game.hd_picture().camera, Camera::Above);
         }
         // Without a chip V does nothing, so it has to go by itself.
         now.step_view(&mut game, track(Ready::Now), false);

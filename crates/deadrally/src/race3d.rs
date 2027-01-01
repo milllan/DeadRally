@@ -15,22 +15,15 @@ use std::time::Instant;
 
 use deadrally_core::world::{Area, BoardsPicture, Ready, Rgba, Track3d};
 use deadrally_core::{Game, TrackView};
-use deadrally_view3d::{Adapters, Models, Pixels, Shape, View3d};
+use deadrally_gamedata::{Camera, VIEW_ROWS};
+use deadrally_view3d::{Adapters, Models, Pixels, Shape, View, View3d};
 use sdl3::keyboard::Scancode;
 use sdl3::pixels::PixelFormat;
 use sdl3::rect::Rect;
 use sdl3::render::{BlendMode, FRect, ScaleMode, Texture, TextureCreator, WindowCanvas};
 use sdl3::video::WindowContext;
 
-/// The rows of the view's frame, and of a smaller one for a computer that is too slow for it; it has as
-/// many columns as its shape asks for.
-const ROWS: [u32; 2] = [960, 800];
-/// The work on a frame, in seconds, that leaves a computer's other programs and a slower moment some
-/// room before the next one of a screen of 60 Hz; and how many of so many frames may take longer, five
-/// seconds of them.
-const LIMIT: f64 = 0.012;
-const MAY: u32 = 15;
-const WEIGHED: u32 = 300;
+use crate::pace::Pace;
 
 enum Chip {
     /// Not wanted so far, or to be tried again.
@@ -52,44 +45,27 @@ pub struct Race3d<'a> {
     frame: Option<(Texture<'a>, [u32; 2])>,
     boards: Option<Texture<'a>>,
     kept: BoardsPicture,
-    /// The race's track, which is another one in each race; the rows of its frames, and how long those
-    /// took.
+    /// The race's track, which is another one in each race; and how large its frames are.
     track: Weak<Track3d>,
-    rows: u32,
     pace: Pace,
-    /// Which painting of the world is in the frame, and the moment that was.
+    /// Which painting of the world is in the frame and from where it is seen, and the moment of the
+    /// last frame.
     drawn: Weak<()>,
+    from: View,
     at: u64,
+    /// Whether the frame or a board on it is another one than the screen has; and whether the screen has
+    /// any of them.
+    is_new: bool,
+    on_screen: bool,
+    /// The camera flies down from the picture from above, once there is a frame to begin with; and up
+    /// to it again, which shows when it is there.
+    comes: bool,
+    goes: bool,
     /// The player wants a picture of the next one; and that.
     photo: bool,
     taken: Option<Photo>,
     /// How long the parts of the last frame took, in seconds.
     pub took: Took,
-}
-
-/// Whether the computer keeps up with the large frame: once it does not, it has the smaller one from the
-/// next race on, until the game ends.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-struct Pace {
-    frames: u32,
-    late: u32,
-    too_slow: bool,
-}
-
-impl Pace {
-    /// A frame took so many seconds of work.
-    fn add(&mut self, work: f64) {
-        self.frames += 1;
-        self.late += u32::from(work > LIMIT);
-        if self.frames == WEIGHED {
-            self.too_slow |= self.late > MAY;
-            (self.frames, self.late) = (0, 0);
-        }
-    }
-
-    fn rows(self) -> u32 {
-        ROWS[usize::from(self.too_slow)]
-    }
 }
 
 /// A frame with the boards on it.
@@ -106,10 +82,13 @@ pub struct Took {
     pub boards: f64,
     pub waited: f64,
     pub back: f64,
+    /// Whether it was also made into a picture to save.
+    pub saved: bool,
 }
 
 impl<'a> Race3d<'a> {
-    pub fn new(models: Option<PathBuf>) -> Race3d<'a> {
+    /// The first race's frames have so many `rows`.
+    pub fn new(models: Option<PathBuf>, rows: u32) -> Race3d<'a> {
         Race3d {
             models,
             chip: Chip::Unknown,
@@ -119,10 +98,14 @@ impl<'a> Race3d<'a> {
             boards: None,
             kept: BoardsPicture::default(),
             track: Weak::new(),
-            rows: ROWS[0],
-            pace: Pace::default(),
+            pace: Pace::new(rows),
             drawn: Weak::new(),
+            from: View::Above,
             at: 0,
+            is_new: false,
+            on_screen: false,
+            comes: false,
+            goes: false,
             photo: false,
             taken: None,
             took: Took::default(),
@@ -143,6 +126,20 @@ impl<'a> Race3d<'a> {
         matches!(self.chip, Chip::Ready(_))
     }
 
+    /// The player has gone from one view to the next.
+    pub fn step(&mut self, from: Camera, to: Camera) {
+        self.goes = to == Camera::Above && self.shows();
+        // One that is still on its way up turns round there.
+        let comes = self.comes || from == Camera::Above;
+        self.comes = comes && to.is_3d() && !self.shows();
+    }
+
+    /// Whether the race is to be drawn in 3D for `camera`: for the one from above until that is
+    /// reached.
+    pub fn wants(&self, camera: Camera) -> bool {
+        camera.is_3d() || self.goes
+    }
+
     /// Before each frame is painted: gets the race and the chip ready while it is `wanted`, and has the
     /// race give its world once they are. What to tell the player if that is not to be.
     pub fn prepare(&mut self, game: &mut Game, wanted: bool) -> Option<[&'static str; 2]> {
@@ -152,6 +149,8 @@ impl<'a> Race3d<'a> {
         let mut problem = None;
         if wanted && matches!(ready, Some(Ready::Now | Ready::Soon)) {
             problem = self.start();
+        } else {
+            (self.comes, self.goes) = (false, false);
         }
         game.prepare_world(wanted);
         if let Some((track, _)) = game.world_ground() {
@@ -177,6 +176,9 @@ impl<'a> Race3d<'a> {
         if in_race && !self.in_race {
             self.failed = false;
         }
+        if self.in_race && !in_race {
+            self.pace.end_race();
+        }
         self.in_race = in_race;
     }
 
@@ -184,21 +186,26 @@ impl<'a> Race3d<'a> {
     fn race_on(&mut self, track: &Arc<Track3d>) {
         if !std::ptr::eq(self.track.as_ptr(), Arc::as_ptr(track)) {
             self.track = Arc::downgrade(track);
-            self.rows = self.pace.rows();
+            self.pace.begin_race();
         }
     }
 
     /// The frame drawn last took so many seconds of work in all.
     pub fn weigh(&mut self, work: f64) {
-        // One of a pause is none.
-        if self.shows() && self.took.back > 0.0 {
+        // One of a pause is none, and one that is saved as a picture takes longer than the race does.
+        if self.shows() && self.took.back > 0.0 && !self.took.saved {
             self.pace.add(work);
         }
     }
 
     /// The rows of the race's frames.
     pub fn rows(&self) -> u32 {
-        self.rows
+        self.pace.rows()
+    }
+
+    /// Those of the next race, for the next start.
+    pub fn next_rows(&self) -> u32 {
+        self.pace.next()
     }
 
     /// Looks for the chip if nobody has yet, and whether that has been found.
@@ -249,22 +256,23 @@ impl<'a> Race3d<'a> {
         ["3D VIEW FAILED", "THE NEXT RACE TRIES AGAIN"]
     }
 
-    /// Draws the world `game` gives for `moment`, in nanoseconds, if it gives one that is not in the
-    /// frame yet. If that fails the race has its picture from above again, painted for this very
-    /// frame, and what to tell the player comes back.
+    /// Draws the world `game` gives for `moment`, in nanoseconds, as `camera` sees it, if it gives one
+    /// that is not in the frame yet. If that fails the race has its picture from above again, painted
+    /// for this very frame, and what to tell the player comes back.
     pub fn draw(
         &mut self,
         game: &mut Game,
         creator: &'a TextureCreator<WindowContext>,
-        moment: u64,
+        (moment, camera): (u64, Camera),
     ) -> Option<[&'static str; 2]> {
         self.took = Took::default();
         if game.world().is_none() {
             // A picture asked for of this race is not to be one of the next.
             (self.drawn, self.photo) = (Weak::new(), false);
+            self.goes = false;
             return None;
         }
-        let error = self.draw_shown(game, creator, moment).err()?;
+        let error = self.draw_shown(game, creator, (moment, camera)).err()?;
         let lines = self.fail(&error);
         game.show_world(false);
         Some(lines)
@@ -274,33 +282,45 @@ impl<'a> Race3d<'a> {
         &mut self,
         game: &mut Game,
         creator: &'a TextureCreator<WindowContext>,
-        moment: u64,
+        (moment, camera): (u64, Camera),
     ) -> Result<(), Box<dyn Error>> {
         let (Chip::Ready(view), Some(shown)) = (&mut self.chip, game.world()) else {
             return Ok(());
         };
         let (aspect, columns) = (game.frame().aspect, game.frame().width.max(1));
         let start = Instant::now();
-        // In a pause the world stands, and its frame with it: only the boards move.
-        let stands = std::ptr::eq(self.drawn.as_ptr(), Arc::as_ptr(&shown.world.painting));
+        let from = match camera {
+            _ if self.comes => View::Above,
+            Camera::Above => View::Above,
+            Camera::Tilted => View::Tilted,
+            Camera::Chase => View::Chase,
+            Camera::Bonnet => View::Bonnet,
+        };
+        // In a pause the world stands, and its frame with it: only the boards move, and the camera from
+        // one view to another.
+        let stands = std::ptr::eq(self.drawn.as_ptr(), Arc::as_ptr(&shown.world.painting))
+            && self.from == from
+            && !view.is_changing();
+        let elapsed = moment.saturating_sub(std::mem::replace(&mut self.at, moment));
         let draws = !stands || self.photo;
-        let size = [self.rows * aspect.0 / aspect.1, self.rows];
+        let rows = self.pace.rows();
+        let size = [rows * aspect.0 / aspect.1, rows];
         if draws {
             let shape = Shape {
                 size,
                 left: shown.world.view.left as f32 / columns as f32,
                 // A picture taken in a pause is of the camera where it stands.
-                elapsed: if stands {
-                    0.0
-                } else {
-                    moment.saturating_sub(self.at) as f32 / 1e9
-                },
+                elapsed: if stands { 0.0 } else { elapsed as f32 / 1e9 },
+                view: from,
             };
             let small = |small| game.small_picture(small);
             view.draw(shown.world, &shown.ground, &small, shape)?;
-            self.at = moment;
             self.drawn = Arc::downgrade(&shown.world.painting);
+            self.from = from;
+            self.comes = false;
+            self.goes &= view.is_changing();
         }
+        self.is_new |= draws;
         self.took.draw = start.elapsed().as_secs_f64();
 
         // While the chip is at work on that.
@@ -309,6 +329,7 @@ impl<'a> Race3d<'a> {
         let changed = boards
             .map(|boards| boards.write(&mut self.kept))
             .unwrap_or_default();
+        self.is_new |= !changed.is_empty();
         let of_boards = [self.kept.width as u32, self.kept.height as u32];
         put_boards(&mut self.boards, creator, (&self.kept, of_boards), &changed)?;
         self.took.boards = start.elapsed().as_secs_f64();
@@ -332,6 +353,7 @@ impl<'a> Race3d<'a> {
                 (texture.update(place, pixels.bytes, pixels.row), taken)
             })?;
             updated?;
+            self.took.saved = taken.is_some();
             self.taken = taken;
         }
         self.took.waited = if draws {
@@ -348,6 +370,15 @@ impl<'a> Race3d<'a> {
     /// Whether the frame drawn last is the one to show.
     pub fn shows(&self) -> bool {
         self.drawn.strong_count() > 0
+    }
+
+    /// Whether the screen has to change for it, now that it gets what there is: in a pause the race's own
+    /// picture stands while the camera flies on, and as it gets to the one from above that may be the
+    /// same as before.
+    pub fn changes(&mut self) -> bool {
+        let shows = self.shows();
+        let is_new = std::mem::take(&mut self.is_new) && shows;
+        is_new | (std::mem::replace(&mut self.on_screen, shows) != shows)
     }
 
     /// Lays the frame and the boards into this part of the screen.
@@ -405,48 +436,86 @@ fn put_boards<'a>(
     Ok(())
 }
 
-/// The frame with the boards on it, as SDL lays them.
+/// The frame with the boards on it, as SDL lays them: as large as the largest frame, or a small one would
+/// take the sharpness of the boards too.
 fn with_boards(frame: &Pixels, boards: &BoardsPicture) -> Photo {
-    let [width, height] = frame.size.map(|side| side as usize);
+    let [columns, rows] = frame.size.map(|side| side as usize);
+    let height = rows.max(VIEW_ROWS[0] as usize);
+    let width = columns * height / rows;
     let left = frame.left as usize;
-    // A place in the boards between two of their pixels, and how much of the second.
-    let place = |at: usize, side: usize, boards: usize| {
-        let at = ((at as f32 + 0.5) * boards as f32 / side as f32 - 0.5).max(0.0);
-        let first = (at as usize).min(boards - 1);
-        (first, (first + 1).min(boards - 1), at - first as f32)
+    // What is left of the frame is under the status bar.
+    let of_frame = |row: usize, column: usize| -> &[u8] {
+        let at = column.checked_sub(left);
+        at.map_or(&[0; 4], |at| &frame.bytes[row * frame.row + at * 4..][..4])
     };
+    let of_boards =
+        |row: usize, column: usize| -> &[u8] { &boards.pixels[row * boards.width + column] };
+    let places = |side: usize, of: usize| -> Vec<Between> {
+        (0..side).map(|at| Between::new(at, side, of)).collect()
+    };
+    let (across, board_across) = (places(width, columns), places(width, boards.width));
+    let (down, board_down) = (places(height, rows), places(height, boards.height));
     let mut rgba = Vec::with_capacity(width * height * 4);
-    for (y, line) in frame.bytes.chunks(frame.row).take(height).enumerate() {
-        let (above, below, down) = place(y, height, boards.height);
-        for x in 0..width {
-            // What is left of it is under the status bar.
-            let pixel = x
-                .checked_sub(left)
-                .map_or(&[0; 4][..], |x| &line[x * 4..][..4]);
-            let (left, right, across) = place(x, width, boards.width);
-            let four = [
-                (above, left, (1.0 - down) * (1.0 - across)),
-                (above, right, (1.0 - down) * across),
-                (below, left, down * (1.0 - across)),
-                (below, right, down * across),
-            ];
-            let part = |k: usize| -> f32 {
-                let parts = four.iter().map(|&(row, column, part)| {
-                    f32::from(boards.pixels[row * boards.width + column][k]) * part
-                });
-                parts.sum()
-            };
-            let there = part(3) / 255.0;
-            for (k, &under) in pixel[..3].iter().enumerate() {
-                rgba.push((f32::from(under) * (1.0 - there) + part(k) * there + 0.5) as u8);
+    for (down, board_down) in down.iter().zip(&board_down) {
+        for (across, board_across) in across.iter().zip(&board_across) {
+            let under = mixed(of_frame, down, across);
+            let over = mixed(of_boards, board_down, board_across);
+            let there = over[3] / 255.0;
+            for k in 0..3 {
+                rgba.push((under[k] * (1.0 - there) + over[k] * there + 0.5) as u8);
             }
             rgba.push(255);
         }
     }
     Photo {
         rgba,
-        size: (frame.size[0], frame.size[1]),
+        size: (width as u32, height as u32),
     }
+}
+
+/// A place between two of a picture's rows or columns, and how much of the second it has.
+struct Between {
+    first: usize,
+    second: usize,
+    part: f32,
+}
+
+impl Between {
+    /// The `at`th of `side` places along a picture's side `of` so many pixels.
+    fn new(at: usize, side: usize, of: usize) -> Between {
+        let at = ((at as f32 + 0.5) * of as f32 / side as f32 - 0.5).max(0.0);
+        let first = (at as usize).min(of - 1);
+        Between {
+            first,
+            second: (first + 1).min(of - 1),
+            part: at - first as f32,
+        }
+    }
+}
+
+/// The pixel of a picture at a place between four of its own.
+fn mixed<'p>(
+    picture: impl Fn(usize, usize) -> &'p [u8],
+    down: &Between,
+    across: &Between,
+) -> [f32; 4] {
+    let four = [
+        (
+            down.first,
+            across.first,
+            (1.0 - down.part) * (1.0 - across.part),
+        ),
+        (down.first, across.second, (1.0 - down.part) * across.part),
+        (down.second, across.first, down.part * (1.0 - across.part)),
+        (down.second, across.second, down.part * across.part),
+    ];
+    let mut sum = [0.0; 4];
+    for (row, column, part) in four {
+        for (sum, &of) in sum.iter_mut().zip(picture(row, column)) {
+            *sum += f32::from(of) * part;
+        }
+    }
+    sum
 }
 
 /// The folder of the cars' models: that of the player's own pictures of them.
@@ -460,49 +529,102 @@ pub fn models_dir(config: Option<&Path>, hd: bool) -> Option<PathBuf> {
 mod tests {
     use super::*;
 
-    /// A computer that is too slow has the smaller frame from the next race on, and not before; a slow
-    /// moment alone does not count.
-    #[test]
-    fn a_slow_race_has_the_next_one_in_a_smaller_frame() {
-        let track = || {
-            Arc::new(Track3d {
-                number: 1,
-                reversed: false,
-                palette: [[0; 3]; 256],
-                kinds: Vec::new(),
-                size: [0; 2],
-                faces: Vec::new(),
-                signs: Vec::new(),
-                shadows: Vec::new(),
-            })
-        };
-        let mut race3d = Race3d::new(None);
-        let first = track();
-        race3d.race_on(&first);
-        for frame in 0..WEIGHED {
-            race3d.pace.add(if frame < MAY { 1.0 } else { LIMIT });
-        }
-        let second = track();
-        race3d.race_on(&second);
-        assert_eq!(race3d.rows(), ROWS[0], "that was a moment");
+    fn track() -> Arc<Track3d> {
+        Arc::new(Track3d {
+            number: 1,
+            reversed: false,
+            palette: [[0; 3]; 256],
+            kinds: Vec::new(),
+            size: [0; 2],
+            faces: Vec::new(),
+            signs: Vec::new(),
+            shadows: Vec::new(),
+            road: Vec::new(),
+        })
+    }
 
-        for _ in 0..WEIGHED {
-            race3d.pace.add(LIMIT * 1.1);
+    /// Each race has the size that the last one left, whether the game goes back to a menu between them or
+    /// begins one again; within it the size stays.
+    #[test]
+    fn a_race_has_the_size_the_last_one_left() {
+        let mut race3d = Race3d::new(None, 800);
+        let first = track();
+        race3d.pass(true);
+        race3d.race_on(&first);
+        (0..400).for_each(|_| race3d.pace.add(0.020));
+        race3d.race_on(&first);
+        assert_eq!((race3d.rows(), race3d.next_rows()), (800, 640));
+        let again = track();
+        race3d.race_on(&again);
+        (0..400).for_each(|_| race3d.pace.add(0.001));
+        assert_eq!((race3d.rows(), race3d.next_rows()), (640, 640));
+        race3d.pass(false);
+        assert_eq!((race3d.rows(), race3d.next_rows()), (640, 800));
+    }
+
+    /// A picture saved of a small frame has the boards as sharp as the screen has them: all of a letter's
+    /// edge, and not what a third fewer pixels leave of it.
+    #[test]
+    fn a_saved_picture_of_a_small_frame_has_sharp_boards() {
+        let (rows, columns) = (640, 1024);
+        let bytes = vec![100; rows * columns * 4];
+        let frame = Pixels {
+            size: [columns as u32, rows as u32],
+            left: 0,
+            bytes: &bytes,
+            row: columns * 4,
+        };
+        let mut boards = BoardsPicture::default();
+        (boards.width, boards.height) = (1536, 960);
+        boards.pixels = vec![[0; 4]; 1536 * 960];
+        // Every other column of it is white.
+        let whites = boards.pixels.iter_mut().skip(1).step_by(2);
+        whites.for_each(|pixel| *pixel = [255; 4]);
+        let photo = with_boards(&frame, &boards);
+        assert_eq!(photo.size, (1536, 960));
+        assert_eq!(
+            photo.rgba[1536 * 4 * 300..][..8],
+            [100, 100, 100, 255, 255, 255, 255, 255]
+        );
+    }
+
+    /// V, and a pause before the camera is there: the race stands, and the flight is seen all the same, to
+    /// its end above.
+    #[test]
+    fn a_flight_in_a_pause_gets_on_the_screen() {
+        let (mut race3d, painting) = (Race3d::new(None, 800), Arc::new(()));
+        assert!(!race3d.changes());
+        race3d.drawn = Arc::downgrade(&painting);
+        for _ in 0..2 {
+            race3d.is_new = true;
+            assert!(race3d.changes(), "another frame");
+            assert!(!race3d.changes(), "the same");
         }
-        race3d.race_on(&second);
-        assert_eq!(race3d.rows(), ROWS[0], "still the same race");
-        for work in [LIMIT / 2.0, LIMIT] {
-            race3d.race_on(&track());
-            assert_eq!(race3d.rows(), ROWS[1], "from here on");
-            (0..WEIGHED).for_each(|_| race3d.pace.add(work));
+        race3d.drawn = Weak::new();
+        assert!(race3d.changes(), "the picture from above again");
+        assert!(!race3d.changes());
+    }
+
+    /// A picture that the player saves takes long, which says nothing of the race.
+    #[test]
+    fn only_a_race_s_own_frames_are_weighed() {
+        let (mut race3d, painting) = (Race3d::new(None, 800), Arc::new(()));
+        race3d.drawn = Arc::downgrade(&painting);
+        race3d.took.back = 0.001;
+        for saved in [true, false] {
+            race3d.took.saved = saved;
+            race3d.weigh(0.024);
         }
+        let mut one = Pace::new(800);
+        one.add(0.024);
+        assert_eq!(race3d.pace, one);
     }
 
     /// With the view in 3D kept from the last start, a chip that fails would else be started again with
     /// every frame of the menus, each time in a thread of its own.
     #[test]
     fn a_chip_is_looked_for_in_a_race_alone_and_once() {
-        let mut race3d = Race3d::new(None);
+        let mut race3d = Race3d::new(None, 800);
         assert_eq!(race3d.prepare(&mut Game::test_scene(), true), None);
         assert!(matches!(race3d.chip, Chip::Unknown), "no race yet");
 

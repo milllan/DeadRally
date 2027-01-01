@@ -8,7 +8,7 @@ use super::*;
 /// more than there are at most.
 const FIRST: usize = 20 * 4;
 const STEP: usize = 6 * 4;
-const LINES: usize = 11;
+const LINES: usize = 12;
 const HORN: usize = 7;
 
 /// The help's pages in a practice with the horn on scancode `horn`, one after the other to its end.
@@ -66,9 +66,9 @@ fn the_help_names_the_hd_keys_that_work() {
     assert!(with_it[0] == original[0] && with_it[2] == original[1]);
     assert!(with_it[1] != original[0]);
     assert_eq!(pages(None, false, true).len(), 2, "without HD");
-    // Backspace, G and K, then the map: ten lines, and nine without it.
+    // Backspace, G and K, then the map: eleven lines, and ten without it.
     let k_drives = pages(Some(K), true, true);
     assert_eq!(differ(&with_it[1], &k_drives[1]), [2]);
     let m_drives = pages(Some(M), true, true);
-    assert_eq!(differ(&with_it[1], &m_drives[1]), [3, 4, 5, 6, 7, 8, 9]);
+    assert_eq!(differ(&with_it[1], &m_drives[1]), [3, 4, 5, 6, 7, 8, 9, 10]);
 }

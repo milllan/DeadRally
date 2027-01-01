@@ -7,6 +7,7 @@
 
 mod air;
 mod bodies;
+mod bonnet;
 mod camera;
 mod cars;
 mod chip;
@@ -38,7 +39,7 @@ use wgpu::{RenderPipeline, Texture, TextureFormat};
 
 use self::air::Air;
 use self::bodies::Bodies;
-use self::camera::Tilted;
+use self::camera::Follower;
 use self::cars::Cars;
 use self::chip::Chip;
 use self::course::Course;
@@ -52,6 +53,7 @@ use self::sway::Sway;
 use self::target::Target;
 use self::things::Things;
 
+pub use self::camera::View;
 pub use self::chip::Adapters;
 pub use self::error::Error;
 pub use self::ground::Tiles;
@@ -80,7 +82,7 @@ pub struct View3d {
     /// The race's track, and the looks of the last one.
     course: Option<Course>,
     known: Option<Arc<TrackLooks>>,
-    camera: Tilted,
+    camera: Follower,
     /// Where the camera was in the last frame.
     was: Option<Vec3>,
     target: Option<Target>,
@@ -101,6 +103,8 @@ pub struct Shape {
     pub left: f32,
     /// The seconds since the last one.
     pub elapsed: f32,
+    /// From where the race is seen.
+    pub view: View,
 }
 
 impl View3d {
@@ -139,7 +143,7 @@ impl View3d {
             blank,
             course: None,
             known: None,
-            camera: Tilted::default(),
+            camera: Follower::new(View::Tilted),
             was: None,
             target: None,
             chip,
@@ -155,15 +159,16 @@ impl View3d {
     }
 
     /// Takes over the `track` of a race and some of its ground, while something else still shows; best
-    /// called with each frame. Whether all of it is there, so that it can be drawn.
+    /// called with each frame. Whether all of it is there, and the cameras, so that it can be drawn.
     ///
     /// # Errors
     ///
     /// If the chip fails.
     pub fn take_ground(&mut self, track: &Arc<Track3d>, tiles: &dyn Tiles) -> Result<bool, Error> {
         let (chip, course) = self.course(track);
+        let cameras = Arc::clone(&course.cameras);
         if course.looks().is_some() && course.ground.is_whole() {
-            return Ok(true);
+            return Ok(cameras.get().is_some());
         }
         if !course.ground.is_whole() {
             course.ground.take(chip, tiles, TILES);
@@ -174,7 +179,7 @@ impl View3d {
             self.known = looks;
         }
         self.chip.hand_over()?;
-        Ok(made)
+        Ok(made && cameras.get().is_some())
     }
 
     /// The things of this race, made if they are another's.
@@ -185,7 +190,7 @@ impl View3d {
             self.flats.forget();
             self.effects.forget();
             self.sway = Sway::default();
-            self.camera = Tilted::default();
+            self.camera = Follower::new(View::Tilted);
             self.was = None;
         }
         let known = self.known.as_ref();
@@ -215,7 +220,12 @@ impl View3d {
         let mut commands = chip.device.create_command_encoder(&Default::default());
         let on_chip = (chip, &mut commands);
         course.ground.take_frame(on_chip, tiles, world);
-        let Some(mut seen) = self.camera.follow(world, shape.elapsed, across, left) else {
+        let known = Arc::clone(&course.cameras);
+        let cameras = known.get_or_init(|| camera::cameras(&world.track));
+        let how = (shape.view, shape.elapsed);
+        let seat = |kind| self.cars.seat(kind);
+        let of = (world, cameras);
+        let Some(mut seen) = self.camera.follow(of, how, seat, (across, left)) else {
             // A race with nobody in it is not begun yet.
             return Err(Error::Failed("there is no car to look at".to_owned()));
         };
@@ -306,6 +316,12 @@ impl View3d {
             flats.draw_written(pass);
         });
         self.chip.sound()
+    }
+
+    /// Whether the camera is on its way to another view: it moves then also while the race stands.
+    #[must_use]
+    pub fn is_changing(&self) -> bool {
+        self.camera.is_changing()
     }
 
     /// Waits for the picture drawn last and gives it to `take`.
