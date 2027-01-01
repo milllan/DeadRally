@@ -135,8 +135,9 @@ impl Cars {
         let mut shown: Vec<Shown> = cars
             .map(|(car, rolled)| car_shown(car, rolled, world))
             .collect();
-        // Their wheels roll on all the same.
-        shown.retain(|car| seen.shows(car.at, REACH));
+        // Their wheels roll on all the same. Of the player's the bonnet is where the camera has it, which a
+        // knock may have left behind the eye.
+        shown.retain(|car| own == Some(car.at) || seen.shows(car.at, REACH));
         let shadows = shown.iter().map(shadow).collect();
         shown.extend(world.ghost.as_ref().map(ghost_shown));
         for car in &shown {

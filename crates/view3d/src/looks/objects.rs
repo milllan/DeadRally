@@ -195,6 +195,21 @@ impl Object {
         sum.map(|part| part / all)
     }
 
+    /// The colour of its leaves where the light falls on them: the original paints those on the other side
+    /// nearly black.
+    pub fn lit_leaves(&self, (faces, places): (&[Face], &[[V3; 3]])) -> [f32; 3] {
+        let (mut sum, mut all) = ([0.0; 3], 1e-3);
+        for &face in self.faces.iter().filter(|&&face| is_green(&faces[face])) {
+            let colour = faces[face].colours[0].map(f32::from);
+            let much = normal(places[face]).1 * colour[1] * colour[1];
+            for (sum, part) in sum.iter_mut().zip(colour) {
+                *sum += part * much;
+            }
+            all += much;
+        }
+        sum.map(|part| part / all)
+    }
+
     /// Whether its sides go every which way, as rocks' do.
     pub fn is_rough(&self, places: &[[V3; 3]]) -> bool {
         let (mut odd, mut all) = (0.0, 0.0);
@@ -210,19 +225,27 @@ impl Object {
         odd > all * 0.4 && wide > 1.5 && self.faces.len() > 6
     }
 
-    /// Each face's corners' normals, those of the faces round a point smoothed where they are not
-    /// too far apart.
-    pub fn soft_normals(&self, places: &[[V3; 3]]) -> Vec<[V3; 3]> {
-        let own: Vec<(V3, f32)> = self.faces.iter().map(|&f| normal(places[f])).collect();
+    /// Each face's corners' normals and `colours`, those of the faces round a point smoothed where they
+    /// are not too far apart.
+    pub fn soft(
+        &self,
+        places: &[[V3; 3]],
+        colours: impl Fn(usize) -> [u8; 3],
+    ) -> Vec<[(V3, [u8; 3]); 3]> {
+        let own = self.faces.iter().map(|&f| (normal(places[f]), colours(f)));
+        let own: Vec<((V3, f32), [u8; 3])> = own.collect();
         let soft = |face: usize, at: V3| {
-            let mut sum = [0.0; 3];
-            for (other, &(normal, area)) in self.faces.iter().zip(&own) {
+            let (mut way, mut colour, mut all) = ([0.0; 3], [0.0; 3], 0.0);
+            for (other, &((normal, area), its)) in self.faces.iter().zip(&own) {
                 let shares = places[*other].iter().any(|&p| length(sub(p, at)) < 0.03);
-                if shares && dot(normal, own[face].0) > 0.45 {
-                    sum = add(sum, times(normal, area.max(1e-4)));
+                if shares && dot(normal, own[face].0.0) > 0.45 {
+                    let area = area.max(1e-4);
+                    way = add(way, times(normal, area));
+                    colour = add(colour, times(its.map(f32::from), area));
+                    all += area;
                 }
             }
-            unit(sum)
+            (unit(way), colour.map(|part| (part / all) as u8))
         };
         self.faces
             .iter()

@@ -6,6 +6,7 @@ use wgpu::{VertexBufferLayout, vertex_attr_array};
 
 use crate::chip::{Chip, Over};
 use crate::flat::{self, FLOATS};
+use crate::looks;
 use crate::maths::Vec3;
 use crate::together::together;
 
@@ -24,7 +25,12 @@ impl Signs {
     pub fn new(chip: &Chip, track: &Track3d, blank: &Texture) -> Signs {
         let mut corners = Vec::new();
         let mut pictures = Vec::new();
-        let signs = track.signs.iter().filter(|sign| flat::shows(&sign.picture));
+        // A garden lamp has its lid itself.
+        let lamps = looks::garden_lamps(track);
+        let signs = track
+            .signs
+            .iter()
+            .filter(|sign| flat::shows(&sign.picture) && !lamps.contains(&sign.object));
         let signs: Vec<&Sign> = signs.collect();
         // They are large.
         let textures = together(&signs, |sign| flat::texture(chip, &sign.picture));

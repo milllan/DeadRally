@@ -336,6 +336,41 @@ fn a_change_of_view_goes_there_without_a_jump() {
     }
 }
 
+/// A knock has the car three metres aside at once, and the camera comes after it: whoever looks over the
+/// bonnet has it before them all the time, and never sees their own car from outside.
+#[test]
+fn a_knock_does_not_throw_the_eye_out_of_the_car() {
+    let cameras = cameras(Vec::new());
+    let mut camera = Camera::new(View::Bonnet);
+    for i in 0..90 {
+        let mut car = on_road(&cameras, 10.0 + 20.0 * FRAME * i as f32, 20.0);
+        car.at[0] -= if i < 40 { 0.0 } else { 3.0 };
+        let shot = camera.follow(&moment(&car, FRAME), &cameras);
+        assert!(shot.hides_car, "frame {i}");
+    }
+}
+
+/// A car that turns on the spot at the foot of a wall has the camera of Chase close to it, over its roof or
+/// beside it: all of it is to be seen there. It was now whole and now a bonnet alone.
+#[test]
+fn from_close_by_the_whole_car_is_seen() {
+    let cameras = cameras(vec![house([BEND + 1.2, -60.0], [60.0, 60.0], 30.0)]);
+    let mut nearest = f32::MAX;
+    for (start, way) in [(0.0, 1.0), (4.5, 1.0), (1.5, -1.0), (3.0, -1.0)] {
+        let mut camera = Camera::new(View::Chase);
+        for i in 0..300 {
+            let car = Car {
+                heading: start + way * 0.03 * i as f32,
+                ..on_road(&cameras, 50.0, 0.0)
+            };
+            let shot = camera.follow(&moment(&car, FRAME), &cameras);
+            nearest = nearest.min(far3(shot.eye, [car.at[0], car.at[1], MIDDLE]));
+            assert!(!shot.hides_car, "{start} {way}, frame {i}: {:?}", shot.eye);
+        }
+    }
+    assert!(nearest < 2.0, "{nearest}");
+}
+
 /// A track whose guide leads nowhere has no road: the camera goes by the car.
 #[test]
 fn without_a_road_it_follows_the_car() {

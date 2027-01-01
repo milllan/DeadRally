@@ -325,7 +325,7 @@ impl Camera {
         } else {
             (self.near, self.is_out, self.goes_through) = (1.0, true, false);
         }
-        pose.shot(&going, moment.bar)
+        pose.shot(&going, moment)
     }
 
     /// How much of the line from the car to its place the eye has on the way to another view: gently less
