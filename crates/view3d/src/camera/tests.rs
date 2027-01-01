@@ -79,7 +79,7 @@ fn on_road(cameras: &Cameras, metres: f32, speed: f32) -> Car {
         heading: road.heading(along),
         speed,
         put: false,
-        wrecked: false,
+        is_out: false,
     }
 }
 
@@ -253,12 +253,13 @@ fn a_car_that_goes_the_other_way_round_is_believed_soon() {
 
 /// Against the kerb and across the road: who drives has to see where the nose points, to steer out of it.
 /// It comes round to that gently and once, does not stir while the nose goes to and fro there, and the
-/// road leads again once the car drives; a spin at speed, and a wreck, it lets lie as they lie.
+/// road leads again once the car drives; a spin at speed, and a car that has finished or is a wreck, it
+/// lets lie as they lie.
 #[test]
 fn a_car_stuck_across_the_road_is_not_seen_from_its_side() {
     let cameras = cameras(Vec::new());
     for view in [View::Tilted, View::Chase] {
-        for (across, wrecked) in [
+        for (across, is_out) in [
             (1.0, false),
             (1.7, false),
             (-1.7, false),
@@ -271,7 +272,7 @@ fn a_car_stuck_across_the_road_is_not_seen_from_its_side() {
                 follow(on_road(&cameras, 10.0 + 20.0 * FRAME * i as f32, 20.0));
             }
             let mut stands = on_road(&cameras, 30.0, 0.0);
-            (stands.heading, stands.wrecked) = (across, wrecked);
+            (stands.heading, stands.is_out) = (across, is_out);
             let nose = |looks: f32| turned(looks, across).to_degrees().abs();
             let mut last = follow(stands);
             let side = nose(last);
@@ -288,9 +289,9 @@ fn a_car_stuck_across_the_road_is_not_seen_from_its_side() {
                 );
                 last = now;
             }
-            let seen = if wrecked { side } else { 45.0 };
+            let seen = if is_out { side } else { 45.0 };
             assert!((nose(last) - seen).abs() < 2.0, "{view:?} {across}: {last}");
-            if wrecked {
+            if is_out {
                 continue;
             }
             for i in 0..90 {
@@ -348,7 +349,7 @@ fn without_a_road_it_follows_the_car() {
             heading: FRAC_PI_2,
             speed: 20.0,
             put: false,
-            wrecked: false,
+            is_out: false,
         };
         shot = Some(camera.follow(&moment(&car, FRAME), &cameras));
     }

@@ -146,7 +146,7 @@ impl Follower {
                 heading: car.angle.to_radians() as f32,
                 speed: step / TICK as f32,
                 put: since.is_none(),
-                wrecked: car.wrecked,
+                is_out: !car.lit,
             },
             race: since.map_or(0.0, |(_, race)| race),
             time: elapsed.clamp(0.0, LONGEST),

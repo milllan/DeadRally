@@ -1,7 +1,7 @@
 //! One view under way: how it turns after the car, how its arm goes round buildings, and where that
 //! has its eye.
 
-use super::going::Going;
+use super::going::{Going, Nose};
 use super::shot::Shot;
 use super::solid::between;
 use super::tuning::{FAST, Tuning};
@@ -112,6 +112,7 @@ impl Turning {
 pub(super) struct Rig {
     view: View,
     pub(super) turning: Turning,
+    nose: Nose,
     lift: f32,
     /// How far up over the car a building at its back has it.
     over: f32,
@@ -128,6 +129,7 @@ impl Rig {
         let mut rig = Rig {
             view,
             turning: Turning { yaw, speed: 0.0 },
+            nose: Nose::default(),
             lift: 0.0,
             over: 0.0,
             long: 1.0,
@@ -157,7 +159,7 @@ impl Rig {
         let road = (&circuit.road, tuning.leads_by(going.speed));
         let mut aim = going.aim(road.0, road.1, self.turning.yaw);
         if tuning.has_arm() {
-            aim = going.with_nose(aim);
+            aim = going.with_nose(aim, &mut self.nose);
         } else {
             // In the car it looks over the nose until that goes somewhere.
             let part = (going.speed / DRIVES).min(1.0);

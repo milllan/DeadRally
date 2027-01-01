@@ -1,7 +1,7 @@
 //! Where the player's car is and is going, as every view needs it: steadier than the car, which
 //! spins, is knocked about and is shaken loose from walls.
 
-use std::f32::consts::PI;
+use std::f32::consts::{PI, TAU};
 
 use super::road::{Road, heading};
 use super::{Car, Circuit, ROOF, eased, facing, level, turned};
@@ -108,8 +108,8 @@ impl Going {
             self.slip = [0.0; 2];
         }
         self.find(road, self.along);
-        // A wreck goes nowhere any more, and its view stays as it is.
-        if !car.wrecked {
+        // The view of one that nobody drives any more stays as it is.
+        if !car.is_out {
             self.turn_round(car, road, time);
             let more = if self.speed < STANDS[0] { time } else { -time };
             self.slow = (self.slow + more).clamp(0.0, SOON[1]);
@@ -153,11 +153,59 @@ impl Going {
         yaw + own + turned(own, by_road) * self.on
     }
 
-    /// What a camera that is to look to `aim` looks to, so that it sees the nose of a car that is stuck.
-    pub(super) fn with_nose(&self, aim: f32) -> f32 {
+    /// What a camera that is to look to `aim` looks to, so that it sees the nose of a car that is stuck;
+    /// `nose` is what it had in the last frame.
+    pub(super) fn with_nose(&self, aim: f32, nose: &mut Nose) -> f32 {
         let slow = level((self.slow - SOON[0]) / (SOON[1] - SOON[0]));
         let stuck = slow * level((STANDS[1] - self.speed) / (STANDS[1] - STANDS[0]));
-        let off = turned(aim, self.heading);
-        aim + (off - off.clamp(-NOSE, NOSE)) * stuck
+        let short = turned(aim, self.heading);
+        let off = nose.off + turned(nose.off, short);
+        // From there on the nose is as near the other way round.
+        let goes_on = stuck > 0.0 && nose.round == self.round && off.abs() < TAU - NOSE;
+        *nose = Nose {
+            off: if goes_on { off } else { short },
+            round: self.round,
+        };
+        aim + (nose.off - nose.off.clamp(-NOSE, NOSE)) * stuck
+    }
+}
+
+/// How far the nose of a car is off the way a camera is to look: on beyond half a turn for one that turns
+/// on the spot, or the view would be sent to its other side there; and which way round the road that is.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct Nose {
+    off: f32,
+    round: f32,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A car turns on the spot while its view is half on its way round to the nose: the view goes on the same
+    /// way where the nose is half a turn off the road, and is not sent over the road to the car's other side.
+    #[test]
+    fn a_nose_that_passes_half_a_turn_is_followed_on() {
+        for way in [1.0, -1.0] {
+            let car = Car {
+                at: [0.0; 2],
+                heading: 0.0,
+                speed: 0.0,
+                put: false,
+                is_out: false,
+            };
+            let mut going = Going::new(&car, &Road::new(Vec::new()));
+            going.slow = (SOON[0] + SOON[1]) / 2.0;
+            let mut nose = Nose::default();
+            let mut last = going.with_nose(0.0, &mut nose);
+            for degrees in 1..=270 {
+                going.heading = way * (degrees as f32).to_radians();
+                let now = going.with_nose(0.0, &mut nose);
+                let by = (turned(last, now) * way).to_degrees();
+                assert!((-0.01..1.01).contains(&by), "{way} {degrees}: {by}");
+                last = now;
+            }
+            assert!((last.abs().to_degrees() - 112.5).abs() < 0.1, "{last}");
+        }
     }
 }
