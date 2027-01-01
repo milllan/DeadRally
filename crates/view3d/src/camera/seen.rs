@@ -44,8 +44,9 @@ const OWN_WAY: f32 = 2.8;
 pub struct Seen {
     pub projection: Mat4,
     pub eye: Vec3,
-    /// What it looks at.
+    /// What it looks at, and the way that is up in the picture.
     pub to: Vec3,
+    pub up: Vec3,
     /// The middle of the player's car, and the road before it: what is nearer to the lines there from
     /// the eye than `see_through` metres is in the way.
     pub car: Vec3,
@@ -262,6 +263,7 @@ fn seen(shot: &Shot, shake: [f64; 2], (across, left): (f32, f32)) -> Seen {
         projection: projection * Mat4::look(eye, target, to_world(shot.up)),
         eye,
         to: target,
+        up: to_world(shot.up),
         car: to_world(shot.past[0]),
         before: to_world(shot.past[1]),
         see_through: shot.see_through,
@@ -280,6 +282,7 @@ mod tests {
     use deadrally_core::world;
 
     use super::*;
+    use crate::flat;
 
     /// Straight down on the ground at `at`, as the picture from above is.
     fn down(at: [f32; 2], shakes: f32, shake: [f64; 2]) -> Seen {
@@ -500,12 +503,36 @@ mod tests {
                     assert!((car[0][1] - car[1][1]).abs() < 2e-3, "{told}: {car:?}");
                     assert!((car[0][0] - car[1][0]).abs() < 0.07, "{told}: {car:?}");
                     assert_eq!(tilted.turned, 0.0);
-                    // And what a power-up gave is written as large: a pixel of it is a row there.
-                    let row = crate::flat::written(&tilted) / tilted.half / 2.0 * ROWS as f32;
-                    assert!((row - 1.0).abs() < 1e-3, "{told}: {row}");
+                    // And what a power-up gave is written as large.
+                    let row = written((&tilted, across * (1.0 - left)), world.cars[0].at);
+                    assert!((row - 1.0).abs() < 1e-2, "{told}: {row}");
                 }
             }
         }
+    }
+
+    /// How large a pixel of a message over this place of the track is on a screen `across` times as wide as high,
+    /// in rows of the picture from above. It is as wide as high, and nowhere drawn out.
+    fn written((seen, across): (&Seen, f32), at: [f64; 2]) -> f32 {
+        let word = world::Word {
+            text: b"$500".to_vec(),
+            picture: Default::default(),
+            at: at.map(|at| at as f32),
+            risen: 0.0,
+        };
+        let size = [90.0, 30.0];
+        let corners = flat::corners(&flat::Stands::word(&word), size, seen);
+        let on = |corner: usize| {
+            let of = &corners[corner * flat::FLOATS..];
+            let [x, y, _, far] = seen.projection.apply(Vec3([of[0], of[1], of[2]]));
+            [x / far * across, y / far].map(|at| at * ROWS as f32 / 2.0)
+        };
+        // Its upper left corner, its lower left and its lower right.
+        let [a, b, c] = [0, 1, 2].map(on);
+        let long = |a: [f32; 2], b: [f32; 2]| (a[0] - b[0]).hypot(a[1] - b[1]);
+        let (high, wide) = (long(a, b) / size[1], long(b, c) / size[0]);
+        assert!((wide / high - 1.0).abs() < 0.01, "{high}, {wide}");
+        high
     }
 
     /// The next frame of a race: the car is at `at`, in metres, `ticks` ticks after its start.
@@ -594,14 +621,16 @@ mod tests {
     fn a_message_goes_evenly_from_one_size_to_the_other() {
         for (from, to) in ALL.into_iter().flat_map(|a| ALL.map(|b| (a, b))) {
             let mut race = world([1000.0; 2], [600, 600], 0);
+            race.cars[0].angle = 0.0;
             let mut follower = Follower::new(from);
             let sizes: Vec<f32> = (0..160)
                 .map(|i| {
                     let view = if i < 20 { from } else { to };
                     let of = ([40.0, 40.0], f64::from(i) * 1.2);
                     let seen = next(&mut follower, &mut race, view, of);
-                    // In rows of the picture from above.
-                    crate::flat::written(&seen) / seen.half / 2.0 * ROWS as f32
+                    // Before the car, where it is to be seen from in it too.
+                    let [x, y] = race.cars[0].at;
+                    written((&seen, 1.6), [x, y - 12.0 * 6.75 / 1.2])
                 })
                 .collect();
             let (first, last) = (sizes[0], sizes[159]);
@@ -627,6 +656,7 @@ mod tests {
             projection,
             eye,
             to,
+            up: Vec3::UP,
             car: Vec3::default(),
             before: Vec3::default(),
             see_through: 0.0,

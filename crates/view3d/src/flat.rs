@@ -210,18 +210,18 @@ pub fn shows(picture: &Picture) -> bool {
     !picture.pixels.is_empty()
 }
 
-/// How large a pixel of what is written is at a distance of 1.
-pub fn written(seen: &Seen) -> f32 {
-    seen.letters * seen.half / ROWS
-}
-
 /// Its square, of a picture so many pixels wide and high.
-fn corners(one: &Stands, [width, height]: [f32; 2], seen: &Seen) -> Vec<f32> {
+pub(crate) fn corners(one: &Stands, [width, height]: [f32; 2], seen: &Seen) -> Vec<f32> {
     let eye = seen.eye;
     let away = eye - one.at;
     let to_eye = away.unit();
+    let ahead = (seen.to - eye).unit();
     let (right, up) = if one.how == How::Lies {
         (Vec3::new(1.0, 0.0, 0.0), Vec3::new(0.0, 0.0, -1.0))
+    } else if one.how == How::Written {
+        // Flat on the screen: towards the eye it would be drawn out at the picture's sides.
+        let right = ahead.cross(seen.up).unit();
+        (right, right.cross(ahead))
     } else {
         let right = Vec3::UP.cross(to_eye).unit();
         (right, to_eye.cross(right))
@@ -240,7 +240,8 @@ fn corners(one: &Stands, [width, height]: [f32; 2], seen: &Seen) -> Vec<f32> {
         // On the way to it, so near the eye that nothing is before it.
         How::Written => (
             eye - away * WRITTEN_AT,
-            away.length() * WRITTEN_AT * written(seen),
+            // As far before the eye as the screen counts it.
+            -away.dot(ahead) * WRITTEN_AT * seen.letters * seen.half / ROWS,
         ),
     };
     let corner = |[across, down]: [f32; 2]| {
