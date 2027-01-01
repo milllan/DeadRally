@@ -234,13 +234,17 @@ impl Layer {
     /// The picture is about to be shown in another way: its lights and its drops are worked out all
     /// over it, for parts of it to be taken.
     pub(crate) fn settle(&mut self, helpers: &Helping) {
-        let Some(sky) = &mut self.sky else {
+        if let Some(sky) = &mut self.sky {
+            sky.lights.settle();
+        }
+        self.settle_rain(helpers);
+    }
+
+    /// The same for its drops alone, where the light stays in its place.
+    pub(crate) fn settle_rain(&mut self, helpers: &Helping) {
+        let Some(sky) = self.sky.as_mut().filter(|sky| sky.is_raining()) else {
             return;
         };
-        sky.lights.settle();
-        if !sky.is_raining() {
-            return;
-        }
         let (raining, strips) = (&**sky, (0..).step_by(ROWS).zip(&mut self.strips));
         helpers.each(strips, |(top, strip)| {
             if let Some(takes) = &mut strip.takes {

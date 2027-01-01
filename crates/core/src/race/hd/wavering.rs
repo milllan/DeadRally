@@ -30,7 +30,7 @@ impl Hd {
         let slid = view.start - waves.left * TIMES;
         self.paints();
         self.as_painted = false;
-        self.picture.layer.settle(&self.helpers);
+        self.picture.layer.settle_rain(&self.helpers);
         self.shown.layer.begin_in_light_of(&self.picture.layer);
         let has_bar = view.start == BAR as i32;
         let changed = self.changed_since_wavering.take().filter(|_| has_bar);
@@ -128,10 +128,18 @@ mod tests {
     use crate::share::Helping;
     use crate::share::tests::backwards;
 
+    /// `picture` with its light and its drops worked out.
+    fn settled(picture: &Picture) -> Picture {
+        let mut picture = picture.clone();
+        picture.layer.settle(&Helping::default());
+        picture
+    }
+
     /// The picture painted with its squares pulled one by one, each row of each by itself, over all
     /// of it: what the player sees, whichever way it is made.
     fn one_by_one(hd: &Hd, waves: &Waves) -> Picture {
-        let mut shown = hd.picture.clone();
+        let picture = settled(&hd.picture);
+        let mut shown = picture.clone();
         shown.left = hd.shown.left;
         let (width, height) = (hd.width as i32, HEIGHT as i32);
         let side = 2 * TIMES;
@@ -145,7 +153,7 @@ mod tests {
             let count = side.min(width - x) as usize;
             if across && from_y >= 0 && from_y + side <= height {
                 let from = (from_x as usize, from_y as usize);
-                shown.paint_part((&hd.picture, from, (count, side as usize)), (x, y));
+                shown.paint_part((&picture, from, (count, side as usize)), (x, y));
                 continue;
             }
             for y in y as usize..(y + side) as usize {
@@ -271,7 +279,7 @@ mod tests {
                 let of = format!("{sky:?}, slick {slick}, tick {tick}");
                 assert!(hd.shown == turned.shown, "{of}: with helpers");
                 let before = one_by_one(&hd, &waves);
-                assert!(hd.shown == before, "{of}");
+                assert!(settled(&hd.shown) == before, "{of}");
                 assert!(
                     seen(&hd.shown, &palette(9)) == seen(&before, &palette(9)),
                     "{of}: its colours"
@@ -339,7 +347,7 @@ mod tests {
                     let anew = seen(&on_screen.clone(), &palette);
                     assert!(seen(on_screen, &palette) == anew, "{of}: its colours");
                     if let Some(waves) = &hd.waves {
-                        assert!(hd.shown == one_by_one(&hd, waves), "{of}");
+                        assert!(settled(&hd.shown) == one_by_one(&hd, waves), "{of}");
                     }
                 }
             }
