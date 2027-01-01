@@ -102,7 +102,6 @@ impl Switches {
         let why_not = match track.world {
             _ if !camera.is_3d() => None,
             _ if self.original => Some("SHOWS IN HD"),
-            Some(Ready::ByDay) => Some("SHOWS BY DAY"),
             Some(Ready::Now) if ready => None,
             _ => Some("IN A MOMENT"),
         };
@@ -270,7 +269,6 @@ mod tests {
             (Ready::Now, true, false, None),
             (Ready::Now, false, false, Some("IN A MOMENT")),
             (Ready::Soon, false, false, Some("IN A MOMENT")),
-            (Ready::ByDay, true, false, Some("SHOWS BY DAY")),
             (Ready::Now, true, true, Some("SHOWS IN HD")),
         ] {
             now.original = original;
@@ -344,7 +342,7 @@ mod tests {
             map: Some(false),
             sky: Some(Sky::Storm),
             stereo: None,
-            world: Some(Ready::ByDay),
+            world: Some(Ready::Soon),
             ..race
         };
         assert_eq!(

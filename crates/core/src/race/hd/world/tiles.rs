@@ -3,6 +3,8 @@
 //! that comes in the middle of a race, or has lost all it had, has every tile to ask for and is no
 //! special case.
 
+use std::collections::BTreeMap;
+
 use deadrally_gamedata::image::Palette;
 
 use super::super::SCALE;
@@ -22,6 +24,55 @@ pub(in crate::race::hd) struct Tiles {
     across: usize,
     revisions: Vec<u32>,
     now: u32,
+}
+
+/// The tiles that something has been painted into for good, as they were before that: a view that comes
+/// late in a race can tell the track from what the race has left on it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(in crate::race::hd) struct Clean(BTreeMap<usize, Picture>);
+
+impl Clean {
+    /// Something is about to be painted into this `area` of `ground`, whose tiles are all made.
+    pub(in crate::race::hd) fn keep(&mut self, ground: &Picture, area: Area) {
+        let size = [ground.width, ground.height()].map(|side| side.div_ceil(TILE));
+        for which in tiles_of(area, size) {
+            let tile = || taken(ground, which, size[0]);
+            self.0.entry(which).or_insert_with(tile);
+        }
+    }
+}
+
+/// `area` with all of each tile it has a part of.
+pub(in crate::race::hd) fn whole_tiles(((left, top), (width, height)): Area) -> Area {
+    let side = TILE as i32;
+    let first = [left, top].map(|from| from.div_euclid(side) * side);
+    let end = [left + width as i32, top + height as i32];
+    let size = [0, 1].map(|axis| (end[axis] - first[axis]).max(0) as usize);
+    let [across, down] = size.map(|size| size.next_multiple_of(TILE));
+    ((first[0], first[1]), (across, down))
+}
+
+/// Which tiles have a part of `area`, where so many are in a row and in a column.
+fn tiles_of(
+    ((left, top), (width, height)): Area,
+    [across, down]: [usize; 2],
+) -> impl Iterator<Item = usize> + use<> {
+    let tiles = |from: i32, size: usize, count: usize| {
+        let first = usize::try_from(from).unwrap_or(0) / TILE;
+        let end = usize::try_from(from + size as i32).unwrap_or(0);
+        first..end.div_ceil(TILE).min(count)
+    };
+    let columns = tiles(left, width, across);
+    tiles(top, height, down).flat_map(move |y| columns.clone().map(move |x| y * across + x))
+}
+
+/// Tile `which` of a `ground` with so many in a row.
+fn taken(ground: &Picture, which: usize, across: usize) -> Picture {
+    let mut tile = Picture::new(TILE, TILE);
+    let place = (which % across * TILE, which / across * TILE);
+    // Too little for helpers to be worth their while.
+    tile.show_track(ground, (place, 0), &Helping::default());
+    tile
 }
 
 /// What of the ground `what` can change.
@@ -47,16 +98,8 @@ impl Tiles {
     }
 
     /// Those that have a part of `area`.
-    fn of(&self, ((left, top), (width, height)): Area) -> impl Iterator<Item = usize> + use<> {
-        let down = self.revisions.len() / self.across;
-        let tiles = |from: i32, size: usize, count: usize| {
-            let first = usize::try_from(from).unwrap_or(0) / TILE;
-            let end = usize::try_from(from + size as i32).unwrap_or(0);
-            first..end.div_ceil(TILE).min(count)
-        };
-        let across = self.across;
-        let columns = tiles(left, width, across);
-        tiles(top, height, down).flat_map(move |y| columns.clone().map(move |x| y * across + x))
+    fn of(&self, area: Area) -> impl Iterator<Item = usize> + use<> {
+        tiles_of(area, [self.across, self.revisions.len() / self.across])
     }
 
     /// Something in `area` has changed.
@@ -80,7 +123,7 @@ impl Tiles {
             for which in self.of(area(what)) {
                 let known = all.iter().position(|(tile, _)| *tile == which);
                 let at = known.unwrap_or_else(|| {
-                    all.push((which, self.taken(ground, which)));
+                    all.push((which, taken(ground, which, self.across)));
                     all.len() - 1
                 });
                 let (x, y) = self.place(which);
@@ -97,14 +140,6 @@ impl Tiles {
     /// Where tile `which` begins on the ground.
     fn place(&self, which: usize) -> (usize, usize) {
         (which % self.across * TILE, which / self.across * TILE)
-    }
-
-    /// Tile `which` of the ground.
-    fn taken(&self, ground: &Picture, which: usize) -> Picture {
-        let mut tile = Picture::new(TILE, TILE);
-        // Too little for helpers to be worth their while.
-        tile.show_track(ground, (self.place(which), 0), &Helping::default());
-        tile
     }
 }
 
@@ -131,14 +166,20 @@ fn colours(picture: &Picture, palette: &Palette) -> Vec<Rgba> {
 #[derive(Clone, Copy, Debug)]
 pub struct Ground<'a> {
     ground: &'a Picture,
+    clean: &'a Clean,
     palette: &'a Palette,
     tiles: &'a Tiles,
 }
 
 impl<'a> Ground<'a> {
-    pub(super) fn new(ground: &'a Picture, palette: &'a Palette, tiles: &'a Tiles) -> Ground<'a> {
+    pub(super) fn new(
+        (ground, clean): (&'a Picture, &'a Clean),
+        palette: &'a Palette,
+        tiles: &'a Tiles,
+    ) -> Ground<'a> {
         Ground {
             ground,
+            clean,
             palette,
             tiles,
         }
@@ -154,6 +195,13 @@ impl<'a> Ground<'a> {
     /// Tile `which` as it is now: [`TILE`] rows of as many pixels. Past the track's sides it is black.
     #[must_use]
     pub fn tile(&self, which: usize) -> Vec<Rgba> {
-        colours(&self.tiles.taken(self.ground, which), self.palette)
+        colours(&taken(self.ground, which, self.tiles.across), self.palette)
+    }
+
+    /// The same as it was before the race painted anything into it; none if it has not.
+    #[must_use]
+    pub fn clean(&self, which: usize) -> Option<Vec<Rgba>> {
+        let tile = self.clean.0.get(&which)?;
+        Some(colours(tile, self.palette))
     }
 }
