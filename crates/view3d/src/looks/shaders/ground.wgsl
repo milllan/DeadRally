@@ -193,12 +193,13 @@ fn ground_look(at: vec3f) -> vec3f {
     let picture = painted(place * share, dpx * to_clean, dpy * to_clean, log2(wide), near * step(out, 0.0), other.a);
     var c = picture.colour;
     let land_at = clamp(place, vec2f(0.004), vec2f(0.996)) * share;
-    let land = textureSampleLevel(ground_land, held, land_at, clamp(out * 0.25, 0.0, 6.0)).rgb;
-    c = lifted_ground(c, land, 1.0);
+    let land = textureSampleLevel(ground_land, held, land_at, clamp(out * 0.25, 0.0, 6.0));
+    // Nothing is to be read where there is no ground.
+    c = mix(c, lifted_ground(c, land.rgb, 1.0), land.a);
 
     // Past the picture: its last pixels run out into plain land.
     if out > 0.0 {
-        let plain = mix(land, frame.beyond.rgb, smoothstep(6.0, 40.0, out)) * frame.beyond.w * (0.32 + 0.45 * broad);
+        let plain = mix(land.rgb, frame.beyond.rgb, smoothstep(6.0, 40.0, out)) * frame.beyond.w * (0.32 + 0.45 * broad);
         // What shines on it stays with the track.
         c *= min(1.0, 0.05 / max(bright(c), 1e-4));
         c = mix(c, plain, smoothstep(-0.5, 5.0, out + (broad - 0.5) * 5.0));

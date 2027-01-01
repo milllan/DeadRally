@@ -44,14 +44,19 @@ fn corner(corner: Given) -> Corner {
 // The ground is open over a pit: all of that pressed flat is as large as the opening. It lies with the ground,
 // but nearer to the eye by a 500th of the way: only its depth is another, or there was a gap at the rim.
 @vertex
-fn opening(corner: Given) -> @builtin(position) vec4f {
-    let at = frame.seen * vec4f(corner.place.x, 0.0, corner.place.z, 1.0);
+fn opening(corner: Given) -> Under {
+    let place = vec3f(corner.place.x, 0.0, corner.place.z);
+    let at = frame.seen * vec4f(place, 1.0);
     let eye = frame.seen * vec4f(frame.eye.xyz, 1.0);
-    return vec4f(at.xy, at.z + eye.z * 0.002, at.w);
+    return Under(vec4f(at.xy, at.z + eye.z * 0.002, at.w), place);
 }
 
 @fragment
-fn nothing() -> @location(0) vec4f {
+fn nothing(in: Under) -> @location(0) vec4f {
+    // A mine can be laid over the very edge, and there is ground under it.
+    if textureSampleLevel(ground_pictured, held, in.place.xz / frame.track.xy * frame.share.xy, 0.0).r > 0.1 {
+        discard;
+    }
     return vec4f(0.0);
 }
 

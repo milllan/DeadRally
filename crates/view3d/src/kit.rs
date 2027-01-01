@@ -24,6 +24,7 @@ use crate::things::Things;
 pub struct Kit {
     pub flat: RenderPipeline,
     pub signs: RenderPipeline,
+    pub embers: RenderPipeline,
     pub shared: Shared,
     pub bodies: Bodies,
     pub cars: Cars,
@@ -42,7 +43,7 @@ impl Kit {
             let looks = scope.spawn(|| Looks::new(chip));
             let effects = scope.spawn(|| Effects::new(chip));
             let others = scope.spawn(|| {
-                let drawn = [flat::pipeline(chip), signs::pipeline(chip)];
+                let drawn = [flat::pipeline, signs::pipeline, signs::embers].map(|new| new(chip));
                 (drawn, Lamps::new(chip), Gather::new(chip))
             });
             let models = dir.as_deref().map(Models::load).unwrap_or_default();
@@ -58,10 +59,11 @@ impl Kit {
             )
         });
         let gone = |_| Error::Failed("the 3D view did not get ready".to_owned());
-        let ([flat, signs], lamps, gather) = others.map_err(gone)?;
+        let ([flat, signs, embers], lamps, gather) = others.map_err(gone)?;
         let kit = Kit {
             flat,
             signs,
+            embers,
             shared: Shared::new(chip, &grain.map_err(gone)?),
             bodies,
             cars,
