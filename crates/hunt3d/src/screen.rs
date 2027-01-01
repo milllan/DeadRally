@@ -295,9 +295,9 @@ impl Screen {
             return Ok(());
         };
         let (canvas, creator) = self.sdl.as_mut().expect("there from the start");
-        let on = self.size;
+        let (on, light) = (self.size, (shown.light * 255.0 + 0.5) as u8);
         let laid = |rgba: &[u8]| {
-            let laid = lay_alone((canvas, creator), (rgba, size), on);
+            let laid = lay_alone((canvas, creator), (rgba, size, light), on);
             laid.map_err(|error| Fault::new("SDL fails", &error.to_string()))
         };
         sight.look((game, view, walls), &frame, laid, &mut self.told)
@@ -368,15 +368,17 @@ fn read_back(canvas: &WindowCanvas, size: [u32; 2], to: &mut [u8]) -> Result<(),
     Ok(())
 }
 
-/// A frame of `size` on a screen of `on`, made larger as the app's own is ([`Race3d::lay`]).
+/// A frame of `size` on a screen of `on`, made larger and with so much of its light as the app's own is
+/// ([`Race3d::lay`]).
 fn lay_alone(
     (canvas, creator): (&mut WindowCanvas, &TextureCreator<WindowContext>),
-    (rgba, size): (&[u8], [u32; 2]),
+    (rgba, size, light): (&[u8], [u32; 2], u8),
     on: [u32; 2],
 ) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
     let mut texture = creator.create_texture_static(PixelFormat::RGBA32, size[0], size[1])?;
     texture.set_blend_mode(BlendMode::None);
     texture.set_scale_mode(ScaleMode::Linear);
+    texture.set_color_mod(light, light, light);
     texture.update(None, rgba, size[0] as usize * 4)?;
     canvas.clear();
     canvas.copy(
