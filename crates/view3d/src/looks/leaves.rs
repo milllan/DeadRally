@@ -202,10 +202,8 @@ pub mod tests {
         assert!(far.fold(0.0, f32::max) < 3.6);
     }
 
-    /// Leaves one can drive under are sheets; what is closed is a wall, however green.
-    #[test]
-    fn leaves_hang_and_a_hedge_stands() {
-        // Six facets in a row to a leaf, as the original's ferns have them.
+    /// Five leaves of six facets in a row, as the original's ferns have them.
+    pub fn fern() -> Vec<[V3; 3]> {
         let leaf = |turn: usize| {
             let (sin, cos) = (turn as f32 * 1.3).sin_cos();
             let at = move |n: usize| {
@@ -215,8 +213,13 @@ pub mod tests {
             };
             (0..6).map(move |n| [at(n), at(n + 1), at(n + 2)])
         };
-        let fern: Vec<_> = (0..5).flat_map(leaf).collect();
-        assert!(hang(&fern));
+        (0..5).flat_map(leaf).collect()
+    }
+
+    /// Leaves one can drive under are sheets; what is closed is a wall, however green.
+    #[test]
+    fn leaves_hang_and_a_hedge_stands() {
+        assert!(hang(&fern()));
         // Four sides and a top.
         let at = |k: usize, up: f32| {
             let (x, z) = [(0.0, 0.0), (9.0, 0.0), (9.0, 2.0), (0.0, 2.0)][k % 4];
