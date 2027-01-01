@@ -27,7 +27,8 @@ const BAR: usize = HUD * SCALE;
 pub(super) fn cutout(cutout: &Cutout, palette: &Palette) -> world::Picture {
     let picture = &cutout.picture;
     let mut sheer = Sheer::new(Picture::new(picture.width, picture.height()));
-    sheer.picture.paint_cutout(cutout, (0, 0), false);
+    let bands = sheer.picture.bands();
+    bands.for_each(|mut band| band.paint_cutout(cutout, (0, 0), false));
     sheer.whole_picture(palette)
 }
 

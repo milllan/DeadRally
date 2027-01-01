@@ -16,6 +16,7 @@
 
 mod ahead;
 mod areas;
+mod bands;
 mod bar_ahead;
 mod between;
 mod blank;
@@ -61,12 +62,14 @@ mod world;
 use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use deadrally_gamedata::RacePanel;
 use deadrally_gamedata::image::{Image, Palette};
 use deadrally_gamedata::race::{Scene, Shadows};
 
 use crate::layer::Layer;
+use crate::share::Helping;
 use crate::sharp::Source;
 
 use super::buffer::HEIGHT as ORIGINAL_HEIGHT;
@@ -81,6 +84,7 @@ use super::smart::Beside;
 use super::water::Water;
 
 use self::ahead::Ahead;
+use self::bands::ToPaint;
 use self::damage::Soot;
 pub(super) use self::damage::step as damage_step;
 use self::effect_pictures::Effect;
@@ -185,6 +189,20 @@ impl Sheet {
     /// Whether its 0 bytes are clear: the lights and the flag are drawn whole.
     fn clear(self) -> bool {
         !matches!(self, Sheet::Lights | Sheet::Flag)
+    }
+}
+
+/// Makes some of what every race shows the same, whatever its track and its cars, and comes back
+/// when all of it is made or being made. For threads of a frontend, before the first race: what is
+/// not made is made as a race needs it.
+pub(crate) fn ahead_of_races() {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    loop {
+        match NEXT.fetch_add(1, Ordering::Relaxed) {
+            0 => drop(pause_box::empty()),
+            which if which <= slick::SHAPES_IN_ALL => slick::make_shape(which - 1),
+            _ => return,
+        }
     }
 }
 
@@ -293,15 +311,19 @@ pub(crate) struct Hd {
     /// What shows the picture painted now, and what did as the help came over it.
     screen: Screen,
     behind: Screen,
+    /// Whether what shows is still that of the picture painted last, tilted or under the box.
+    stands: bool,
     /// The pause's box, and the squares of it that show.
     tiles: Vec<pause::Shown>,
     pause_box: Picture,
-    empty_box: Picture,
     /// Which car each driver has, and what a view in 3D is given, once there is one.
     kinds: Vec<usize>,
     /// The way round the track, in the original's pixels.
     course: Vec<[f32; 2]>,
     three_d: Option<Box<ThreeD>>,
+    /// What is painted in bands next, kept for its memory, and who helps with it.
+    to_paint_in_bands: ToPaint,
+    helpers: Helping,
 }
 
 impl Hd {
@@ -319,7 +341,6 @@ impl Hd {
         let slick_look = Rc::new(Slick::new(palette));
         let pixels = std::mem::take(&mut still.scene.pixels);
         let (stuck_on, which_stuck_on) = making::stuck_on(&still.scene.textures, &pixels);
-        let mut letters = Letters::default();
         let width = width * SCALE;
         let picture = || Picture::beside(HUD * SCALE, width, HEIGHT);
         Hd {
@@ -359,10 +380,9 @@ impl Hd {
             stuck_on,
             which_stuck_on,
             making: Some(Box::new(making)),
-            empty_box: pause_box::empty(&mut letters),
             track_map: None,
             map_on: false,
-            letters,
+            letters: Letters::default(),
             status_bar: StatusBar::default(),
             bar_stays: false,
             changed: Vec::new(),
@@ -372,12 +392,21 @@ impl Hd {
             bars_ahead: 0,
             screen: Screen::default(),
             behind: Screen::default(),
+            stands: false,
             tiles: Vec::new(),
             pause_box: Picture::new(1, 0),
             kinds: Vec::new(),
             course: Vec::new(),
             three_d: None,
+            to_paint_in_bands: ToPaint::default(),
+            helpers: Helping::default(),
         }
+    }
+
+    /// These help with what is painted from now on.
+    pub(super) fn set_helpers(&mut self, helpers: &Helping) {
+        self.helpers.clone_from(helpers);
+        self.original_boards.set_helpers(helpers);
     }
 
     /// Takes the player's own pictures of the cars, driver after driver, in the place of the
@@ -509,9 +538,11 @@ impl Hd {
         self.bar_stays = false;
         self.picture.layer.forget_ahead();
         if let Some(making) = &mut self.making {
-            making.make_track(&mut self.ground, (x, y), (self.width - left, HEIGHT));
+            let part = ((x, y), (self.width - left, HEIGHT));
+            making.make_track(&mut self.ground, part, &self.helpers);
         }
-        self.picture.show_track(&self.ground, (x, y), left);
+        self.picture
+            .show_track(&self.ground, ((x, y), left), &self.helpers);
     }
 
     /// Picture `which` of `pictures`, enlarged the first time it shows.
@@ -649,15 +680,6 @@ impl Hd {
     /// its two far corners.
     pub(super) fn headlight(&mut self, slot: usize, far: [Arm; 2]) {
         self.next.pieces.push(Piece::Light(slot, far));
-    }
-
-    /// One of the track's shadows, its corners whole pixels of the original's track.
-    fn shadow(&mut self, corners: [(i32, i32); 3], table: &Table) {
-        let corners = corners.map(|(x, y)| {
-            let (x, y) = self.in_picture((x * TIMES, y * TIMES));
-            (x as f32, y as f32)
-        });
-        self.picture.turn(corners, table);
     }
 
     /// A triangle of a headlight's cone from the car at (`x`, `y`) of the picture: its two far

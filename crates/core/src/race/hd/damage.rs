@@ -6,12 +6,15 @@
 //! picture has as the car's body: not on its shadow, its windows or its lamps. It has a place on
 //! the car, so it turns with it.
 
+use std::ops::Range;
+
 use deadrally_gamedata::car_pictures::{LAMP, SHADOW};
 
 use super::super::cars::FRAMES;
 use super::super::driving::RADIANS;
 use super::picture::{Picture, rows};
 use super::{CAR, SCALE};
+use crate::layer::ends_of;
 use crate::trig::{cos, sin};
 
 /// How many steps there are, and how much of the damage bar is left where the first comes; each
@@ -120,18 +123,17 @@ impl Picture {
         for (y, left, line) in
             rows((picture, CAR), at, (self.left, self.width)).take_while(|(y, ..)| *y < height)
         {
-            let is_body = |&pixel: &u8| pixel > BLACK && pixel != SHADOW && pixel != LAMP;
-            let Some(first) = line.iter().position(is_body) else {
+            let is_body = |pixel: u8| pixel > BLACK && pixel != SHADOW && pixel != LAMP;
+            let Some(Range { start: first, end }) = ends_of(line, is_body) else {
                 continue;
             };
-            let end = line.iter().rposition(is_body).unwrap_or(first) + 1;
             let (along, across) = on_car((left + first) as i32 - at.0, y as i32 - at.1);
             // From pixel to pixel in whole numbers, which takes half as long.
             let whole = |place: f32| (place * ONE) as i32;
             let (mut along, mut across) = (whole(along), whole(across));
             let (forward, aside) = (whole(-sin), whole(cos * side));
             self.layer.change(y, left + first..left + end, |x, over| {
-                for (over, pixel) in over.iter_mut().zip(&line[x - left..]) {
+                for (over, &pixel) in over.iter_mut().zip(&line[x - left..]) {
                     let (row, column) = ((along >> 16) as usize, (across >> 16) as usize);
                     if is_body(pixel) && row < LENGTH && column < WIDTH {
                         let hides = soot[row * WIDTH + column];

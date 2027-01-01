@@ -114,6 +114,7 @@ xattr -d com.apple.quarantine deadrally     # macOS only
 - `unsafe` is forbidden in the whole workspace.
 - `deadrally-core` must not depend on platform crates; CI's `core-purity` job checks it.
 - `Frame::rows` turns a frame into colours a few rows at a time, for a frontend to have several threads do it side by side (`crates/deadrally/src/painters.rs`); the core starts none.
+- Work in pieces that do not need each other goes through `Helping::each` (`crates/core/src/share.rs`): a frontend may lend threads for it with `Game::set_helpers`, and the result must be the same with them and without, in whatever order the pieces are done. `docs/design/2026-12-31-faster-by-day-design.md` says what is done so.
 - Everything a frontend shares (pacing, audio gate, letterbox, stats) belongs in `deadrally_core::host`, not in a frontend.
 
 ## Tests

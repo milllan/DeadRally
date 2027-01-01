@@ -22,3 +22,13 @@ V in an HD race steps the camera: from above, the HD picture as it is and the de
 
 The original's colours: the ground's own, its dark a little lifted and never quite black, so that the road can be told from its side in a shadow; the scene's flat colours and corner lights, darker towards a wall's foot. Past the track's edge its picture goes on in the mirror, more and more blurred, into its sides' colour. Cars are lit from where the original's buildings are, and lose light in the painted shadows.
 
+## 4. The measurement
+
+`deadrally -hd --bench3d` plays a practice on the first circuit in the game's own loop with the computer at the wheel, and takes turns: two laps from above, two tilted, three times each. The gate: 95 % of the frames within 12 ms of work, the wait for the screen left out, and with vsync at most 5 % of them later than 17.5 ms after the last. What came out stands in the pull request of this step.
+
+## 5. Not yet
+
+- **A2:** the other circuits looked at one by one, and a drive over all of them as a test.
+- **B:** the camera behind the car, sky, the track's edge, and buildings a low camera runs into. The tilted camera never sees the horizon, so there is only a far colour and air.
+- **C:** effects: tire smoke is not shown yet, people are the original's flat pictures turned to the camera, and neither damage nor a wreck shows on a car. The white stripe that tells the player's own car is on its pictures and not on the models.
+- **D and E:** night, rain, headlights; other sizes than 1536x960 and their choice by a measurement; the row in Configure and the line in the race's help.

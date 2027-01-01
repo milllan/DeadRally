@@ -6,6 +6,7 @@ use deadrally_gamedata::bpa::Archive;
 use deadrally_gamedata::car_pictures::{self, CarPictures, MARK};
 use deadrally_gamedata::race::RaceError;
 
+use crate::share::Helping;
 use crate::trig::{cos, sin};
 
 use super::buffer::{Buffer, HEIGHT, Layout};
@@ -71,21 +72,34 @@ pub(super) fn own_pictures(
     pictures: &CarPictures,
     (cars, player): (&[(usize, bool)], usize),
     reversed: bool,
+    helpers: &Helping,
 ) -> Vec<Vec<u8>> {
-    let mut all = Vec::with_capacity(cars.len() * FRAMES);
-    for (slot, &look) in cars.iter().enumerate() {
-        let Some(sheet) = pictures.frames(&sheet_name(look)) else {
-            all.resize(all.len() + FRAMES, Vec::new());
-            continue;
+    let mut all = vec![Vec::new(); cars.len() * FRAMES];
+    let drivers = all.chunks_mut(FRAMES).zip(cars).enumerate();
+    let frames = drivers.filter_map(|(slot, (own, &look))| {
+        let sheet = pictures.frames(&sheet_name(look))?;
+        let mut shown: [u8; 256] = std::array::from_fn(|entry| entry as u8);
+        mark(&mut shown, slot == player);
+        recolour(&mut shown, slot);
+        let own = own.iter_mut().enumerate();
+        Some(own.map(move |(which, own)| (own, sheet, which, shown)))
+    });
+    helpers.each(frames.flatten(), |(own, sheet, which, shown)| {
+        let size = sheet.len() / FRAMES;
+        let show = |&entry: &u8| shown[usize::from(entry)];
+        // As `turn_round` has it: the opposite direction's, read backwards.
+        let which = if reversed {
+            (*which + FRAMES / 2) % FRAMES
+        } else {
+            *which
         };
-        let mut own = sheet.to_vec();
-        mark(&mut own, slot == player);
-        recolour(&mut own, slot);
-        if reversed {
-            turn_round(&mut own);
-        }
-        all.extend(own.chunks(own.len() / FRAMES).map(<[u8]>::to_vec));
-    }
+        let frame = sheet[which * size..][..size].iter();
+        **own = if reversed {
+            frame.rev().map(show).collect()
+        } else {
+            frame.map(show).collect()
+        };
+    });
     all
 }
 
@@ -348,7 +362,7 @@ mod tests {
         // which has one sheet with spikes or without.
         let cars = [(2, false), (0, true), (2, true), (6, true)];
         for reversed in [false, true] {
-            let all = own_pictures(&pictures, (&cars, 0), reversed);
+            let all = own_pictures(&pictures, (&cars, 0), reversed, &Helping::default());
             assert_eq!(all.len(), 4 * FRAMES);
             assert!(all[..2 * FRAMES].iter().all(Vec::is_empty));
             for (slot, frame) in [2, 3]
@@ -384,7 +398,12 @@ mod tests {
         let mut pictures = CarPictures::default();
         pictures.insert("SEDAN", &sheet);
         for player in [0, 2] {
-            let all = own_pictures(&pictures, (&[(2, false); 3], player), false);
+            let all = own_pictures(
+                &pictures,
+                (&[(2, false); 3], player),
+                false,
+                &Helping::default(),
+            );
             for slot in 0..3 {
                 let shown = &all[slot * FRAMES][10..20];
                 let paint = Vec::from_iter(15 + 10 * slot as u8..25 + 10 * slot as u8);

@@ -1,7 +1,7 @@
 //! The slick look's pictures of heat ([`super::stamp`]), drawn by code: none of them is
 //! the original's.
 
-use std::cell::OnceCell;
+use std::sync::OnceLock;
 
 use super::noise::Noise;
 use super::stamp::Stamp;
@@ -119,27 +119,58 @@ fn lamps() -> Stamp {
 }
 
 /// The first of these that is not made.
-fn is_new(of: &[OnceCell<Stamp>]) -> Option<usize> {
+fn is_new(of: &[OnceLock<Stamp>]) -> Option<usize> {
     of.iter().position(|one| one.get().is_none())
 }
 
-/// Every one of them, made when it first shows or, while the look is on, one in each tick before
-/// that: a race need not wait for them as it loads, and hardly a frame has one to make.
-#[derive(Clone, Debug, Default, PartialEq)]
+/// Every one of them, the same in every race: made when it first shows or, while the look is on, one
+/// in each tick before that, unless [`super::super::ahead_of_races`] has. A race need not wait for
+/// them as it loads, and hardly a frame has one to make.
+#[derive(Debug, PartialEq)]
 pub(super) struct Shapes {
-    noise: OnceCell<Noise>,
-    fires: [OnceCell<Stamp>; FIRES],
-    jets: [OnceCell<Stamp>; KINDS],
-    flashes: [OnceCell<Stamp>; KINDS],
-    balls: [OnceCell<Stamp>; KINDS],
-    puffs: [OnceCell<Stamp>; KINDS],
-    lamps: OnceCell<Stamp>,
+    noise: OnceLock<Noise>,
+    fires: [OnceLock<Stamp>; FIRES],
+    jets: [OnceLock<Stamp>; KINDS],
+    flashes: [OnceLock<Stamp>; KINDS],
+    balls: [OnceLock<Stamp>; KINDS],
+    puffs: [OnceLock<Stamp>; KINDS],
+    lamps: OnceLock<Stamp>,
 }
 
+/// Those of all races.
+pub(super) static SHAPES: Shapes = Shapes::new();
+
 impl Shapes {
+    const fn new() -> Shapes {
+        Shapes {
+            noise: OnceLock::new(),
+            fires: [const { OnceLock::new() }; FIRES],
+            jets: [const { OnceLock::new() }; KINDS],
+            flashes: [const { OnceLock::new() }; KINDS],
+            balls: [const { OnceLock::new() }; KINDS],
+            puffs: [const { OnceLock::new() }; KINDS],
+            lamps: OnceLock::new(),
+        }
+    }
+
+    /// How many there are, and number `which` of them made.
+    pub(super) const COUNT: usize = FIRES + 4 * KINDS + 1;
+
+    pub(super) fn make(&self, which: usize) {
+        let of_kind = which % KINDS;
+        match which / KINDS {
+            0 => self.puff(of_kind),
+            1 => self.jet(of_kind),
+            2 => self.flash(of_kind),
+            3 => self.ball(of_kind),
+            _ if which == Shapes::COUNT - 1 => self.lamps(),
+            _ => self.fire(which - 4 * KINDS),
+        };
+    }
+
     fn one<'a>(
         &self,
-        of: &'a [OnceCell<Stamp>],
+        of: &'a [OnceLock<Stamp>],
         which: usize,
         draw: fn(&Noise, usize) -> Stamp,
     ) -> &'a Stamp {

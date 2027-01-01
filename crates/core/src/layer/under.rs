@@ -51,6 +51,14 @@ impl Shading {
         }
     }
 
+    /// The same from row `y` on, which is its first then.
+    pub(crate) fn below(self, y: usize) -> Shading {
+        Shading {
+            from: self.at(0, y),
+            ..self
+        }
+    }
+
     /// Whatever of it is past 32 bits on the way is gone again at the end.
     #[inline]
     fn at(&self, x: usize, y: usize) -> i32 {
@@ -179,13 +187,13 @@ impl Under {
         }
     }
 
-    /// See [`super::Layer::shade`].
+    /// See [`super::Strip::shade`].
     #[inline]
     pub(super) fn shade(&mut self, y: usize, columns: Range<usize>, shading: &Shading) {
         let first = columns.start;
         shading.write(y, first, self.shade.written(y, columns));
     }
-    /// See [`super::Layer::as_shaded`].
+    /// See [`super::Strip::change_shaded`].
     pub(super) fn as_shaded(&self, (x, y): (usize, usize), much: u8) -> u8 {
         let light = u32::from(much) * u32::from(self.shade.row(y)[x]);
         (light / u32::from(PLAIN)).min(255) as u8
@@ -426,6 +434,21 @@ mod tests {
         }
         under.reset(0, 0..40);
         assert!(under.is_empty());
+    }
+
+    /// The light on a wall goes on in a strip where the one above it ended: or every wall would have
+    /// a step each 64 rows.
+    #[test]
+    fn a_strip_s_light_goes_on_from_the_one_above() {
+        let shading = Shading::new(-70.0, 0.31, 0.77);
+        for y in [1, 64, 130] {
+            let lights = |shading: Shading, y: usize| {
+                let mut values = [0; 40];
+                shading.write(y, 3, &mut values);
+                values
+            };
+            assert_eq!(lights(shading.below(y), 5), lights(shading, y + 5), "{y}");
+        }
     }
 
     /// Whichever way a row is cut into blocks, its light is the same: or it would have steps where
