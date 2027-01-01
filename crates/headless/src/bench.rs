@@ -270,12 +270,12 @@ fn peak_memory() -> Option<String> {
     Some(line.trim().to_owned())
 }
 
-fn millis(time: Duration) -> f64 {
+pub fn millis(time: Duration) -> f64 {
     time.as_secs_f64() * 1000.0
 }
 
 /// The times half, 95 % and 99 % of `times` are no longer than, and the longest.
-fn percentiles(times: &mut [Duration]) -> [Duration; 4] {
+pub fn percentiles(times: &mut [Duration]) -> [Duration; 4] {
     times.sort_unstable();
     [50, 95, 99, 100].map(|percent| {
         let rank = (times.len() * percent).div_ceil(100);
