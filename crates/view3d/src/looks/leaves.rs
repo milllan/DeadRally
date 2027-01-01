@@ -134,12 +134,15 @@ pub fn crown(facets: &[[V3; 3]], cuts: usize, seed: u32) -> Option<Vec<Corner>> 
             let light = 0.45 + 1.1 * high;
             (place, unit(sub(way, times(along, tall * 0.9))), light)
         };
+        // Row by row, each shorter by one than the last; most are in several triangles.
+        let corners = (0..=cuts).map(|i| (0..=cuts - i).map(|j| corner(i, j)).collect());
+        let corners: Vec<Vec<Corner>> = corners.collect();
         for i in 0..cuts {
+            let (row, next) = (&corners[i], &corners[i + 1]);
             for j in 0..cuts - i {
-                out.extend([corner(i, j), corner(i + 1, j), corner(i, j + 1)]);
+                out.extend([row[j], next[j], row[j + 1]]);
                 if i + j + 1 < cuts {
-                    let other = [corner(i + 1, j), corner(i + 1, j + 1), corner(i, j + 1)];
-                    out.extend(other);
+                    out.extend([next[j], next[j + 1], row[j + 1]]);
                 }
             }
         }

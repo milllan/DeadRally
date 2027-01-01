@@ -146,6 +146,8 @@ fn house(in: Corner, c: vec3f, soft: vec2f) -> Surface {
             let deep = q - slant * 0.16;
             let glass_size = half_size - vec2f(0.055);
             let glass = boxed(deep, glass_size, soft);
+            // Where the wall has a hole it does not shine.
+            shines *= 1.0 - hole;
             let bars = max(
                 between(abs(deep.x - select(0.0, glass_size.x * 0.33, shape > 0.5)), -1.0, 0.028, soft.x),
                 between(abs(deep.y - glass_size.y * 0.36), -1.0, 0.026, soft.y)) * some;
@@ -167,7 +169,7 @@ fn house(in: Corner, c: vec3f, soft: vec2f) -> Surface {
                 let ceiling = 0.35 + 0.65 * smoothstep(-0.9, 0.7, inside.y);
                 let shade = 1.0 - 0.6 * step(0.42, fract(luck * 9.0)) * smoothstep(0.02, 0.06, abs(inside.x + (fract(luck * 13.0) - 0.5)) - 0.42);
                 let much = (0.35 + 0.65 * fract(luck * 3.0)) * ceiling * shade;
-                shines = hue * much * glass * (1.0 - 0.8 * bars) * mix(0.10, 0.85, night);
+                shines += hue * much * glass * (1.0 - 0.8 * bars) * mix(0.10, 0.85, night);
             }
             let frame_colour = c * mix(0.5, 1.5, step(0.5, fract(own * 3.1))) + 0.002;
             let in_hole = mix(c * 0.28, mix(pane, frame_colour * 0.7, bars * select(1.0, 0.0, what == 5u)), glass);
@@ -184,6 +186,7 @@ fn house(in: Corner, c: vec3f, soft: vec2f) -> Surface {
             let hole = boxed(up, half_size, soft);
             let deep = up - slant * 0.10;
             let leaf = boxed(deep, half_size - vec2f(0.07, 0.03), soft);
+            shines *= 1.0 - hole;
             var metal = mix(c, vec3f(0.030, 0.026, 0.024), 0.55) * (0.65 + 0.7 * grime.a);
             if is_door {
                 metal *= 1.0 - 0.45 * boxed(deep - vec2f(0.0, 0.35), vec2f(0.30, 0.42), soft) * some;
@@ -203,6 +206,7 @@ fn house(in: Corner, c: vec3f, soft: vec2f) -> Surface {
             let size = vec2f(0.48, 0.34);
             let hole = boxed(q, size, soft);
             let slat = fract(q.y / 0.11);
+            shines *= 1.0 - hole;
             colour = mix(colour, c * mix(0.45, 0.30 + 0.9 * slat, fine), hole);
             dirt = between(q.x, -size.x, size.x, 0.2) * smoothstep(-1.7, -size.y, q.y) * step(q.y, -size.y);
         }
@@ -217,6 +221,7 @@ fn house(in: Corner, c: vec3f, soft: vec2f) -> Surface {
         let clip = between(fract(wall.y / 1.9) * 1.9, 0.0, 0.07, soft.y) * between(off, -0.12, 0.12, soft.x);
         colour *= 1.0 - 0.45 * between(off, 0.06, 0.20, soft.x + 0.05) * some;
         colour = mix(colour, (c * 0.7 + vec3f(0.010, 0.008, 0.007)) * (0.35 + 1.1 * sqrt(shape)), body * some);
+        shines *= 1.0 - body * some;
         colour = mix(colour, c * 0.45, clip * some);
         dirt = max(dirt, 0.7 * between(off, -0.2, 0.2, 0.15));
     }
