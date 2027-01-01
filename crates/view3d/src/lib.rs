@@ -358,6 +358,7 @@ impl View3d {
                 kit.flats.draw_written(pass);
             },
         );
+        course.ground.take_next(chip, tiles, world);
         chip.sound()
     }
 

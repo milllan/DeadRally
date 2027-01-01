@@ -20,6 +20,8 @@ const LEVELS: u32 = TILE.ilog2() + 1;
 /// marks are new, one more of those, and one of the others. Near is less than so many tiles away, some
 /// 60 m.
 const NEAR: u32 = 24;
+/// Those less than so many away from it, 5 m, come with the very frame: a mark begins at its wheels.
+const UNDER: u32 = 2;
 const NEAREST: usize = 6;
 /// A pixel one of whose colours is so far off the track's own, of 255, is all the race's: two steps of the
 /// palette, for on a dark road a tire's mark is no more.
@@ -72,6 +74,8 @@ pub struct GroundTexture {
     /// The number of each tile that is on the chip; 0 for one that is not there or holds something of
     /// a single frame.
     kept: Vec<u32>,
+    /// Those that hold something of the last frame alone.
+    over: Vec<usize>,
     across: usize,
     /// Each tile's light all in all.
     means: Vec<[f32; 3]>,
@@ -114,6 +118,7 @@ impl GroundTexture {
             pictured: pictures.create_view(&Default::default()),
             pictures,
             kept: vec![0; count],
+            over: Vec::new(),
             across: tiles[0],
             means: vec![[0.0; 3]; count],
             turns: [0; 2],
@@ -130,7 +135,7 @@ impl GroundTexture {
     }
 
     /// Takes over tiles that have never been here, `most` of them at once. What changes in the others
-    /// meanwhile comes with the frames ([`GroundTexture::take_frame`]): a race in the rain changes more than
+    /// meanwhile comes with the frames ([`GroundTexture::take_next`]): a race in the rain changes more than
     /// could be taken over, and would never have all of them.
     pub fn take(&mut self, chip: &Chip, tiles: &dyn Tiles, most: usize) {
         let missing = (0..self.was.len()).filter(|&which| !self.was[which]);
@@ -139,9 +144,11 @@ impl GroundTexture {
         self.send_now(chip);
     }
 
-    /// The tiles that are newer than those it has, those nearest to `near` first: how far off each is, in
-    /// tiles and squared, and which.
-    fn changed(&self, tiles: &dyn Tiles, near: Vec3) -> Vec<(u32, usize)> {
+    /// The tiles that are newer than those it has, those nearest to the player's car first: how far off each
+    /// is, in tiles and squared, and which.
+    fn changed(&self, tiles: &dyn Tiles, world: &World) -> Vec<(u32, usize)> {
+        let player = world.cars.get(world.view.player);
+        let near = player.map_or(Vec3::default(), |car| Vec3::on_track(car.at));
         let (_, revisions) = tiles.revisions();
         let changed = (0..self.kept.len()).filter(|&at| revisions.get(at) != Some(&self.kept[at]));
         let middle = near.to_track().map(|at| at * SCALE as f32 / TILE as f32);
@@ -167,24 +174,42 @@ impl GroundTexture {
         }
     }
 
-    /// The ground for the frame of `world`, whose `commands` begin with it: what is new in it, and over
-    /// that what holds for this frame alone.
+    /// The ground for the frame of `world`, whose `commands` begin with it: what is new under the player's
+    /// car, and over that what holds for this frame alone.
     pub fn take_frame(
         &mut self,
         (chip, commands): (&Chip, &mut CommandEncoder),
         tiles: &dyn Tiles,
         world: &World,
     ) {
-        let player = world.cars.get(world.view.player);
-        let near = player.map_or(Vec3::default(), |car| Vec3::on_track(car.at));
+        let over = std::mem::take(&mut self.over);
+        let changed = self.changed(tiles, world);
+        let under = changed.iter().filter(|(far, which)| {
+            // What the last frame alone had is off again too.
+            *far < UNDER * UNDER || over.contains(which)
+        });
         // Those would be put in twice.
-        let now = |which: usize| tiles.revisions().1.get(which).copied().unwrap_or(0);
-        for tile in &world.painted {
-            if let Some(kept) = self.kept.get_mut(tile.which) {
-                *kept = now(tile.which);
+        let painted = |which: usize| world.painted.iter().any(|tile| tile.which == which);
+        let under = under.map(|&(_, which)| which);
+        let under: Vec<usize> = under.filter(|&which| !painted(which)).collect();
+        self.take_these(chip, tiles, under.into_iter());
+        for Tile { which, pixels } in &world.painted {
+            if *which < self.kept.len() {
+                let clean = tiles.clean(*which).unwrap_or_else(|| tiles.tile(*which));
+                self.put_pictures(chip, *which, (tiles.pictured(*which), Some(&clean)));
+                self.put(chip, *which, (pixels.clone(), Some(&clean)));
+                self.kept[*which] = 0;
+                self.over.push(*which);
             }
         }
-        let changed = self.changed(tiles, near);
+        self.send(chip, commands);
+    }
+
+    /// What else is new, for the next frame. To be called while the chip is at work on this one, when there
+    /// is nothing to do but to wait for it.
+    pub fn take_next(&mut self, chip: &Chip, tiles: &dyn Tiles, world: &World) {
+        let mut changed = self.changed(tiles, world);
+        changed.retain(|(_, which)| !self.over.contains(which));
         let near = changed.partition_point(|(far, _)| *far < NEAR * NEAR);
         let (near, far) = changed.split_at(near);
         let (nearest, near) = near.split_at(near.len().min(NEAREST));
@@ -194,15 +219,9 @@ impl GroundTexture {
         let others = [next(near, of_near), next(far, of_far)];
         let nearest = nearest.iter().map(|&(_, which)| which);
         self.take_these(chip, tiles, nearest.chain(others.into_iter().flatten()));
-        for Tile { which, pixels } in &world.painted {
-            if *which < self.kept.len() {
-                let clean = tiles.clean(*which).unwrap_or_else(|| tiles.tile(*which));
-                self.put_pictures(chip, *which, (tiles.pictured(*which), Some(&clean)));
-                self.put(chip, *which, (pixels.clone(), Some(&clean)));
-                self.kept[*which] = 0;
-            }
+        if !self.sent.is_empty() {
+            self.send_now(chip);
         }
-        self.send(chip, commands);
     }
 
     /// The tiles put in go to the chip with these `commands`; only once with the same ones.
@@ -261,8 +280,11 @@ impl GroundTexture {
         which: usize,
         (mut pixels, clean): (Vec<Rgba>, Option<&[Rgba]>),
     ) {
-        for (at, pixel) in pixels.iter_mut().enumerate() {
-            pixel[3] = clean.map_or(255, |clean| own(pixel, &clean[at]));
+        // Most of a tile is as it was.
+        pixels.iter_mut().for_each(|pixel| pixel[3] = 255);
+        let both = pixels.iter_mut().zip(clean.into_iter().flatten());
+        for (pixel, clean) in both.filter(|(pixel, clean)| pixel[..3] != clean[..3]) {
+            pixel[3] = own(pixel, clean);
         }
         go_on(&mut pixels, self.place(which), self.track.size);
         if self.sent.len() == AT_ONCE {
