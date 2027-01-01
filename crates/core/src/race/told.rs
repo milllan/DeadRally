@@ -9,6 +9,7 @@ use super::buffer::Buffer;
 use super::hd::{GAP_ROW, MEDAL_ROWS, TIME_ROW, WITHIN_ROW};
 use super::hud::HudImages;
 use super::laps::{Time, hundredths};
+use super::semaphore;
 use crate::medals::Medal;
 
 /// What the player is told.
@@ -41,6 +42,26 @@ impl Told {
     }
 
     pub(super) const SMART: &'static str = "SMART OPPONENTS";
+
+    /// The column its lines stand round in a picture `times` the original's size, its letters and
+    /// its larger ones `cells` wide, of whose view `middle` is the middle and `right` the end: the
+    /// middle, or as far left of it as the widest line needs to end before the start's lights and
+    /// the end's flag, which come over it. A lap's end and what a practice says are narrow enough.
+    pub(super) fn column(&self, (middle, right): (i32, i32), cells: (i32, i32), times: i32) -> i32 {
+        let wide = |text: &str, cell: i32| cell * text.len() as i32;
+        let widest = match self {
+            Told::Smart => wide(Told::SMART, cells.0),
+            Told::Rules(lines) => {
+                let cell = |line: &Line| if line.big { cells.1 } else { cells.0 };
+                let wide = lines.iter().map(|line| wide(&line.text, cell(line)));
+                wide.max().unwrap_or(0)
+            }
+            Told::Lap(_) | Told::Within(_) | Told::Ghost(_) => return middle,
+        };
+        // And the dark edge of its last letter.
+        let end = right - (semaphore::WIDTH as i32 + 2) * times;
+        middle.min(end - widest / 2)
+    }
 }
 
 /// What shows of a lap as it ends: its time, and how many hundredths it is off the best before
@@ -152,14 +173,14 @@ const POINT: [&[u8; 8]; 10] = [
 const LIGHT: [u8; 10] = [0, 1, 1, 2, 3, 4, 4, 5, 5, 5];
 
 impl LapEnd {
-    /// Its time and its medal in the small font and its gap in the big digits, in the middle of the
-    /// original's view from column `left`.
-    fn draw(self, buffer: &mut Buffer, images: &HudImages, left: i32) {
+    /// Its time and its medal in the small font and its gap in the big digits, round the column
+    /// `middle`.
+    fn draw(self, buffer: &mut Buffer, images: &HudImages, middle: i32) {
         let layout = buffer.layout();
-        let middle = (left + layout.width as i32) / 2;
-        write_small(buffer, images, (&self.time(), Tone::Same), (left, TIME_ROW));
+        let time = (&*self.time(), Tone::Same);
+        write_small(buffer, images, time, (middle, TIME_ROW));
         if let Some((medal, row)) = self.medal() {
-            write_small(buffer, images, (&medal, Tone::Same), (left, row));
+            write_small(buffer, images, (&medal, Tone::Same), (middle, row));
         }
         let Some((gap, tone)) = self.gap() else {
             return;
@@ -199,19 +220,19 @@ fn coloured(glyph: &[u8], tone: Tone) -> Vec<u8> {
 const SMALL: (usize, usize) = (6, 6);
 const BIG: (usize, usize) = (8, 10);
 
-/// `text` in the small font, in the middle of the original's view from column `left`.
+/// `text` in the small font, round the column `middle`.
 fn write_small(
     buffer: &mut Buffer,
     images: &HudImages,
     (text, tone): (&str, Tone),
-    (left, row): (i32, i32),
+    (middle, row): (i32, i32),
 ) {
     let layout = buffer.layout();
     let glyphs = text.bytes().map(|letter| {
         let start = SMALL.0 * SMALL.1 * usize::from(letter - b' ');
         images.small_font.get(start..start + SMALL.0 * SMALL.1)
     });
-    let first = (left + layout.width as i32) / 2 - (SMALL.0 * text.len() / 2) as i32;
+    let first = middle - (SMALL.0 * text.len() / 2) as i32;
     for (x, glyph) in (first..).step_by(SMALL.0).zip(glyphs) {
         let glyph = coloured(glyph.unwrap_or(&[]), tone);
         outlined(buffer, &glyph, SMALL, layout.at(x, row));
@@ -311,28 +332,30 @@ impl Teller {
         if let Some(hd) = &mut buffer.hd {
             hd.tell(told.clone());
         }
-        let middle = (left + buffer.layout().width as i32) / 2;
-        let area = told.area(SMALL.0 as i32, middle, 1);
+        let right = buffer.layout().width as i32;
+        let small = SMALL.0 as i32;
+        let middle = told.column(((left + right) / 2, right), (small, small), 1);
+        let area = told.area(small, middle, 1);
         if area.is_some_and(|area| notes.iter().any(|note| area.meets(*note))) {
             return;
         }
         match told {
-            Told::Lap(ended) => ended.draw(buffer, images, left),
+            Told::Lap(ended) => ended.draw(buffer, images, middle),
             Told::Within(gap) => {
                 let (gap, tone) = gap_text(gap);
-                write_small(buffer, images, (&gap, tone), (left, WITHIN_ROW));
+                write_small(buffer, images, (&gap, tone), (middle, WITHIN_ROW));
             }
             Told::Ghost(on) => {
                 let text = (Told::ghost(on), Tone::Same);
-                write_small(buffer, images, text, (left, TIME_ROW));
+                write_small(buffer, images, text, (middle, TIME_ROW));
             }
             Told::Smart => {
                 let text = (Told::SMART, Tone::Same);
-                write_small(buffer, images, text, (left, TIME_ROW));
+                write_small(buffer, images, text, (middle, TIME_ROW));
             }
             Told::Rules(lines) => {
                 for line in &*lines {
-                    write_small(buffer, images, (&line.text, line.tone), (left, line.row));
+                    write_small(buffer, images, (&line.text, line.tone), (middle, line.row));
                 }
             }
         }
