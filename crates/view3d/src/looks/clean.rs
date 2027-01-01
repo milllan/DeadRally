@@ -1,0 +1,254 @@
+//! The ground's picture without its speckles. The original mixes the colours of its road from dots of a
+//! few, which from above is asphalt; from behind a car each of them is a blot as large as a plate. What
+//! is drawn there, lines, kerbs, slabs and streaks, goes on in some direction, and the dots do not: so
+//! each place takes the mean along those short lines through it that are the most even. In dots alone
+//! all are as even, and their means together are the road's colour; on a line only the one along it is,
+//! so it keeps its sides and loses their steps. How much there was of the dots is kept as a number, for
+//! the grain that takes their place ([`super::noise`]).
+
+use super::space::{Rgb, encoded_part, smooth};
+use crate::together::together;
+
+/// The lines go so many ways, and so far from the middle to either side.
+const WAYS: usize = 8;
+const REACH: isize = 5;
+/// The parts of a line that are looked at: all but its ends, and each side of the middle by itself, for
+/// where something ends there.
+const PARTS: [(usize, usize); 3] = [(1, 10), (0, 7), (4, 11)];
+/// Two lines are as even if their variances differ by less than so many parts of the least one and of what
+/// the dots there have, and this.
+const AS_EVEN: [f32; 3] = [0.45, 2.0, 1.5e-4];
+/// The threads' shares, in rows.
+const ROWS: usize = 24;
+
+/// A ground's colours, sRGB from 0 to 1, and as the fourth part how much they were speckled.
+pub struct Clean {
+    width: usize,
+    pixels: Vec<[f32; 4]>,
+}
+
+/// `of` each place, worked out on several threads.
+fn each<T: Copy + Send>(
+    width: usize,
+    count: usize,
+    of: impl Fn(usize, usize) -> T + Sync,
+) -> Vec<T> {
+    let height = count / width.max(1);
+    let firsts: Vec<usize> = (0..height).step_by(ROWS).collect();
+    let share = |&first: &usize| -> Vec<T> {
+        let rows = first..(first + ROWS).min(height);
+        rows.flat_map(|y| (0..width).map(move |x| (x, y)))
+            .map(|(x, y)| of(x, y))
+            .collect()
+    };
+    together(&firsts, share).concat()
+}
+
+/// What a line sums up: its light, its colours as they are seen, and the squares of these. The eighth is
+/// nothing: eight are added faster than seven.
+type Sums = [f32; 8];
+
+/// Close to e to the power of minus `x`, and much faster.
+fn falls(x: f32) -> f32 {
+    let part = (1.0 - x * 0.125).max(0.0);
+    let part = part * part;
+    let part = part * part;
+    part * part
+}
+
+pub fn clean(own: &[Rgb], width: usize) -> Clean {
+    let height = own.len() / width.max(1);
+    let seen: Vec<Rgb> = own.iter().map(|c| c.map(encoded_part)).collect();
+    let at = |x: usize, y: usize, [dx, dy]: [isize; 2]| {
+        let on = |from: usize, by: isize, size: usize| from.saturating_add_signed(by).min(size - 1);
+        on(y, dy, height) * width + on(x, dx, width)
+    };
+    let ways: [[[isize; 2]; 11]; WAYS] = std::array::from_fn(|way| {
+        let (sin, cos) = (way as f32 / WAYS as f32 * std::f32::consts::PI).sin_cos();
+        std::array::from_fn(|step| {
+            let far = (step as isize - REACH) as f32;
+            [cos, sin].map(|part| (part * far).round() as isize)
+        })
+    });
+    // How much one pixel differs from those on both its sides, the way it does least, all in all round a
+    // place: on a line or at its side that is nothing, in dots much. Of two lines through dots one may be
+    // even by chance, and would be the place's colour alone.
+    let squared = |[u, v, w]: Rgb| 0.3 * u * u + 0.5 * v * v + 0.2 * w * w;
+    let unlike = each(width, own.len(), |x, y| {
+        let here = seen[y * width + x];
+        let along = |[dx, dy]: [isize; 2]| {
+            let [a, b] = [[dx, dy], [-dx, -dy]].map(|off| seen[at(x, y, off)]);
+            squared(std::array::from_fn(|k| here[k] - (a[k] + b[k]) * 0.5))
+        };
+        let ways = [[1, 0], [0, 1], [1, 1], [1, -1]].map(along);
+        ways.into_iter().fold(f32::MAX, f32::min)
+    });
+    let near = |x: usize, y: usize, by: isize, of: &dyn Fn(usize) -> f32| {
+        let places = (-by..=by).flat_map(|dy| (-by..=by).map(move |dx| [dx, dy]));
+        let sum: f32 = places.map(|off| of(at(x, y, off))).sum();
+        sum / ((2 * by + 1) * (2 * by + 1)) as f32
+    };
+    let of_place = |x: usize, y: usize| -> Rgb {
+        let here = y * width + x;
+        let mut lines = [[([0.0f32; 8], 0.0f32); PARTS.len()]; WAYS];
+        let mut least = f32::MAX;
+        for (way, lines) in ways.iter().zip(&mut lines) {
+            let mut up_to: [Sums; 12] = [[0.0; 8]; 12];
+            for (step, &off) in way.iter().enumerate() {
+                let from = at(x, y, off);
+                let ([r, g, b], [u, v, w]) = (own[from], seen[from]);
+                let one = [r, g, b, u, v, w, squared([u, v, w]), 0.0];
+                up_to[step + 1] = std::array::from_fn(|k| up_to[step][k] + one[k]);
+            }
+            for (line, &(from, to)) in lines.iter_mut().zip(&PARTS) {
+                let share = 1.0 / (to - from) as f32;
+                let mean: Sums = std::array::from_fn(|k| (up_to[to][k] - up_to[from][k]) * share);
+                let [_, _, _, u, v, w, square, _] = mean;
+                let uneven = (square - squared([u, v, w])).max(0.0);
+                *line = (mean, uneven);
+                least = least.min(uneven);
+            }
+        }
+        if least == 0.0 && lines.iter().flatten().all(|line| line.1 == 0.0) {
+            return own[here];
+        }
+        let dots = near(x, y, 2, &|at| unlike[at]);
+        let as_even = 1.0 / (AS_EVEN[0] * least + AS_EVEN[1] * dots + AS_EVEN[2]);
+        let (mut sum, mut all) = ([0.0; 8], 0.0);
+        for (mean, uneven) in lines.iter().flatten() {
+            let much = falls((uneven - least) * as_even);
+            for (sum, part) in sum.iter_mut().zip(mean) {
+                *sum += part * much;
+            }
+            all += much;
+        }
+        std::array::from_fn(|k| encoded_part(sum[k] / all))
+    };
+    let even = each(width, own.len(), of_place);
+
+    // What is left over are the dots; but what stands out from them over several pixels is a thing, a
+    // pebble or a stud, and stays.
+    let left = |at: usize| -> f32 {
+        let (now, was) = (even[at], seen[at]);
+        0.3 * (was[0] - now[0]) + 0.5 * (was[1] - now[1]) + 0.2 * (was[2] - now[2])
+    };
+    let dots = each(width, own.len(), |x, y| {
+        near(x, y, 3, &|at| left(at) * left(at)).sqrt()
+    });
+    let pixels = each(width, own.len(), |x, y| {
+        let here = y * width + x;
+        let out = near(x, y, 1, &left).abs();
+        let usual = (3.0 * near(x, y, 3, &|at| unlike[at])).sqrt();
+        let stays = smooth(0.8, 1.5, out / (usual + 0.012));
+        let [u, v, w] = even[here];
+        let speckled = dots[here] * 3.0 / (0.3 * u + 0.5 * v + 0.2 * w + 0.05);
+        let of = |k: usize| even[here][k] + (seen[here][k] - even[here][k]) * stays;
+        [of(0), of(1), of(2), speckled.min(1.0)]
+    });
+    Clean { width, pixels }
+}
+
+impl Clean {
+    /// It at twice the size, smooth between its pixels.
+    pub fn twice(&self) -> Vec<[f32; 4]> {
+        // Half a pixel's quarter to either side, by Catmull and Rom's curve.
+        const NEAR: [f32; 4] = [-0.070_312_5, 0.867_187_5, 0.226_562_5, -0.023_437_5];
+        let (width, height) = (self.width, self.pixels.len() / self.width.max(1));
+        let weights = |at: usize, size: usize| -> [(usize, f32); 4] {
+            let way = if at.is_multiple_of(2) { -1 } else { 1 };
+            std::array::from_fn(|k| {
+                let by = (k as isize - 1) * way;
+                ((at / 2).saturating_add_signed(by).min(size - 1), NEAR[k])
+            })
+        };
+        let (wide, high) = (width * 2, height * 2);
+        let across = each(wide, wide * height, |x, y| {
+            let mut sum = [0.0; 4];
+            for (from, much) in weights(x, width) {
+                for (sum, part) in sum.iter_mut().zip(self.pixels[y * width + from]) {
+                    *sum += part * much;
+                }
+            }
+            sum
+        });
+        each(wide, wide * high, |x, y| {
+            let mut sum = [0.0; 4];
+            for (from, much) in weights(y, height) {
+                for (sum, part) in sum.iter_mut().zip(across[from * wide + x]) {
+                    *sum += part * much;
+                }
+            }
+            sum.map(|part| part.clamp(0.0, 1.0))
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::looks::space::part;
+
+    const SIDE: usize = 60;
+
+    /// A road of dark and lighter dots, as the original's asphalt is, and what `drawn` gives on it.
+    fn road(drawn: impl Fn(usize, usize) -> Option<f32>) -> Vec<Rgb> {
+        let pixel = |at: usize| {
+            let dot = if part(at as u32, 3) < 0.5 { 0.02 } else { 0.08 };
+            [drawn(at % SIDE, at / SIDE).unwrap_or(dot); 3]
+        };
+        (0..SIDE * SIDE).map(pixel).collect()
+    }
+
+    fn green(clean: &Clean, x: usize, y: usize) -> f32 {
+        clean.pixels[y * SIDE + x][1]
+    }
+
+    /// From behind a car a dot is as large as a plate: the road has to be one colour, as bright as all of
+    /// them together, and a slanting line on it has to keep its light and its sides.
+    #[test]
+    fn the_dots_go_and_a_line_stays() {
+        let line = |x: usize, y: usize| (2 * y).abs_diff(x + 30) < 5;
+        let clean = clean(&road(|x, y| line(x, y).then_some(0.8)), SIDE);
+        let [road, paint] = [0.05, 0.8].map(encoded_part);
+        let mut offs = Vec::new();
+        for y in 8..SIDE - 8 {
+            for x in 8..SIDE - 8 {
+                let (off, now) = ((2 * y).abs_diff(x + 30), green(&clean, x, y));
+                if off < 2 {
+                    assert!((now - paint).abs() < 0.08, "{x}, {y}: {now}");
+                } else if off > 10 {
+                    offs.push((now - road).powi(2));
+                }
+            }
+        }
+        // The dots are 0.08 off.
+        let off = (offs.iter().sum::<f32>() / offs.len() as f32).sqrt();
+        assert!(off < 0.03, "{off}");
+        let speckled = |x: usize, y: usize| clean.pixels[y * SIDE + x][3];
+        assert!(speckled(45, 12) > 0.5);
+    }
+
+    /// The pebbles beside a road in the valley are four pixels wide: things, not dots.
+    #[test]
+    fn a_pebble_stays() {
+        let pebble = |x: usize, y: usize| (28..32).contains(&x) && (28..32).contains(&y);
+        let clean = clean(&road(|x, y| pebble(x, y).then_some(0.5)), SIDE);
+        let now = green(&clean, 29, 30);
+        assert!(now > encoded_part(0.5) - 0.1, "{now}");
+    }
+
+    /// Nothing moves as it gets twice as large: a place has what was there.
+    #[test]
+    fn twice_as_large_it_lies_where_it_was() {
+        let slope = |x: usize, y: usize| Some((x + y) as f32 / 400.0);
+        let clean = clean(&road(slope), SIDE);
+        let twice = clean.twice();
+        for at in [20, 33] {
+            let four = [(0, 0), (1, 0), (0, 1), (1, 1)];
+            let four = four.map(|(dx, dy)| twice[(at * 2 + dy) * SIDE * 2 + at * 2 + dx][1]);
+            let mean = four.iter().sum::<f32>() / 4.0;
+            assert!((mean - green(&clean, at, at)).abs() < 0.004);
+            assert!(four[0] < four[3]);
+        }
+    }
+}
