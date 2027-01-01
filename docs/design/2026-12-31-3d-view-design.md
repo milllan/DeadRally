@@ -49,24 +49,12 @@ With the looks it does not hold at 1536x960 there, and it does at 1280x800, but 
 | Downtown, rain | 11.1, 11.5 | 14.9, 15.3 | 9.0, 8.6 | 11.8, 12.3 |
 | Suburbia, storm | 10.9, 10.2 | 15.1, 14.3 | 8.4, 8.6 | 10.9, 10.9 |
 
-Most of it is the chip, which draws while the boards are painted. So a race has 960, 800 or 640 rows (`crates/deadrally/src/pace.rs`), and within it the size does not change:
+Most of it is the chip, which draws while the boards are painted. So a race has 1200, 960, 800 or 640 rows (`crates/deadrally/src/pace.rs`), and within it the size does not change. The first rule went by the work, with 12 ms as too much and 7 ms as easy, and up to 960 rows. Now it goes by what the screen gets: a size less for the next race after more than one frame in a hundred that came too late, and one more after a race where the larger one would have been in time too. What it goes by, why, and what it gives is in [the speed design, § 5](2027-01-01-3d-speed-design.md).
 
-- **One size less** for the next race if more than 15 of 300 frames took longer than 12 ms.
-- **One size more** if at no time more than 15 of 300 took longer than 7 ms. The next size has 1.44 or 1.56 times the pixels, so what took 7 ms takes at most 11 there, and a computer does not go to and fro. A race of less than 300 frames says nothing, nor do frames of a pause or one that is saved as a picture.
-- **Kept** for the next start as `view_rows` in `config.toml`. Who has none begins at 800: a first race that is smooth is worth more than one that is sharp, and a fast computer goes up after it. What `--bench3d` finds is not kept.
-
-Chase on Suburbia in a storm, the hardest there is so far, on the same laptop, hot and at 1.0 to 1.3 GHz, one run for each size:
-
-| work, in ms | median | 95 % | later than 17.5 ms |
-|---|---|---|---|
-| 1536x960 | 13.2 | 17.3 | 7.6 % |
-| 1280x800 | 10.9 | 13.6 | 1.9 % |
-| 1024x640 | 8.3 | 10.8 | 1.8 % |
-
-So there it comes to 640 rows and stays at them: they hold the 12 ms, and are not easy.
+**Kept** for the next start as `view_rows` in `config.toml`. Who has none begins at 800: a first race that is smooth is worth more than one that is sharp, and a fast computer goes up after it. What `--bench3d` finds is not kept. An older version that finds 1200 there says so once at its start and begins at 800.
 
 At 1024x640, laid on a screen of 2560x1600 with linear scaling, the road and the car are softer and not ugly. The boards are a picture of their own over it and as sharp at every size, also in a picture saved with Insert, which has at least 960 rows.
 
 ## 5. Not yet
 
-- **E:** larger sizes than 1536x960; the row in Configure.
+- **E:** the row in Configure.

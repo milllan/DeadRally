@@ -1,7 +1,7 @@
 # What the 3D view costs, and where that goes
 
 - **Date:** 1 January 2027
-- **The view:** [2026-12-31-3d-view-design.md](2026-12-31-3d-view-design.md). Its gate stays: 95 % of the frames within 12 ms of work.
+- **The view:** [2026-12-31-3d-view-design.md](2026-12-31-3d-view-design.md). Its gate, 95 % of the frames within 12 ms of work, is what the work above all else is measured by; how large a frame is goes by what the screen gets (§ 5).
 - **The computer:** an Intel Iris Xe (Core i7-1260P), often hot, with other work beside the game.
 
 ## 1. How it was measured
@@ -59,3 +59,72 @@ A frame in Chase, in Suburbia's storm, before any of what follows, median in ms:
 
 1. **A frame drawn ahead** (above): 2.4 ms less at the median, for a frame's delay of every key. It is ruled out for that.
 2. **The chip shows the frame itself,** left for later as issue #144. A trial of its own, a picture of 1536x960 with four samples that takes the chip 4 ms, and 3 ms of other work, cost the thread 8.9 ms by way of memory and SDL, and 3.5 ms where wgpu showed it, with the same delay: the wait and the way through memory are both gone. But SDL's renderer cannot draw into such a window. Everything the game draws by it, from the picture from above, the menus and the films to the notes and the status bar, would need a second way by wgpu, and the first one would have to stay for computers without Vulkan, Direct3D 12 or Metal. And SDL's window is none that Rust lets another thread share, so the surface on it takes `unsafe`, which these crates forbid.
+
+## 5. How large a frame is
+
+A race's frames have 640, 800, 960 or 1200 rows (`pace.rs`), and the game finds out from race to race how many. Until now it went by the work: more than 15 of 300 frames over 12 ms were too much, at most 15 over 7 ms were easy. So a laptop that could show 1200 rows in time stayed at 800 or 960.
+
+**What the player sees** is a refresh of the screen without a new frame. For this the compositor was watched from outside, each of its refreshes beside each frame of the game, in towns, the Arena, storms and fights, with all three cameras, 78 races or parts of them of 340 to 1180 frames:
+
+| what the game can know | how well it goes with that |
+|---|---|
+| work over 12 ms | hardly (correlation 0.7). It said "smaller" in 45 of the 78, and in 42 of these at most one refresh in a hundred was missed, in 26 none |
+| frames that come more than 17.5 ms after the last | well (0.97 to 0.99), but they are 2 to 5 of 100 where the screen missed none |
+| how far the frames fall behind the screen, added up | 0.997; of 300 frames it is wrong by 0.2. Whether it is more than one in a hundred: right in all 78 |
+
+The last is the rule, as it is as short as the others. SDL hands a frame over once the screen has taken the one before, so each has nearly a refresh to spare: one of 20 ms is in time if the next takes 13.
+
+**The rule:**
+
+- **Too late:** what each frame takes longer than a refresh adds up, what it takes less is taken off again, and at 0.8 of a refresh one frame was too late and it begins anew. A frame may take 0.4 % longer than a refresh, for a screen may tell its rate a little wrong.
+- **A size smaller** for the next race if more than one frame in a hundred was too late.
+- **A size larger** if at most one in a hundred would have been with that size: the same sum, where the wait for the chip and the way back take as much longer as there are more pixels. The chip runs faster when it has more to do, so this is rather too careful.
+- **No to and fro:** after a size that was too much, three easy races in a row are wanted for a larger one, and after the next such nine, until the game ends. So where days and storms take turns, at most one race in ten is at a size too large.
+- **Within a race** the size never changes. Less than 300 frames say nothing, nor do a pause, a frame that is saved as a picture, or a wait longer than a refresh: nobody sees the window then. After 3600 frames the older ones count half.
+- **1200 rows** only on a screen that has as many. They are the screen's own and not the window's, which has fewer where the desktop is enlarged: there, at 1.6 times, a frame of 1200 rows still has a sixth more sharpness than one of 960 (#158).
+- **Faster screens:** 60 frames a second are enough, so on 120 or 144 Hz every second refresh will do, and on 75 Hz each one has to have its frame.
+- **Without vsync** the game keeps the screen's beat by itself, and the same sum holds.
+
+**What it gives,** on the laptop, plugged in, with its power-saving profile, 69 to 92 °C and other work beside it, at 2560x1600 and 60 Hz. Three cameras together, the sizes in turns within each race:
+
+| | rows | work, median and 95 %, ms | later than 17.5 ms | refreshes without a new frame | key to picture, ms |
+|---|---|---|---|---|---|
+| a fight in Suburbia's storm | 640 | 7.5, 11.2 | 2.6 % | 1 of 1943 | 39.1 |
+| | 800 | 8.9, 14.8 | 4.1 % | 2 of 1986 | 37.8 |
+| | 960 | 9.7, 15.3 | 4.8 % | 6 of 1985 | 38.3 |
+| | 1200 | 11.1, 14.9 | 3.3 % | 3 of 1566 | 38.4 |
+| Suburbia, storm, alone | 640 | 6.4, 8.9 | 2.1 % | 0 of 1939 | 38.3 |
+| | 800 | 7.5, 9.8 | 2.1 % | 0 of 1988 | 39.3 |
+| | 960 | 8.7, 11.4 | 2.5 % | 0 of 1991 | 38.2 |
+| | 1200 | 10.9, 14.6 | 3.1 % | 1 of 1607 | 39.4 |
+| the third circuit, between rocks, day, alone | 640 | 5.4, 7.2 | 1.9 % | 0 of 1975 | 39.1 |
+| | 800 | 7.1, 9.2 | 2.3 % | 0 of 1989 | 38.6 |
+| | 960 | 7.7, 10.6 | 2.1 % | 1 of 1986 | 39.0 |
+| | 1200 | 10.0, 13.1 | 2.9 % | 1 of 1598 | 39.8 |
+| Downtown, day, alone | 640 | 6.1, 9.7 | 3.2 % | 1 of 1796 | 38.4 |
+| | 800 | 7.8, 11.1 | 2.7 % | 3 of 1976 | 38.5 |
+| | 960 | 9.6, 12.7 | 2.3 % | 1 of 1971 | 38.9 |
+| | 1200 | 12.2, 16.0 | 4.2 % | 3 of 1615 | 38.1 |
+| the Arena, storm, alone | 640 | 6.4, 9.1 | 2.9 % | 2 of 1839 | 38.6 |
+| | 800 | 7.8, 11.2 | 2.6 % | 0 of 1991 | 38.3 |
+| | 960 | 9.0, 12.9 | 3.0 % | 0 of 1982 | 39.5 |
+| | 1200 | 9.8, 13.3 | 2.7 % | 0 of 1584 | 39.3 |
+
+So 1200 rows are in time there for most of the while, and no key is slower. Not always: in other runs, when the laptop gave the game less, 1200 rows missed 1 to 4 % of the refreshes in that storm and up to 0.9 % by day, and 960 up to 0.9 %.
+
+**What it chose** in eight races in a row, each a start of its own from what the last had left: by day 800, 960, 1200; then three fights in the storm: 1200 (0.95 % of the refreshes missed), 960 (0.4 %), 960 (0.9 %); then by day 960 and 1200 again (none, 0.1 %). With 16 threads of another program at work for half of a race, 960 rows stayed in time; 1200 missed 5 % and were 960 in the next. In six Quick Races by day with three opponents, driven by keys, it went from 640 to 800 to 960, from 960 to 1200 where it stayed, and once it stayed at 960 for both races.
+
+**The worst a player meets** is one race at a size too large: after easy ones by day a fight in a storm, where 1 to 4 of 100 refreshes, up to two or three a second, had no new frame. The next race is a size smaller, and a larger one comes only after three easy races in a row, later nine. That count is not kept in the file, where an older version would warn of a word it does not know: so it may happen once after each start. If another program takes the computer for a moment, nothing changes as long as it spoils less than one frame in a hundred of the race; more, and the next races are a size smaller than they might be, until three were easy.
+
+**How much sharper it is:** one moment held, the same at each size, on the screen of 2560x1600, as the mean step of brightness from one pixel to the next:
+
+| rows | storm, Chase | rocks by day, Chase | Downtown by day, Tilted |
+|---|---|---|---|
+| 640 | 1.25 | 1.08 | 0.81 |
+| 800 | 1.31 | 1.28 | 0.87 |
+| 960 | 1.55 | 1.59 | 1.01 |
+| 1200 | 1.69 | 1.91 | 1.15 |
+
+One sees it in the stones and the grain of the road, in the rain and along slanting edges; cars and houses close by look much the same from 960 up.
+
+**Not measured:** the laptop on its battery, and a real screen of 120 or 144 Hz; those were the compositor's own, without a screen.
