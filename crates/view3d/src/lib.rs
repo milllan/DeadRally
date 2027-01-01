@@ -83,8 +83,9 @@ pub struct View3d {
     known: Option<Arc<TrackLooks>>,
     camera: Follower,
     sway: Sway,
-    /// Where the camera was in the last frame.
+    /// Where the camera was in the last frame, and how far that was turned.
     was: Option<Vec3>,
+    turned: f32,
     target: Option<Target>,
     coming_target: Option<Receiver<Result<Target, Error>>>,
     stand: Option<Stand>,
@@ -142,6 +143,7 @@ impl View3d {
             camera: Follower::new(View::Tilted),
             sway: Sway::default(),
             was: None,
+            turned: 0.0,
             target: None,
             coming_target: None,
             stand: None,
@@ -288,6 +290,7 @@ impl View3d {
         if let Some(over) = self.sway.over(world, shape.elapsed, across) {
             seen.projection = over * seen.projection;
         }
+        self.turned = seen.turned;
         self.stand = Some(Stand {
             eye: seen.eye.0,
             to: seen.to.0,
@@ -391,6 +394,12 @@ impl View3d {
     #[must_use]
     pub fn is_changing(&self) -> bool {
         self.camera.is_changing()
+    }
+
+    /// How far the last frame is turned, in degrees as a car's angle: that way is up in it.
+    #[must_use]
+    pub fn turned(&self) -> f32 {
+        self.turned
     }
 
     /// Where the camera was in the frame drawn last.
