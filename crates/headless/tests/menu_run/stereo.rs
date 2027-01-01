@@ -22,6 +22,16 @@ struct Heard {
 
 /// Plays it with the music off, the stereo on or off if the host says so, and these keys `held`.
 fn heard(stereo: Option<bool>, held: &[Held], config: impl FnOnce(&mut DrCfg)) -> Heard {
+    heard_turned(0.0, stereo, held, config)
+}
+
+/// The same seen turned by so many degrees.
+fn heard_turned(
+    turned: f64,
+    stereo: Option<bool>,
+    held: &[Held],
+    config: impl FnOnce(&mut DrCfg),
+) -> Heard {
     let assets = Assets::load(&located().validation).unwrap_or_else(|error| panic!("{error}"));
     let mut slots = vec![None; 8];
     slots[0] = Some(armed_save(&assets.menu.texts, 1, [1, 0, 0]));
@@ -36,6 +46,7 @@ fn heard(stereo: Option<bool>, held: &[Held], config: impl FnOnce(&mut DrCfg)) -
     let (mut sound, mut states) = (Vec::new(), Vec::new());
     for done in 0..TICKS {
         press(&mut game, (&RACE_START_KEYS, held), done);
+        game.set_view_turned(turned);
         game.tick();
         let mut samples = Vec::new();
         game.take_audio(&mut samples);
@@ -89,7 +100,15 @@ fn energy(samples: &[i16]) -> [f64; 2] {
 #[ignore = "needs game data (DEADRALLY_DATA)"]
 fn the_others_are_heard_from_their_side_and_the_race_is_the_same() {
     let original = heard(None, &[], |_| {});
-    let stereo = heard(Some(true), &[], |_| {});
+    from_their_side(&original, &heard(Some(true), &[], |_| {}), 1.0);
+    // As a view in 3D has it that goes down the track's picture.
+    let turned = heard_turned(180.0, Some(true), &[], |_| {});
+    from_their_side(&original, &turned, -1.0);
+}
+
+/// Whether the race in `stereo` is so against the `original`; `facing` is 1 where the track's right side
+/// is the view's, and -1 in one that is turned half round.
+fn from_their_side(original: &Heard, stereo: &Heard, facing: f64) {
     assert!(original.states == stereo.states, "another race");
     assert!(original.campaign == stereo.campaign, "another game");
 
@@ -117,7 +136,8 @@ fn the_others_are_heard_from_their_side_and_the_race_is_the_same() {
             .map(|(placed, plain)| placed - plain);
         let [left, right] = energy(&moved.collect::<Vec<_>>());
         if let Some(side) = now.filter(|_| settled > SETTLED && left != right) {
-            assert_eq!(left > right, side > 0.0, "tick {tick}: {left} and {right}");
+            let on_right = side * facing > 0.0;
+            assert_eq!(left > right, on_right, "tick {tick}: {left} and {right}");
             heard[usize::from(side > 0.0)] += 1;
         }
     }

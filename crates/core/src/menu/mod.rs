@@ -776,6 +776,13 @@ impl Menu {
         }
     }
 
+    /// How far the race is seen turned ([`crate::Game::set_view_turned`]).
+    pub(crate) fn set_view_turned(&mut self, degrees: f64) {
+        if let Some(race) = &mut self.race {
+            race.set_view_turned(degrees);
+        }
+    }
+
     /// Whether the race loading or under way can give it ([`crate::Game::world_ready`]).
     pub(crate) fn world_ready(&self) -> Option<Ready> {
         self.race.as_ref()?.world_ready()

@@ -1035,6 +1035,7 @@ fn run() -> Result<(), Box<dyn Error>> {
             .draw(&mut game, &texture_creator, (moment, camera))
             .or(problem);
         frame_took.drew(race3d.took);
+        game.set_view_turned(race3d.turned());
         if race3d.is_out() {
             switches.leave_3d(&mut game);
         }
