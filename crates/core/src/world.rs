@@ -79,6 +79,10 @@ pub struct World {
     pub people: Vec<Person>,
     /// What a power-up gave: the words, and where on the track they begin.
     pub words: Vec<(Vec<u8>, [f32; 2])>,
+    /// Whether the player has the pictures on what stands there (F5), [`Track3d::signs`], and shadows
+    /// on what drives through them (F4), [`Track3d::shadows`].
+    pub signs: bool,
+    pub shadows: bool,
     /// The tiles of the ground that have something at this moment that is not in the ground yet: the
     /// tick's tire marks as far as the wheels have got. They hold for this moment alone, in the
     /// place of the ground's own.

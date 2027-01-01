@@ -109,6 +109,11 @@ mod tests {
             let once = turn((from, 0.0), to, 0.1);
             assert!(short(half.0 - once.0).abs() < 0.01);
         }
+        let still = turn((350.0, 40.0), 20.0, 0.0);
+        assert!(
+            short(still.0 - 350.0).abs() < 1e-3,
+            "no time, no turn: {still:?}"
+        );
         let quarter = short(turn((0.0, 0.0), 90.0, TURNS).0).abs();
         assert!((50.0..60.0).contains(&quarter), "most of it: {quarter}");
     }

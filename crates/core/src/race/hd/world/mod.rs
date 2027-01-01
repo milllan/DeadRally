@@ -274,6 +274,7 @@ impl Hd {
             |what, to, corner| Hd::put((&self.effects, &self.still), what, to, corner),
             (&self.ground, &own.palette),
         );
+        let has = |what: &dyn Fn(&Piece) -> bool| between.shown.pieces.iter().any(what);
         own.world = Some(World {
             track: Arc::clone(track),
             painting: Arc::clone(&self.painting),
@@ -289,6 +290,8 @@ impl Hd {
             ghost: self.ghost_3d(&own, between),
             people: people(&between.shown.pieces),
             words: words(&between.shown.pieces),
+            signs: has(&|piece| matches!(piece, Piece::Scene(_, true))),
+            shadows: has(&|piece| matches!(piece, Piece::Shadows)),
             painted,
         });
         own.due = Some(fraction);

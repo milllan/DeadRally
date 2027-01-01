@@ -509,6 +509,16 @@ impl Game {
         }
     }
 
+    /// Whether the race that loads or is under way, also in a pause, can give what it shows as data
+    /// ([`Game::show_world`]); none without a race, and for one that never can.
+    #[must_use]
+    pub fn world_ready(&self) -> Option<Ready> {
+        match &self.scene {
+            Scene::Menu(menu) => menu.world_ready(),
+            _ => None,
+        }
+    }
+
     /// HD races get ready to give what they show as data ([`Game::show_world`]) when `on`, for a
     /// frontend that draws it in 3D; off at the start. A race under way then makes the rest of its
     /// ground sooner than it would, and one that starts does while it loads. To be called before each

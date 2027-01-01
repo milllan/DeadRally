@@ -146,7 +146,7 @@ impl View3d {
             let (chip, place) = self.parts(track);
             place.ground.take(chip, tiles, Vec3::default(), TILES)
         };
-        self.chip.sound()?;
+        self.chip.hand_over()?;
         Ok(whole)
     }
 
@@ -225,7 +225,9 @@ impl View3d {
             place.ground.draw(pass);
             pass.set_pipeline(&pipelines.flat);
             flats.draw(pass);
-            place.scene.draw_signs(pass);
+            if world.signs {
+                place.scene.draw_signs(pass);
+            }
         });
         self.chip.sound()
     }

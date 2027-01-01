@@ -272,6 +272,27 @@ fn the_boards_are_those_of_the_picture_from_above() {
     assert_eq!(left.count(), 0);
 }
 
+/// F4 takes the shadows off what drives through them and F5 the pictures off the buildings, in 3D as
+/// from above.
+#[test]
+fn the_world_has_the_shadows_and_the_signs_the_player_has() {
+    let mut hd = smooth_or_not(384, true);
+    hd.make_all();
+    hd.prepare_world(true, &grey());
+    hd.show_world(true);
+    for (shadows, signs) in [(true, true), (false, true), (true, false), (false, false)] {
+        hd.move_view((&[car((200.0, 150.0), 0.0)], 0), [0.0; 2], 0, 64);
+        if shadows {
+            hd.shadows();
+        }
+        hd.buildings(Vec::new(), signs);
+        hd.show(None);
+        hd.draw_between(0.0);
+        let world = hd.world().expect("it shows").world;
+        assert_eq!((world.shadows, world.signs), (shadows, signs));
+    }
+}
+
 /// A pause stands on the world and lays its box over the boards; the intro and the race's end tilt
 /// the picture from above; the help's pages have neither.
 #[test]

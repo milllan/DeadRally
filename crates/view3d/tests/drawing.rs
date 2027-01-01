@@ -3,7 +3,9 @@
 
 use std::sync::Arc;
 
-use deadrally_core::world::{Car, Face, Rgba, SCALE, TILE, Tile, Track3d, View, World};
+use deadrally_core::world::{
+    Car, Face, Picture, Rgba, SCALE, Sign, TILE, Tile, Track3d, View, World,
+};
 use deadrally_view3d::{Adapters, Error, Models, Shape, Tiles, View3d};
 
 const SIZE: [u32; 2] = [640, 400];
@@ -59,6 +61,8 @@ fn world(faces: Vec<Face>) -> World {
         ghost: None,
         people: Vec::new(),
         words: Vec::new(),
+        signs: true,
+        shadows: true,
         painted: Vec::new(),
     }
 }
@@ -158,6 +162,48 @@ fn a_wall_in_the_way_is_see_through() {
         row[10],
         row[630]
     );
+}
+
+/// Who has the signs off (F5) has none, and who has the shadows off (F4) a car as light in one as beside
+/// it.
+#[test]
+#[ignore = "needs a graphics chip or lavapipe"]
+fn signs_and_shadows_go_when_they_are_off() {
+    let mut world = world(Vec::new());
+    let [x, y] = world.cars[0].at.map(|at| at as f32);
+    let track = Arc::get_mut(&mut world.track).expect("nobody else has it");
+    track.shadows = vec![[
+        [x - 200.0, y - 200.0],
+        [x + 200.0, y - 200.0],
+        [x, y + 200.0],
+    ]];
+    track.signs = vec![Sign {
+        corner: [x - 80.0, y - 60.0, 0.0],
+        size: [40.0, 40.0],
+        object: 0,
+        picture: Arc::new(Picture {
+            width: 2,
+            height: 2,
+            pixels: vec![[0, 255, 0, 255]; 4],
+        }),
+    }];
+    let mut view = view();
+    let ground = Plain([120, 30, 30, 255], vec![1; ACROSS * DOWN]);
+    while !view.take_ground(&world.track, &ground).expect("taken") {}
+    let mut seen = |shadows: bool, signs: bool| {
+        (world.shadows, world.signs) = (shadows, signs);
+        let frame = drawn(&mut view, &world, &ground);
+        let green = frame
+            .iter()
+            .filter(|[r, g, b]| *g > 200 && *r < 90 && *b < 90);
+        let car = frame.iter().filter(|[r, _, b]| b > r);
+        let light = car.map(|&[_, _, b]| usize::from(b)).sum::<usize>();
+        (green.count(), light)
+    };
+    let (sign, dark) = seen(true, true);
+    let (none, light) = seen(false, false);
+    assert!(sign > 300 && none == 0, "{sign} {none}");
+    assert!(light > dark * 10 / 9, "{light} {dark}");
 }
 
 /// A program that pretends to be a chip is far too slow for a race, so the game must not take it for

@@ -3,7 +3,7 @@
 
 use std::ops::Range;
 
-use deadrally_core::world::{Car, Ghost, Track3d, World};
+use deadrally_core::world::{Car, Ghost, World};
 use wgpu::{BindGroup, Buffer, BufferUsages, IndexFormat, RenderPass, RenderPipeline};
 use wgpu::{VertexBufferLayout, VertexStepMode, vertex_attr_array};
 
@@ -131,7 +131,7 @@ impl Cars {
         let cars = world.cars.iter().zip(&mut self.rolled);
         let cars = cars.filter(|(car, _)| car.shows);
         let mut shown: Vec<Shown> = cars
-            .map(|(car, rolled)| car_shown(car, rolled, &world.track))
+            .map(|(car, rolled)| car_shown(car, rolled, shadows_of(world)))
             .collect();
         let shadows = shown.iter().map(shadow).collect();
         shown.extend(world.ghost.as_ref().map(ghost_shown));
@@ -186,7 +186,16 @@ fn turned(wheel: Wheel, at: Vec3, car: &Shown) -> Mat4 {
     Mat4::placed([x, y, ahead.cross(Vec3::UP)], at)
 }
 
-fn car_shown(car: &Car, rolled: &mut Rolled, track: &Track3d) -> Shown {
+/// The painted shadows that darken cars: none if the player has them off.
+fn shadows_of(world: &World) -> &[[[f32; 2]; 3]] {
+    if world.shadows {
+        &world.track.shadows
+    } else {
+        &[]
+    }
+}
+
+fn car_shown(car: &Car, rolled: &mut Rolled, shadows: &[[[f32; 2]; 3]]) -> Shown {
     let (at, ahead) = (Vec3::on_track(car.at), Vec3::ahead(car.angle));
     let step = (at - rolled.at).dot(ahead);
     rolled.at = at;
@@ -195,7 +204,7 @@ fn car_shown(car: &Car, rolled: &mut Rolled, track: &Track3d) -> Shown {
         rolled.far = (rolled.far + step) % 1000.0;
     }
     let paint = light(car.paint);
-    let sun = 1.0 - (1.0 - SHADED) * in_shadow(at, ahead, track);
+    let sun = 1.0 - (1.0 - SHADED) * in_shadow(at, ahead, shadows);
     Shown {
         kind: car.kind,
         at,
@@ -221,14 +230,14 @@ fn ghost_shown(ghost: &Ghost) -> Shown {
 }
 
 /// How much of a car is in the ground's painted shadows.
-fn in_shadow(at: Vec3, ahead: Vec3, track: &Track3d) -> f32 {
+fn in_shadow(at: Vec3, ahead: Vec3, shadows: &[[[f32; 2]; 3]]) -> f32 {
     const ALONG: [f32; 4] = [-1.0, -0.33, 0.33, 1.0];
     let right = ahead.cross(Vec3::UP);
     let places = ALONG.map(|along| [-0.6, 0.6].map(|across| (along, across)));
     let places = places.as_flattened().iter().filter(|(along, across)| {
         let at = at + ahead * (along * HALF[0]) + right * (across * HALF[1]);
         let place = at.to_track();
-        track.shadows.iter().any(|corners| holds(corners, place))
+        shadows.iter().any(|corners| holds(corners, place))
     });
     places.count() as f32 / (2 * ALONG.len()) as f32
 }

@@ -69,7 +69,7 @@ use crate::canvas::{Canvas, HEIGHT, WIDTH, at};
 use crate::keys::{self, Keys};
 use crate::large::MenuPictures;
 use crate::share::Helping;
-use crate::world::{self, Boards, Ground, Shown3d, Small, Track3d};
+use crate::world::{self, Boards, Ground, Ready, Shown3d, Small, Track3d};
 use crate::{AUDIO_FRAMES_PER_TICK, Frame, TrackView};
 
 /// The menus' sounds (`loadMenuSoundEffect`, 0x43C380): channel 1, at the configured effects
@@ -758,6 +758,11 @@ impl Menu {
         if let Some(race) = &mut self.race {
             race.show_world(on);
         }
+    }
+
+    /// Whether the race loading or under way can give it ([`crate::Game::world_ready`]).
+    pub(crate) fn world_ready(&self) -> Option<Ready> {
+        self.race.as_ref()?.world_ready()
     }
 
     /// HD races get ready for that ([`crate::Game::prepare_world`]).

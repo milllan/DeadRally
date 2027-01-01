@@ -2906,7 +2906,7 @@ impl Race {
     /// Whether an HD race can give its world for a view in 3D ([`crate::Game::world`]); none for one
     /// that never can. So far only a practice has all in it that such a view shows; and a race whose
     /// player's car is driven for a test or a measurement ([`Race::drive_player`]).
-    fn world_ready(&self) -> Option<Ready> {
+    pub(crate) fn world_ready(&self) -> Option<Ready> {
         let hd = self.buffer.hd.as_ref();
         hd.filter(|_| self.practice.is_some() || self.watch.is_some())
             .map(|hd| hd.world_ready())
