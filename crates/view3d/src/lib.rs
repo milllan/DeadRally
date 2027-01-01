@@ -24,6 +24,7 @@ mod kit;
 mod looks;
 mod maths;
 mod model;
+mod people;
 mod place;
 mod sharp;
 mod signs;
@@ -35,7 +36,7 @@ mod together;
 
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::mpsc::{Receiver, channel};
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::{Duration, Instant};
 
 use deadrally_core::world::{Picture, Small, Track3d, World};
@@ -74,8 +75,8 @@ pub struct View3d {
     /// What it draws with, which is being got together at first.
     packing: Option<Packing>,
     kit: Option<Box<Kit>>,
-    /// Whether that has the race's cars.
-    has_cars: bool,
+    /// Whether the race has what it takes besides its track: its cars, and something of its size to draw on.
+    has_rest: bool,
     /// The race's track, which is being made at first, and the looks of the last one.
     coming: Option<Coming>,
     course: Option<Course>,
@@ -117,7 +118,7 @@ impl View3d {
         Ok(View3d {
             packing: Some(Packing::new(&chip, models)),
             kit: None,
-            has_cars: false,
+            has_rest: false,
             blank,
             coming: None,
             course: None,
@@ -149,22 +150,28 @@ impl View3d {
         {
             (self.packing, self.kit) = (None, Some(Box::new(kit)));
         }
-        if let Some(kit) = &mut self.kit {
-            self.has_cars = kit.cars.fetch(&self.chip, &mut kit.bodies, cars)?;
-            if let Some(coming) = &self.coming_target {
-                if let Ok(target) = coming.try_recv() {
-                    (self.coming_target, self.target) = (None, Some(target?));
-                }
-            } else if self.target.as_ref().is_none_or(|known| known.size != size) {
-                let (tell, told) = channel();
-                let (chip, gather) = (self.chip.clone(), kit.gather.clone());
-                std::thread::spawn(move || {
-                    // Nobody listens once the game has ended.
-                    let _ = tell.send(Target::used(&chip, &gather, size));
-                });
-                self.coming_target = Some(told);
+        let Some(kit) = &mut self.kit else {
+            return Ok(());
+        };
+        match self.coming_target.as_ref().map(Receiver::try_recv) {
+            Some(Ok(target)) => (self.coming_target, self.target) = (None, Some(target?)),
+            Some(Err(TryRecvError::Disconnected)) => {
+                return Err(Error::Failed("there is nothing to draw on".to_owned()));
             }
+            None | Some(Err(TryRecvError::Empty)) => {}
         }
+        let fits = self.target.as_ref().is_some_and(|known| known.size == size);
+        if !fits && self.coming_target.is_none() {
+            let (tell, told) = channel();
+            let (chip, gather) = (self.chip.clone(), kit.gather.clone());
+            std::thread::spawn(move || {
+                // Nobody listens once the game has ended.
+                let _ = tell.send(Target::used(&chip, &gather, size));
+            });
+            self.coming_target = Some(told);
+        }
+        // A frame would make one for itself else, while that thread makes the same.
+        self.has_rest = kit.cars.fetch(&self.chip, &mut kit.bodies, cars)? && fits;
         Ok(())
     }
 
@@ -194,7 +201,7 @@ impl View3d {
         if looks.is_some() {
             self.known = looks;
         }
-        Ok(made && self.has_cars)
+        Ok(made && self.has_rest)
     }
 
     /// Whether all of that is there for the race on this `track`.
@@ -204,7 +211,7 @@ impl View3d {
             let whole = course.ground.is_whole() && course.looks().is_some();
             whole && Arc::ptr_eq(&course.ground.track, track)
         });
-        of_track && self.has_cars
+        of_track && self.has_rest
     }
 
     /// The things of this race, which get made if they are another's; none until they are.
@@ -212,7 +219,7 @@ impl View3d {
         let here = self.course.as_ref().map(|course| &course.ground.track);
         let of = self.coming.as_ref().map(|coming| &coming.track).or(here);
         if !of.is_some_and(|of| Arc::ptr_eq(of, track)) {
-            self.course = None;
+            (self.course, self.has_rest) = (None, false);
             if let Some(kit) = &mut self.kit {
                 kit.forget();
             }

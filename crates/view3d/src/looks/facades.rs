@@ -4,9 +4,16 @@
 
 use deadrally_core::world::Face;
 
-use super::objects::{Object, is_green, objects};
+use super::garden;
+use super::leaves::crown;
+use super::objects::{Group, Object, is_green, objects};
 use super::space::{V3, mixed, places as places_of};
 use crate::place::Place;
+
+/// Each side of a facet of a tree's crown is cut into so many; and of a tree so much is green at least,
+/// with the trunk and the side without light, which are not.
+const CUTS: usize = 4;
+const TREE: f32 = 0.15;
 
 /// What a surface is, as `scene.wgsl` has it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -20,7 +27,7 @@ pub enum Kind {
     Roof = 2,
     /// Uneven stone.
     Rock = 3,
-    /// Trees and bushes.
+    /// Trees and bushes; a crown's `size` begins with 1.
     Leaves = 4,
     /// A wall too low for a house.
     Low = 5,
@@ -104,7 +111,8 @@ pub struct Walls {
 
 impl Walls {
     pub fn new(faces: &[Face], place: Place) -> Walls {
-        let places: Vec<[V3; 3]> = faces.iter().map(places_of).collect();
+        let mut places: Vec<[V3; 3]> = faces.iter().map(places_of).collect();
+        stand(faces, &mut places);
         let objects = objects(faces, &places);
         let mut walls = Walls::default();
         for object in &objects {
@@ -121,26 +129,51 @@ impl Walls {
         (faces, places): (&[Face], &[[V3; 3]]),
         place: Place,
     ) {
+        if let Some(lamp) = garden::lamp(object.faces.iter().map(|&face| &faces[face])) {
+            return self.garden_lamp(lamp);
+        }
         let is_house = object.is_house(place);
         let rough = object.is_rough(places);
         let chance = (mixed(object.index as u32, 7) & 255) as u8;
-        let normals = object.soft_normals(places);
         let usual = object.usual_colour((faces, places), false);
         let (leaves, grown) = (
             object.usual_colour((faces, places), true),
             object.grown((faces, places)),
         );
+        let soft = object.soft(places, |face| not_black(faces[face].colours[0], usual));
         let grows = !matches!(place, Place::Works);
+        let is_trunk = |&face: &usize| {
+            let [r, g, _] = faces[face].colours[0];
+            r > 20 && u32::from(r) * 5 > u32::from(g) * 6
+        };
+        let is_leafy = |group: &Group| {
+            grows
+                && (group.faces.iter().all(|&face| is_green(&faces[face]))
+                    || grown > 0.25 && !group.faces.iter().any(is_trunk))
+        };
+        // The great hooks of the jungle are smooth, and no stone is as orange.
+        let [red, _, blue] = usual;
+        let is_thorn = matches!(place, Place::Jungle) && red > 60.0 && blue < red * 0.35;
+        // A crown is on a trunk, and all of it that is not that: the side without light is nearly black in
+        // the original and hardly green. What is green without a trunk is a cactus.
+        let (trunk, top): (Vec<usize>, Vec<usize>) =
+            object.faces.iter().partition(|face| is_trunk(face));
+        let top: Vec<_> = top.into_iter().map(|face| places[face]).collect();
+        let is_tree = grows && !trunk.is_empty() && grown > TREE;
+        let crown = is_tree.then(|| crown(&top, CUTS, object.index as u32));
+        let crown = crown.flatten();
+        let has_crown = crown.is_some();
+        self.leaves(
+            crown.as_deref().unwrap_or_default(),
+            object.lit_leaves((faces, places)),
+        );
         for (number, group) in object.groups.iter().enumerate() {
             let size = group.size();
             let mut cells = ([0u8; 2], [0.0f32; 4], self.cells.len() as u32);
-            let is_trunk = |&face: &usize| {
-                let [r, g, _] = faces[face].colours[0];
-                r > 20 && u32::from(r) * 5 > u32::from(g) * 6
-            };
-            let leafy = grows
-                && (group.faces.iter().all(|&face| is_green(&faces[face]))
-                    || grown > 0.25 && !group.faces.iter().any(is_trunk));
+            if has_crown && !group.faces.iter().any(is_trunk) {
+                continue;
+            }
+            let leafy = is_leafy(group);
             let stone = matches!(place, Place::Rock | Place::Desert | Place::Jungle);
             let kind = if leafy {
                 Kind::Leaves
@@ -152,7 +185,7 @@ impl Walls {
                     cells = (count.map(|n| n as u8), grid, cells.2);
                 }
                 Kind::House
-            } else if rough && stone {
+            } else if rough && stone && !is_thorn {
                 Kind::Rock
             } else if group.normal[1] > 0.8 && group.area > 2.5 {
                 Kind::Roof
@@ -164,14 +197,14 @@ impl Walls {
             for &face in &group.faces {
                 for k in 0..3 {
                     let at = places[face][k];
-                    let soft = matches!(kind, Kind::Rock | Kind::Leaves) || rough;
-                    let normal = if soft {
-                        normals[object.faces.binary_search(&face).unwrap_or(0)][k]
+                    let is_soft = matches!(kind, Kind::Rock | Kind::Leaves) || rough;
+                    let (way, colour) = soft[object.faces.binary_search(&face).unwrap_or(0)][k];
+                    let normal = if is_soft { way } else { group.normal };
+                    let [r, g, b] = if is_soft && stone && !leafy {
+                        colour
                     } else {
-                        group.normal
+                        not_black(faces[face].colours[k], if leafy { leaves } else { usual })
                     };
-                    let [r, g, b] =
-                        not_black(faces[face].colours[k], if leafy { leaves } else { usual });
                     self.corners.push(Corner {
                         place: at,
                         normal,
@@ -186,6 +219,50 @@ impl Walls {
                     });
                 }
             }
+        }
+    }
+}
+
+impl Walls {
+    /// A crown of leaves of this colour.
+    pub fn leaves(&mut self, crown: &[super::leaves::Corner], colour: [f32; 3]) {
+        let corner = |&(place, normal, light): &super::leaves::Corner| {
+            let [r, g, b] = colour.map(|part| (part * light).min(255.0) as u8);
+            Corner {
+                place,
+                normal,
+                colour: [r, g, b, 255],
+                wall: [0.0; 2],
+                size: [1.0, 0.0],
+                grid: [0.0; 4],
+                kind: Kind::Leaves,
+                cells: [0; 2],
+                chance: 0,
+                first: 0,
+            }
+        };
+        self.corners.extend(crown.iter().map(corner));
+    }
+}
+
+/// Many of the original's objects begin one step of its heights over the ground, 12 cm, which from above
+/// nobody sees: from beside one sees under them. They go down to it with their feet. What is no higher
+/// than that lies there.
+fn stand(faces: &[Face], places: &mut [[V3; 3]]) {
+    const STEP: f32 = 0.2;
+    let count = faces.iter().map(|face| face.object + 1).max().unwrap_or(0);
+    let mut heights = vec![[f32::MAX, f32::MIN]; count];
+    for (face, place) in faces.iter().zip(places.iter()) {
+        let [low, high] = &mut heights[face.object];
+        for at in place {
+            (*low, *high) = (low.min(at[1]), high.max(at[1]));
+        }
+    }
+    for (face, place) in faces.iter().zip(places) {
+        let [low, high] = heights[face.object];
+        if low > 0.0 && low < STEP && high > 2.0 * STEP {
+            let feet = place.iter_mut().filter(|at| at[1] < STEP);
+            feet.for_each(|at| at[1] = 0.0);
         }
     }
 }
@@ -221,6 +298,7 @@ fn not_black(colour: [u8; 3], usual: [f32; 3]) -> [u8; 3] {
 
 #[cfg(test)]
 mod tests {
+    use super::super::leaves::tests::round;
     use super::super::space::{ACROSS, DOWN};
     use super::*;
 
@@ -247,6 +325,49 @@ mod tests {
         faces.push(face([at(0, high), at(3, high), at(2, high)]));
         faces.push(face([at(0, high), at(2, high), at(1, high)]));
         faces
+    }
+
+    /// A fence whose posts end a hand's breadth over the ground would hang there; a slab as thin as that
+    /// lies on it, and a gate's beam hangs up where it is.
+    #[test]
+    fn what_hangs_just_over_the_ground_stands_on_it() {
+        let lowest = |from: f32, high: f32| {
+            let mut faces = block(0, [10.0, 10.0], [3.0, high, 0.4]);
+            for corner in faces.iter_mut().flat_map(|face| &mut face.corners) {
+                corner[2] += from * 6.75 / 200.0;
+            }
+            let walls = Walls::new(&faces, Place::Works);
+            let ups = walls.corners.iter().map(|corner| corner.place[1]);
+            ups.fold(f32::MAX, f32::min)
+        };
+        assert!(lowest(0.12, 2.4).abs() < 1e-4);
+        assert!((lowest(0.12, 0.1) - 0.12).abs() < 1e-3);
+        assert!((lowest(4.0, 1.0) - 4.0).abs() < 1e-3);
+    }
+
+    /// The original paints a tree's side without light nearly black, which is not green, and that had left
+    /// some trees as they were. A cactus is as round and as green, and no tree.
+    #[test]
+    fn a_crown_is_on_a_trunk() {
+        let leaf = |(at, facet): (usize, [V3; 3])| Face {
+            corners: facet.map(|[x, y, z]| [x / ACROSS, z / DOWN, y * 6.75 / 200.0]),
+            // One in three has light.
+            colours: [[[4, 44, 16], [0, 8, 8], [0, 8, 8]][at % 3]; 3],
+            object: 0,
+        };
+        let round: Vec<Face> = round().into_iter().enumerate().map(leaf).collect();
+        let crowned = |faces: &[Face]| {
+            let walls = Walls::new(faces, Place::City);
+            let leaves = walls.corners.iter().filter(|corner| corner.size[0] == 1.0);
+            leaves.count()
+        };
+        let mut tree = block(0, [19.8, 29.8], [0.4, 7.0, 0.4]);
+        for face in &mut tree {
+            face.colours = [[52, 20, 0]; 3];
+        }
+        tree.extend(round.iter().copied());
+        assert_eq!(crowned(&tree), round.len() * CUTS * CUTS * 3);
+        assert_eq!(crowned(&round), 0);
     }
 
     fn what(cells: &[u8]) -> Vec<u8> {

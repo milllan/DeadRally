@@ -131,11 +131,20 @@ fn take(view: &mut View3d, world: &World, ground: &dyn Tiles) -> bool {
 
 /// The frame's pixels, red, green and blue.
 fn drawn(view: &mut View3d, world: &World, ground: &dyn Tiles) -> Vec<[u8; 3]> {
+    drawn_as(view, world, ground, deadrally_view3d::View::Tilted)
+}
+
+fn drawn_as(
+    view: &mut View3d,
+    world: &World,
+    ground: &dyn Tiles,
+    from: deadrally_view3d::View,
+) -> Vec<[u8; 3]> {
     let shape = Shape {
         size: SIZE,
         left: 0.0,
         elapsed: 0.016,
-        view: deadrally_view3d::View::Tilted,
+        view: from,
     };
     view.draw(world, ground, &|_| None, shape).expect("drawn");
     let pixels = view.read(|pixels| {
@@ -260,6 +269,38 @@ fn the_ground_lies_as_it_does_on_a_track_of_whole_tiles() {
     for axis in 0..2 {
         assert!((whole[axis] - cut[axis]).abs() < 1.0, "{whole:?} {cut:?}");
     }
+}
+
+/// The original shakes a car loose from a wall by up to 20 of its pixels each way, 4.6 metres: whoever looks
+/// over its bonnet has that before them in every frame, and not only once the camera is there too.
+#[test]
+#[ignore = "needs a graphics chip or lavapipe"]
+fn the_bonnet_stays_after_a_hard_knock() {
+    let mut view = view();
+    let ground = Plain([20, 160, 30, 255], vec![1; ACROSS * DOWN]);
+    let mut world = world(Vec::new());
+    while !take(&mut view, &world, &ground) {}
+    // Up the picture and to the left, 10 metres a second; the knock is straight back.
+    world.cars[0].angle = 39.8;
+    let least = (0..100).map(|frame| {
+        world.ticks += 16.0 / 14.0;
+        let by = if frame == 60 {
+            [20.0, 20.0]
+        } else {
+            [-0.69, -0.69]
+        };
+        (0..2).for_each(|k| world.cars[0].at[k] += by[k]);
+        world.cars[0].speed = 0.94;
+        let from = deadrally_view3d::View::Bonnet;
+        let pixels = drawn_as(&mut view, &world, &ground, from);
+        // Its paint is blue, and nothing else low in the picture is.
+        let blue = |[r, g, b]: &&[u8; 3]| *b > 60 && *b / 2 > *r && *b / 2 > *g / 2 + 10;
+        let bonnet = pixels[pixels.len() / 2..].iter().filter(blue).count();
+        (frame, bonnet)
+    });
+    // It looks out of the car from a few frames on.
+    let least = least.skip(50).min_by_key(|(_, bonnet)| *bonnet);
+    assert!(least.is_some_and(|(_, bonnet)| bonnet > 3000), "{least:?}");
 }
 
 /// A wall between the camera and the car leaves a quarter of what is behind it, and one beside them
@@ -409,6 +450,72 @@ fn windows_go_with_the_pictures() {
     let brighter = |(a, b): &(&[u8; 3], &[u8; 3])| a[0] > b[0].saturating_add(20);
     let count = windows.iter().zip(&bare).filter(brighter).count();
     assert!(count > 100, "{count}");
+}
+
+/// A street lamp: a thin post, and a flat white head that an arm holds out to the left, over the way of the
+/// camera `along` metres up the track's picture from the middle and `aside` to the right of it.
+fn street_lamp([aside, along]: [f32; 2]) -> Vec<Face> {
+    let middle = [ACROSS, DOWN].map(|tiles| (tiles * TILE / SCALE / 2) as f32);
+    let place = |[x, y, up]: [f32; 3]| {
+        [
+            middle[0] + (aside + x) * 6.75,
+            middle[1] - (along + y) * 6.75 / 1.2,
+            up * 6.75 / 200.0,
+        ]
+    };
+    let quad = |[a, b, c, d]: [[f32; 3]; 4], colour: u8| {
+        [[a, b, c], [a, c, d]].map(|corners| Face {
+            corners: corners.map(place),
+            colours: [[colour; 3]; 3],
+            object: 0,
+        })
+    };
+    let post = [
+        [3.0, 0.0, 0.0],
+        [3.2, 0.0, 0.0],
+        [3.2, 0.0, 3.6],
+        [3.0, 0.0, 3.6],
+    ];
+    let head = [
+        [-0.2, -0.3, 3.4],
+        [1.0, -0.3, 3.4],
+        [1.0, 0.3, 3.4],
+        [-0.2, 0.3, 3.4],
+    ];
+    [quad(post, 40), quad(head, 250)].concat()
+}
+
+/// By night the camera goes by under a lamp, or beside it: its glow lay over all of the picture as the eye
+/// came into it, and was gone at once when the lamp was behind.
+#[test]
+#[ignore = "needs a graphics chip or lavapipe"]
+fn a_lamp_goes_by_without_a_flash() {
+    let mut view = view();
+    let ground = Plain([60, 50, 40, 255], vec![1; ACROSS * DOWN]);
+    for aside in [0.0, 1.2, 2.5, -2.5, 4.0] {
+        let mut world = world(street_lamp([aside, 12.0]));
+        while !take(&mut view, &world, &ground) {}
+        let start = world.cars[0].at[1];
+        for sky in [Sky::Night, Sky::Storm] {
+            world.weather.sky = sky;
+            let lights = (0..130).map(|frame| {
+                // 15 metres a second.
+                world.ticks += 16.0 / 14.0;
+                world.cars[0].at[1] = start - f64::from(frame) * 0.016 * 15.0 * 6.75 / 1.2;
+                world.cars[0].speed = 1.3;
+                let from = deadrally_view3d::View::Chase;
+                let frame = drawn_as(&mut view, &world, &ground, from);
+                let light = frame.iter().flatten().map(|&part| u32::from(part));
+                light.sum::<u32>() as f32 / (frame.len() * 3) as f32
+            });
+            // While the camera flies to its place more changes.
+            let lights: Vec<f32> = lights.skip(45).collect();
+            let steps = lights.windows(2).map(|two| (two[1] - two[0]).abs());
+            let most = steps.fold(0.0, f32::max);
+            println!("{aside} metres aside, {sky:?}: {most} of 255 from one frame to the next");
+            assert!(most < 12.0, "{lights:?}");
+        }
+    }
 }
 
 /// A program that pretends to be a chip is far too slow for a race, so the game must not take it for

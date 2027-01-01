@@ -170,6 +170,9 @@ fn parsed(file: &[u8], in_full: bool) -> Result<Model, String> {
             wheel: None,
         };
         for primitive in mesh.primitives() {
+            if primitive.mode() != gltf::mesh::Mode::Triangles {
+                return Err("has lines, strips or fans, and only triangles can be drawn".to_owned());
+            }
             let reader = primitive.reader(|buffer| (buffer.index() == 0).then_some(data));
             let first = (part.corners.len() / FLOATS) as u32;
             let places = reader.read_positions().ok_or("has a part without places")?;
@@ -189,6 +192,9 @@ fn parsed(file: &[u8], in_full: bool) -> Result<Model, String> {
                     .order
                     .extend(order.into_u32().map(|at| first.saturating_add(at))),
                 None => part.order.extend(first..count),
+            }
+            if !part.order.len().is_multiple_of(3) {
+                return Err("has corners that are no triangle".to_owned());
             }
             if part.order.iter().any(|&at| at >= count) {
                 return Err("names a corner that is not there".to_owned());
@@ -324,6 +330,11 @@ mod tests {
 
     /// A file with one triangle of these corners, and a picture so wide.
     fn triangle(order: [u32; 3], wide: u32) -> Vec<u8> {
+        mesh(order, wide, "")
+    }
+
+    /// The same, with `more` said of its mesh.
+    fn mesh(order: [u32; 3], wide: u32, more: &str) -> Vec<u8> {
         let mut data: Vec<u8> = Vec::new();
         for number in [0.0f32, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0] {
             data.extend(number.to_le_bytes());
@@ -347,7 +358,7 @@ mod tests {
             {{"bufferView":0,"componentType":5126,"count":3,"type":"VEC2"}}],
             "images":[{{"bufferView":2,"mimeType":"image/png"}}],"textures":[{{"source":0}}],
             "materials":[{{"pbrMetallicRoughness":{{"baseColorTexture":{{"index":0}}}}}}],
-            "meshes":[{{"primitives":[{{"attributes":{{"POSITION":0,"NORMAL":0,"TEXCOORD_0":2}},"indices":1,"material":0}}]}}],
+            "meshes":[{{"primitives":[{{"attributes":{{"POSITION":0,"NORMAL":0,"TEXCOORD_0":2}},"indices":1,"material":0{more}}}]}}],
             "nodes":[{{"mesh":0,"name":"body"}}]}}"#,
             data.len()
         );
@@ -375,6 +386,15 @@ mod tests {
         let fault = |file: &[u8]| read(file, false).expect_err("no model");
         assert!(fault(&triangle([0, 1, u32::MAX], 4)).contains("corner"));
         assert!(fault(&triangle([0, 1, 2], LARGEST + 1)).contains("pixels a side"));
+        // A strip's or a fan's corners are not three to a triangle.
+        for more in [r#","mode":5"#, r#","mode":6"#] {
+            assert!(fault(&mesh([0, 1, 2], 4, more)).contains("triangles"));
+        }
+        let order = br#""count":3,"type":"SCALAR""#;
+        let at = whole.windows(order.len()).position(|part| part == order);
+        let mut left_over = whole.clone();
+        left_over[at.expect("its order") + 8] = b'2';
+        assert!(fault(&left_over).contains("no triangle"));
         // Any digit another one: no matter what the parser makes of it.
         let digits = (0..whole.len()).filter(|&at| whole[at].is_ascii_digit());
         for at in digits {

@@ -1,4 +1,4 @@
-//! The grain of all surfaces, made once when the program starts: two tiling pictures whose
+//! The grain of all surfaces, made once when the program starts: three tiling pictures whose
 //! smaller levels fade to an even grey, so that what is far or small neither flickers nor swims.
 //! 128 is "nothing here" in every channel but the cracks (255).
 //!
@@ -6,6 +6,8 @@
 //! ground is; green, pebbles; blue, cracks; alpha, clouds of light and dark.
 //! Layer 1: red, blades of grass; green, what runs down a wall; blue and alpha, the slopes of
 //! ruffled water.
+//! Layer 2: red, leaves that lie over one another; green, how far up they are, 0 where there is none;
+//! blue, scratches and dents of a wall; alpha, its stains.
 
 use wgpu::{Texture, TextureFormat};
 
@@ -14,15 +16,15 @@ use crate::chip::Chip;
 use crate::together::together;
 
 const SIDE: usize = 1024;
-const LAYERS: usize = 2;
+const LAYERS: usize = 3;
 
 /// It on the chip.
 pub fn grain(chip: &Chip) -> Texture {
     let levels = levels();
     let kind = (levels.len() as u32, TextureFormat::Rgba8Unorm);
     let grain = chip.textures(SIDE as u32, LAYERS as u32, kind);
-    for (level, both) in (0..).zip(&levels) {
-        let layers = both.chunks_exact(both.len() / LAYERS);
+    for (level, all) in (0..).zip(&levels) {
+        let layers = all.chunks_exact(all.len() / LAYERS);
         for (layer, bytes) in (0..).zip(layers) {
             chip.put_layer(
                 (&grain, level, layer),
@@ -34,9 +36,12 @@ pub fn grain(chip: &Chip) -> Texture {
     grain
 }
 
-/// Its levels, the largest first; each has both layers, one after the other, as RGBA.
+/// Its levels, the largest first; each has all the layers, one after the other, as RGBA.
 fn levels() -> Vec<Vec<u8>> {
-    let mut layers = [ground(), other()];
+    let mut layers = std::thread::scope(|scope| {
+        let layers = [ground, other, leaves].map(|layer| scope.spawn(layer));
+        layers.map(|layer| layer.join().expect("nothing in it can fail"))
+    });
     let mut levels = Vec::new();
     let mut side = SIDE;
     loop {
@@ -315,6 +320,70 @@ fn other() -> Vec<u8> {
     packed([grass, runs, slope(1, 0), slope(0, 1)], [true; 4])
 }
 
+/// One leaf after the other, each over the last ones: the lower ones are in the upper ones' shade.
+fn leaves() -> Vec<u8> {
+    const COUNT: u32 = 5200;
+    let mut light = vec![0.05f32; SIDE * SIDE];
+    let mut up = vec![0.0f32; SIDE * SIDE];
+    for leaf in 0..COUNT {
+        let of = |k: u32| part(leaf, 500 + k);
+        let (x, y) = (of(0) * SIDE as f32, of(1) * SIDE as f32);
+        let long = 17.0 + 17.0 * of(2);
+        let wide = long * (0.30 + 0.16 * of(3));
+        let (sin, cos) = (of(4) * std::f32::consts::TAU).sin_cos();
+        let level = leaf as f32 / COUNT as f32;
+        let bright = (0.25 + 0.75 * level) * (0.6 + 0.4 * of(5));
+        let far = long as i32 + 1;
+        for dy in -far..=far {
+            for dx in -far..=far {
+                let (dx, dy) = (dx as f32, dy as f32);
+                let (along, aside) = ((dx * cos + dy * sin) / long, dy * cos - dx * sin);
+                // Widest before its middle, and pointed.
+                let half = (1.0 - along * along) * (1.0 - 0.35 * along) * wide;
+                if along.abs() > 1.0 || aside.abs() > half {
+                    continue;
+                }
+                let px = (x + dx).rem_euclid(SIDE as f32) as usize % SIDE;
+                let py = (y + dy).rem_euclid(SIDE as f32) as usize % SIDE;
+                // A rib along it, and one half turned to the light.
+                let rib = smooth(1.6, 0.3, aside.abs());
+                let side = if aside * cos < 0.0 { 1.0 } else { 0.76 };
+                light[py * SIDE + px] = bright * side * (0.92 + 0.3 * rib) * (1.0 - 0.18 * along);
+                up[py * SIDE + px] = 0.2 + 0.8 * level;
+            }
+        }
+    }
+    let scratches = {
+        let mut marks = vec![0.5f32; SIDE * SIDE];
+        for mark in 0..1500u32 {
+            let of = |k: u32| part(mark, 600 + k);
+            let (x, y) = (of(0) * SIDE as f32, of(1) * SIDE as f32);
+            let (sin, cos) = ((of(2) - 0.5) * 1.1).sin_cos();
+            let long = 8.0 + 170.0 * of(3) * of(3) * of(3);
+            let deep = (of(4) - 0.62) * 0.9;
+            for step in 0..long as usize {
+                let t = step as f32;
+                let at = |v: f32| v.rem_euclid(SIDE as f32) as usize % SIDE;
+                let fade = 1.0 - t / long;
+                marks[at(y + t * sin) * SIDE + at(x + t * cos)] += deep * fade;
+                marks[at(y + t * sin + 1.0) * SIDE + at(x + t * cos)] -= deep * fade * 0.6;
+            }
+        }
+        let pits = Stones::new(64, 617);
+        let dents = places(|x, y| {
+            let (first, _, which) = pits.near(x, y);
+            let size = 0.14 + 0.3 * part(which, 619);
+            smooth(size, size * 0.4, first) * smooth(0.93, 0.95, part(which, 621))
+        });
+        let relief = lit(&dents, 0.8);
+        let both = marks.iter().zip(&relief).zip(&dents);
+        both.map(|((mark, lit), dent)| mark + lit - 0.5 - 0.16 * dent)
+            .collect()
+    };
+    let stains = Clouds::new(7, 5, 631);
+    let stains = places(|x, y| 0.5 + (stains.at(x, y) - 0.5) * 2.2);
+    packed([light, up, scratches, stains], [true, false, true, true])
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -327,8 +396,12 @@ mod tests {
         let last = levels.last().unwrap();
         for (layer, channels) in last.as_chunks::<4>().0.iter().enumerate() {
             for (k, &value) in channels.iter().enumerate() {
-                let is_cracks = (layer, k) == (0, 2);
-                let near = if is_cracks { 225..=255 } else { 120..=136 };
+                let near = match (layer, k) {
+                    (0, 2) => 225..=255,
+                    // Hardly a place has no leaf, and most have one that lies far up.
+                    (2, 1) => 130..=230,
+                    _ => 120..=136,
+                };
                 assert!(near.contains(&value), "layer {layer}, channel {k}: {value}");
             }
         }
