@@ -37,7 +37,7 @@ impl Hd {
             (across && y >= 0 && y + side <= HEIGHT as i32).then_some((x as usize, y as usize))
         };
         self.helpers.each(self.shown.bands(), |band| {
-            band.layer.empty();
+            band.layer.empty(&(view.start as usize..picture.width));
             let mut pulled = Vec::with_capacity(picture.width / SIDE);
             for y in band.its_rows().step_by(SIDE) {
                 let row_of = |at: i32| (at * TIMES) as usize;
@@ -68,7 +68,7 @@ impl Hd {
     }
 }
 
-/// [`SIDE`] rows from row `y` of the picture on, the layer empty there.
+/// [`SIDE`] rows from row `y` of the picture on; the layer is empty where squares go.
 impl Band<'_> {
     /// `columns` as `picture` has them.
     fn stay(&mut self, picture: &Picture, y: usize, columns: Range<usize>) {
@@ -103,7 +103,7 @@ mod tests {
     use deadrally_gamedata::image::{Image, Palette};
 
     use super::super::screens::tests::painted;
-    use super::super::tests::{all_of, car, frame, smooth_or_not};
+    use super::super::tests::{all_of, bar, car, frame, shown, smooth_or_not};
     use super::*;
     use crate::Frame;
     use crate::layer::{DAY, GROUND, Glow, OBJECT, Shading};
@@ -174,15 +174,21 @@ mod tests {
         layer.paint_as([DAY, OBJECT, GROUND][tick % 3]);
     }
 
-    /// What a player sees of `picture`.
-    fn seen(picture: &Picture) -> Vec<u8> {
-        let palette = std::array::from_fn(|entry| [entry as u8 % 64, entry as u8 / 4, 9]);
+    /// The palette's blue is `blue`.
+    fn palette(blue: u8) -> Palette {
+        Palette(std::array::from_fn(|entry| {
+            [entry as u8 % 64, entry as u8 / 4, blue]
+        }))
+    }
+
+    /// What a player sees of `picture` in this palette.
+    fn seen(picture: &Picture, palette: &Palette) -> Vec<u8> {
         let mut rgba = vec![0; picture.pixels.len() * 4];
         let frame = Frame {
             width: picture.width as u32,
             height: HEIGHT as u32,
             pixels: &picture.pixels,
-            palette: &palette,
+            palette: &palette.0,
             aspect: (16, 10),
             layer: Some(&picture.layer),
             painting: None,
@@ -233,7 +239,10 @@ mod tests {
                 assert!(hd.shown == turned.shown, "{of}: with helpers");
                 let before = one_by_one(&hd, &waves);
                 assert!(hd.shown == before, "{of}");
-                assert!(seen(&hd.shown) == seen(&before), "{of}: its colours");
+                assert!(
+                    seen(&hd.shown, &palette(9)) == seen(&before, &palette(9)),
+                    "{of}: its colours"
+                );
                 assert!(hd.shown.pixels != hd.picture.pixels, "{of}: it wavers");
             }
             assert_eq!(phase, 0, "all of them");
@@ -258,6 +267,44 @@ mod tests {
     #[test]
     fn all_waves_in_a_storm_are_as_one_by_one() {
         all_waves_are_as_one_by_one(Sky::Storm);
+    }
+
+    /// The status bar's colours are worked out ahead while the view wavers too, and are the bar's as it
+    /// is now when the waves begin and end, over a pause and in another palette: else it would show an
+    /// old speed.
+    #[test]
+    fn the_bar_s_colours_go_with_the_waves() {
+        let mut hd = smooth_or_not(320, true);
+        for tick in 0..40_usize {
+            let wavers = tick % 10 > 4;
+            frame(&mut hd, car((200.0, 150.0), 0.0), |_| {});
+            hd.next.pieces.pop();
+            let mut now = shown();
+            now.instruments.speed = 7 * tick;
+            let original = bar(&now);
+            hd.status_bar(now, original);
+            let squares = vec![((100, 50), (3, -5))];
+            hd.show(wavers.then_some(Waves { left: 64, squares }));
+            for fraction in [0.2, 0.8] {
+                hd.draw_between(fraction);
+                let palette = palette(tick as u8 / 14);
+                if tick % 7 == 3 {
+                    // Nobody asks for them while the box shows.
+                    hd.open_box(&[]);
+                    hd.show_box(&[]);
+                    hd.work_ahead(&palette);
+                    hd.show_painted();
+                    continue;
+                }
+                hd.work_ahead(&palette);
+                let on_screen = hd.on_screen();
+                let ahead = on_screen.layer.ahead(&palette.0).is_some();
+                assert!(ahead || tick % 14 < 2, "tick {tick}: worked out");
+                // A copy has nothing that was worked out ahead.
+                let anew = seen(&on_screen.clone(), &palette);
+                assert!(seen(on_screen, &palette) == anew, "tick {tick}");
+            }
+        }
     }
 
     /// While the effect power-up lasts, still waves show the picture as it is, a square pulled

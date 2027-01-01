@@ -37,16 +37,19 @@ impl Square {
         parts.into_iter().filter(|(.., rows)| !rows.is_empty())
     }
 
-    /// Takes as many of its `rows` from `from`, whose first is that it begins with there, to `to`,
-    /// whose first is its own; both have rows of `width`.
+    /// Takes its `rows` from `from`, whose first is that the first of them is there, to `to`, whose
+    /// first is its own; both have rows of `width`.
     #[inline]
     fn take(&self, to: &mut [u8], from: &[u8], (width, rows): (usize, Range<usize>)) {
-        let to = to[rows.start * width..].chunks_mut(width);
-        for (to, from) in to.zip(from.chunks(width)).take(rows.len()) {
-            let (to, from) = (&mut to[self.x..], &from[self.from.0..]);
+        let mut to = &mut to[rows.start * width + self.x..];
+        let mut from = &from[self.from.0..];
+        for left in (0..rows.len()).rev() {
             match (to.first_chunk_mut::<SIDE>(), from.first_chunk::<SIDE>()) {
                 (Some(to), Some(from)) if self.count == SIDE => *to = *from,
                 _ => to[..self.count].copy_from_slice(&from[..self.count]),
+            }
+            if left > 0 {
+                (to, from) = (&mut to[width..], &from[width..]);
             }
         }
     }
@@ -115,6 +118,9 @@ impl<'a> Pulled<'a> {
             let columns = square.from.0..square.from.0 + square.count;
             for (strip, first, rows) in square.parts() {
                 let from = &self.strips[strip - self.first].blocks;
+                if !from.has_some_in(first..first + rows.len(), &columns) {
+                    continue;
+                }
                 for (from_y, y) in (first..).zip(y + rows.start..y + rows.end) {
                     if !from.has_any(from_y, &columns) {
                         continue;
@@ -131,13 +137,14 @@ impl<'a> Pulled<'a> {
 impl Layer {
     /// A new picture is painted over the last one, of parts of the one under `from`, each in the
     /// light there is at its new place; what is painted besides does with that what the last thing
-    /// painted there did. Of the last picture all is still there ([`Strip::empty`]).
+    /// painted there did. What the last picture had is still there ([`Strip::empty`]).
     pub(crate) fn begin_in_light_of(&mut self, from: &Layer) {
+        self.begin();
+        self.forget_ahead();
         let Some(sky) = &from.sky else {
             self.forget_sky();
             return;
         };
-        self.begin();
         self.sky().clone_from(sky);
         for (strip, from) in self.strips.iter_mut().zip(&from.strips) {
             if let Some(from) = &from.takes {
@@ -148,16 +155,15 @@ impl Layer {
 }
 
 impl Strip {
-    /// Nothing is in it any more.
-    pub(crate) fn empty(&mut self) {
+    /// Nothing is in these `columns` any more.
+    pub(crate) fn empty(&mut self, columns: &Range<usize>) {
         for y in 0..self.blocks.height() {
-            let all = 0..self.width;
-            self.blocks.cover(y, all.clone());
+            self.blocks.cover(y, columns.clone());
             if let Some(under) = &mut self.under {
-                under.reset(y, all.clone());
+                under.reset(y, columns.clone());
             }
             if let Some(takes) = &mut self.takes {
-                takes.reset(y, all);
+                takes.reset(y, columns.clone());
             }
         }
     }

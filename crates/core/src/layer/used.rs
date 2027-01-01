@@ -107,6 +107,18 @@ impl Used {
         all.any(|word| row[word] & within(word, &of_columns) != 0)
     }
 
+    /// The same for these `rows` and `columns`, which are some.
+    #[inline]
+    pub(super) fn has_some_in(&self, rows: Range<usize>, columns: &Range<usize>) -> bool {
+        let of_columns = words(columns);
+        let rows = &self.bits[rows.start * self.words..rows.end * self.words];
+        let mut all = of_columns.0.clone();
+        all.any(|word| {
+            let of_rows = rows[word..].iter().step_by(self.words);
+            of_rows.fold(0, |all, bits| all | bits) & within(word, &of_columns) != 0
+        })
+    }
+
     /// The blocks `columns` of row `y`, which are some, are in have something now.
     #[inline]
     pub(super) fn add_all(&mut self, y: usize, columns: &Range<usize>) {
