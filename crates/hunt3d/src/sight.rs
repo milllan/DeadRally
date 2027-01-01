@@ -208,7 +208,7 @@ impl Sight {
             let at = (frame.tick, &text[..]);
             if told.odd("a frame is another afresh", at, Some(frame.screen)) {
                 let name = format!("a-frame-is-another-afresh-{}-it", frame.tick);
-                told.picture(&name, &on_screen);
+                told.picture(&name, (&on_screen, told.size));
             }
         }
         let things = Thing::all(shown.world, frame.boards.width);

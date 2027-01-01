@@ -14,7 +14,7 @@ pub struct Told {
     pictures: u32,
     counts: BTreeMap<String, u32>,
     pub tally: Tally,
-    /// The pictures' columns and rows.
+    /// The screen's columns and rows.
     pub size: [u32; 2],
     /// The frame before the one that shows, which is kept beside it where the two are an odd pair.
     pub last: Vec<u8>,
@@ -56,16 +56,17 @@ impl Told {
             return false;
         };
         let name = format!("{}-{tick}", kind.replace(' ', "-"));
-        self.picture(&name, screen);
+        self.picture(&name, (screen, self.size));
         if self.last.len() == screen.len() {
-            self.picture(&format!("{name}-before"), &self.last);
+            self.picture(&format!("{name}-before"), (&self.last, self.size));
         }
         true
     }
 
-    pub fn picture(&self, name: &str, screen: &[u8]) {
+    /// Keeps a picture of so many columns and rows, which a saved one has more of than the screen.
+    pub fn picture(&self, name: &str, (rgba, size): (&[u8], [u32; 2])) {
         let path = self.out.join(format!("{}-{name}.png", self.name));
-        if let Err(error) = save(&path, screen, self.size) {
+        if let Err(error) = save(&path, rgba, size) {
             eprintln!("warning: {}: {error}", path.display());
         }
     }
@@ -83,4 +84,25 @@ pub fn save(path: &Path, rgba: &[u8], size: [u32; 2]) -> Result<(), Box<dyn std:
         .collect();
     encoder.write_header()?.write_image_data(&rgb)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A picture saved of a frame of 1200 rows is larger than the screen, and the one to look at where it
+    /// is odd.
+    #[test]
+    fn a_picture_keeps_its_own_size() {
+        let out = std::env::temp_dir().join(format!("hunt3d-told-{}", std::process::id()));
+        std::fs::create_dir(&out).unwrap();
+        let told = Told::new("a-drive".to_owned(), &out, 1);
+        let size = [USUAL[0] + 64, USUAL[1] + 40];
+        told.picture("saved", (&vec![7; (size[0] * size[1] * 4) as usize], size));
+        let file = std::fs::File::open(out.join("a-drive-saved.png")).unwrap();
+        let reader = png::Decoder::new(std::io::BufReader::new(file)).read_info();
+        let kept = reader.map(|png| [png.info().width, png.info().height]);
+        std::fs::remove_dir_all(&out).unwrap();
+        assert_eq!(kept.unwrap(), size);
+    }
 }

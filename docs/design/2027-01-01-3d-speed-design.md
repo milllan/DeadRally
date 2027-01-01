@@ -82,9 +82,10 @@ The sum was worked out afterwards from the recorded frames. Its 0.8 was chosen o
 - **A size smaller** for the next race if more than one frame in a hundred was too late.
 - **A size larger** if at most one in a hundred would have been with that size: the same sum, where the wait for the chip and the way back take as much longer as there are more pixels. The chip runs faster when it has more to do, so this is rather too careful.
 - **No to and fro:** after a size that was too much, three easy races in a row are wanted for a larger one, and after the next such nine, until the game ends. So where days and storms take turns, at most one race in ten is at a size too large.
-- **Within a race** the size never changes. Less than 300 frames say nothing, nor do a pause, a frame that is saved as a picture, or a wait longer than a refresh: nobody sees the window then. After 3600 frames the older ones count half.
+- **Within a race** the size never changes. Less than 300 frames say nothing, nor do a pause or a frame that is saved as a picture. After 3600 frames the older ones count half.
+- **What the window waits** counts as the player sees it, the driver's own work in a present too: 15 ms of work and 18 of present are 30 frames a second, and too late. Only a wait of 50 ms or more is left out. SDL gives up then where nobody sees the window: on another workspace 99 frames waited 50.3 to 50.9 ms. In a window that is seen no present of 53,610 frames took more than 28 ms.
 - **1200 rows** only on a screen that has as many. They are the screen's own and not the window's, which has fewer where the desktop is enlarged: there, at 1.6 times, a frame of 1200 rows still has a sixth more sharpness than one of 960 (#158).
-- **Faster screens:** 60 frames a second are enough, so on 120 or 144 Hz every second refresh will do, and on 75 Hz each one has to have its frame.
+- **Faster screens:** a frame may stay for as many whole refreshes as go into a sixtieth of a second. On 120 and 144 Hz these are two, so 60 and 72 frames a second will do; on 75 Hz each refresh has to have its frame.
 - **Without vsync** the game keeps the screen's beat by itself, and the same sum holds.
 
 **What it gives,** on the laptop, plugged in, with its power-saving profile, 69 to 92 °C and other work beside it, at 2560x1600 and 60 Hz. Three cameras together, the sizes in turns within each race:

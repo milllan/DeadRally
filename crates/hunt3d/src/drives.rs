@@ -378,9 +378,8 @@ pub fn main(common: &Common, args: &[OsString]) -> Result<ExitCode, String> {
             Err(fault) => {
                 faults += 1;
                 println!("FAULT --from {} --count 1: {name}: {fault}", drive.seed - 1);
-                screen
-                    .told
-                    .picture(&format!("fault-{}", fault.tick), screen.pixels());
+                let (told, pixels) = (&screen.told, screen.pixels());
+                told.picture(&format!("fault-{}", fault.tick), (pixels, told.size));
             }
         }
         add(&mut tally, std::mem::take(&mut screen.told.tally));

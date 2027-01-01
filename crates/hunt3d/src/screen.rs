@@ -262,7 +262,7 @@ impl Screen {
         }
         if self.one_in(PICKED) {
             let name = format!("picked-{}-{kind}{still}-{sky}", look.tick);
-            self.told.picture(&name, &self.pixels);
+            self.told.picture(&name, (&self.pixels, self.size));
         }
         if self.one_in(SAVED) {
             self.race3d.ask_for_photo();
@@ -344,7 +344,7 @@ impl Screen {
             let told = &mut self.told;
             if told.odd("a saved picture is another", at, Some(&self.pixels)) {
                 let name = format!("a-saved-picture-is-another-{tick}-it");
-                told.picture(&name, &photo.rgba);
+                told.picture(&name, (&photo.rgba, photo.size.into()));
             }
         }
     }

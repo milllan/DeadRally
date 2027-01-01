@@ -60,8 +60,8 @@ use deadrally_gamedata::car_pictures::CarPictures;
 use deadrally_gamedata::cups::CupKind;
 use deadrally_gamedata::{
     Camera, Config, DATA_ENV_VAR, DataSource, GameSettings, HdPicture, LOOK_AHEAD_MOST,
-    LOOK_AHEAD_USUAL, LocateError, Outcome, RacePanel, Sky, VIEW_ROWS_USUAL, config_path,
-    load_config, locate, save_data_path,
+    LOOK_AHEAD_USUAL, LocateError, Outcome, RacePanel, Sky, VIEW_ROWS, VIEW_ROWS_USUAL,
+    config_path, load_config, locate, save_data_path,
 };
 use deadrally_gamedata::{cups, dr_cfg, practice, save_game, today};
 use sdl3::Sdl;
@@ -187,7 +187,9 @@ fn parse_options(args: impl IntoIterator<Item = OsString>) -> Result<Options, St
             }
             Some("--bench3d-rows") => {
                 let rows = args.next().and_then(|rows| rows.to_str()?.parse().ok());
-                options.bench3d_rows = Some(rows.ok_or("--bench3d-rows: how many")?);
+                let rows = rows.filter(|rows| VIEW_ROWS.contains(rows));
+                options.bench3d_rows = Some(rows.ok_or("--bench3d-rows: 1200, 960, 800 or 640")?);
+                options.bench3d = options.bench3d.or(Some(false));
             }
             // macOS's Finder may add its process serial number on a first launch.
             Some(arg) if arg.starts_with("-psn_") => {}
@@ -1209,6 +1211,20 @@ mod tests {
         assert!(options.windowed && options.test_scene && options.vsync);
         assert_eq!(options.data, Some(PathBuf::from("/games/dr")));
         assert_eq!(parse(&[]).unwrap().data, None);
+    }
+
+    /// Only a measurement holds a size: a game that is played finds its own, and keeps it in the file.
+    #[test]
+    fn a_size_that_stays_is_for_the_bench() {
+        let rows =
+            |list: &[&str]| parse(list).map(|options| (options.bench3d, options.bench3d_rows));
+        assert_eq!(rows(&[]), Ok((None, None)));
+        let race = ["--bench3d=race", "--bench3d-rows", "1200"];
+        assert_eq!(rows(&race[1..]), Ok((Some(false), Some(1200))));
+        assert_eq!(rows(&race), Ok((Some(true), Some(1200))));
+        for rows_of in ["0", "7", "100000", "many"] {
+            assert!(rows(&["--bench3d-rows", rows_of]).is_err(), "{rows_of}");
+        }
     }
 
     #[test]

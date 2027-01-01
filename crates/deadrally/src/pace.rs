@@ -10,13 +10,16 @@ const WEIGHED: u32 = 300;
 const LATELY: u32 = 3600;
 /// One frame in so many may come too late: one a second and a half, and it is hardly seen.
 const MAY: u32 = 100;
-/// More frames a second than that need not be shown, in seconds for each; with a little to spare, as the
-/// screen's rate may be told a little wrong.
+/// A frame may stay for as many whole refreshes as go into this, in seconds; with a little to spare, as
+/// the screen's rate may be told a little wrong.
 const ENOUGH: f64 = 1.0 / 60.0;
 const TO_SPARE: f64 = 1.004;
 /// So much of a refresh a frame has to be behind to be too late for it. A present comes back a little
 /// early or late.
 const BEHIND: f64 = 0.8;
+/// To wait that long for the screen, in seconds, is no matter of the frame: SDL gives up then, as nobody
+/// sees the window. A present in one that is seen took 28 ms at most in 53,610 frames.
+const UNSEEN: f64 = 0.050;
 /// So many easy races in a row are wanted for a larger size once one was too much, and after the next that
 /// was so many times as many; but never more than that.
 const LONGER: u32 = 3;
@@ -89,8 +92,7 @@ impl Pace {
     /// seconds.
     pub fn add(&mut self, took: Took, refresh: f64) {
         let beat = beat(refresh);
-        if took.waited > beat {
-            // That is no matter of the frame: nobody sees the window, or the screen had other things to do.
+        if took.waited >= UNSEEN {
             return self.pause();
         }
         self.now.add(took.since / beat);
@@ -107,8 +109,10 @@ impl Pace {
             };
         }
         if self.frames == LATELY {
-            for count in [&mut self.frames, &mut self.now.late, &mut self.larger.late] {
-                *count /= 2;
+            self.frames /= 2;
+            for lag in [&mut self.now, &mut self.larger] {
+                // Rounded up, 37 of 3600 are still too many, and 36 are not.
+                lag.late = lag.late.div_ceil(2);
             }
         }
     }
@@ -168,8 +172,8 @@ impl Pace {
     }
 }
 
-/// How long a frame may take on a screen with this `refresh`, in seconds: as many whole refreshes as make
-/// 60 frames a second or more, which on one of 144 Hz are two; and one on a slower screen.
+/// How long a frame may take on a screen with this `refresh`, in seconds: as many whole refreshes as fit
+/// into a sixtieth of one, which on a screen of 144 Hz are two; and one refresh on a slower screen.
 fn beat(refresh: f64) -> f64 {
     refresh * (ENOUGH * TO_SPARE / refresh).floor().max(1.0) * TO_SPARE
 }
@@ -251,6 +255,47 @@ mod tests {
         assert_eq!((pace.rows(), pace.next()), (960, 960), "of 1080 rows");
     }
 
+    /// What the driver does in a present is a part of the frame as the player sees it: thirty a second are
+    /// too few, whether all are so or one in ten.
+    #[test]
+    fn a_long_present_counts_where_the_window_is_seen() {
+        let long = Took {
+            since: 0.033_333,
+            waited: 0.018_333,
+            pixels: 0.006,
+        };
+        let mut pace = Pace::new(960);
+        race(&mut pace, 1000, &[long]);
+        pace.end_race();
+        assert_eq!(pace.next(), 800, "each of them");
+        let mut some = vec![frame(0.004, 0.004); 9];
+        some.push(long);
+        let mut pace = Pace::new(960);
+        race(&mut pace, 1000, &some);
+        pace.end_race();
+        assert_eq!(pace.next(), 800, "100 beside 900 good ones");
+    }
+
+    /// The older half of a long race is left out of the count, and with it nothing of what it says.
+    #[test]
+    fn half_of_a_race_says_what_all_of_it_did() {
+        for (late, next) in [(36, 960), (37, 800)] {
+            let mut pace = Pace::new(960);
+            pace.begin_race(960);
+            for at in 0..LATELY {
+                let since = if at < late { 2.0 * HZ_60 } else { HZ_60 };
+                let took = Took {
+                    since,
+                    ..Took::default()
+                };
+                pace.add(took, HZ_60);
+            }
+            assert_eq!((pace.frames, pace.next()), (LATELY / 2, next));
+            pace.end_race();
+            assert_eq!(pace.next(), next, "{late} late");
+        }
+    }
+
     /// Up, and there the chip takes as much longer as it has more pixels: it stays.
     #[test]
     fn what_was_easy_is_in_time_when_it_is_larger() {
@@ -292,7 +337,7 @@ mod tests {
     /// A window that nobody sees is shown a few times a second, and the system can hold a program up for
     /// as long as it likes: neither says anything of the size.
     #[test]
-    fn a_wait_that_is_not_the_frame_s_is_not_counted() {
+    fn what_nobody_sees_is_not_counted() {
         let hidden = Took {
             since: 0.062,
             waited: 0.050,
@@ -309,10 +354,10 @@ mod tests {
         assert_eq!(pace.now.late, 1);
     }
 
-    /// A fast screen is no reason for a coarse picture: on one of 144 Hz every second refresh will do. And
-    /// on one of 75 a frame has to be there for each, or there would be fewer than 60 a second.
+    /// A fast screen is no reason for a coarse picture: on one of 144 Hz every second refresh will do, 72 a
+    /// second. And on one of 75 a frame has to be there for each, or there would be 37.
     #[test]
-    fn sixty_frames_a_second_are_enough() {
+    fn a_frame_may_stay_for_whole_refreshes() {
         for (hz, refreshes) in [(30.0, 1.0), (60.0, 1.0), (59.94, 1.0), (75.0, 1.0)]
             .into_iter()
             .chain([(120.0, 2.0), (143.97, 2.0), (165.0, 2.0), (240.0, 4.0)])
