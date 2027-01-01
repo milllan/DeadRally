@@ -79,6 +79,15 @@ pub struct Moment {
 /// above, whose up is the track's and not the car's, for half a turn.
 const CHANGE: f32 = 0.6;
 const HALF_TURN: f32 = 0.5;
+/// On the way from one view to another what hides the car is seen through, also where one of them sees
+/// through nothing, as the one from above and the one from the car: at least so near to the line, in
+/// metres, but for so much of the way at that one's end.
+const THROUGH: f32 = 2.8;
+const SEES: f32 = 0.2;
+/// Where a building has had the eye nearer to the car on such a way, it gets back to its place at so many of
+/// the whole lengths a second, which may take so much longer than the way.
+const BACK: f32 = 2.5;
+const LONGER: f32 = 1.7;
 /// The eye keeps this far from walls, and the car is looked at so high up.
 const OFF_WALLS: f32 = 0.7;
 const ROOF: f32 = 1.2;
@@ -201,6 +210,9 @@ pub struct Camera {
     /// None from above.
     rig: Option<Rig>,
     left: Option<Left>,
+    /// How much of the line from the car to its place the eye had in the last frame: less than 1 where that
+    /// was in a building.
+    near: f32,
     /// The last frame's.
     now: Option<Round>,
 }
@@ -212,6 +224,7 @@ impl Camera {
             going: None,
             rig: None,
             left: None,
+            near: 1.0,
             now: None,
         }
     }
@@ -261,7 +274,7 @@ impl Camera {
             Some(going) if !car.put => going.follow(car, &cameras.circuit, *race),
             _ => {
                 self.going = Some(Going::new(car, &cameras.circuit.road));
-                (self.rig, self.left) = (None, None);
+                (self.rig, self.left, self.near) = (None, None, 1.0);
             }
         }
         let going = self.going.expect("set above");
@@ -275,7 +288,7 @@ impl Camera {
         if let Some(left) = &mut self.left {
             left.part += moment.time / left.takes;
             pose = left.on_the_way(&Round::new(&pose, &going)).pose(&going);
-            if left.part >= 1.0 {
+            if left.part >= LONGER || left.part >= 1.0 && self.near >= 1.0 {
                 self.left = None;
             }
         }
@@ -283,9 +296,25 @@ impl Camera {
         // Neither on the way from one view to another nor after a knock in a wall.
         let at = [going.at[0], going.at[1], ROOF];
         if far3(at, pose.eye) > IN_CAR {
-            pose.eye = between(at, pose.eye, cameras.circuit.free(at, pose.eye));
+            pose.eye = between(at, pose.eye, self.reach(cameras, at, pose.eye, moment.time));
+        } else {
+            self.near = 1.0;
         }
         pose.shot(&going, moment.bar)
+    }
+
+    /// How much of the line from the car `to` its place the eye has on the way to another view: at once nearer
+    /// to the car if it would be in a building there, and gently back, but not through a building. All of it
+    /// that is free once it is there.
+    fn reach(&mut self, cameras: &Cameras, car: [f32; 3], to: [f32; 3], time: f32) -> f32 {
+        let free = cameras.circuit.free(car, to);
+        self.near = if self.is_changing() {
+            let near = (self.near + BACK * time).min(free);
+            near * cameras.circuit.free(car, between(car, to, near))
+        } else {
+            free
+        };
+        self.near
     }
 }
 
@@ -337,6 +366,10 @@ impl Round {
     fn to(&self, to: &Round, turn: f32, part: f32) -> Round {
         let mix = |a: f32, b: f32| a + (b - a) * part;
         let (a, b) = (&self.pose, &to.pose);
+        let sees = |far: f32| level(far / SEES);
+        let most = a.see_through.max(b.see_through).max(THROUGH);
+        let through = |own: f32, far: f32| own + (most - own) * sees(far);
+        let see_through = through(a.see_through, part).min(through(b.see_through, 1.0 - part));
         Round {
             at: between(self.at, to.at, part),
             far: mix(self.far, to.far),
@@ -344,7 +377,7 @@ impl Round {
             pose: Pose {
                 down: mix(a.down, b.down),
                 lens: mix(a.lens, b.lens),
-                see_through: mix(a.see_through, b.see_through),
+                see_through,
                 before: mix(a.before, b.before),
                 shakes: mix(a.shakes, b.shakes),
                 ..*b
