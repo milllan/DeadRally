@@ -34,7 +34,8 @@ struct Frame {
     sun: vec4f,
     // Light on the ground's picture; how bright the road of that usually is.
     ground: vec4f,
-    // The ground's colour past its picture.
+    // The ground's colour past its picture; how much brighter than painted the road is, so that it is as
+    // bright on every track.
     beyond: vec4f,
     // The light on what hangs in the air: smoke, dust. And what a drop of water looks like.
     air: vec4f,

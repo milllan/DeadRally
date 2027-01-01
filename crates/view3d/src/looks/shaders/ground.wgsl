@@ -50,8 +50,6 @@ fn painted(at: vec2f, dx: vec2f, dy: vec2f, near: f32, close: f32, rough: f32) -
 // Lifts what is painted dark so that the road can be read there, and leaves what is lit.
 fn lifted_ground(c: vec3f, land: vec3f, there: f32) -> vec3f {
     let usual = frame.ground.w;
-    // The road as bright on every track, whatever its picture has.
-    let whole = clamp(pow(0.034 / usual, 0.62), 0.85, 3.4);
     let l = bright(c);
     let lit = usual * 1.5;
     let gain = clamp(pow((lit + 0.0015) / (l + 0.0015), 0.52), 1.0, 4.0);
@@ -64,7 +62,7 @@ fn lifted_ground(c: vec3f, land: vec3f, there: f32) -> vec3f {
     // In what is all black there is nothing to lift: some of the ground's colour round it.
     let missing = 1.0 - smoothstep(0.0, usual * 0.55, l);
     out += land * missing * 0.27;
-    return out * whole;
+    return out * frame.beyond.w;
 }
 
 // How the rings of the drops tilt the water, of one row of cells so large.
@@ -153,8 +151,7 @@ fn ground_look(at: vec3f) -> vec3f {
 
     // Past the picture: its last pixels run out into plain land.
     if out > 0.0 {
-        let l = clamp(pow(0.034 / frame.ground.w, 0.62), 0.85, 3.4);
-        let plain = mix(land, frame.beyond.rgb, smoothstep(6.0, 40.0, out)) * l * (0.32 + 0.45 * broad);
+        let plain = mix(land, frame.beyond.rgb, smoothstep(6.0, 40.0, out)) * frame.beyond.w * (0.32 + 0.45 * broad);
         // What shines on it stays with the track.
         c *= min(1.0, 0.05 / max(bright(c), 1e-4));
         c = mix(c, plain, smoothstep(-0.5, 5.0, out + (broad - 0.5) * 5.0));
@@ -169,7 +166,10 @@ fn ground_look(at: vec3f) -> vec3f {
     rough += (other.r - 0.5) * 0.8 * amounts.x;
     // Pebbles lie in drifts.
     let drift = amounts.y * smoothstep(0.30, 0.62, other.a) * 1.25 + amounts.y * 0.18;
-    rough += (textureSample(grain, again, turned * 0.62, 0).g - 0.5) * 1.35 * drift;
+    // A town's road has hardly any.
+    if frame.grains.y > 0.2 {
+        rough += (textureSample(grain, again, turned * 0.62, 0).g - 0.5) * 1.35 * drift;
+    }
     rough += (other.g - 0.5) * 1.3 * drift;
     if green > 0.01 {
         let tall = vec2f(0.52, 0.47);
