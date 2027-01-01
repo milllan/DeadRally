@@ -198,6 +198,17 @@ impl Help {
         &self.palette
     }
 
+    /// How much of the race's light is left where its picture is no part of the screen, as in a view in
+    /// 3D: all of it, 1, before the first fade and after the last, and none behind the pages.
+    pub(super) fn race_light(&self) -> f32 {
+        let done = self.tick as f32 / STEPS as f32;
+        match self.phase {
+            Phase::Out(Page::Race, _) => 1.0 - done,
+            Phase::In(Page::Race, _) => done,
+            _ => 0.0,
+        }
+    }
+
     /// What the screen has on it.
     pub(super) fn page(&self) -> Page {
         match self.phase {
@@ -416,6 +427,35 @@ mod tests {
         assert_eq!(ticks + 1, 63 + 63 + 10 + 1 + 63 + 63 + 1 + 63 + 63);
         assert_eq!(help.palette(), &palette(3));
         assert_eq!(help.screen()[0], 3);
+    }
+
+    /// A view in 3D goes dark and comes back with the boards over it, whose colours are the palette's: it
+    /// stood there in full light while those went black.
+    #[test]
+    fn the_light_of_the_race_goes_as_its_palette_does() {
+        let mut help = help();
+        assert_eq!(help.race_light(), 1.0);
+        let mut faded = 0;
+        loop {
+            let going = help.wait(true);
+            let light = help.race_light();
+            if help.page() == Page::Race {
+                faded += 1;
+                let race = palette(3);
+                let now = help.palette().0.as_flattened().iter();
+                for (now, whole) in now.zip(race.0.as_flattened()) {
+                    let off = f32::from(*now) - f32::from(*whole) * light;
+                    assert!(off.abs() < 1.01, "{now} of {whole} at {light}");
+                }
+            } else {
+                assert_eq!(light, 0.0);
+            }
+            if !going {
+                break;
+            }
+        }
+        assert_eq!(help.race_light(), 1.0);
+        assert!(faded > 120, "{faded}");
     }
 
     /// The help's pages stay 320 columns wide in the middle of a widescreen race, black beside

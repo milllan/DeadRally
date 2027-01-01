@@ -30,7 +30,7 @@ What may have a reason is odd. It is told with its numbers, and the first ones w
 5. The camera is in the ground, goes through a wall, or has a wall so near that it is cut open. The walls are made from the track's faces by the tool itself.
 6. The eye leaps or the view whirls from one frame to the next, more than the car did.
 7. The player's car is off the picture, or behind a wall that is not seen through.
-8. A frame is dark or empty, unlike both its neighbours while those are alike, or all another than the last under the same sky.
+8. A frame is dark or empty, but where the race fades to the help and back; unlike both its neighbours while those are alike; or all another than the last under the same sky.
 9. A flight from or to the picture from above begins or ends with another picture than that.
 10. Looked at closely, which is one frame in 300 or so: the moment is drawn again by a second view that has nothing of the frames before, and what the screen has must be that. Then again without one of the things the picture from above shows near the car, the words and five others in turns: an opponent, a mine, a power-up, a person; and without the player's own car. Where that changes no pixel, the thing was not to be seen.
 11. A picture the player saves is what the screen has.

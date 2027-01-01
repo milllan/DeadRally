@@ -56,6 +56,8 @@ pub struct Race3d<'a> {
     drawn: Weak<()>,
     from: View,
     at: u64,
+    /// How much of the frame's light shows, of 255: less as the help comes and goes.
+    light: u8,
     /// Whether the frame or a board on it is another one than the screen has; and whether the screen has
     /// any of them.
     is_new: bool,
@@ -109,6 +111,7 @@ impl<'a> Race3d<'a> {
             drawn: Weak::new(),
             from: View::Above,
             at: 0,
+            light: 255,
             is_new: false,
             on_screen: false,
             comes: false,
@@ -329,6 +332,8 @@ impl<'a> Race3d<'a> {
             return Ok(());
         };
         let start = Instant::now();
+        let light = (shown.light * 255.0 + 0.5) as u8;
+        self.is_new |= std::mem::replace(&mut self.light, light) != light;
         let from = match camera {
             _ if self.comes => View::Above,
             Camera::Above => View::Above,
@@ -385,7 +390,7 @@ impl<'a> Race3d<'a> {
             let texture = texture.expect("created above");
             let (kept, photo) = (&self.kept, std::mem::take(&mut self.photo));
             let (updated, taken) = view.read(|pixels| {
-                let taken = photo.then(|| with_boards(&pixels, kept));
+                let taken = photo.then(|| with_boards((&pixels, light), kept));
                 let across = size[0] - pixels.left;
                 let place = Rect::new(pixels.left as i32, 0, across, size[1]);
                 (texture.update(place, pixels.bytes, pixels.row), taken)
@@ -393,6 +398,9 @@ impl<'a> Race3d<'a> {
             updated?;
             self.took.saved = taken.is_some();
             self.taken = taken;
+        }
+        if let Some((texture, _)) = &mut self.frame {
+            texture.set_color_mod(light, light, light);
         }
         self.took.waited = if draws {
             view.waited().as_secs_f64()
@@ -498,10 +506,10 @@ fn put_boards<'a>(
     Ok(())
 }
 
-/// The frame with the boards on it, as SDL lays them: as wide as the boards are, or a small one would take
-/// their sharpness too, and as high as the largest frame, whose pixels are as wide as high. Those of the
-/// boards are higher.
-fn with_boards(frame: &Pixels, boards: &BoardsPicture) -> Photo {
+/// The frame, with so much of its `light`, and the boards on it, as SDL lays them: as wide as the boards
+/// are, or a small one would take their sharpness too, and as high as the largest frame, whose pixels are
+/// as wide as high. Those of the boards are higher.
+fn with_boards((frame, light): (&Pixels, u8), boards: &BoardsPicture) -> Photo {
     let [columns, rows] = frame.size.map(|side| side as usize);
     let [width, height] = [boards.width, VIEW_ROWS[0] as usize];
     let left = frame.left as usize;
@@ -517,14 +525,16 @@ fn with_boards(frame: &Pixels, boards: &BoardsPicture) -> Photo {
     };
     let (across, board_across) = (places(width, columns), places(width, boards.width));
     let (down, board_down) = (places(height, rows), places(height, boards.height));
+    let light = f32::from(light) / 255.0;
     let mut rgba = Vec::with_capacity(width * height * 4);
     for (down, board_down) in down.iter().zip(&board_down) {
         for (across, board_across) in across.iter().zip(&board_across) {
             let under = mixed(of_frame, down, across);
             let over = mixed(of_boards, board_down, board_across);
             let there = over[3] / 255.0;
+            let shows = (1.0 - there) * light;
             for k in 0..3 {
-                rgba.push((under[k] * (1.0 - there) + over[k] * there + 0.5) as u8);
+                rgba.push((under[k] * shows + over[k] * there + 0.5) as u8);
             }
             rgba.push(255);
         }
@@ -645,13 +655,17 @@ mod tests {
                 bytes: &bytes,
                 row: columns * 4,
             };
-            let photo = with_boards(&frame, &boards);
-            assert_eq!(photo.size, (1696, 960), "{rows}");
-            assert_eq!(
-                photo.rgba[1696 * 4 * 300 + 1600 * 4..][..8],
-                [100, 100, 100, 255, 255, 255, 255, 255],
-                "{rows}"
-            );
+            // In the middle of F1's fade the frame is as dark as SDL lays it, and the boards have been
+            // painted so.
+            for (light, under) in [(255, 100), (51, 20)] {
+                let photo = with_boards((&frame, light), &boards);
+                assert_eq!(photo.size, (1696, 960), "{rows}");
+                assert_eq!(
+                    photo.rgba[1696 * 4 * 300 + 1600 * 4..][..8],
+                    [under, under, under, 255, 255, 255, 255, 255],
+                    "{rows}"
+                );
+            }
         }
     }
 

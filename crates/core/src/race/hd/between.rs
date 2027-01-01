@@ -90,6 +90,8 @@ impl Hd {
         self.waves = waves;
         self.forget_births();
         self.moving = true;
+        // Not what the intro or a box has shown until now.
+        self.screen = Screen::Race;
         self.moves_again();
         if !self.smooth {
             self.show_between(0.0);
