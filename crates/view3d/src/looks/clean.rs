@@ -154,8 +154,79 @@ pub fn clean(own: &[Rgb], width: usize) -> Clean {
 }
 
 impl Clean {
-    /// It at twice the size, smooth between its pixels.
+    /// It at twice the size, with straight lines: on a slant the original's go in steps.
     pub fn twice(&self) -> Vec<[f32; 4]> {
+        /// A line's mean is taken over so many pixels of the large picture to both sides at most.
+        const FAR: isize = 9;
+        let smooth_one = self.enlarged();
+        let (width, height) = (self.width, self.pixels.len() / self.width.max(1));
+        let bright = |x: usize, y: usize| {
+            let [r, g, b, _] = self.pixels[y.min(height - 1) * width + x.min(width - 1)];
+            0.3 * r + 0.5 * g + 0.2 * b
+        };
+        // Which way it gets brighter round a place, squared, so that both sides of a line say the same.
+        let ways = each(width, self.pixels.len(), |x, y| {
+            let dx = bright(x + 1, y) - bright(x.saturating_sub(1), y);
+            let dy = bright(x, y + 1) - bright(x, y.saturating_sub(1));
+            [dx * dx, dy * dy, dx * dy]
+        });
+        let ways = each(width, ways.len(), |x, y| {
+            let rows = y.saturating_sub(3)..(y + 4).min(height);
+            let columns = x.saturating_sub(3)..(x + 4).min(width);
+            let near = rows.flat_map(|y| ways[y * width..][columns.clone()].iter());
+            near.fold([0.0; 3], |sum, way| {
+                std::array::from_fn(|k| sum[k] + way[k])
+            })
+        });
+        let (wide, high) = (width * 2, height * 2);
+        each(wide, smooth_one.len(), |x, y| {
+            let own = smooth_one[y * wide + x];
+            let [xx, yy, xy] = ways[y / 2 * width + x / 2];
+            let all = xx + yy;
+            // How much of it goes one way: at a corner and among pebbles it does not.
+            let one = smooth(0.6, 0.9, (xx - yy).hypot(2.0 * xy) / all.max(1e-6));
+            if all < 0.03 || one == 0.0 {
+                return own;
+            }
+            let (sin, cos) = (0.5 * (2.0 * xy).atan2(xx - yy)).sin_cos();
+            let at = |far: f32| {
+                let on = |from: usize, by: f32, size: usize| {
+                    (from as f32 + by).clamp(0.0, (size - 1) as f32)
+                };
+                (on(x, -sin * far, wide), on(y, cos * far, high))
+            };
+            // No further than the line goes on the same way to both sides: a letter's stroke ends soon.
+            let goes_on = |far: f32| {
+                let (x, y) = at(far);
+                let [xx, yy, xy] = ways[y as usize / 2 * width + x as usize / 2];
+                let same = cos * cos * xx + sin * sin * yy + 2.0 * sin * cos * xy;
+                xx + yy > all * 0.3 && same > (xx + yy) * 0.85
+            };
+            let far =
+                (1..=FAR).take_while(|&far| [far, -far].iter().all(|&far| goes_on(far as f32)));
+            let most = far.last().unwrap_or(0);
+            let (mut sum, mut shares) = ([0.0; 4], 0.0);
+            for step in -most..=most {
+                let far = step as f32;
+                let (px, py) = at(far);
+                let (left, above) = (px as usize, py as usize);
+                let share = 1.0 - (far / (most + 1) as f32).powi(2);
+                for (dx, wx) in [(0, 1.0 - px.fract()), (1, px.fract())] {
+                    for (dy, wy) in [(0, 1.0 - py.fract()), (1, py.fract())] {
+                        let (x, y) = ((left + dx).min(wide - 1), (above + dy).min(high - 1));
+                        for (sum, part) in sum.iter_mut().zip(smooth_one[y * wide + x]) {
+                            *sum += part * wx * wy * share;
+                        }
+                    }
+                }
+                shares += share;
+            }
+            std::array::from_fn(|k| own[k] + (sum[k] / shares - own[k]) * one)
+        })
+    }
+
+    /// It at twice the size, smooth between its pixels.
+    fn enlarged(&self) -> Vec<[f32; 4]> {
         // Half a pixel's quarter to either side, by Catmull and Rom's curve.
         const NEAR: [f32; 4] = [-0.070_312_5, 0.867_187_5, 0.226_562_5, -0.023_437_5];
         let (width, height) = (self.width, self.pixels.len() / self.width.max(1));
@@ -253,6 +324,22 @@ mod tests {
         let clean = clean(&road(|x, y| pebble(x, y).then_some(0.5)), SIDE);
         let now = green(&clean, 29, 30);
         assert!(now > encoded_part(0.5) - 0.1, "{now}");
+    }
+
+    /// A line that rises by one pixel in five goes in steps in the original: twice as large its side is a
+    /// straight one, to a part of one of the original's pixels.
+    #[test]
+    fn a_line_on_a_slant_has_no_steps() {
+        let line = |x: usize, y: usize| if 5 * y > x + 120 { 0.8 } else { 0.02 };
+        let twice = clean(&road(|x, y| Some(line(x, y))), SIDE).twice();
+        let [dark, paint] = [0.02, 0.8].map(encoded_part);
+        for x in 30..90 {
+            // The bright part's rows, one of the side by as much as it has.
+            let column = (30..110).map(|y| twice[y * SIDE * 2 + x][1]);
+            let bright: f32 = column.map(|now| (now - dark) / (paint - dark)).sum();
+            let straight = 110.0 - (x as f32 + 0.5 + 2.0 * 122.5) / 5.0;
+            assert!((bright - straight).abs() < 0.9, "{x}: {bright}, {straight}");
+        }
     }
 
     /// Nothing moves as it gets twice as large: a place has what was there.
