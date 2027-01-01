@@ -4,12 +4,14 @@
 
 use std::ops::Range;
 
-use super::facades::{Kind, Walls};
+use super::facades::{Corner, HANGS, Kind, Walls};
 use crate::camera::Seen;
 use crate::maths::Vec3;
 
 /// So near, in metres, a crown's outline is ragged (`scene.wgsl`).
 const RAGGED: f32 = 90.0;
+/// And so near leaves that hang begin to give way (there too).
+const GIVES: f32 = 4.0;
 
 /// How a lump is drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -29,6 +31,8 @@ pub struct Lump {
     high: Vec3,
     /// There is a crown in it.
     leaves: bool,
+    /// It has leaves that hang, and no inside.
+    hangs: bool,
     /// It is the track's own and not of what stands round that.
     own: bool,
 }
@@ -45,13 +49,17 @@ impl Lump {
                 let all = all.reduce(|a, b| std::array::from_fn(|k| of(a[k], b[k])));
                 Vec3(all.unwrap_or_default())
             };
+            let any = |is: &dyn Fn(&Corner) -> bool| {
+                let mut leaves = corners.iter().filter(|corner| corner.kind == Kind::Leaves);
+                leaves.any(is)
+            };
+            let crown = any(&|corner| corner.size[0] == 1.0);
             Lump {
                 corners: start as u32..end as u32,
                 low: of(f32::min),
                 high: of(f32::max),
-                leaves: corners
-                    .iter()
-                    .any(|corner| corner.kind == Kind::Leaves && corner.size[0] == 1.0),
+                leaves: crown,
+                hangs: !crown && any(&|corner| corner.cells == HANGS),
                 own: end <= own,
             }
         };
@@ -96,7 +104,7 @@ impl Lump {
 
     pub fn way(&self, seen: &Seen) -> Way {
         let is_in = |k: usize| self.low.0[k] < seen.eye.0[k] && seen.eye.0[k] < self.high.0[k];
-        if self.own && (0..3).all(is_in) {
+        if self.own && !self.hangs && (0..3).all(is_in) {
             return Way::Within;
         }
         // As far as the shaders have it in the way (`out_of_the_way`).
@@ -104,7 +112,9 @@ impl Lump {
             |to: Vec3, way: f32| way > 0.0 && self.is_near(seen.eye, to - seen.eye, way * 1.1);
         let own = [seen.car, seen.before].map(|to| (to, seen.see_through));
         let mut all = own.iter().chain(&seen.others);
-        if self.leaves && self.away(seen.eye) < RAGGED || all.any(|&(to, way)| hides(to, way)) {
+        let gives = self.hangs && self.is_near(seen.eye, Vec3::default(), GIVES);
+        let ragged = self.leaves && self.away(seen.eye) < RAGGED;
+        if gives || ragged || all.any(|&(to, way)| hides(to, way)) {
             Way::Holes
         } else {
             Way::Whole
