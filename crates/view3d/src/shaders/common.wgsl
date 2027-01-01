@@ -54,9 +54,14 @@ fn air_before(at: vec3f) -> f32 {
 
 // `colour` as it is seen through that.
 fn through_air(colour: vec3f, at: vec3f) -> vec3f {
+    let much = air_before(at);
+    // So little is not seen, and that is most of a picture from a tilted camera.
+    if much < 0.006 {
+        return colour;
+    }
     let to = at - frame.eye.xyz;
     let way = normalize(vec3f(to.x, max(to.y, 0.0) * 0.5, to.z));
-    return mix(colour, sky_at(way), air_before(at));
+    return mix(colour, sky_at(way), much - 0.006);
 }
 
 // How much of the pictures of the ground the track takes: they go on past it to whole tiles.

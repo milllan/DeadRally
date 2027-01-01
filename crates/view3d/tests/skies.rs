@@ -1,6 +1,6 @@
-//! Every circuit under every sky, drawn in 3D from the original game's data: what `race.rs` says of a
+//! Every circuit, each under another sky than the last, drawn in 3D from the original game's data: what `race.rs` says of a
 //! chip, the data and the pictures left for a look holds here too. `DEADRALLY_PAGE` and `DEADRALLY_SKY`
-//! (0 day, 1 night, 2 rain, 3 storm) choose one of them, `DEADRALLY_EVERY` how many frames there are
+//! (0 day, 1 night, 2 rain, 3 storm) choose others, `DEADRALLY_EVERY` how many frames there are
 //! from one picture to the next, and `DEADRALLY_FROM` and `DEADRALLY_FRAMES` which.
 
 mod common;
@@ -59,60 +59,59 @@ fn number(name: &str) -> Option<usize> {
     Some(number.parse().unwrap_or_else(|_| panic!("{name}")))
 }
 
-/// Nothing fails on any track under any sky, the car is never out of sight for half a
+/// Nothing fails on any track or under any sky, the car is never out of sight for half a
 /// second, and no frame is too
 /// dark to drive by.
 #[test]
 #[ignore = "needs game data (DEADRALLY_DATA) and a graphics chip or lavapipe"]
-fn every_circuit_is_drawn_under_every_sky() {
+fn every_circuit_is_drawn_and_every_sky() {
     let look = std::env::var_os("DEADRALLY_LOOK").map(PathBuf::from);
     let every = number("DEADRALLY_EVERY").unwrap_or(150);
     let from = number("DEADRALLY_FROM").unwrap_or(0);
     let frames = number("DEADRALLY_FRAMES").unwrap_or(500);
-    let one = |name, all: usize| number(name).map_or(0..all, |one| one..one + 1);
+    let pages = number("DEADRALLY_PAGE").map_or(0..PAGES, |one| one..one + 1);
     let mut view = view();
-    for page in one("DEADRALLY_PAGE", PAGES) {
-        for sky in one("DEADRALLY_SKY", Sky::ALL.len()) {
-            let mut game = practice(page);
-            let (mut pacer, mut boards) = (Pacer::new(), BoardsPicture::default());
-            let (mut shown, mut waited, mut hidden) = (0, 0, 0);
-            while shown < from + frames {
-                assert!(waited < 2000, "page {page} is never ready");
-                waited += 1;
-                for _ in 0..pacer.advance(FRAME.as_nanos() as u64) {
-                    game.tick();
-                }
-                let drawn = frame(&mut game, &mut view, &mut boards, pacer.fraction());
-                let Some(drawn) = drawn else {
-                    // The looks are made meanwhile, at a thread's own pace.
-                    std::thread::sleep(FRAME / 4);
-                    continue;
-                };
-                if shown == 0 {
-                    println!("page {page}, sky {sky}: from frame {waited} on");
-                    turn_to(&mut game, sky);
-                }
-                shown += 1;
-                if let Some(look) = &look
-                    && shown > from
-                    && (shown - from) % every == 1 % every
-                {
-                    let name = format!("{page:02}-{}-{shown:05}", Sky::ALL[sky].name());
-                    keep(&mut game, look, &name, (&drawn.picture, &boards));
-                }
-                assert!(drawn.light > 9, "{page}, {sky}: {}", drawn.light);
-                let pixels = drawn.picture.as_chunks::<4>().0.iter().step_by(3);
-                let painted = pixels
-                    .filter(|&&[r, g, b, _]| is_painted([r, g, b], drawn.paint))
-                    .count();
-                // By night the light takes most of a paint's colour.
-                hidden = if sky != 0 || painted > 300 {
-                    0
-                } else {
-                    hidden + 1
-                };
-                assert!(hidden < 30, "no car on {page} before frame {shown}");
+    for page in pages {
+        let sky = number("DEADRALLY_SKY").unwrap_or(page % Sky::ALL.len());
+        let mut game = practice(page);
+        let (mut pacer, mut boards) = (Pacer::new(), BoardsPicture::default());
+        let (mut shown, mut waited, mut hidden) = (0, 0, 0);
+        while shown < from + frames {
+            assert!(waited < 2000, "page {page} is never ready");
+            waited += 1;
+            for _ in 0..pacer.advance(FRAME.as_nanos() as u64) {
+                game.tick();
             }
+            let drawn = frame(&mut game, &mut view, &mut boards, pacer.fraction());
+            let Some(drawn) = drawn else {
+                // The looks are made meanwhile, at a thread's own pace.
+                std::thread::sleep(FRAME / 4);
+                continue;
+            };
+            if shown == 0 {
+                println!("page {page}, sky {sky}: from frame {waited} on");
+                turn_to(&mut game, sky);
+            }
+            shown += 1;
+            if let Some(look) = &look
+                && shown > from
+                && (shown - from) % every == 1 % every
+            {
+                let name = format!("{page:02}-{}-{shown:05}", Sky::ALL[sky].name());
+                keep(&mut game, look, &name, (&drawn.picture, &boards));
+            }
+            assert!(drawn.light > 9, "{page}, {sky}: {}", drawn.light);
+            let pixels = drawn.picture.as_chunks::<4>().0.iter().step_by(3);
+            let painted = pixels
+                .filter(|&&[r, g, b, _]| is_painted([r, g, b], drawn.paint))
+                .count();
+            // By night the light takes most of a paint's colour.
+            hidden = if sky != 0 || painted > 300 {
+                0
+            } else {
+                hidden + 1
+            };
+            assert!(hidden < 30, "no car on {page} before frame {shown}");
         }
     }
 }

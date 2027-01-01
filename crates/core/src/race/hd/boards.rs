@@ -45,7 +45,7 @@ impl Hd {
         slot: usize,
         (car, own): (usize, Option<&[u8]>),
     ) {
-        let own = own.and_then(|own| side_car::states(own, car, (pictures, slot)));
+        let own = own.and_then(|own| side_car::states(own, car, (pictures, slot), &self.helpers));
         self.original_boards.set_car(own.clone());
         self.status_bar.set_cars(pictures, own);
         self.small_board.set_slot(slot);

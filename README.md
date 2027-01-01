@@ -229,7 +229,9 @@ A frame takes up to 1.4 times as long to draw as without it.
 
 #### The view in 3D
 
-**V** in an HD race turns it into 3D: the same track, its buildings, lamps and rocks with their sides, seen from behind your car and over it, and turning with it. V goes back to the picture from above. The race itself stays the same, tick by tick. A note says which view it is, and it is kept for the next start, as `camera` in `config.toml`. What stands between you and your car is see-through there. It is there in every HD race: the campaign, Quick Races and cups by all rules, and the practice.
+**V** in an HD race turns it into 3D: the same track, its buildings, lamps and rocks with their sides, seen from behind your car and over it, and turning with it. V goes back to the picture from above. The race itself stays the same, tick by tick. A note says which view it is, and it is kept for the next start, as `camera` in `config.toml`. What stands between you and your car is see-through there. It is there in every HD race: the campaign, Quick Races and cups by all rules, and the practice, on all circuits both ways round and in the Arena.
+
+The houses have windows, the lines on the road are sharp, and beyond the track's edge the town, the rocks or the jungle go on. [Night, rain and storm](#night-rain-and-storm) show too, and N turns them there as from above: headlights and street lamps light the road, windows are lit, and the puddles lie where they lie in the picture from above, so on a wet road they are the ones to drive round.
 
 All of a fight is in it: shots with their flashes and where they hit, smoke, dust and spray off the wheels, mines with their lamps, blasts, rockets, wrecks that burn, people, power-ups and what they gave, brake lights, and cars that look the more shot up the more they are damaged. People, power-ups and mines are never made see-through. While the mushroom works the whole view sways. If you have put one of your controls on V, it stays that control.
 

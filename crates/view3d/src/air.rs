@@ -301,6 +301,7 @@ impl Air {
     pub fn rows(&self, number: usize, land: Land) -> [[f32; 4]; 13] {
         let with = |[r, g, b]: Rgb, fourth: f32| [r, g, b, fourth];
         let narrow = if self.night > 0.5 { 60.0 } else { 6.0 };
+        let whole = (0.034 / land.usual.max(1e-5)).powf(0.62).clamp(0.85, 3.4);
         let way = |to: Rgb| crate::maths::Vec3(to).unit().0;
         [
             GRAINS[number.min(GRAINS.len() - 1)],
@@ -313,7 +314,7 @@ impl Air {
             with(self.key, self.stars),
             with(way(SUN), self.fog),
             with(self.ground, land.usual),
-            with(land.beyond, 0.0),
+            with(land.beyond, whole),
             with(self.light, 0.0),
             with(self.drops, 0.0),
         ]

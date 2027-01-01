@@ -1,6 +1,7 @@
 //! Deterministic game core of DeadRally.
 //!
-//! The core never reads a clock, spawns a thread or touches the platform. A frontend feeds it
+//! The core never reads a clock, spawns a thread or touches the platform (one that has threads may
+//! lend them: [`Helpers`]). A frontend feeds it
 //! [`InputEvent`]s, calls [`Game::tick`] once for every 14 ms of wall-clock time, presents
 //! [`Game::frame`] and plays the samples from [`Game::take_audio`]. Same inputs, same outputs,
 //! on every OS: parity with the original is impossible otherwise.
@@ -25,6 +26,7 @@ pub mod medals;
 mod menu;
 mod race;
 mod rivals;
+mod share;
 mod sharp;
 mod startup;
 mod test_scene;
@@ -38,6 +40,7 @@ pub use input::{InputEvent, Key, PadAxis, PadButton};
 pub use large::MenuPictures;
 pub use layer::Layer;
 pub use race::trials;
+pub use share::Helpers;
 
 /// Length of one simulation tick: 14 ms, as in the Windows version, which counts time as
 /// `SDL_GetTicks() / 14` (about 71.43 ticks per second; DOS ran at 70 Hz).

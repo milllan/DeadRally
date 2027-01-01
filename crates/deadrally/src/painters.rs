@@ -1,13 +1,15 @@
-//! Turns a frame into the colours the texture gets with several threads side by side: no row of it
-//! needs another one ([`deadrally_core::Rows`]). By night and in the rain that is most of what a
-//! frame takes. The threads are there as long as the game and sleep between the frames; on a
-//! computer with one processor there are none, and the frame is turned as it always was.
+//! The game's threads besides its own, for what can be done side by side: an HD race's picture is
+//! painted in bands of rows ([`deadrally_core::Helpers`]), and a frame is turned into the colours the
+//! texture gets, no row of which needs another one ([`deadrally_core::Rows`]). They are there as
+//! long as the game and sleep between the frames; on a computer with one processor there are none,
+//! and all is done as it always was.
 
 use std::num::NonZero;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::thread::available_parallelism;
 
-use deadrally_core::{Frame, Rows};
+use deadrally_core::{Frame, Helpers, Rows};
 use rayon_core::{ThreadPool, ThreadPoolBuilder};
 
 /// So many at most, the game's own among them. More gain little, as the memory is the same one, and
@@ -20,6 +22,7 @@ const ROWS: usize = 64;
 /// the threads for one of the original's takes as long as to turn it.
 const LEAST: usize = 1280 * 800 * 4;
 
+#[derive(Debug)]
 pub struct Painters {
     /// Those besides the game's own thread.
     others: Option<ThreadPool>,
@@ -35,7 +38,7 @@ impl Painters {
     pub fn of(count: usize) -> Painters {
         let others = (count > 1).then(|| {
             let threads = ThreadPoolBuilder::new().num_threads(count - 1);
-            threads.thread_name(|_| "colours".to_owned()).build().ok()
+            threads.thread_name(|_| "painter".to_owned()).build().ok()
         });
         Painters {
             others: others.flatten(),
@@ -56,14 +59,40 @@ impl Painters {
                 rows.write(first, part);
             }
         };
-        let (rows, turn) = (frame.rows(), &turn);
-        others.in_place_scope(|scope| {
-            for _ in 0..others.current_num_threads() {
-                let rows = rows.clone();
-                scope.spawn(move |_| turn(rows));
-            }
-            turn(rows);
+        let rows = frame.rows();
+        together(others, &|| turn(rows.clone()));
+    }
+}
+
+/// Has each of the `others` and the calling thread do `work`, and comes back when all have.
+fn together(others: &ThreadPool, work: &(dyn Fn() + Sync)) {
+    others.in_place_scope(|scope| {
+        for _ in 0..others.current_num_threads() {
+            scope.spawn(move |_| work());
+        }
+        work();
+    });
+}
+
+impl Helpers for Painters {
+    fn share(&self, pieces: usize, work: &(dyn Fn(usize) + Sync)) {
+        let Some(others) = self.others.as_ref().filter(|_| pieces > 1) else {
+            (0..pieces).for_each(work);
+            return;
+        };
+        let next = AtomicUsize::new(0);
+        together(others, &|| {
+            let mine = std::iter::repeat_with(|| next.fetch_add(1, Ordering::Relaxed));
+            mine.take_while(|&at| at < pieces).for_each(work);
         });
+    }
+
+    fn hands(&self) -> usize {
+        let others = self
+            .others
+            .as_ref()
+            .map_or(0, ThreadPool::current_num_threads);
+        others + 1
     }
 }
 
@@ -98,6 +127,23 @@ mod tests {
         for count in [2, 5] {
             let painters = Painters::of(count);
             assert!((0..3).all(|_| shown(&painters) == one), "{count}");
+        }
+    }
+
+    /// Every piece is done, and once, before the painting goes on: a band left out would show the
+    /// last frame's, and one done twice would darken its shadows twice.
+    #[test]
+    fn every_piece_is_done_once() {
+        for count in [1, 2, 5] {
+            let painters = Painters::of(count);
+            for pieces in [0, 1, 13, 200] {
+                let done: Vec<AtomicUsize> = (0..pieces).map(|_| AtomicUsize::new(0)).collect();
+                painters.share(pieces, &|at| {
+                    done[at].fetch_add(1, Ordering::Relaxed);
+                });
+                let once = |done: &AtomicUsize| done.load(Ordering::Relaxed) == 1;
+                assert!(done.iter().all(once), "{count} {pieces}");
+            }
         }
     }
 }

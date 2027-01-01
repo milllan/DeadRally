@@ -16,6 +16,10 @@ use crate::maths::Vec3;
 /// The levels of the texture: a tile's own, and its copies down to one pixel. There are none beyond
 /// that, for which tiles would have to be mixed.
 const LEVELS: u32 = TILE.ilog2() + 1;
+/// What is further than so many tiles from the player's car, some 60 m, is hardly seen: only so many of
+/// those that have changed are taken over in a frame.
+const SEEN: u32 = 24;
+const FAR_OFF: usize = 2;
 /// A pixel so much brighter or darker than at the start, of 255, is all the race's.
 const CHANGED: u32 = 24;
 /// So many tiles go to the chip in one go.
@@ -50,6 +54,8 @@ pub struct GroundTexture {
     /// Each tile's light all in all.
     means: Vec<[f32; 3]>,
     whole: bool,
+    /// The last of those far from the car that had its turn.
+    turn: usize,
     /// How bright each tile's pixels were as it came first; and all of the ground as it was then, until
     /// somebody takes it.
     was: Vec<Vec<u8>>,
@@ -75,6 +81,7 @@ impl GroundTexture {
             across: tiles[0],
             means: vec![[0.0; 3]; count],
             whole: false,
+            turn: 0,
             was: vec![Vec::new(); count],
             start: looks::Ground {
                 width: size[0],
@@ -95,26 +102,35 @@ impl GroundTexture {
     }
 
     fn take_new(&mut self, chip: &Chip, tiles: &dyn Tiles, near: Vec3, most: usize) -> bool {
-        let (_, revisions) = tiles.revisions();
-        let changed = (0..self.kept.len()).filter(|&at| revisions.get(at) != Some(&self.kept[at]));
-        let mut changed: Vec<usize> = changed.collect();
+        let mut changed = self.changed(tiles, near);
         let whole = changed.len() <= most;
-        if !whole {
-            let middle = near.to_track().map(|at| at * SCALE as f32 / TILE as f32);
-            let far = |&which: &usize| {
-                let place = [which % self.across, which / self.across];
-                let off = [0, 1].map(|axis| place[axis] as f32 + 0.5 - middle[axis]);
-                (off[0] * off[0] + off[1] * off[1]) as u32
-            };
-            changed.sort_by_cached_key(far);
-            changed.truncate(most);
-        }
-        for which in changed {
-            self.put(chip, which, tiles.tile(which));
-            self.kept[which] = revisions.get(which).copied().unwrap_or(0);
-        }
+        changed.truncate(most);
+        self.take_these(chip, tiles, changed.into_iter().map(|(_, which)| which));
         self.whole |= whole;
         whole
+    }
+
+    /// The tiles that are newer than those it has, those nearest to `near` first: how far off each is, in
+    /// tiles and squared, and which.
+    fn changed(&self, tiles: &dyn Tiles, near: Vec3) -> Vec<(u32, usize)> {
+        let (_, revisions) = tiles.revisions();
+        let changed = (0..self.kept.len()).filter(|&at| revisions.get(at) != Some(&self.kept[at]));
+        let middle = near.to_track().map(|at| at * SCALE as f32 / TILE as f32);
+        let far = |which: usize| {
+            let place = [which % self.across, which / self.across];
+            let off = [0, 1].map(|axis| place[axis] as f32 + 0.5 - middle[axis]);
+            (off[0] * off[0] + off[1] * off[1]) as u32
+        };
+        let mut changed: Vec<_> = changed.map(|which| (far(which), which)).collect();
+        changed.sort_unstable();
+        changed
+    }
+
+    fn take_these(&mut self, chip: &Chip, tiles: &dyn Tiles, which: impl Iterator<Item = usize>) {
+        for which in which {
+            self.put(chip, which, tiles.tile(which));
+            self.kept[which] = tiles.revisions().1.get(which).copied().unwrap_or(0);
+        }
     }
 
     /// The ground for the frame of `world`, whose `commands` begin with it: what is new in it, and over
@@ -135,7 +151,18 @@ impl GroundTexture {
                 *kept = now(tile.which);
             }
         }
-        self.take_new(chip, tiles, near, most);
+        let changed = self.changed(tiles, near);
+        let (close, far) = changed.split_at(changed.partition_point(|(far, _)| *far < SEEN * SEEN));
+        // In the rain the marks go out some seconds after the car, all along the way behind it: what is
+        // that far off takes its turn, each time from where the last ones were.
+        let mut far: Vec<usize> = far.iter().map(|&(_, which)| which).collect();
+        far.sort_unstable();
+        let had = far.partition_point(|&which| which <= self.turn);
+        far.rotate_left(had);
+        far.truncate(FAR_OFF);
+        self.turn = far.last().copied().unwrap_or(self.turn);
+        let close = close.iter().map(|&(_, which)| which).take(most);
+        self.take_these(chip, tiles, close.chain(far));
         for Tile { which, pixels } in &world.painted {
             if *which < self.kept.len() {
                 self.put(chip, *which, pixels.clone());

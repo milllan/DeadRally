@@ -241,6 +241,7 @@ impl Menu {
         };
         let texts = &self.assets.menu.texts;
         Setup {
+            helpers: self.helpers.clone(),
             track,
             reversed,
             spare_ramps: None,
