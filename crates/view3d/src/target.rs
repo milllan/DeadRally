@@ -109,6 +109,9 @@ impl Target {
             pass.set_viewport(from, 0.0, width - from, height, 0.0, 1.0);
             shapes(&mut pass);
         }
+        // The chip begins with those while the rest is written down for it, which takes a while.
+        chip.queue.submit([commands.finish()]);
+        let mut commands = chip.device.create_command_encoder(&Default::default());
         let [r, g, b] = far.map(f64::from);
         {
             let mut pass = commands.begin_render_pass(&RenderPassDescriptor {
