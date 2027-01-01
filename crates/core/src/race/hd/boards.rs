@@ -235,7 +235,7 @@ mod tests {
                 frame(hd, car((200.0 + f32::from(tick), 150.0), 270.0), |hd| {
                     hd.next.view.left = left;
                     // Its first letters are under the bar.
-                    hd.note(b"$500".to_vec(), (4 * 38, 4 * 150));
+                    hd.note(b"$500".to_vec(), (4 * 38, 4 * 150), 100);
                     // So is a part of another car, scorched and braking.
                     hd.sheets[0].truncate(FRAMES);
                     hd.sheets[0].resize(2 * FRAMES, half_lamp.clone());

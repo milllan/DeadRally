@@ -10,6 +10,7 @@ use super::buffer::{Buffer, HEIGHT};
 use super::driving::Car;
 use super::hd::{Hd, Sheet};
 use super::raster::ftol;
+use crate::world::{Person, Small};
 
 /// A sprite's side; three steps for each of four directions for each kind of pedestrian.
 const SIDE: usize = 16;
@@ -43,6 +44,19 @@ pub(crate) struct Pedestrians {
     reversed: bool,
     sprites: Vec<u8>,
     splats: [Vec<u8>; 2],
+}
+
+impl Pedestrian {
+    /// The way they look, as a car's angle: always along a diagonal.
+    fn angle(&self, reversed: bool) -> f32 {
+        // Down to the right, down to the left, up to the left, up to the right.
+        let turned = [225.0, 135.0, 45.0, 315.0][(self.facing & 3) as usize];
+        if reversed {
+            (turned + 180.0) % 360.0
+        } else {
+            turned
+        }
+    }
 }
 
 impl Pedestrians {
@@ -240,6 +254,14 @@ impl Pedestrians {
             let frame = usize::try_from(frame).unwrap_or(0);
             if let Some(hd) = &mut buffer.hd {
                 hd.on_track(sheet, sprites, frame, (x, y));
+                hd.person(Person {
+                    at: [x, y].map(|at| (at + SIDE as i32 / 2) as f32),
+                    picture: Small::of(sheet, frame),
+                    kind: usize::try_from(person.kind).unwrap_or(0),
+                    angle: person.angle(self.reversed),
+                    step: usize::try_from(person.frame).unwrap_or(0),
+                    lies: person.dead,
+                });
             }
             let near = x > camera_x - 16 && x < camera_x + width && y > camera_y - 16;
             if !near || y >= camera_y + height {

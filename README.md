@@ -85,7 +85,7 @@ lap_times = true     # each lap's time and gap in HD races
 map = true           # the small map of the circuit in HD races
 shake = true         # false: blasts and crashes do not jolt the view of HD races
 sky = "day"          # or "night", "rain" or "storm" in HD races
-camera = "above"     # or "tilted", "chase", "bonnet": the practice by day in 3D
+camera = "above"     # or "tilted", "chase", "bonnet": HD races in 3D
 autosave = true      # false: the game does not save itself after each race
 quick_start = true   # false: Esc skips one screen of the start, and the intro plays at full volume
 quick_screens = true # false: the waits between the races take as long as in the original
@@ -229,16 +229,20 @@ A frame takes up to 1.4 times as long to draw as without it.
 
 #### The view in 3D
 
-**V** in a [practice](#practice) by day turns the race into 3D: the same track, its buildings, lamps and rocks with their sides. Each V goes on to the next view, and the camera flies there:
+**V** in an HD race turns it into 3D: the same track, its buildings, lamps and rocks with their sides. Each V goes on to the next view, and the camera flies there:
 
 - **Tilted**: from behind your car and high over it, with much of the road ahead in sight.
 - **Chase**: from close behind your car.
 - **Bonnet**: from in your car, over its bonnet.
 - **From above**: the picture as it always was, and the one the game starts with.
 
-The cameras look to where the road goes, so they turn into a bend a little before you do, and not with the car when it spins. The race itself stays the same, tick by tick. A note says which view it is, and it is kept for the next start, as `camera` in `config.toml`. What stands between you and your car, or the road just before it, is see-through. By night and in the rain the race shows from above. If you have put one of your controls on V, it stays that control.
+The cameras look to where the road goes, so they turn into a bend a little before you do, and not with the car when it spins. The race itself stays the same, tick by tick. A note says which view it is, and it is kept for the next start, as `camera` in `config.toml`. What stands between you and your car, or the road just before it, is see-through. It is there in every HD race: the campaign, Quick Races and cups by all rules, and the practice, on all circuits both ways round and in the Arena.
 
-It needs a graphics chip with Vulkan, Direct3D 12 or Metal; without one a note says so and everything is as before. Your own 3D models of the cars, `KUPLA.glb`, `PICKUP.glb`, `SEDAN.glb`, `CAMARO.glb`, `PORCHE.glb`, `LOTUS.glb` and `SPECIAL.glb`, go in the folder `hd` beside `config.toml`: in metres, looking along x, standing on the ground under their middle, with one material whose colour picture's alpha is how much of a place is the driver's paint, and wheels as nodes called `wheel_fl`, `wheel_fr`, `wheel_rl` and `wheel_rr`. A car without one is a simple one in the same colours.
+The houses have windows, the lines on the road are sharp, and beyond the track's edge the town, the rocks or the jungle go on. [Night, rain and storm](#night-rain-and-storm) show too, and N turns them there as from above: headlights and street lamps light the road, windows are lit, and the puddles lie where they lie in the picture from above, so on a wet road they are the ones to drive round.
+
+All of a fight is in it: shots with their flashes and where they hit, smoke, dust and spray off the wheels, mines with their lamps, blasts, rockets, wrecks that burn, people, power-ups and what they gave, brake lights, and cars that look the more shot up the more they are damaged. People, power-ups and mines are never made see-through. While the mushroom works the whole view sways. If you have put one of your controls on V, it stays that control.
+
+It needs a graphics chip with Vulkan, Direct3D 12 or Metal; without one a note says so and everything is as before. Your own 3D models of the cars, `KUPLA.glb`, `PICKUP.glb`, `SEDAN.glb`, `CAMARO.glb`, `PORCHE.glb`, `LOTUS.glb` and `SPECIAL.glb`, go in the folder `hd` beside `config.toml`: in metres, looking along x, standing on the ground under their middle, with one material whose colour picture's alpha is how much of a place is the driver's paint, and wheels as nodes called `wheel_fl`, `wheel_fr`, `wheel_rl` and `wheel_rr`. Only the outside shows, the side from which a triangle's corners run anticlockwise. Its emissive picture says in red what is a tail lamp, in green what is a head lamp, and in blue what glows by itself. A second material called `damage` with pictures of its own shows as the car is damaged, `KUPLA-wreck.glb` once it is a wreck and `KUPLA-spikes.glb` on a car with spikes, and so for the others. `person-0.glb` to `person-2.glb` with nodes `step_0` to `step_7`, `fall_0`, `fall_1`, `fallen` and `pool`, `mine.glb` with `body` and `lamp`, and the power-ups (`pickup-1-ammo.glb`, `pickup-2-turbo.glb`, `pickup-3-money.glb`, `pickup-4-mushroom.glb`, `pickup-5-repair.glb`, `pickup-6-pills.glb`, `pickup-7-money-big.glb`, `pickup-8-repair-big.glb`) go there too. A car or a mine without one is a simple one, soot and all; people and power-ups are the original's pictures, standing on the track.
 
 #### Your own car pictures
 
@@ -391,7 +395,7 @@ These are the original's keys:
   - F1 shows the info screen, with `-hd` also the keys of an HD race, and P pauses.
   - T switches the [stereo](#stereo) (DeadRally's).
   - M hides [the map](#the-map) of an HD race and brings it back (DeadRally's).
-  - V steps a practice through [its views](#the-view-in-3d): from above, tilted, chase and bonnet (DeadRally's).
+  - V steps an HD race through [its views](#the-view-in-3d): from above, tilted, chase and bonnet (DeadRally's).
   - N steps an HD race through [day, night, rain and storm](#night-rain-and-storm) (DeadRally's).
   - TAB hides the status bar; F2 and F3 switch the music and the effects; F4 and F5 the scene's pictures and the shadows.
   - Esc asks whether to abandon the race; Y does.

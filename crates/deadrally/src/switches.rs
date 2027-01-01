@@ -102,12 +102,19 @@ impl Switches {
         let why_not = match track.world {
             _ if !camera.is_3d() => None,
             _ if self.original => Some("SHOWS IN HD"),
-            Some(Ready::ByDay) => Some("SHOWS BY DAY"),
             Some(Ready::Now) if ready => None,
             _ => Some("IN A MOMENT"),
         };
         lines.extend(why_not.map(str::to_owned));
         lines
+    }
+
+    /// This computer cannot do it: the view from above from now on, also for the next start.
+    pub fn leave_3d(&mut self, game: &mut Game) {
+        if self.picture.camera.is_3d() {
+            self.picture.camera = Camera::Above;
+            game.set_hd_picture(self.picture);
+        }
     }
 
     fn panel_name(&self) -> String {
@@ -262,7 +269,6 @@ mod tests {
             (Ready::Now, true, false, None),
             (Ready::Now, false, false, Some("IN A MOMENT")),
             (Ready::Soon, false, false, Some("IN A MOMENT")),
-            (Ready::ByDay, true, false, Some("SHOWS BY DAY")),
             (Ready::Now, true, true, Some("SHOWS IN HD")),
         ] {
             now.original = original;
@@ -275,6 +281,10 @@ mod tests {
             }
             assert_eq!(game.hd_picture().camera, Camera::Above);
         }
+        // Without a chip V does nothing, so it has to go by itself.
+        now.step_view(&mut game, track(Ready::Now), false);
+        now.leave_3d(&mut game);
+        assert_eq!(game.hd_picture().camera, Camera::Above);
     }
 
     /// The list names the keys that do something now and what each is, and lights the one just
@@ -334,7 +344,7 @@ mod tests {
             map: Some(false),
             sky: Some(Sky::Storm),
             stereo: None,
-            world: Some(Ready::ByDay),
+            world: Some(Ready::Soon),
             ..race
         };
         assert_eq!(

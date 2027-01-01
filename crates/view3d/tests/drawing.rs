@@ -3,7 +3,9 @@
 
 use std::sync::Arc;
 
-use deadrally_core::world::{Car, Face, Rgba, SCALE, TILE, Tile, Track3d, View, World};
+use deadrally_core::world::{
+    Births, Car, Face, Picture, Rgba, SCALE, Sign, Sky, TILE, Tile, Track3d, View, Weather, World,
+};
 use deadrally_view3d::{Adapters, Error, Models, Shape, Tiles, View3d};
 
 const SIZE: [u32; 2] = [640, 400];
@@ -29,6 +31,10 @@ fn world(faces: Vec<Face>) -> World {
     let middle = [ACROSS, DOWN].map(|tiles| (tiles * TILE / SCALE / 2) as f64);
     World {
         track: Arc::new(Track3d {
+            number: 1,
+            reversed: false,
+            palette: [[128; 3]; 256],
+            kinds: Vec::new(),
             size: [ACROSS * TILE, DOWN * TILE],
             faces,
             signs: Vec::new(),
@@ -44,6 +50,12 @@ fn world(faces: Vec<Face>) -> World {
             lead: [0.0; 2],
             shake: [0.0; 2],
         },
+        weather: Weather {
+            sky: Sky::Day,
+            ticks: 0.0,
+            flash: 0.0,
+            water: None,
+        },
         cars: vec![Car {
             kind: 0,
             at: middle,
@@ -54,12 +66,22 @@ fn world(faces: Vec<Face>) -> World {
             braking: false,
             damage: 0,
             wrecked: false,
+            wrecked_at: None,
+            lit: true,
+            jet: false,
+            spikes: false,
             shows: true,
             paint: [20, 60, 220],
         }],
         ghost: None,
         people: Vec::new(),
+        pickups: Vec::new(),
+        mines: Vec::new(),
+        births: Births::default(),
         words: Vec::new(),
+        sways: false,
+        signs: true,
+        shadows: true,
         painted: Vec::new(),
     }
 }
@@ -85,6 +107,11 @@ fn drawn(view: &mut View3d, world: &World, ground: &Plain) -> Vec<[u8; 3]> {
     pixels.expect("read back")
 }
 
+/// Whether it is of the ground painted green, in whatever light.
+fn is_green([r, g, b]: [u8; 3]) -> bool {
+    g > 50 && g / 3 > r / 2 && g / 3 > b / 2
+}
+
 /// The ground has the colour it is given; what is painted for one frame shows in that one alone, and
 /// what changes in the ground stays: a mark that came a frame late or stayed for good would be seen
 /// wherever a car brakes.
@@ -95,30 +122,59 @@ fn what_is_painted_for_a_frame_shows_in_that_alone() {
     let mut ground = Plain([90, 60, 40, 255], vec![1; ACROSS * DOWN]);
     let mut world = world(Vec::new());
     while !view.take_ground(&world.track, &ground).expect("taken") {}
-    let reds = |frame: &[[u8; 3]]| {
-        let red = frame.iter().filter(|[r, g, _]| *r > 200 && *g < 60);
-        red.count()
-    };
+    let greens = |frame: &[[u8; 3]]| frame.iter().filter(|&&pixel| is_green(pixel)).count();
     let before = drawn(&mut view, &world, &ground);
     // At the picture's foot, left of the car.
     let place = before[(SIZE[1] as usize - 20) * SIZE[0] as usize + 20];
-    for (own, given) in place.iter().zip([90u8, 60, 40]) {
-        assert!((given..given + 25).contains(own), "{place:?}");
-    }
-    assert_eq!(reds(&before), 0);
+    assert!(
+        place[0] > 50 && place[0] > place[1] && place[1] > place[2],
+        "as brown as it is given: {place:?}"
+    );
+    assert_eq!(greens(&before), 0);
     // Two tiles up the track from the car.
     let which = (DOWN / 2 - 2) * ACROSS + ACROSS / 2;
     world.painted.push(Tile {
         which,
-        pixels: vec![[255, 0, 0, 255]; TILE * TILE],
+        pixels: vec![[0, 255, 0, 255]; TILE * TILE],
     });
-    assert!(reds(&drawn(&mut view, &world, &ground)) > 500);
+    assert!(greens(&drawn(&mut view, &world, &ground)) > 500);
     world.painted.clear();
     assert!(drawn(&mut view, &world, &ground) == before);
-    ground.0 = [255, 0, 0, 255];
+    ground.0 = [0, 255, 0, 255];
     ground.1[which] = 2;
     for _ in 0..2 {
-        assert!(reds(&drawn(&mut view, &world, &ground)) > 500);
+        assert!(greens(&drawn(&mut view, &world, &ground)) > 500);
+    }
+}
+
+/// The ground lies where the cars, the walls and the mines have it, whatever the track's size: on one
+/// that is not made of whole tiles it was up to two metres off.
+#[test]
+#[ignore = "needs a graphics chip or lavapipe"]
+fn the_ground_lies_as_it_does_on_a_track_of_whole_tiles() {
+    let mut view = view();
+    let ground = Plain([90, 60, 40, 255], vec![1; ACROSS * DOWN]);
+    let mut middle = |less: usize| {
+        let mut world = world(Vec::new());
+        let track = Arc::get_mut(&mut world.track).expect("nobody else has it");
+        track.size = [ACROSS, DOWN].map(|tiles| tiles * TILE - less);
+        while !view.take_ground(&world.track, &ground).expect("taken") {}
+        world.painted.push(Tile {
+            which: (DOWN / 2 - 2) * ACROSS + ACROSS / 2,
+            pixels: vec![[0, 255, 0, 255]; TILE * TILE],
+        });
+        let frame = drawn(&mut view, &world, &ground);
+        let green = (0..frame.len()).filter(|&at| is_green(frame[at]));
+        let across = SIZE[0] as usize;
+        let places: Vec<[usize; 2]> = green.map(|at| [at % across, at / across]).collect();
+        [0, 1].map(|axis| {
+            let sum: usize = places.iter().map(|place| place[axis]).sum();
+            sum as f32 / places.len() as f32
+        })
+    };
+    let (whole, cut) = (middle(0), middle(TILE - 4));
+    for axis in 0..2 {
+        assert!((whole[axis] - cut[axis]).abs() < 1.0, "{whole:?} {cut:?}");
     }
 }
 
@@ -152,7 +208,7 @@ fn a_wall_in_the_way_is_see_through() {
         frame.iter().filter(|&&pixel| blue(pixel)).count() > 300,
         "the car shows"
     );
-    let green = |[r, g, _]: [u8; 3]| g > 90 && r < 20;
+    let green = |[r, g, _]: [u8; 3]| g > 60 && r < g / 4;
     let row = &frame[SIZE[0] as usize * 300..][..SIZE[0] as usize];
     assert!(
         green(row[10]) && green(row[630]),
@@ -160,6 +216,46 @@ fn a_wall_in_the_way_is_see_through() {
         row[10],
         row[630]
     );
+}
+
+/// Who has the signs off (F5) has none, and who has the shadows off (F4) a car as light in one as beside
+/// it.
+#[test]
+#[ignore = "needs a graphics chip or lavapipe"]
+fn signs_and_shadows_go_when_they_are_off() {
+    let mut world = world(Vec::new());
+    let [x, y] = world.cars[0].at.map(|at| at as f32);
+    let track = Arc::get_mut(&mut world.track).expect("nobody else has it");
+    track.shadows = vec![[
+        [x - 200.0, y - 200.0],
+        [x + 200.0, y - 200.0],
+        [x, y + 200.0],
+    ]];
+    track.signs = vec![Sign {
+        corner: [x - 80.0, y - 60.0, 0.0],
+        size: [40.0, 40.0],
+        object: 0,
+        picture: Arc::new(Picture {
+            width: 2,
+            height: 2,
+            pixels: vec![[0, 255, 0, 255]; 4],
+        }),
+    }];
+    let mut view = view();
+    let ground = Plain([120, 30, 30, 255], vec![1; ACROSS * DOWN]);
+    while !view.take_ground(&world.track, &ground).expect("taken") {}
+    let mut seen = |shadows: bool, signs: bool| {
+        (world.shadows, world.signs) = (shadows, signs);
+        let frame = drawn(&mut view, &world, &ground);
+        let green = frame.iter().filter(|&&pixel| is_green(pixel));
+        let car = frame.iter().filter(|[r, _, b]| b > r);
+        let light = car.map(|&[_, _, b]| usize::from(b)).sum::<usize>();
+        (green.count(), light)
+    };
+    let (sign, dark) = seen(true, true);
+    let (none, light) = seen(false, false);
+    assert!(sign > 300 && none == 0, "{sign} {none}");
+    assert!(light > dark * 21 / 20, "{light} {dark}");
 }
 
 /// A program that pretends to be a chip is far too slow for a race, so the game must not take it for

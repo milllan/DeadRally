@@ -23,6 +23,7 @@ const BESIDE: [f32; 2] = [0.3, 0.75];
 /// its middle, and so high.
 pub fn with_bonnet(car: &Model) -> (Model, [f32; 2]) {
     let mut bonnet = Part {
+        name: "bonnet".to_owned(),
         corners: Vec::new(),
         order: Vec::new(),
         at: Vec3::default(),

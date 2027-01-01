@@ -142,7 +142,10 @@ pub(super) fn roll(
             let (steps, step) = steps(car);
             car.skids += 1;
             if car.skids == PUFF_EVERY {
-                car.puff();
+                let puffs = car.puff();
+                if let Some(hd) = &mut track.hd {
+                    hd.puffed(car, puffs.into_iter().flatten());
+                }
                 car.skids = 0;
             }
             // The front wheels leave no marks while the car pulls away.
@@ -211,21 +214,23 @@ impl Car {
         }
     }
 
-    /// A puff off each rear wheel, in the first slot where either side has room.
-    fn puff(&mut self) {
+    /// A puff off each rear wheel, in the first slot where either side has room; where they are.
+    fn puff(&mut self) -> [Option<[i32; 2]>; 2] {
         for slot in 0..PUFFS {
-            let mut placed = false;
+            let mut placed = [None; 2];
             for (side, wheel) in [(0, 2), (1, 3)] {
                 if self.puffs[side][slot][0] == 0 {
                     let [x, y] = self.wheels[wheel];
-                    self.puffs[side][slot] = [1, nearest(x), nearest(y)];
-                    placed = true;
+                    let at = [nearest(x), nearest(y)];
+                    self.puffs[side][slot] = [1, at[0], at[1]];
+                    placed[side] = Some(at);
                 }
             }
-            if placed {
-                return;
+            if placed != [None; 2] {
+                return placed;
             }
         }
+        [None; 2]
     }
 }
 

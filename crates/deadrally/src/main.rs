@@ -118,8 +118,10 @@ struct Options {
     test_scene: bool,
     /// Where HD races are seen from: only the config file and the key say.
     camera: Camera,
-    /// Measures the 3D view's frames and ends, in a race or not ([`bench3d`]).
+    /// Measures the 3D view's frames and ends ([`bench3d`]), in a race or not.
     bench3d: Option<bool>,
+    /// On which page of the practice, from 1 up, and under which sky.
+    bench3d_on: (usize, Sky),
     data: Option<PathBuf>,
 }
 
@@ -146,6 +148,7 @@ fn parse_options(args: impl IntoIterator<Item = OsString>) -> Result<Options, St
         test_scene: false,
         camera: Camera::Above,
         bench3d: None,
+        bench3d_on: (1, Sky::Day),
         data: None,
     };
     let mut args = args.into_iter();
@@ -180,6 +183,13 @@ fn parse_options(args: impl IntoIterator<Item = OsString>) -> Result<Options, St
             Some("-testscene") => options.test_scene = true,
             Some("--bench3d") => options.bench3d = Some(false),
             Some("--bench3d=race") => options.bench3d = Some(true),
+            Some("--bench3d-on") => {
+                let mut next = || args.next()?.into_string().ok();
+                let page = next().and_then(|page| page.parse().ok());
+                let sky = next().and_then(|sky| Sky::named(&sky));
+                options.bench3d_on = page.zip(sky).ok_or("--bench3d-on: a page and a sky")?;
+                options.bench3d = options.bench3d.or(Some(false));
+            }
             // macOS's Finder may add its process serial number on a first launch.
             Some(arg) if arg.starts_with("-psn_") => {}
             Some("--data") => {
@@ -656,8 +666,10 @@ fn run() -> Result<(), Box<dyn Error>> {
     let mut overlay = Overlay::default();
     let models = race3d::models_dir(config_path().as_deref(), options.hd_races());
     let mut race3d = Race3d::new(models);
-    let bench = options.bench3d;
-    let mut bench = bench.map(|race| Bench::new(race, options.camera));
+    let on = options.bench3d_on;
+    let mut bench = options
+        .bench3d
+        .map(|race| Bench::new(race, on, options.camera));
     let mut open_pads: Vec<Gamepad> = Vec::new();
 
     let mut pacer = Pacer::new();
@@ -964,19 +976,22 @@ fn run() -> Result<(), Box<dyn Error>> {
             eprintln!("warning: cannot write {}: {error}", path.display());
         }
         if let (Some(bytes), Some(path)) = (game.take_practice_best(), &practice_path)
-            // The laps of a measurement are not the player's.
+            // The laps of a measurement are not the player's, nor are its cups or its drive of the day.
             && bench.is_none()
             && let Err(error) = practice::save(path, &bytes)
         {
             eprintln!("warning: cannot write {}: {error}", path.display());
         }
-        if let (Some((kind, bytes)), Some(dr_cfg)) = (game.take_cups_won(), beside_cups) {
+        if let (Some((kind, bytes)), Some(dr_cfg)) = (game.take_cups_won(), beside_cups)
+            && bench.is_none()
+        {
             let path = kind.path_beside(dr_cfg);
             if let Err(error) = practice::save(&path, &bytes) {
                 eprintln!("warning: cannot write {}: {error}", path.display());
             }
         }
         if let (Some(bytes), Some(path)) = (game.take_todays_drive(), &today_path)
+            && bench.is_none()
             && let Err(error) = practice::save(path, &bytes)
         {
             eprintln!("warning: cannot write {}: {error}", path.display());
@@ -1007,9 +1022,12 @@ fn run() -> Result<(), Box<dyn Error>> {
         game.draw_between(pacer.fraction());
         frame_took.painted = part_start.elapsed().as_secs_f64();
         problem = race3d
-            .draw(&mut game, &texture_creator, (moment, camera))?
+            .draw(&mut game, &texture_creator, (moment, camera))
             .or(problem);
         frame_took.drew(race3d.took);
+        if race3d.is_out() {
+            switches.leave_3d(&mut game);
+        }
         if let Some(lines) = problem {
             strip.answer();
             overlay.answer_beside(Scancode::V, &lines);

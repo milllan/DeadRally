@@ -4,8 +4,8 @@
 use std::ops::{Add, Mul, Neg, Sub};
 
 /// The original's pixels to a metre, by the cars' length, and how much higher than wide one is.
-const PIXELS: f64 = 6.75;
-const TALL: f64 = 1.2;
+pub const PIXELS: f64 = 6.75;
+pub const TALL: f64 = 1.2;
 /// The original's eye is so many of its pixels over the ground: what a scene's height is a part of.
 const EYE: f32 = 200.0 / PIXELS as f32;
 
