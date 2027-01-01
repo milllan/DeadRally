@@ -93,9 +93,15 @@ pub fn frame(
 ) -> Option<Drawn> {
     game.prepare_world(true);
     if let Some((track, ground)) = game.world_ground() {
-        let whole = view.take_ground(track, &ground);
-        let whole = whole.unwrap_or_else(|error| panic!("{error}"));
-        game.show_world(whole);
+        let take = |view: &mut View3d| {
+            let whole = view.take_ground(track, &ground);
+            whole.unwrap_or_else(|error| panic!("{error}"))
+        };
+        // The track's looks are made at a thread's own pace, and a test's race is faster than a player's.
+        while !take(view) {
+            std::thread::sleep(FRAME / 8);
+        }
+        game.show_world(true);
     }
     game.draw_between(at);
     game.world_boards()?.write(boards);
