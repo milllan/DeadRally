@@ -40,6 +40,43 @@ fn pages(horn: Option<u32>, hd: bool, asked: bool) -> Vec<Vec<u8>> {
     pages
 }
 
+/// A race seen in 3D goes dark as F1 opens the help and comes back from there, as the one from above does
+/// by its palette: in full light it stood behind a status bar that went black.
+#[test]
+#[ignore = "needs game data (DEADRALLY_DATA)"]
+fn a_race_in_3d_fades_with_the_help() {
+    let mut game = game_on(|_| {});
+    to_the_page(&mut game, PAGE);
+    practice::start(&mut game);
+    // A tick, and the frame after it as the game has it.
+    let light = |game: &mut Game| {
+        run(game, 1);
+        game.prepare_world(true);
+        game.show_world(true);
+        game.draw_between(0.0);
+        game.world().map(|shown| shown.light)
+    };
+    let ready = (0..600).filter_map(|_| light(&mut game)).last();
+    assert_eq!(ready, Some(1.0));
+    let mut lights = Vec::new();
+    for done in 0..900 {
+        hold(&mut game, Key::F1, done < 3);
+        // Page after page, as soon as each is there.
+        hold(&mut game, Key::Enter, done > 10 && done % 8 < 4);
+        lights.push(light(&mut game));
+    }
+    let pages = lights.iter().position(Option::is_none).expect("its pages");
+    let back = lights.iter().rposition(Option::is_none).expect("its pages") + 1;
+    let out: Vec<f32> = lights[..pages].iter().flatten().copied().collect();
+    let into: Vec<f32> = lights[back..].iter().flatten().copied().collect();
+    assert!(
+        out.is_sorted_by(|a, b| a >= b) && out.last() < Some(&0.05),
+        "{out:?}"
+    );
+    assert!(into.is_sorted() && into[0] < 0.05, "{into:?}");
+    assert_eq!(into.last(), Some(&1.0));
+}
+
 /// Which of the page's lines are not the same on both.
 fn differ(one: &[u8], other: &[u8]) -> Vec<usize> {
     let across = one.len() / (200 * 4);

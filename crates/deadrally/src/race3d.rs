@@ -55,6 +55,8 @@ pub struct Race3d<'a> {
     drawn: Weak<()>,
     from: View,
     at: u64,
+    /// How much of the frame's light shows, of 255: less as the help comes and goes.
+    light: u8,
     /// Whether the frame or a board on it is another one than the screen has; and whether the screen has
     /// any of them.
     is_new: bool,
@@ -107,6 +109,7 @@ impl<'a> Race3d<'a> {
             drawn: Weak::new(),
             from: View::Above,
             at: 0,
+            light: 255,
             is_new: false,
             on_screen: false,
             comes: false,
@@ -309,6 +312,8 @@ impl<'a> Race3d<'a> {
             return Ok(());
         };
         let start = Instant::now();
+        let light = (shown.light * 255.0 + 0.5) as u8;
+        self.is_new |= std::mem::replace(&mut self.light, light) != light;
         let from = match camera {
             _ if self.comes => View::Above,
             Camera::Above => View::Above,
@@ -372,6 +377,9 @@ impl<'a> Race3d<'a> {
             updated?;
             self.took.saved = taken.is_some();
             self.taken = taken;
+        }
+        if let Some((texture, _)) = &mut self.frame {
+            texture.set_color_mod(light, light, light);
         }
         self.took.waited = if draws {
             view.waited().as_secs_f64()

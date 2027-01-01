@@ -277,6 +277,9 @@ pub struct Tile {
 pub struct Shown3d<'a> {
     pub world: &'a World,
     pub ground: Ground<'a>,
+    /// How much of its light is left, 0 to 1, as the race fades to the help's pages and back: what the
+    /// frame's bytes are to be times, as the boards' colours are already.
+    pub light: f32,
 }
 
 /// Whether a race can be shown in 3D ([`crate::TrackView::world`]).
