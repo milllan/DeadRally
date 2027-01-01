@@ -91,7 +91,7 @@
 - The Arena's snapshot is made of its own track, at its start line, and its name lettered as the circuits' names are.
 - A title font of "TRACK RECORDS"'s own letters, the rest drawn in their style, for the personal best's title.
 - The game no longer freezes at the sign-up when every driver with a car for one of the races is already in the others, about one new game in 670: a driver with another car takes the last place.
-- A view in 3D of the practice by day, with `-hd`: V turns the race into its own track with standing buildings, seen from behind your car and over it. Off by default, and kept as `camera` in `config.toml`. Your own 3D models of the cars show from the folder `hd` (`KUPLA.glb` and so on). It needs a graphics chip; without one everything stays as it was. The race itself stays the same.
+- A view in 3D of every race, with `-hd`: V turns it into its own track with standing buildings, seen from behind your car and over it, with the whole fight in it: shots, smoke, mines, blasts, burning wrecks, damaged cars, people and power-ups, and under every sky: night, rain and storm with headlights, lit windows and the same puddles as from above. Off by default, and kept as `camera` in `config.toml`. Your own 3D models of the cars and of all else show from the folder `hd` (`KUPLA.glb` and so on). It needs a graphics chip; without one everything stays as it was. If a race in it is too much for the computer, the next one is drawn a little smaller, until the game ends. The race itself stays the same.
 
 ## 1.0.0 (2026-10-10)
 

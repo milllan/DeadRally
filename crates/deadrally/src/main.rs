@@ -118,8 +118,10 @@ struct Options {
     test_scene: bool,
     /// Where HD races are seen from: only the config file and the key say.
     camera: Camera,
-    /// Measures the 3D view's frames and ends, in a race or not ([`bench3d`]).
+    /// Measures the 3D view's frames and ends ([`bench3d`]), in a race or not.
     bench3d: Option<bool>,
+    /// On which page of the practice, from 1 up, and under which sky.
+    bench3d_on: (usize, Sky),
     data: Option<PathBuf>,
 }
 
@@ -146,6 +148,7 @@ fn parse_options(args: impl IntoIterator<Item = OsString>) -> Result<Options, St
         test_scene: false,
         camera: Camera::Above,
         bench3d: None,
+        bench3d_on: (1, Sky::Day),
         data: None,
     };
     let mut args = args.into_iter();
@@ -180,6 +183,13 @@ fn parse_options(args: impl IntoIterator<Item = OsString>) -> Result<Options, St
             Some("-testscene") => options.test_scene = true,
             Some("--bench3d") => options.bench3d = Some(false),
             Some("--bench3d=race") => options.bench3d = Some(true),
+            Some("--bench3d-on") => {
+                let mut next = || args.next()?.into_string().ok();
+                let page = next().and_then(|page| page.parse().ok());
+                let sky = next().and_then(|sky| Sky::named(&sky));
+                options.bench3d_on = page.zip(sky).ok_or("--bench3d-on: a page and a sky")?;
+                options.bench3d = options.bench3d.or(Some(false));
+            }
             // macOS's Finder may add its process serial number on a first launch.
             Some(arg) if arg.starts_with("-psn_") => {}
             Some("--data") => {
@@ -656,7 +666,8 @@ fn run() -> Result<(), Box<dyn Error>> {
     let mut overlay = Overlay::default();
     let models = race3d::models_dir(config_path().as_deref(), options.hd_races());
     let mut race3d = Race3d::new(models);
-    let mut bench = options.bench3d.map(Bench::new);
+    let on = options.bench3d_on;
+    let mut bench = options.bench3d.map(|race| Bench::new(race, on));
     let mut open_pads: Vec<Gamepad> = Vec::new();
 
     let mut pacer = Pacer::new();
@@ -1094,8 +1105,9 @@ fn run() -> Result<(), Box<dyn Error>> {
             canvas.present();
             took += present_start.elapsed();
             frame_took.presented = present_start.elapsed().as_secs_f64();
+            race3d.weigh(frame_took.work());
             if let Some(bench) = &mut bench {
-                bench.add(frame_took, race3d.shows());
+                bench.add(frame_took, race3d.shows().then(|| race3d.rows()));
             }
             stats.add_present(u32::try_from(took.as_micros()).unwrap_or(u32::MAX));
         } else if options.vsync {

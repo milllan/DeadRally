@@ -13,6 +13,7 @@ mod spray;
 mod wash;
 
 use std::rc::Rc;
+use std::sync::Arc;
 
 use deadrally_gamedata::Sky;
 
@@ -29,6 +30,7 @@ use super::{HEIGHT, Hd, SCALE, Sheet, TIMES};
 use crate::layer::{Air, CELL, DAY, GROUND, OBJECT, smooth};
 use crate::race::smart::Beside;
 use crate::race::water::Water;
+use crate::world::{self, Water3d};
 
 /// How much of their day's colours show by night of what a driver has to see: the cars, the
 /// pick-ups and the people ([`crate::layer::GROUND`] and more).
@@ -52,6 +54,8 @@ pub(super) struct Weather {
     /// under every sky.
     road: Vec<Beside>,
     water: Option<Rc<Water>>,
+    /// The water that shows, as a view in 3D is given it.
+    water_3d: Option<Arc<Water3d>>,
     spray: Spray,
     wash: Wash,
 }
@@ -65,6 +69,7 @@ impl Weather {
             ground: None,
             road,
             water,
+            water_3d: None,
             spray: Spray::default(),
             wash: Wash::default(),
         }
@@ -163,6 +168,33 @@ impl Hd {
         // The status bar is told apart from what is dark as it is painted.
         self.bar_stays = false;
         self.paint_again();
+    }
+
+    /// The weather `fraction` of the way to the next tick, for a view in 3D.
+    pub(super) fn weather_3d(&mut self, fraction: f64) -> world::Weather {
+        let wet = self.road_is_wet();
+        let weather = &mut self.weather;
+        let water = wet.then(|| {
+            let ground = weather.ground();
+            let new = || {
+                Arc::new(Water3d {
+                    size: [ground.across, ground.down],
+                    deep: ground.water.deep.clone(),
+                })
+            };
+            Arc::clone(weather.water_3d.get_or_insert_with(new))
+        });
+        let flash = if weather.sky == Sky::Storm {
+            lightning::bright(weather.tick, fraction as f32)
+        } else {
+            0.0
+        };
+        world::Weather {
+            sky: weather.sky,
+            ticks: f64::from(weather.tick) + fraction,
+            flash,
+            water,
+        }
     }
 
     /// Whether the road is wet to look at: in the rain, and in a race that drives so under any sky.

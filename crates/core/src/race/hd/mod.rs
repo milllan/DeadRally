@@ -103,7 +103,8 @@ use self::stains::Step;
 use self::status_bar::StatusBar;
 use self::weather::{Squares, Weather};
 pub use self::world::{Boards, Ground};
-use self::world::{State, ThreeD};
+use self::world::{Clean, State, ThreeD};
+use crate::world::Births;
 
 pub(super) use self::lap_end::{GAP_ROW, MEDAL_ROWS, TIME_ROW, WITHIN_ROW};
 pub(crate) use self::letters::NoteLetters;
@@ -256,9 +257,10 @@ pub(crate) struct Hd {
     waves: Option<Waves>,
     still: Rc<Still>,
     enlarger: Enlarger,
-    /// The track's picture, with the skid marks, the mines and the craters painted in; what the
-    /// next tick's frame has more than that; and what has come since that frame was drawn.
+    /// The track's picture, with the skid marks, the mines and the craters painted in, and what is under
+    /// those; what the next tick's frame has more than that; and what has come since that frame was drawn.
     ground: Picture,
+    clean: Clean,
     painted: Vec<Paint>,
     to_paint: Vec<Paint>,
     /// Each wheel's last step that left a mark.
@@ -317,8 +319,10 @@ pub(crate) struct Hd {
     tiles: Vec<pause::Shown>,
     pause_box: Picture,
     /// Which car each driver has, and what a view in 3D is given, once there is one.
-    kinds: Vec<usize>,
+    kinds: Vec<(usize, bool)>,
     three_d: Option<Box<ThreeD>>,
+    /// What was born in the last ticks, for that view.
+    births: Births,
     /// What is painted in bands next, kept for its memory, and who helps with it.
     to_paint_in_bands: ToPaint,
     helpers: Helping,
@@ -359,6 +363,7 @@ impl Hd {
             still: Rc::new(still),
             enlarger: Enlarger::new(palette),
             ground: Picture::new(track.width as usize * SCALE, track.height as usize * SCALE),
+            clean: Clean::default(),
             painted: Vec::new(),
             to_paint: Vec::new(),
             steps: Vec::new(),
@@ -395,6 +400,7 @@ impl Hd {
             pause_box: Picture::new(1, 0),
             kinds: Vec::new(),
             three_d: None,
+            births: Births::default(),
             to_paint_in_bands: ToPaint::default(),
             helpers: Helping::default(),
         }
@@ -496,10 +502,13 @@ impl Hd {
         };
         self.next.cars.clear();
         self.next.cars.extend(cars.iter().map(Place::of));
-        self.next.states.clear();
-        self.next.states.extend(cars.iter().map(State::of));
+        let now = self.ticks.wrapping_add(1);
+        let states = cars.iter().enumerate();
+        let states = states.map(|(slot, car)| State::of(car, self.next.states.get(slot), now));
+        self.next.states = states.collect();
         self.next.ghost = None;
         self.next.pieces.clear();
+        self.next.people.clear();
     }
 
     /// The cars of the race's next frame are back on the grid: its view starts over the player's,
@@ -511,6 +520,7 @@ impl Hd {
         self.steps.clear();
         self.shake.stop();
         self.hits = Hits::default();
+        self.births = Births::default();
         if let Some(ahead) = &mut self.ahead {
             ahead.stand();
         }
@@ -575,9 +585,9 @@ impl Hd {
     }
 
     /// What a power-up gave for the race's next frame, `text` with its first letter's top left at
-    /// this place on the track, in quarters of the original's pixels.
-    pub(super) fn note(&mut self, text: Vec<u8>, at: (i32, i32)) {
-        self.next.pieces.push(Piece::Note(text, at));
+    /// this place on the track, in quarters of the original's pixels, for so many `ticks` more.
+    pub(super) fn note(&mut self, text: Vec<u8>, at: (i32, i32), ticks: i32) {
+        self.next.pieces.push(Piece::Note(text, at, ticks));
     }
 
     /// The same, its top left at a whole pixel of the original's track.

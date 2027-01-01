@@ -15,7 +15,7 @@ fn page(game: &Game) -> Vec<u8> {
 }
 
 /// From the main menu to the cup's page.
-fn to_the_cup(game: &mut Game) {
+pub(super) fn to_the_cup(game: &mut Game) {
     to_the_page(game, CAR);
     press(game, Key::C);
     run(game, 20);
@@ -37,7 +37,7 @@ fn race_well(game: &mut Game) {
 }
 
 /// The next race given up, and the others home.
-fn give_up(game: &mut Game) {
+pub(super) fn give_up(game: &mut Game) {
     start(game);
     abandon(game);
     run(game, 150);

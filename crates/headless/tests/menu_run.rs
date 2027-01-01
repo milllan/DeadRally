@@ -11,6 +11,8 @@ mod common;
 mod cup;
 #[path = "menu_run/drives.rs"]
 mod drives;
+#[path = "menu_run/fight.rs"]
+mod fight;
 #[path = "menu_run/foot.rs"]
 mod foot;
 #[path = "menu_run/ghost.rs"]

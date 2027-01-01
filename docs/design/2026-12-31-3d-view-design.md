@@ -1,7 +1,7 @@
 # A view of the race in 3D: design
 
 - **Date:** 2026-12-31
-- **Status:** step A1 of issue #112: one circuit, the practice by day, the tilted camera, and the measurement that decides whether the way holds. The plan is the council's.
+- **Status:** steps A, C and D of issue #112: every race on every circuit under every sky, from the tilted camera. The plan is the council's.
 - **Scope:** beyond the original, in HD games.
 
 ## 1. Goal
@@ -12,7 +12,7 @@ V in an HD race steps the camera: from above, the HD picture as it is and the de
 
 1. **The core gives data** (`crates/core/src/world.rs`). While a frontend asks for it, the pass that paints the picture from above (`Hd::paint_moment`) paints no track and makes a `World` from the same `Between`: cars, ghost, people, the view's place, for the very moment. A pause goes to the whole tick and stands there. The intro and the race's end tilt the picture from above, which is painted for them again.
 2. **The ground is state.** Each tile of 64x64 of the HD ground has a number that grows as it changes (`race/hd/world/tiles.rs`). The view asks for what is newer than what it has, so V in the middle of a race and a lost chip are no special cases. The tire marks of the tick under way are not in the ground yet: the core puts them into copies of their tiles with the painter's own code and gives those for this frame alone. A test holds the ground so put together against the painter's picture, pixel by pixel at the app's frames.
-3. **Two steps to get there.** `Game::prepare_world` has the rest of the ground made, three ticks' shares in each; `Game::world_ground` then gives it, and the view takes 32 tiles a frame over while the picture from above still shows; `Game::show_world` changes over once all is there. Nothing waits. A race that starts with the view in 3D makes its ground while it loads.
+3. **Two steps to get there.** `Game::prepare_world` has the rest of the ground made, three ticks' shares in each; `Game::world_ground` then gives it, and the view takes 32 tiles a frame over while the picture from above still shows; `Game::show_world` changes over once every tile has been there once. What changes meanwhile comes with the frames, some tiles in each and those near the car first: in the rain more changes than a frame could take. Nothing waits. A race that starts with the view in 3D makes its ground while it loads.
 4. **The boards** are painted by their own painters onto a clear picture (`race/hd/world/boards.rs`). Clear is an entry of the palette no board has; the painters mix a letter's soft edge with what is under it, so a pixel is see-through by as much as it is that. The frontend gets only the parts that have changed.
 5. **`crates/view3d`** draws with wgpu, off the screen, 4 samples a pixel, and reads the frame back; SDL shows it, and the boards over it, as any other picture. No `unsafe`, only Vulkan, Direct3D 12 and Metal. Textures and target are sRGB, so light adds up as light. Tiles lie on a grid of their size, so each brings its own smaller copies, and the chain ends where a tile is one pixel.
 6. **The camera** is 13 m behind the car, 15 m up, looks 5 m ahead of it, 62 degrees wide, and turns after it with a spring of 0.25 s. The middle of the view is that of what the status bar leaves free. A wall within 1.5 m of the line between camera and car covers one of a pixel's four samples: that is the dithering, without dots, and two walls one behind the other hide no more than one. The scene's faces have one side, as the original draws them, so a house the camera is in is not seen.
@@ -20,11 +20,19 @@ V in an HD race steps the camera: from above, the HD picture as it is and the de
 
 ## 3. Looks
 
-The original's colours: the ground's own, its dark a little lifted and never quite black, so that the road can be told from its side in a shadow; the scene's flat colours and corner lights, darker towards a wall's foot. Past the track's edge its picture goes on in the mirror, more and more blurred, into its sides' colour. Cars are lit from where the original's buildings are, and lose light in the painted shadows.
+All of the world is made by code from the original's own data (`crates/view3d/src/looks`), on a thread, once a race's ground is there; a second race on the same track has it at once. The picture from above shows until then, which is while the race's start tilts it anyway: no race waits.
+
+1. **The ground** is the track's own picture as it is at the moment, lifted by each pixel's own brightness, so that the road can be read in a painted shadow, with a grain of its own close up. Its lines are drawn sharp by a map of their sides. That and all other looks are made from the track without what the race has left on it, tire marks and craters, however late V comes: the core keeps each tile as it was before the first of them (`Ground::clean`). What the race leaves is told apart by the texture's alpha, how much of a pixel is the track's own, and there the map does not count.
+2. **What stands there:** triangles in one plane are joined into walls, and what is as large as a house gets windows, doors and shutters; F5 takes them off with the signs. Round the track stands more of the same town, a ridge, mesas or trees, so there is no black horizon. The pictures stuck on roofs take the roof's light, and its samples where that is in the way.
+3. **Group 0 of the shaders** (`frame.rs`, `shaders/common.wgsl`) is what all in the world shares: the camera, the air, the track's pictures, the picture of the lamps' light from above, and the water. `light_at` is all light on a thing.
+4. **The skies** (`air.rs`) are numbers for each sky and track. The world carries the sky, the weather's clock, the lightning and the water. The puddles are the core's own map, as from above, also where rain is only a look: V must not move a puddle. Night and rain take colour out of the road as they do from above. A reversed circuit has a palette of its own and so its sky takes the track's hue.
+5. **The rain** is drops that stand in the world, lit by the lamps, with splashes where they land. Of the two tried it was the cheaper, and it passes the car as one drives.
+
+**Cost** on an Iris Xe, 1536x960, each variant against the whole within one run: the world is about 2 to 3 ms of the chip's time, the walls 0.5 of it, the ground's shader 1.0, the rain 0.3 to 0.5, the wet road 0.2. A frame that draws the cars alone waits some 3 ms for the chip all the same.
 
 ## 4. The measurement
 
-`deadrally -hd --bench3d` plays a practice on the first circuit in the game's own loop with the computer at the wheel, and takes turns: two laps from above, two tilted, three times each. The gate: 95 % of the frames within 12 ms of work, the wait for the screen left out, and with vsync at most 5 % of them later than 17.5 ms after the last. It holds. On a laptop with an Intel Iris Xe (Core i7-1260P), hot and held down to 1.1 to 1.5 GHz, with other work beside it, three runs with vsync:
+`deadrally -hd --bench3d` plays a practice on the first circuit in the game's own loop with the computer at the wheel, and takes turns: two laps from above, two tilted, three times each. The gate: 95 % of the frames within 12 ms of work, the wait for the screen left out, and with vsync at most 5 % of them later than 17.5 ms after the last. Before the world had its looks it held. On a laptop with an Intel Iris Xe (Core i7-1260P), hot and held down to 1.1 to 1.5 GHz, with other work beside it, three runs with vsync:
 
 | work, in ms | median | 95 % | 99 % | later than 17.5 ms |
 |---|---|---|---|---|
@@ -32,11 +40,17 @@ The original's colours: the ground's own, its dark a little lifted and never qui
 | tilted | 7.3 to 7.7 | 10.3 to 11.5 | 13.1 to 14.5 | 0.7 to 1.2 % |
 | tilted, four cars, without vsync | 7.4 | 10.6 | 12.8 | 2.0 % |
 
-So a frame in 3D takes some 1.6 times as long as one from above, and a slower computer than this one will need a smaller size (step E). Most of it is the wait for the chip and the boards, 2 ms each, and the boards are painted while the chip draws.
+With the looks it does not hold at 1536x960 there, and it does at 1280x800, but for one of the two halves of Downtown's rain. Both sizes in turns of 150 frames within one run, without vsync, each given as two halves of the frames:
+
+| work, in ms | 1536x960: median | 95 % | 1280x800: median | 95 % |
+|---|---|---|---|---|
+| Downtown, day | 9.2, 9.4 | 13.2, 13.0 | 7.3, 7.4 | 10.8, 10.1 |
+| Downtown, rain | 11.1, 11.5 | 14.9, 15.3 | 9.0, 8.6 | 11.8, 12.3 |
+| Suburbia, storm | 10.9, 10.2 | 15.1, 14.3 | 8.4, 8.6 | 10.9, 10.9 |
+
+Most of it is the chip, which draws while the boards are painted. So a race begins at 1536x960, and if more than 15 of 300 frames took longer than 12 ms, the next race has 1280x800, until the game ends (`race3d.rs`, `Pace`). Within a race the size does not change.
 
 ## 5. Not yet
 
-- **A2:** the other circuits looked at one by one, and a drive over all of them as a test.
-- **B:** the camera behind the car, sky, the track's edge, and buildings a low camera runs into. The tilted camera never sees the horizon, so there is only a far colour and air.
-- **C:** effects: tire smoke is not shown yet, people are the original's flat pictures turned to the camera, and neither damage nor a wreck shows on a car. The white stripe that tells the player's own car is on its pictures and not on the models.
-- **D and E:** night, rain, headlights; other sizes than 1536x960 and their choice by a measurement; the row in Configure and the line in the race's help.
+- **B:** the camera behind the car, and buildings a low camera runs into. What such a camera sees, the sky, a skyline and the town past the track, is drawn already, but the tilted one hardly ever shows it.
+- **E:** larger sizes than 1536x960, and a choice that outlasts the game; the row in Configure and the line in the race's help.
