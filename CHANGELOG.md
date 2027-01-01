@@ -119,6 +119,7 @@
 - A game left open for hours keeps showing its frames in time. It went through a list of every frame so far once a second, which after four hours took longer than a frame.
 - HD races stay smooth while the mushroom makes the view waver. Seen from above, each frame took several times as long to draw as others for those eight seconds. Every picture is the same as before.
 - Rain in HD races without smooth motion no longer leans for one frame as N, F7, F8 or V changes the picture.
+- The view in 3D is easier to find: the list of keys says "V 3D OFF", the help's page "VIEWS IN 3D", and Configure names the key on the row "HD Picture". They spoke of a view from above, tilted, chase and bonnet, and nothing on the screen said 3D.
 
 ## 1.0.0 (2026-10-10)
 
