@@ -234,6 +234,15 @@ fn one_key_races_again_and_the_choice_is_kept() {
     let second = grid(&mut game);
     assert_eq!(first.0, second.0, "the same car on the same grid");
     assert_ne!(first.1, second.1, "another race");
+    // Its random numbers are in the trace beside the campaign's, which stand still.
+    let random = |trace: &str| {
+        let race = trace.split(" | ").next().unwrap().to_owned();
+        let of = |name| race.split(' ').find_map(|word| word.strip_prefix(name));
+        [of("rs"), of("own")].map(|state| state.expect("a state").to_owned())
+    };
+    let [first, second] = [&first.1, &second.1].map(|trace| random(trace));
+    assert_eq!(first[0], second[0]);
+    assert_ne!(first[1], second[1]);
     abandon(&mut game);
     assert!(page(&game) == chosen, "no result of a race given up");
     press(&mut game, Key::Escape);

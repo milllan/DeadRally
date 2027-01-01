@@ -48,7 +48,7 @@ pub(super) struct Practice {
     pub(super) best: PracticeBest,
     changed: bool,
     /// The race's random numbers, and what the last practice left of its switches.
-    rand: Rand,
+    pub(super) rand: Rand,
     session: Option<Session>,
     /// Whether the ghost shows, as the last practice left it.
     ghost: bool,
