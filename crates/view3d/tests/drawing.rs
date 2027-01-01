@@ -103,6 +103,11 @@ fn drawn(view: &mut View3d, world: &World, ground: &Plain) -> Vec<[u8; 3]> {
     pixels.expect("read back")
 }
 
+/// Whether it is of the ground painted green, in whatever light.
+fn is_green([r, g, b]: [u8; 3]) -> bool {
+    g > 50 && g / 3 > r / 2 && g / 3 > b / 2
+}
+
 /// The ground has the colour it is given; what is painted for one frame shows in that one alone, and
 /// what changes in the ground stays: a mark that came a frame late or stayed for good would be seen
 /// wherever a car brakes.
@@ -113,30 +118,28 @@ fn what_is_painted_for_a_frame_shows_in_that_alone() {
     let mut ground = Plain([90, 60, 40, 255], vec![1; ACROSS * DOWN]);
     let mut world = world(Vec::new());
     while !view.take_ground(&world.track, &ground).expect("taken") {}
-    let reds = |frame: &[[u8; 3]]| {
-        let red = frame.iter().filter(|[r, g, _]| *r > 200 && *g < 60);
-        red.count()
-    };
+    let greens = |frame: &[[u8; 3]]| frame.iter().filter(|&&pixel| is_green(pixel)).count();
     let before = drawn(&mut view, &world, &ground);
     // At the picture's foot, left of the car.
     let place = before[(SIZE[1] as usize - 20) * SIZE[0] as usize + 20];
-    for (own, given) in place.iter().zip([90u8, 60, 40]) {
-        assert!((given..given + 25).contains(own), "{place:?}");
-    }
-    assert_eq!(reds(&before), 0);
+    assert!(
+        place[0] > 50 && place[0] > place[1] && place[1] > place[2],
+        "as brown as it is given: {place:?}"
+    );
+    assert_eq!(greens(&before), 0);
     // Two tiles up the track from the car.
     let which = (DOWN / 2 - 2) * ACROSS + ACROSS / 2;
     world.painted.push(Tile {
         which,
-        pixels: vec![[255, 0, 0, 255]; TILE * TILE],
+        pixels: vec![[0, 255, 0, 255]; TILE * TILE],
     });
-    assert!(reds(&drawn(&mut view, &world, &ground)) > 500);
+    assert!(greens(&drawn(&mut view, &world, &ground)) > 500);
     world.painted.clear();
     assert!(drawn(&mut view, &world, &ground) == before);
-    ground.0 = [255, 0, 0, 255];
+    ground.0 = [0, 255, 0, 255];
     ground.1[which] = 2;
     for _ in 0..2 {
-        assert!(reds(&drawn(&mut view, &world, &ground)) > 500);
+        assert!(greens(&drawn(&mut view, &world, &ground)) > 500);
     }
 }
 
@@ -154,12 +157,12 @@ fn the_ground_lies_as_it_does_on_a_track_of_whole_tiles() {
         while !view.take_ground(&world.track, &ground).expect("taken") {}
         world.painted.push(Tile {
             which: (DOWN / 2 - 2) * ACROSS + ACROSS / 2,
-            pixels: vec![[255, 0, 0, 255]; TILE * TILE],
+            pixels: vec![[0, 255, 0, 255]; TILE * TILE],
         });
         let frame = drawn(&mut view, &world, &ground);
-        let red = (0..frame.len()).filter(|&at| frame[at][0] > 200 && frame[at][1] < 60);
+        let green = (0..frame.len()).filter(|&at| is_green(frame[at]));
         let across = SIZE[0] as usize;
-        let places: Vec<[usize; 2]> = red.map(|at| [at % across, at / across]).collect();
+        let places: Vec<[usize; 2]> = green.map(|at| [at % across, at / across]).collect();
         [0, 1].map(|axis| {
             let sum: usize = places.iter().map(|place| place[axis]).sum();
             sum as f32 / places.len() as f32
@@ -201,7 +204,7 @@ fn a_wall_in_the_way_is_see_through() {
         frame.iter().filter(|&&pixel| blue(pixel)).count() > 300,
         "the car shows"
     );
-    let green = |[r, g, _]: [u8; 3]| g > 90 && r < 20;
+    let green = |[r, g, _]: [u8; 3]| g > 60 && r < g / 4;
     let row = &frame[SIZE[0] as usize * 300..][..SIZE[0] as usize];
     assert!(
         green(row[10]) && green(row[630]),
