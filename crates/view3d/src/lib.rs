@@ -18,6 +18,7 @@ mod effects;
 mod error;
 mod flat;
 mod frame;
+mod gather;
 mod ground;
 mod looks;
 mod maths;
@@ -46,6 +47,7 @@ use self::course::{Coming, Course};
 use self::effects::{Earth, Effects, Lamps};
 use self::flat::Flats;
 use self::frame::{Frame, Shared};
+use self::gather::Gather;
 use self::ground::Metres;
 use self::looks::{Looks, TrackLooks};
 use self::maths::Vec3;
@@ -86,6 +88,7 @@ pub struct View3d {
     camera: Follower,
     /// Where the camera was in the last frame.
     was: Option<Vec3>,
+    gather: Gather,
     target: Option<Target>,
 }
 
@@ -147,6 +150,7 @@ impl View3d {
             known: None,
             camera: Follower::new(View::Tilted),
             was: None,
+            gather: Gather::new(&chip),
             target: None,
             chip,
         };
@@ -270,7 +274,7 @@ impl View3d {
             .as_ref()
             .is_none_or(|target| target.size != shape.size)
         {
-            self.target = Some(Target::new(&self.chip, shape.size));
+            self.target = Some(Target::new(&self.chip, &self.gather, shape.size));
         }
         let (Some(target), Some(course)) = (&mut self.target, &mut self.course) else {
             return Err(Error::Failed("there is nothing to draw on".to_owned()));
@@ -315,7 +319,8 @@ impl View3d {
         );
         let (bodies, flats, effects) = (&self.bodies, &self.flats, &self.effects);
         let left = (left * width as f32) as u32;
-        target.draw(&self.chip, commands, (air.far, left), |pass| {
+        let with = (&self.chip, &self.gather);
+        target.draw(with, commands, (air.far, left), |pass| {
             pass.set_bind_group(0, &group, &[]);
             // What is near first: what it hides need not be worked out.
             bodies.draw(pass);
