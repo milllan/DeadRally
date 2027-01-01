@@ -31,14 +31,29 @@ Who knows the game well beats the original's opponents by driving alone. With th
 
 1 January 2027, [issue #111](https://github.com/milllan/DeadRally/issues/111). An opponent counted as held up by its speed, and that is the speed the engine gives it, not how far it gets. Two cars that touch push each other, and as long as they touch the original lets neither of them steer. So an opponent that was turned off its way against another car stayed there: it could not turn, and its speed said that it drove. In one race of 540 the player's car, which never let go of the accelerator, pushed one along the edge of the track's picture into its corner, and the two stood there for the seven minutes until the race was given up.
 
-Now an opponent that has faced the wrong way for 130 ticks (1.8 seconds) with its middle within 36 pixels of another car's goes back until it is clear of it, for 90 ticks at most. Two things were learnt by trying:
+Now an opponent that has faced the wrong way for 130 ticks (1.8 seconds) with its middle within 36 pixels of another car's goes back until it is clear of it, for 90 ticks at most. Three things were learnt by trying:
 
-- **Not sooner.** After 60 ticks it was clear of the worst cases too, but most cars that touch come free by themselves within three seconds, and going back takes longer: more of them were held up for 3 seconds and more, not fewer.
-- **Not both.** Two opponents that go back from each other stay beside each other. So one that already goes back is left to it, unless it is a wreck.
+- **Not sooner.** After 60 ticks it was clear of the worst cases too, but most cars that touch come free by themselves within three seconds, and going back takes longer: more of them were held up for 3 seconds and more, 182 against 110 in the first half minute of 2160 races.
+- **Not both.** Two opponents that go back from each other stay beside each other. So one that already goes back is left to it.
+- **More patience with a wreck.** It does not push, and most get round it. Only who has pushed one along for twice as long goes back: that took up to 17 seconds.
 
-In the corner itself nothing helps against a car that keeps pushing: the original puts a car that moves into another one back to where it was. So it has to be got away from before.
+In the corner itself little helps against a car that keeps pushing: the original puts a car that moves into another one back to where it was. So it has to be got away from before.
 
-TABLE
+**Before and after,** 8640 Quick Races each on all 18 circuits with each of the six cars, half of them on a wet road and five seeds, with a plain driver in the player's car who never lets go of the accelerator and a very good one (1080 races a cell):
+
+| | wins, % | the player wrecked, % | opponents wrecked, % | an opponent's race, s | the longest an opponent got nowhere, s |
+|---|---|---|---|---|---|
+| plain, laps | 16.6 → 17.0 | 22.8 → 22.7 | 2.0 → 2.0 | 99.2 → 99.1 | 401.7 → 6.2 |
+| plain, knockout | 16.9 → 16.8 | 11.3 → 11.3 | 0.9 → 0.9 | 66.0 → 66.0 | 21.2 → 5.1 |
+| plain, mine run | 8.1 → 8.1 | 13.2 → 13.4 | 0.1 → 0.1 | 100.7 → 100.7 | 6.9 → 6.6 |
+| plain, last standing | 2.3 → 2.7 | 97.7 → 97.3 | 67.4 → 67.6 | 88.9 → 88.9 | 9.9 → 6.5 |
+| good, laps | 43.1 → 43.1 | 6.8 → 6.8 | 8.5 → 8.4 | 96.0 → 96.1 | under 5 |
+| good, knockout | 41.8 → 41.6 | 3.7 → 3.9 | 4.8 → 4.8 | 63.0 → 63.1 | under 5 |
+| good, mine run | 37.0 → 37.2 | 0.6 → 0.6 | 0.3 → 0.3 | 102.3 → 102.3 | 5.8 → 5.7 |
+| good, last standing | 40.9 → 41.1 | 59.1 → 58.9 | 80.3 → 80.4 | 82.0 → 82.0 | 10.5 → 5.8 |
+
+"Got nowhere" is the time it took to get 100 pixels away from a place. More than 5 seconds that took an opponent 23 times in the 8640 races before, and 21 times after. What is left: 7 times a wreck it pushes along, 7 times another opponent, 2 times the player's car, 3 times a spin and the way back out of it, and 2 times a wall, all between 5 and 6.6 seconds and nearly all on the narrow circuits. None of them is common or has a cause of its own, so nothing more was done. In the fields of a campaign (324 races) nothing changed either, and with the original's opponents every race is the same as before.
+
 
 ## 4. Measuring
 
