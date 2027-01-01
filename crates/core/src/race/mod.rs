@@ -362,6 +362,9 @@ pub(crate) struct Race {
     /// own, which that is no more than a look at.
     sky_turned: Option<Sky>,
     own_sky: bool,
+    /// How far the view is turned, in degrees as a car's angle: in stereo that says what is left and
+    /// right.
+    view_turned: f64,
 }
 
 /// What the original keeps in its globals from race to race, never set back: the switches
@@ -556,6 +559,15 @@ const SQUEAL_SOUND: u8 = 37;
 /// screen.
 const FARTHEST_SIDE: i64 = UNITY * 2 / 3;
 const BESIDE: i32 = 160;
+
+/// The side of something so many pixels across and down the track from the player's car, in a view that
+/// is turned by `degrees` as a car's angle: with 0 the track's own, which the picture from above has.
+fn side_when_turned([across, down]: [i32; 2], degrees: f64) -> i64 {
+    let turn = degrees * RADIANS;
+    // A pixel is a fifth higher than wide.
+    let off = f64::from(across) * cos(turn) - f64::from(down) * 1.2 * sin(turn);
+    i64::from(ftol(off).clamp(-BESIDE, BESIDE)) * FARTHEST_SIDE / i64::from(BESIDE)
+}
 
 /// The race's clocks: its frame count (`raceFrame` 0x481E14, the countdown under 190), the
 /// ticks the timer has counted (0x503500, and at the HUD's last frame 0x4A7CFC), the ticks
@@ -968,6 +980,7 @@ impl Race {
             race_over_lines,
             over_ticks: 0,
             sky_turned: None,
+            view_turned: 0.0,
             own_sky,
             paused_lines,
             welcome_lines,
@@ -1396,27 +1409,44 @@ impl Race {
             if let Some(target) = fired.hurt {
                 self.blows.hits.push((slot, target));
             }
-            for (channel, effect, volume, x) in fired.sounds {
+            for (channel, effect, volume, at) in fired.sounds {
                 let pitch = if channel == 3 {
                     SCREAM_PITCH
                 } else {
                     PICKUP_PITCH
                 };
-                sound.trigger_from(self.side(x), channel, effect, volume, pitch);
+                sound.trigger_from(self.side(at), channel, effect, volume, pitch);
             }
         }
     }
 
-    /// The side a sound `x` across the track comes from (DeadRally's, [`Sound::trigger_from`]): how
-    /// far left or right of the player's car that is.
-    fn side(&self, x: i32) -> i64 {
-        let off = x - ftol(f64::from(self.cars[self.player].x));
-        i64::from(off.clamp(-BESIDE, BESIDE)) * FARTHEST_SIDE / i64::from(BESIDE)
+    /// The side a sound at a place on the track comes from (DeadRally's, [`Sound::trigger_from`]): how
+    /// far left or right of the player's car that is as the race is seen.
+    fn side(&self, at: [i32; 2]) -> i64 {
+        side_when_turned(self.off(at), self.view_turned)
+    }
+
+    /// How far across and down the track a place is from the player's car.
+    fn off(&self, [x, y]: [i32; 2]) -> [i32; 2] {
+        let player = &self.cars[self.player];
+        [x - ftol(f64::from(player.x)), y - ftol(f64::from(player.y))]
+    }
+
+    /// Where the car in place `slot` is on the track.
+    fn place_of(&self, slot: usize) -> [i32; 2] {
+        let car = &self.cars[slot];
+        [car.x, car.y].map(|at| ftol(f64::from(at)))
     }
 
     /// The side the car in place `slot` is heard from: the middle for the player's own.
     fn side_of(&self, slot: usize) -> i64 {
-        self.side(ftol(f64::from(self.cars[slot].x)))
+        self.side(self.place_of(slot))
+    }
+
+    /// The race is seen turned so many degrees from now on, as a car's angle
+    /// ([`crate::Game::set_view_turned`]).
+    pub(crate) fn set_view_turned(&mut self, degrees: f64) {
+        self.view_turned = degrees;
     }
 
     /// What every tick does after the cars' steps (0x41661A): the counters of walls and
@@ -2860,12 +2890,19 @@ impl Race {
         if self.water.is_none() || !matches!(self.stage, Stage::Loop { .. }) {
             return;
         }
+        // Without stereo both ears' water is mixed into one, which is not to change as the camera turns.
+        let turned = if sound.stereo == Some(true) {
+            self.view_turned
+        } else {
+            0.0
+        };
         let mut ears = [0.0f32; 2];
         let player = &self.cars[self.player];
         for (slot, car) in self.cars.iter().enumerate() {
             let near = 1.0 - player.distance(car) as f32 / PUDDLE_HEARD;
             let loud = car.splashes() * near.max(0.0);
-            let side = self.side_of(slot) as f32 / UNITY as f32;
+            let side = side_when_turned(self.off(self.place_of(slot)), turned);
+            let side = side as f32 / UNITY as f32;
             ears[0] += loud * (1.0 - side.max(0.0));
             ears[1] += loud * (1.0 + side.min(0.0));
         }
@@ -3164,6 +3201,23 @@ mod tests {
             keys.event(InputEvent::Key { key, pressed: true });
         }
         keys
+    }
+
+    /// A view in 3D goes down the track's picture too, where what is to the right of it is on the left:
+    /// heard by the track's sides, whoever shoots from there would be looked for on the wrong one.
+    #[test]
+    fn a_sound_comes_from_its_side_of_the_view() {
+        for (off, degrees, pixels) in [
+            ([80, 50], 0.0, 80),
+            ([500, 0], 0.0, 160),
+            ([80, 0], 180.0, -80),
+            ([0, -100], 90.0, 120),
+            ([0, 50], 90.0, -60),
+            ([0, 50], -90.0, 60),
+        ] {
+            let side = pixels * FARTHEST_SIDE / i64::from(BESIDE);
+            assert_eq!(side_when_turned(off, degrees), side, "{off:?} {degrees}");
+        }
     }
 
     /// The arrows drive whatever `dr.cfg` sets, and the turbo key also accelerates: a player

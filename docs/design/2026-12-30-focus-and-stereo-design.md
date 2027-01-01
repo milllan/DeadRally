@@ -16,7 +16,7 @@
 ## 2. Stereo
 
 1. **What has a place:** the other cars' shots (channel 10), horns (12 to 14), mines, blasts, pick-ups and the people they run over, and whoever falls to a shot, also the player's. The original gives the others' engines and crashes no sound. The player's own crashes stay in the middle: what they hit touches their car.
-2. **The side** is how far left or right of the player's car it is on the track, which is never turned on the screen: in a straight line up to 160 of the original's pixels, half its screen, and no further to the side from there. It does not depend on the picture, its width or the look ahead.
+2. **The side** is how far left or right of the player's car it is on the track, which from above is never turned on the screen: in a straight line up to 160 of the original's pixels, half its screen, and no further to the side from there. It does not depend on the picture, its width or the look ahead. The views in 3D do turn: the host says by how much with each frame (`Game::set_view_turned`), and the side is that of the view. Before, whoever shot from the right was heard from the left as one drove down the track's picture.
 3. **At most two thirds,** where the near ear gets five sixths of the energy, 7 dB more than the far one.
 4. **As loud:** left and right are multiplied by the square roots of 1 - side and 1 + side (`effects::to_side`), in whole numbers, so their energy together stays. At 0 both are 1 exactly, so what is in the middle is the original's to the bit.
 5. **Far sounds** were quieter in the original already (75 a pixel off the volume, 88 for a horn). Nothing is added.

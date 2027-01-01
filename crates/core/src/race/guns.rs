@@ -64,9 +64,9 @@ pub(super) struct Shot {
     pub(super) hit: Option<[i32; 2]>,
 }
 
-/// What a shot asks the race to play: channel, effect, volume, and how far across the track it is
-/// heard from: the car that fires, or who falls.
-pub(super) type Sound = (usize, u8, u32, i32);
+/// What a shot asks the race to play: channel, effect, volume, and the place on the track it is heard
+/// from: the car that fires, or who falls.
+pub(super) type Sound = (usize, u8, u32, [i32; 2]);
 
 /// `sub_40E180` for the car in place `shooter`; `ground` the track's mask and size,
 /// `pedestrians` their corners and states (only in the single player race), `player` the
@@ -108,19 +108,19 @@ pub(super) fn fire(
     let mx = nearest(reach * sin(r));
     let my = nearest(cos(r) * reach * 0.833_333);
     let muzzle = [ftol((f(x) - 4.0) + i(mx)), ftol((f(y) - 4.0) + i(my))];
+    let own = [ftol(f(x)), ftol(f(y))];
     if shooter == player {
         let effect = (rand.next() % 2 + 19) as u8;
-        fired.sounds.push((9, effect, 0x9000, ftol(f(x))));
+        fired.sounds.push((9, effect, 0x9000, own));
     } else if let Some(volume) = loudness(cars, shooter, player, 0x9000) {
         let effect = (rand.next() % 2 + 19) as u8;
-        fired.sounds.push((10, effect, volume, ftol(f(x))));
+        fired.sounds.push((10, effect, volume, own));
     }
     let r = (f(angle) + 180.0) * RADIANS;
     let sx = nearest(sin(r) * 256.0) + rand.next() % 6 - 3;
     let sy = nearest(cos(r) * 213.333_248) + rand.next() % 6 - 3;
     let flash = guns.flash[gun];
-    let shooter_x = ftol(f(x));
-    let shooter_y = ftol(f(y));
+    let [shooter_x, shooter_y] = own;
     let mut hit = None;
     let mut step = 0;
     while step < REACH {
@@ -186,7 +186,8 @@ pub(super) fn fire(
             };
             if let Some(volume) = volume {
                 let effect = (rand.next() % 3 + 7) as u8;
-                fired.sounds.push((3, effect, volume, shooter_x + bx + mx));
+                let fell = [shooter_x + bx + mx, shooter_y + by + my];
+                fired.sounds.push((3, effect, volume, fell));
             }
         }
         step += STEP;
