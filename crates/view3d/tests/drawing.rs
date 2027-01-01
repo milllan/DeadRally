@@ -16,6 +16,9 @@ const DOWN: usize = 30;
 /// A ground of one colour, whose tiles have these numbers.
 struct Plain(Rgba, Vec<u32>);
 
+/// The colour of that which changes, before it does.
+const ROAD: Rgba = [90, 60, 40, 255];
+
 impl Tiles for Plain {
     fn revisions(&self) -> (usize, &[u32]) {
         (ACROSS, &self.1)
@@ -25,8 +28,9 @@ impl Tiles for Plain {
         vec![self.0; TILE * TILE]
     }
 
-    fn clean(&self, _: usize) -> Option<Vec<Rgba>> {
-        None
+    fn clean(&self, which: usize) -> Option<Vec<Rgba>> {
+        // As the core has it: each tile that has changed is there as it was before that.
+        (self.1[which] > 1).then(|| vec![ROAD; TILE * TILE])
     }
 }
 
@@ -154,7 +158,7 @@ fn is_green([r, g, b]: [u8; 3]) -> bool {
 #[ignore = "needs a graphics chip or lavapipe"]
 fn what_is_painted_for_a_frame_shows_in_that_alone() {
     let mut view = view();
-    let mut ground = Plain([90, 60, 40, 255], vec![1; ACROSS * DOWN]);
+    let mut ground = Plain(ROAD, vec![1; ACROSS * DOWN]);
     let mut world = world(Vec::new());
     while !take(&mut view, &world, &ground) {}
     let greens = |frame: &[[u8; 3]]| frame.iter().filter(|&&pixel| is_green(pixel)).count();

@@ -5,6 +5,7 @@
 //! ([`crate::frame`]).
 
 mod around;
+mod clean;
 mod facades;
 mod lamps;
 mod lumps;

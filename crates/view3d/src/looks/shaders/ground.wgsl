@@ -17,34 +17,42 @@ fn corner(@builtin(vertex_index) n: u32) -> Corner {
     return out;
 }
 
-// The picture at `at` (0 to 1 each way). Close up a line's side is drawn sharp: each side takes its
-// colour from a little further in, where the picture is not soft any more.
-fn painted(at: vec2f, dx: vec2f, dy: vec2f, near: f32, close: f32, rough: f32) -> vec4f {
+// What the ground's picture has at a place: its colour, how much of a line's paint that is, and how
+// speckled the original has it there.
+struct Painted { colour: vec3f, paint: f32, speckled: f32 }
+
+// The picture at `at` (0 to 1 each way), without the original's speckles, which from here are blots as
+// large as a plate. A line's side is drawn sharp: each side takes its colour from a little further in,
+// where the picture is not soft any more.
+fn painted(at: vec2f, dx: vec2f, dy: vec2f, near: f32, rough: f32) -> Painted {
     let now = textureSampleGrad(ground_picture, held, at, dx, dy);
-    let own = now.rgb;
-    let edge = textureSampleGrad(ground_edges, held, at, dx, dy);
-    // The original's speckles are a hand's breadth wide: where there is nothing but them, and most
-    // where it is dark, they melt into one another close up, and the grain below takes their place.
-    var plain = own;
-    if close > 0.0 {
-        let melted = textureSampleLevel(ground_picture, held, at, 4.0).rgb;
-        let lit = smoothstep(0.5, 2.5, bright(melted) / frame.ground.w);
-        // What the race has left there since the start, a tire's mark or a crater, stays.
-        let keeps = clamp(frame.grains.w * mix(0.6, 1.2, lit) + edge.y * 1.4 + (1.0 - now.a) * 6.0, 0.0, 1.0);
-        plain = mix(own, mix(melted, own, keeps), close);
+    let clean = textureSampleGrad(ground_clean, held, at, dx, dy);
+    // Far off, where a speckle is no larger than the grain close up, some of them are left.
+    let size = vec2f(textureDimensions(ground_clean));
+    let sees = max(length(dx * size), length(dy * size));
+    var out = Painted(mix(clean.rgb, now.rgb, 0.3 * smoothstep(1.0, 4.0, sees)), 0.0, clean.a);
+    if near > 0.0 {
+        let edge = textureSampleGrad(ground_edges, held, at, dx, dy);
+        let much = edge.y * near;
+        if much > 0.02 {
+            let way = normalize(edge.zw * 2.0 - 1.0 + vec2f(1e-4, 0.0)) / size * 3.0;
+            let level = max(0.5 * log2(min(dot(dx * size, dx * size), dot(dy * size, dy * size))), 0.0);
+            let dark = textureSampleLevel(ground_clean, held, at - way * edge.x, level).rgb;
+            let light = textureSampleLevel(ground_clean, held, at + way * (1.0 - edge.x), level).rgb;
+            // How much of that a pixel sees: from a line's dark side to its bright one are some four of
+            // the picture's pixels.
+            let soft = clamp(sees * 0.16, 0.015, 0.5);
+            let side = edge.x + (rough - 0.5) * 0.04;
+            let sharp = mix(dark, light, smoothstep(0.5 - soft, 0.5 + soft, side));
+            out.colour = mix(out.colour, sharp, much);
+            out.paint = much * smoothstep(0.5, 0.9, side);
+        }
     }
-    // Where that lies over a line's side there is another one's.
-    let much = edge.y * near * now.a;
-    let soft = clamp(fwidth(edge.x) * 0.8, 0.02, 0.5);
-    if much < 0.02 { return vec4f(plain, 0.0); }
-    let way = normalize(edge.zw * 2.0 - 1.0 + vec2f(1e-4, 0.0));
-    let step_out = way * vec2f(1.0) / vec2f(textureDimensions(ground_picture)) * 5.0;
-    let side = edge.x + (rough - 0.5) * 0.17;
-    let dark = textureSampleGrad(ground_picture, held, at - step_out * edge.x, dx, dy).rgb;
-    let light = textureSampleGrad(ground_picture, held, at + step_out * (1.0 - edge.x), dx, dy).rgb;
-    let sharp = mix(dark, light, smoothstep(0.5 - soft, 0.5 + soft, side));
-    // How much of paint this is: that keeps cleaner than the road under it.
-    return vec4f(mix(plain, sharp, much), much * smoothstep(0.5, 0.9, side));
+    // What the race has left there since the start, a tire's mark or a crater, lies over all that.
+    let left = clamp((1.0 - now.a) * 4.0, 0.0, 1.0);
+    out.colour = mix(out.colour, now.rgb, left);
+    out.paint *= 1.0 - left;
+    return out;
 }
 
 // Lifts what is painted dark so that the road can be read there, and leaves what is lit.
@@ -148,9 +156,9 @@ fn ground_look(at: vec3f) -> vec3f {
     let other = textureSample(grain, again, turned * 0.153 + 0.31, 0);
     let broad = textureSample(grain, again, turned * 0.0171, 0).a;
     let texels = max(length(dpx), length(dpy)) * 27.0;
-    let near = 1.0 - smoothstep(0.45, 1.3, texels);
-    let picture = painted(held_at, gx, gy, near * step(out, 0.0), 1.0 - smoothstep(0.13, 0.42, texels), fine.r);
-    var c = picture.rgb;
+    let near = 1.0 - smoothstep(1.0, 3.0, texels);
+    let picture = painted(held_at, gx, gy, near * step(out, 0.0), other.a);
+    var c = picture.colour;
     let land_at = clamp(place, vec2f(0.004), vec2f(0.996)) * share;
     let land = textureSampleLevel(ground_land, held, land_at, clamp(out * 0.25, 0.0, 6.0)).rgb;
     c = lifted_ground(c, land, 1.0);
@@ -165,11 +173,13 @@ fn ground_look(at: vec3f) -> vec3f {
 
     // Its own grain: stones in the tar, pebbles in dirt, blades in the grass.
     let green = smoothstep(1.15, 1.6, land.g / max(max(land.r, land.b), 1e-4));
-    let clean = picture.a;
+    let clean = picture.paint;
     let amounts = frame.grains * (1.0 - 0.55 * clean) * (1.0 - green);
     var rough = 1.0;
-    rough += (fine.r - 0.5) * 1.35 * amounts.x;
-    rough += (other.r - 0.5) * 0.8 * amounts.x;
+    // Where the original's road is speckled it is the more so.
+    let speckled = 0.7 + 0.7 * picture.speckled;
+    rough += (fine.r - 0.5) * 1.35 * amounts.x * speckled;
+    rough += (other.r - 0.5) * 0.9 * amounts.x * speckled;
     // Pebbles lie in drifts.
     let drift = amounts.y * smoothstep(0.30, 0.62, other.a) * 1.25 + amounts.y * 0.18;
     // A town's road has hardly any.
@@ -182,6 +192,10 @@ fn ground_look(at: vec3f) -> vec3f {
         let blades = textureSampleGrad(grain, again, p * tall, 1, dpx * tall, dpy * tall).r - 0.5;
         let more = textureSampleGrad(grain, again, turned * 0.27, 1, dpx * 0.27, dpy * 0.27).r - 0.5;
         rough += (blades * 1.7 + more * 1.2) * green;
+        // It is thicker in some places and drier in others.
+        let patchy = other.a * 0.65 + broad * 0.35;
+        rough += (0.5 - patchy) * 0.9 * green;
+        c = mix(c, c * vec3f(1.9, 1.15, 0.8), smoothstep(0.46, 0.74, patchy) * 0.75 * green);
     }
     rough *= 1.0 + (broad - 0.5) * 0.5 * (1.0 - clean);
     // Cracks, wider ones from afar and finer ones close up.
