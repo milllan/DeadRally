@@ -27,9 +27,13 @@ pub(in crate::race::hd) struct Tiles {
 }
 
 /// The tiles that something has been painted into for good, as they were before that: a view that comes
-/// late in a race can tell the track from what the race has left on it.
+/// late in a race can tell the track from what the race has left on it. And those with a picture in them, a
+/// crater or a mine, as they would be with nothing else of the race's: it can tell that from the marks.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub(in crate::race::hd) struct Clean(BTreeMap<usize, Picture>);
+pub(in crate::race::hd) struct Clean {
+    tiles: BTreeMap<usize, Picture>,
+    pictured: BTreeMap<usize, Picture>,
+}
 
 impl Clean {
     /// Something is about to be painted into this `area` of `ground`, whose tiles are all made.
@@ -37,7 +41,24 @@ impl Clean {
         let size = [ground.width, ground.height()].map(|side| side.div_ceil(TILE));
         for which in tiles_of(area, size) {
             let tile = || taken(ground, which, size[0]);
-            self.0.entry(which).or_insert_with(tile);
+            self.tiles.entry(which).or_insert_with(tile);
+        }
+    }
+
+    /// `put` puts a picture into this `area` of a ground so wide and high, whose tiles are kept: into a
+    /// picture of it whose top left is at a place of the ground.
+    pub(in crate::race::hd) fn paint(
+        &mut self,
+        (area, size): (Area, [usize; 2]),
+        put: impl Fn(&mut Picture, (i32, i32)),
+    ) {
+        let size = size.map(|side| side.div_ceil(TILE));
+        for which in tiles_of(area, size) {
+            if let Some(clean) = self.tiles.get(&which) {
+                let tile = self.pictured.entry(which);
+                let corner = [which % size[0], which / size[0]].map(|at| (at * TILE) as i32);
+                put(tile.or_insert_with(|| clean.clone()), corner.into());
+            }
         }
     }
 }
@@ -201,7 +222,15 @@ impl<'a> Ground<'a> {
     /// The same as it was before the race painted anything into it; none if it has not.
     #[must_use]
     pub fn clean(&self, which: usize) -> Option<Vec<Rgba>> {
-        let tile = self.clean.0.get(&which)?;
+        let tile = self.clean.tiles.get(&which)?;
+        Some(colours(tile, self.palette))
+    }
+
+    /// The same with the pictures alone that the race has painted into it, its craters and mines, and not
+    /// the tires' marks; none if there are no pictures in it.
+    #[must_use]
+    pub fn pictured(&self, which: usize) -> Option<Vec<Rgba>> {
+        let tile = self.clean.pictured.get(&which)?;
         Some(colours(tile, self.palette))
     }
 }

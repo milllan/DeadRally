@@ -73,7 +73,7 @@ impl Effects {
         );
         for (layer, levels) in (0..).zip(shapes::all()) {
             for (level, bytes) in (0..).zip(levels) {
-                chip.put_bytes((&shapes, level, layer), (&bytes, side >> level), 2);
+                chip.put_layer((&shapes, level, layer), (&bytes, [side >> level; 2]), 2);
             }
         }
         let shapes = layered(&shapes);
@@ -128,7 +128,7 @@ impl Effects {
         let heat = &self.heat;
         let colours = self.colours.get_or_insert_with(|| {
             let colours = Colours::new(&world.track.palette);
-            chip.put((heat, 0), (0, 0), (&colours.heat, STEPS));
+            chip.put((heat, 0), (&colours.heat, STEPS));
             colours
         });
         let time = world.ticks as f32;

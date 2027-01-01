@@ -21,6 +21,11 @@ fn corner(@builtin(vertex_index) n: u32) -> Corner {
 // speckled the original has it there.
 struct Painted { colour: vec3f, paint: f32, speckled: f32 }
 
+// A mark of the race is seen no finer than so many of the picture's pixels, for its shape and for how dark it
+// is; it is eight of them wide.
+const SOFT: f32 = 3.0;
+const WIDE: f32 = 7.0;
+
 // The picture at `at` (0 to 1 each way), without the original's speckles, which from here are blots as
 // large as a plate. A line's side is drawn sharp: each side takes its colour from a little further in,
 // where the picture is not soft any more.
@@ -48,9 +53,36 @@ fn painted(at: vec2f, dx: vec2f, dy: vec2f, near: f32, rough: f32) -> Painted {
             out.paint = much * smoothstep(0.5, 0.9, side);
         }
     }
-    // What the race has left there since the start, a tire's mark or a crater, lies over all that.
-    let left = clamp((1.0 - now.a) * 4.0, 0.0, 1.0);
-    out.colour = mix(out.colour, now.rgb, left);
+    // What the race has left there since the start lies over all that.
+    let whole = size * 2.0;
+    let along = vec2f(length(dx * whole), length(dy * whole));
+    // Most of the road has nothing of it near by, which a small copy tells for next to nothing.
+    if textureSampleLevel(ground_picture, held, at, max(log2(max(along.x, along.y)), 4.0)).a > 0.995 {
+        return out;
+    }
+    let shape = textureSampleGrad(ground_picture, held, at,
+        dx * max(SOFT / along.x, 1.0), dy * max(SOFT / along.y, 1.0));
+    if shape.a > 0.98 {
+        return out;
+    }
+    // A tire's mark turns each of the road's speckles into a darker entry of the palette, blue beside brown:
+    // from here it is a chequered cloth. So it is the clean road, as much darker as it is all in all over
+    // its own width, and the road's part of that is taken out again.
+    let level = log2(max(WIDE, sqrt(along.x * along.y)));
+    let there = textureSampleLevel(ground_picture, held, at, level);
+    let under = textureSampleLevel(ground_clean, held, at, level - 1.0).rgb;
+    let marked = max(1.0 - there.a, 0.15);
+    let mark = max(under + (there.rgb - under) / marked, vec3f(0.0));
+    // Dark paint is lifted most after this, and a mark with it: so it is the darker here.
+    let darker = clamp(pow((bright(mark) + 0.0001) / (bright(under) + 0.0001), 1.6), 0.01, 1.0);
+    // Blood is redder than the road, and a crater has a picture of its own, some of it as dark as a tire's
+    // mark: these stay as they are, and so does what is no darker.
+    let red = (mark.r - max(mark.g, mark.b)) - (under.r - max(under.g, under.b));
+    let pictured = smoothstep(0.1, 0.5, textureSampleLevel(ground_pictured, held, at, 0.0).r);
+    let is_tire = (1.0 - smoothstep(0.03, 0.08, red)) * (1.0 - smoothstep(0.85, 1.0, darker)) * (1.0 - pictured);
+    let left = smoothstep(0.1, 0.55, mix(1.0 - shape.a, 1.0 - there.a, 0.3));
+    let other = mix(out.colour, now.rgb, clamp((1.0 - now.a) * 4.0, 0.0, 1.0));
+    out.colour = mix(other, mix(out.colour, clean.rgb * darker, left), is_tire);
     out.paint *= 1.0 - left;
     return out;
 }

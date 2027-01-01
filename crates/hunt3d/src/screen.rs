@@ -11,7 +11,7 @@ use deadrally_core::host::ShownFrame;
 use deadrally_core::world::{BoardsPicture, Ready};
 use deadrally_gamedata::{Camera, VIEW_ROWS};
 use deadrally_headless::monkey::{Fault, Look};
-use deadrally_view3d::{Adapters, Models, View};
+use deadrally_view3d::{Adapters, View};
 use sdl3::pixels::{Color, PixelFormat};
 use sdl3::rect::Rect;
 use sdl3::render::{BlendMode, FRect, ScaleMode, TextureCreator, WindowCanvas};
@@ -88,7 +88,6 @@ impl Screen {
         if common.any {
             race3d.take_any_adapter();
         }
-        let of_sight = || models.as_deref().map(Models::load).unwrap_or_default().0;
         Ok(Screen {
             sdl: Some(sdl),
             race3d,
@@ -97,7 +96,7 @@ impl Screen {
             size: USUAL,
             boards: BoardsPicture::default(),
             watch: Watch::default(),
-            sight: (common.closely > 0).then(|| Sight::new(adapters, of_sight())),
+            sight: (common.closely > 0).then(|| Sight::new(adapters, models)),
             told: Told::new(name, &common.out, common.pictures),
             closely: common.closely,
             coming: 0,

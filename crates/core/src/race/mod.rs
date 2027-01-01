@@ -1097,9 +1097,6 @@ impl Race {
         if let Some(hd) = &mut self.buffer.hd {
             hd.draw_boards();
             hd.make_first();
-            if hd.world_waits() {
-                hd.make_all();
-            }
             self.power_ups.enlarge_for_hd(hd);
             self.pedestrians.enlarge_for_hd(hd);
         }
@@ -2949,6 +2946,12 @@ impl Race {
     }
 
     /// The track and its ground, once it is ready.
+    pub(crate) fn world_cars(&self) -> Vec<usize> {
+        let hd = self.buffer.hd.as_ref();
+        hd.map(|hd| hd.world_cars()).unwrap_or_default()
+    }
+
+    /// Its track, and its ground as it is now.
     pub(crate) fn world_ground(&self) -> Option<(&Arc<Track3d>, Ground<'_>)> {
         self.buffer.hd.as_ref()?.world_ground()
     }

@@ -16,7 +16,7 @@ use std::time::Instant;
 use deadrally_core::world::{Area, BoardsPicture, Rgba, Track3d};
 use deadrally_core::{Game, TrackView};
 use deadrally_gamedata::{Camera, VIEW_ROWS};
-use deadrally_view3d::{Adapters, Models, Pixels, Shape, View, View3d};
+use deadrally_view3d::{Adapters, Pixels, Shape, View, View3d};
 use sdl3::keyboard::Scancode;
 use sdl3::pixels::PixelFormat;
 use sdl3::rect::Rect;
@@ -193,10 +193,9 @@ impl<'a> Race3d<'a> {
         if let Some((track, _)) = game.world_ground() {
             self.race_on(track);
         }
-        let whole = match (&mut self.chip, game.world_ground()) {
-            (Chip::Ready(view), Some((track, ground))) if wanted => {
-                view.take_ground(track, &ground)
-            }
+        let size = self.size(game.frame().aspect);
+        let whole = match &mut self.chip {
+            Chip::Ready(view) if wanted => take_race(view, game, size),
             _ => Ok(false),
         };
         let whole = whole.unwrap_or_else(|error| {
@@ -237,6 +236,12 @@ impl<'a> Race3d<'a> {
         }
     }
 
+    /// The columns and rows of the race's frames on a screen of this shape.
+    fn size(&self, aspect: (u32, u32)) -> [u32; 2] {
+        let rows = self.pace.rows();
+        [rows * aspect.0 / aspect.1, rows]
+    }
+
     /// The rows of the race's frames.
     pub fn rows(&self) -> u32 {
         self.pace.rows()
@@ -253,12 +258,8 @@ impl<'a> Race3d<'a> {
             let (tell, told) = channel();
             let (models, adapters) = (self.models.clone(), self.adapters);
             std::thread::spawn(move || {
-                let (models, warnings) = models.as_deref().map(Models::load).unwrap_or_default();
-                for warning in warnings {
-                    eprintln!("warning: {warning}");
-                }
                 // Nobody listens once the game has ended.
-                let _ = tell.send(View3d::new(adapters, &models));
+                let _ = tell.send(View3d::new(adapters, models));
             });
             self.chip = Chip::Starting(told);
         }
@@ -323,10 +324,10 @@ impl<'a> Race3d<'a> {
         creator: &'a TextureCreator<WindowContext>,
         (moment, camera): (u64, Camera),
     ) -> Result<(), Box<dyn Error>> {
+        let (size, columns) = (self.size(game.frame().aspect), game.frame().width.max(1));
         let (Chip::Ready(view), Some(shown)) = (&mut self.chip, game.world()) else {
             return Ok(());
         };
-        let (aspect, columns) = (game.frame().aspect, game.frame().width.max(1));
         let start = Instant::now();
         let from = match camera {
             _ if self.comes => View::Above,
@@ -341,8 +342,6 @@ impl<'a> Race3d<'a> {
         let stands = self.took.stands && self.from == from && !view.is_changing();
         let elapsed = moment.saturating_sub(std::mem::replace(&mut self.at, moment));
         let draws = !stands || self.photo;
-        let rows = self.pace.rows();
-        let size = [rows * aspect.0 / aspect.1, rows];
         if draws {
             let shape = Shape {
                 size,
@@ -436,6 +435,22 @@ impl<'a> Race3d<'a> {
     pub fn take_photo(&mut self) -> Option<Photo> {
         self.taken.take()
     }
+}
+
+/// Some more of the race that `game` has for the `view`; whether that has all of it.
+fn take_race(
+    view: &mut View3d,
+    game: &Game,
+    size: [u32; 2],
+) -> Result<bool, deadrally_view3d::Error> {
+    // Not while it loads: the screen has no shape of a race yet.
+    if game.is_racing() {
+        view.take_cars(&game.world_cars(), size)?;
+    }
+    let ground = game.world_ground();
+    ground.map_or(Ok(false), |(track, ground)| {
+        view.take_ground(track, &ground)
+    })
 }
 
 /// The parts of the boards that have `changed` on SDL's side.

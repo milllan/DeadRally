@@ -2,12 +2,13 @@
 //! before, and then without one of the things in it. Where the first differs from the screen, the view
 //! has kept something too long; and where the second does not differ, the thing was not to be seen.
 
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use deadrally_core::Game;
 use deadrally_core::world::{BoardsPicture, SCALE, World};
 use deadrally_headless::monkey::Fault;
-use deadrally_view3d::{Adapters, Models, Shape, Stand, View, View3d};
+use deadrally_view3d::{Adapters, Shape, Stand, View, View3d};
 
 use crate::told::Told;
 use crate::walls::{Place, Walls, on_track};
@@ -104,7 +105,8 @@ fn is_above(world: &World, at: [f64; 2], columns: usize) -> bool {
 
 pub struct Sight {
     adapters: Adapters,
-    models: Models,
+    /// The folder of the player's own.
+    models: Option<PathBuf>,
     view: Option<View3d>,
     turn: u32,
 }
@@ -122,7 +124,7 @@ pub struct Frame<'a> {
 }
 
 impl Sight {
-    pub fn new(adapters: Adapters, models: Models) -> Sight {
+    pub fn new(adapters: Adapters, models: Option<PathBuf>) -> Sight {
         Sight {
             adapters,
             models,
@@ -146,12 +148,17 @@ impl Sight {
         };
         self.turn += 1;
         if self.view.is_none() {
-            self.view = Some(View3d::new(self.adapters, &self.models).map_err(failed)?);
+            self.view = Some(View3d::new(self.adapters, self.models.clone()).map_err(failed)?);
         }
         let view = self.view.as_mut().expect("made above");
         view.forget_race(self.turn.is_multiple_of(4));
         let start = Instant::now();
-        while !view.take_ground(track, &ground).map_err(failed)? {
+        let cars = game.world_cars();
+        loop {
+            view.take_cars(&cars, frame.size).map_err(failed)?;
+            if view.take_ground(track, &ground).map_err(failed)? {
+                break;
+            }
             if start.elapsed() > Duration::from_secs(120) {
                 return Err(Fault::new("the second view is never ready", ""));
             }

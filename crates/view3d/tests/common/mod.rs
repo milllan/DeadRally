@@ -4,19 +4,21 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use deadrally_core::world::BoardsPicture;
 use deadrally_core::{Game, InputEvent, Key};
 use deadrally_gamedata::assets::Assets;
 use deadrally_gamedata::{DATA_ENV_VAR, HdPicture, RacePanel, Sky, locate};
-use deadrally_view3d::{Adapters, Models, Shape, View, View3d};
+use deadrally_view3d::{Adapters, Shape, View, View3d};
 
 /// The views, and how many frames each shows for before the next.
 const VIEWS: [View; 4] = [View::Tilted, View::Chase, View::Bonnet, View::Above];
 const FOR: u32 = 200;
 pub const SIZE: [u32; 2] = [1536, 960];
 pub const FRAME: Duration = Duration::from_nanos(16_666_667);
+/// What a view takes at most until it has all of a race, on a busy server.
+pub const MINUTE: Duration = Duration::from_secs(60);
 
 /// From where the next frame is seen, by `DEADRALLY_VIEW`: `tilted`, `chase`, `bonnet` or `above`, or else
 /// each for a while, and in between from one to the next, as V has it.
@@ -73,16 +75,10 @@ pub fn game() -> Game {
     game
 }
 
-/// The player's own models, from `DEADRALLY_MODELS`.
-pub fn models() -> Models {
-    match std::env::var_os("DEADRALLY_MODELS") {
-        Some(dir) => Models::load(Path::new(&dir)).0,
-        None => Models::default(),
-    }
-}
-
+/// With the player's own models from `DEADRALLY_MODELS`.
 pub fn view() -> View3d {
-    let view = View3d::new(Adapters::Any, &models()).unwrap_or_else(|error| panic!("{error}"));
+    let models = std::env::var_os("DEADRALLY_MODELS").map(PathBuf::from);
+    let view = View3d::new(Adapters::Any, models).unwrap_or_else(|error| panic!("{error}"));
     println!("on {}", view.name());
     view
 }
@@ -128,11 +124,14 @@ pub fn frame(
     game.prepare_world(true);
     if let Some((track, ground)) = game.world_ground() {
         let take = |view: &mut View3d| {
-            let whole = view.take_ground(track, &ground);
+            let cars = view.take_cars(&game.world_cars(), SIZE);
+            let whole = cars.and_then(|()| view.take_ground(track, &ground));
             whole.unwrap_or_else(|error| panic!("{error}"))
         };
         // The track's looks are made at a thread's own pace, and a test's race is faster than a player's.
+        let start = Instant::now();
         while !take(view) {
+            assert!(start.elapsed() < MINUTE, "never ready");
             std::thread::sleep(FRAME / 8);
         }
         game.show_world(true);

@@ -6,12 +6,13 @@
 mod common;
 
 use std::path::PathBuf;
+use std::time::Instant;
 
 use deadrally_core::host::Pacer;
 use deadrally_core::world::{BoardsPicture, Sky};
 use deadrally_core::{Game, InputEvent, Key};
 
-use self::common::{FRAME, frame, game, keep, press, run, view};
+use self::common::{FRAME, MINUTE, frame, game, keep, press, run, view};
 
 /// The pages of the practice: the nine circuits both ways and the Arena.
 const PAGES: usize = 19;
@@ -76,9 +77,9 @@ fn every_circuit_is_drawn_and_every_sky() {
         let mut game = practice(page);
         let (mut pacer, mut boards) = (Pacer::new(), BoardsPicture::default());
         let (mut shown, mut waited, mut hidden) = (0, 0, 0);
-        let mut turned = false;
+        let (mut turned, mut last) = (false, Instant::now());
         while shown < from + frames {
-            assert!(waited < 2000 + shown, "page {page} is never ready");
+            assert!(last.elapsed() < MINUTE, "page {page} is never ready");
             waited += 1;
             for _ in 0..pacer.advance(FRAME.as_nanos() as u64) {
                 game.tick();
@@ -96,7 +97,7 @@ fn every_circuit_is_drawn_and_every_sky() {
                 turned = true;
                 continue;
             }
-            shown += 1;
+            (shown, last) = (shown + 1, Instant::now());
             if let Some(look) = &look
                 && shown > from
                 && (shown - from) % every == 1 % every

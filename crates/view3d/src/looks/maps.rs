@@ -194,10 +194,11 @@ fn edges(clean: &[[f32; 4]], width: usize) -> Map {
     let bright = clean.iter().map(|&[r, g, b, _]| light([r, g, b]));
     let bright: Vec<f32> = bright.collect();
     let soft = blurred1(&blurred1(&bright, width, 1), width, 1);
-    let (low, high) = (
-        extreme(&soft, width, 4, f32::min),
-        extreme(&soft, width, 4, f32::max),
-    );
+    let (low, high) = std::thread::scope(|scope| {
+        let low = scope.spawn(|| extreme(&soft, width, 4, f32::min));
+        let high = extreme(&soft, width, 4, f32::max);
+        (low.join().expect("nothing in it can fail"), high)
+    });
     let mut pixels = Vec::with_capacity(width * height * 4);
     for at in 0..width * height {
         let (x, y) = (at % width, at / width);
@@ -274,22 +275,28 @@ fn blurred1(values: &[f32], width: usize, by: usize) -> Vec<f32> {
 }
 
 /// The least or the most within `by` to each side, both ways.
-fn extreme(values: &[f32], width: usize, by: usize, of: fn(f32, f32) -> f32) -> Vec<f32> {
+fn extreme(values: &[f32], width: usize, by: usize, of: impl Fn(f32, f32) -> f32) -> Vec<f32> {
+    // Many at once, which the processor can do with whole rows.
+    let all = |to: &mut [f32], from: &[f32]| {
+        for (value, &other) in to.iter_mut().zip(from) {
+            *value = of(*value, other);
+        }
+    };
     let height = values.len() / width;
     let mut across = values.to_vec();
-    for (y, row) in across.chunks_exact_mut(width).enumerate() {
-        let from = &values[y * width..][..width];
-        for (x, value) in row.iter_mut().enumerate() {
-            let near = &from[x.saturating_sub(by)..(x + by + 1).min(width)];
-            *value = near.iter().copied().fold(*value, of);
+    for (row, from) in across
+        .chunks_exact_mut(width)
+        .zip(values.chunks_exact(width))
+    {
+        for off in 1..=by.min(width - 1) {
+            all(row, &from[off..]);
+            all(&mut row[off..], from);
         }
     }
     let mut out = across.clone();
     for (y, row) in out.chunks_exact_mut(width).enumerate() {
         for near in y.saturating_sub(by)..(y + by + 1).min(height) {
-            for (value, &other) in row.iter_mut().zip(&across[near * width..][..width]) {
-                *value = of(*value, other);
-            }
+            all(row, &across[near * width..][..width]);
         }
     }
     out
