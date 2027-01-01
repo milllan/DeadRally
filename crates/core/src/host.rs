@@ -9,6 +9,7 @@ mod note;
 pub use self::focus::Focus;
 pub use self::key_list::KeyList;
 pub use self::note::{Note, NotePicture};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use crate::{AUDIO_CHANNELS, AUDIO_FRAMES_PER_TICK, AUDIO_SAMPLE_RATE, Frame, TICK_NANOS};
@@ -423,7 +424,9 @@ pub struct AudioReport {
 #[derive(Debug, Default)]
 pub struct RunStats {
     ticks: u64,
-    present_micros: Vec<u32>,
+    /// How many presents took how long, in microseconds: a list of them all would be gone through
+    /// each second, and after some hours take a frame's time.
+    presents: BTreeMap<u32, u64>,
 }
 
 impl RunStats {
@@ -438,7 +441,7 @@ impl RunStats {
 
     /// Records how long one present took (upload, draw and present), in microseconds.
     pub fn add_present(&mut self, micros: u32) {
-        self.present_micros.push(micros);
+        *self.presents.entry(micros).or_default() += 1;
     }
 
     /// One cumulative log line, for example
@@ -459,7 +462,7 @@ impl RunStats {
             self.ticks,
             rate_centi / 100,
             rate_centi % 100,
-            self.present_micros.len(),
+            self.frames(),
             dropped_ticks,
             audio.underruns,
             audio.discarded_ticks,
@@ -470,27 +473,28 @@ impl RunStats {
         )
     }
 
+    fn frames(&self) -> u64 {
+        self.presents.values().sum()
+    }
+
     fn present_average(&self) -> u64 {
-        let count = self.present_micros.len() as u64;
-        if count == 0 {
-            return 0;
-        }
-        self.present_micros
-            .iter()
-            .map(|&m| u64::from(m))
-            .sum::<u64>()
-            / count
+        let times = self.presents.iter();
+        let sum: u64 = times
+            .map(|(&micros, count)| u64::from(micros) * count)
+            .sum();
+        sum.checked_div(self.frames()).unwrap_or(0)
     }
 
     /// Nearest-rank percentile of the recorded present times; 0 when nothing was presented.
-    fn present_percentile(&self, percent: usize) -> u32 {
-        if self.present_micros.is_empty() {
-            return 0;
-        }
-        let mut sorted = self.present_micros.clone();
-        sorted.sort_unstable();
-        let rank = (sorted.len() * percent).div_ceil(100).max(1);
-        sorted[rank - 1]
+    fn present_percentile(&self, percent: u64) -> u32 {
+        let rank = (self.frames() * percent).div_ceil(100).max(1);
+        let mut up_to = 0;
+        let mut times = self.presents.iter();
+        let time = times.find(|(_, count)| {
+            up_to += **count;
+            up_to >= rank
+        });
+        time.map_or(0, |(&micros, _)| micros)
     }
 }
 
@@ -927,6 +931,21 @@ mod tests {
             stats.line(NANOS_PER_SECOND, 3, audio),
             "t=1.000s ticks=70 rate=70.00/s frames=100 dropped_ticks=3 underruns=1 discarded_ticks=2 drift_frames=-4 queue_ms=39 present_avg_us=50 present_p99_us=99"
         );
+    }
+
+    /// A game left running for hours presents millions of frames, and its line is made each second
+    /// in the loop that shows them: what is kept of them must not grow with them.
+    #[test]
+    fn what_the_stats_keep_does_not_grow_with_the_frames() {
+        let mut stats = RunStats::new();
+        for frame in 0..100_000 {
+            stats.add_present(800 + frame % 50);
+        }
+        assert_eq!(stats.presents.len(), 50);
+        let line = stats.line(NANOS_PER_SECOND, 0, AudioReport::default());
+        assert!(line.contains(" frames=100000 "), "{line}");
+        let times = "present_avg_us=824 present_p99_us=849";
+        assert!(line.ends_with(times), "{line}");
     }
 
     #[test]
