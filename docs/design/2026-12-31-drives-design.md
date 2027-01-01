@@ -13,7 +13,7 @@ Until now nothing drove a whole race with the HD picture on: the trials (`races`
 3. **The frames go to a `Viewer`,** a trait with one method that must be there: `show(&mut Game, &Moment)` shows the race however it likes and gives back the picture in RGBA. The drive checks what holds for every way to show a race; what holds for one, the viewer checks and returns as an error. `Moment` has where on the track the player's car is at that fraction of a tick, so a view with a camera of its own can work out where it must be.
 4. **The computer is at the wheel** (`Game::drive_player`), in a race and in a practice.
 5. **What is pressed on the way** (`drives/script.rs`) is the same in every drive: each look key, some of them in the pause, in the help and while F11 shows the original's picture; the map, all skies, the status bar, F4 and F5; P; the box that asks whether to leave; the help with its three pages, the one of an HD game's keys among them; and in a practice three restarts, one just after another and one under the original's picture.
-6. **The race it has to be** is driven first, without the HD picture and without frames, with the keys a race itself sees; its help has a page less, so the key that turns that page is left out, and both are back in the race at the same tick. Of each tick's trace, which has every car, the pick-ups' wait and `rand()`, a number is kept, and the first tick with another number ends the drive.
+6. **The race it has to be** is driven first, without the HD picture and without frames, with the keys a race itself sees; its help has a page less, so the key that turns that page is left out, and both are back in the race at the same tick. Of each tick's trace, which has every car, the pick-ups' wait and the random numbers, the campaign's and the race's own, a number is kept, and the first tick with another number ends the drive.
 
 ## 3. What is checked
 
@@ -22,7 +22,7 @@ Until now nothing drove a whole race with the HD picture on: the trials (`races`
 - No frame is all of one colour while the race moves, or while it stands unless the palette has faded out.
 - The player's car is in the view, at least half of it, and its own colours show around that place. A bridge or a roof may hide it: the longest found is 88 frames, and 150 are a fault.
 
-- A race is over within 20,000 ticks; the longest take about half of that.
+- A race is over within 20,000 ticks; the longest took 13,255.
 
 The car is looked for while the race moves in the HD picture. A frame under F11, or of a race that stands, has only its size and something on it checked, and the command says how many frames those were, and how many races were driven to their end.
 
@@ -36,7 +36,7 @@ It prints how long the frames of each circuit take, the ticks in them included, 
 
 ## 5. What it found
 
-On 1 January 2027, all 182 drives with each of two seeds, 2,106,824 frames: every race is the race it is without the picture, no frame is blank or of another size, and the player's car is always in the view.
+On 1 January 2027, all 182 drives with each of two seeds: all 288 races to their end and 76 practices, 2,258,995 frames. Every race is the race it is without the picture, with its own random numbers, and no frame is blank or of another size. In 1,803,042 of them the player's car was looked for, and was always in the view; 54,236 were of the original's picture and 401,717 of a race that stood.
 
 **Times** of the frames while the race moves, on the build server while it did other things too, the least of four runs of each frame, on one thread, in ms; a race in the first car on each of the 18 circuits:
 
