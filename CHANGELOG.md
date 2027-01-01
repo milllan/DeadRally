@@ -90,6 +90,8 @@
 - The Arena's snapshot is made of its own track, at its start line, and its name lettered as the circuits' names are.
 - A title font of "TRACK RECORDS"'s own letters, the rest drawn in their style, for the personal best's title.
 - The game no longer freezes at the sign-up when every driver with a car for one of the races is already in the others, about one new game in 670: a driver with another car takes the last place.
+- A saved game cut short behind your own record counts as an empty slot, as other damaged ones do. It loaded, with opponents whose cars and upgrades are no game's, and the first race against them stopped the game.
+- `deadrally-headless monkey` plays a real HD game with random keys, faster than real time, and looks for faults: panics, a campaign changed by a practice, a Quick Race or a cup, saved games that load as others, races without an end, screens without a way back, and races that differ with HD on and off. The same seed is the same run, and each fault comes with a short list of keys that does it again.
 - A view in 3D of the practice by day, with `-hd`: V turns the race into its own track with standing buildings, seen from behind your car and over it. Off by default, and kept as `camera` in `config.toml`. Your own 3D models of the cars show from the folder `hd` (`KUPLA.glb` and so on). It needs a graphics chip; without one everything stays as it was. The race itself stays the same.
 
 ## 1.0.0 (2026-10-10)
