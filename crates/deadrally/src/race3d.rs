@@ -113,6 +113,8 @@ pub struct Took {
     pub boards: f64,
     pub waited: f64,
     pub back: f64,
+    /// Whether it was also made into a picture to save.
+    pub saved: bool,
 }
 
 impl<'a> Race3d<'a> {
@@ -211,13 +213,14 @@ impl<'a> Race3d<'a> {
         if !std::ptr::eq(self.track.as_ptr(), Arc::as_ptr(track)) {
             self.track = Arc::downgrade(track);
             self.rows = self.pace.rows();
+            (self.pace.frames, self.pace.late) = (0, 0);
         }
     }
 
     /// The frame drawn last took so many seconds of work in all.
     pub fn weigh(&mut self, work: f64) {
-        // One of a pause is none.
-        if self.shows() && self.took.back > 0.0 {
+        // One of a pause is none, and one that is saved as a picture takes longer than the race does.
+        if self.shows() && self.took.back > 0.0 && !self.took.saved {
             self.pace.add(work);
         }
     }
@@ -369,6 +372,7 @@ impl<'a> Race3d<'a> {
                 (texture.update(place, pixels.bytes, pixels.row), taken)
             })?;
             updated?;
+            self.took.saved = taken.is_some();
             self.taken = taken;
         }
         self.took.waited = if draws {
@@ -497,23 +501,24 @@ pub fn models_dir(config: Option<&Path>, hd: bool) -> Option<PathBuf> {
 mod tests {
     use super::*;
 
+    fn track() -> Arc<Track3d> {
+        Arc::new(Track3d {
+            number: 1,
+            reversed: false,
+            palette: [[0; 3]; 256],
+            kinds: Vec::new(),
+            size: [0; 2],
+            faces: Vec::new(),
+            signs: Vec::new(),
+            shadows: Vec::new(),
+            road: Vec::new(),
+        })
+    }
+
     /// A computer that is too slow has the smaller frame from the next race on, and not before; a slow
     /// moment alone does not count.
     #[test]
     fn a_slow_race_has_the_next_one_in_a_smaller_frame() {
-        let track = || {
-            Arc::new(Track3d {
-                number: 1,
-                reversed: false,
-                palette: [[0; 3]; 256],
-                kinds: Vec::new(),
-                size: [0; 2],
-                faces: Vec::new(),
-                signs: Vec::new(),
-                shadows: Vec::new(),
-                road: Vec::new(),
-            })
-        };
         let mut race3d = Race3d::new(None);
         let first = track();
         race3d.race_on(&first);
@@ -534,6 +539,22 @@ mod tests {
             assert_eq!(race3d.rows(), ROWS[1], "from here on");
             (0..WEIGHED).for_each(|_| race3d.pace.add(work));
         }
+    }
+
+    /// The end of one race and the start of the next are not one slow moment, and a picture that the
+    /// player saves is none.
+    #[test]
+    fn only_a_race_s_own_frames_are_weighed() {
+        let (mut race3d, painting) = (Race3d::new(None), Arc::new(()));
+        race3d.drawn = Arc::downgrade(&painting);
+        race3d.took.back = 0.001;
+        for saved in [true, false] {
+            race3d.took.saved = saved;
+            race3d.weigh(LIMIT * 2.0);
+        }
+        assert_eq!((race3d.pace.frames, race3d.pace.late), (1, 1));
+        race3d.race_on(&track());
+        assert_eq!(race3d.pace, Pace::default());
     }
 
     /// With the view in 3D kept from the last start, a chip that fails would else be started again with

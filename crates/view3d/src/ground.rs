@@ -17,10 +17,10 @@ use crate::maths::Vec3;
 /// that, for which tiles would have to be mixed.
 const LEVELS: u32 = TILE.ilog2() + 1;
 /// Of the tiles that have changed a frame takes over so many of those near the player's car, where its
-/// marks are new, and so many of the others. Near is less than so many tiles away, some 60 m.
+/// marks are new, one more of those, and one of the others. Near is less than so many tiles away, some
+/// 60 m.
 const NEAR: u32 = 24;
 const NEAREST: usize = 6;
-const OTHERS: usize = 2;
 /// A pixel so much brighter or darker than the track's own, of 255, is all the race's.
 const CHANGED: u32 = 24;
 /// So many tiles go to the chip in one go.
@@ -60,8 +60,8 @@ pub struct GroundTexture {
     across: usize,
     /// Each tile's light all in all.
     means: Vec<[f32; 3]>,
-    /// The last of those not near the car that had its turn.
-    turn: usize,
+    /// The last that had its turn of those near the car but not nearest to it, and of those far off.
+    turns: [usize; 2],
     /// How bright the pixels of each tile that has been here are without what the race has left on them,
     /// and how many tiles have not been here.
     was: Vec<Vec<u8>>,
@@ -73,6 +73,14 @@ pub struct GroundTexture {
     sent: Vec<usize>,
     bytes: Vec<u8>,
     way: Buffer,
+}
+
+/// The one of these tiles whose turn it is after the `last`.
+fn next(tiles: &[(u32, usize)], last: &mut usize) -> Option<usize> {
+    let of = || tiles.iter().map(|&(_, which)| which);
+    let next = of().filter(|which| which > last).min().or(of().min())?;
+    *last = next;
+    Some(next)
 }
 
 impl GroundTexture {
@@ -89,7 +97,7 @@ impl GroundTexture {
             kept: vec![0; count],
             across: tiles[0],
             means: vec![[0.0; 3]; count],
-            turn: 0,
+            turns: [0; 2],
             was: vec![Vec::new(); count],
             missing: count,
             start: starts.then(|| looks::Ground {
@@ -159,17 +167,14 @@ impl GroundTexture {
         }
         let changed = self.changed(tiles, near);
         let near = changed.partition_point(|(far, _)| *far < NEAR * NEAR);
-        let (close, others) = changed.split_at(near.min(NEAREST));
+        let (near, far) = changed.split_at(near);
+        let (nearest, near) = near.split_at(near.len().min(NEAREST));
         // In the rain the marks go out some seconds after the car, bit by bit all along the way behind it:
-        // the others take their turn, each time from where the last ones were.
-        let mut others: Vec<usize> = others.iter().map(|&(_, which)| which).collect();
-        others.sort_unstable();
-        let had = others.partition_point(|&which| which <= self.turn);
-        others.rotate_left(had);
-        others.truncate(OTHERS);
-        self.turn = others.last().copied().unwrap_or(self.turn);
-        let close = close.iter().map(|&(_, which)| which);
-        self.take_these(chip, tiles, close.chain(others));
+        // the others take their turn, those that may be in sight among themselves.
+        let [of_near, of_far] = &mut self.turns;
+        let others = [next(near, of_near), next(far, of_far)];
+        let nearest = nearest.iter().map(|&(_, which)| which);
+        self.take_these(chip, tiles, nearest.chain(others.into_iter().flatten()));
         for Tile { which, pixels } in &world.painted {
             if *which < self.kept.len() {
                 self.put(chip, *which, pixels.clone());
@@ -289,5 +294,24 @@ impl Metres for Track3d {
     fn metres(&self) -> [f32; 2] {
         let far = Vec3::on_track(self.size.map(|side| (side / SCALE) as f64));
         [far.0[0], far.0[2]]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// In the rain hundreds of tiles change behind the cars with every frame: each of them gets its turn,
+    /// also when others come in between, and none waits for more than there are.
+    #[test]
+    fn every_tile_gets_its_turn() {
+        let tiles = [(900, 7), (700, 2), (800, 40), (650, 13)];
+        let mut last = 0;
+        let mut turns = |tiles: &[(u32, usize)], count: usize| -> Vec<usize> {
+            (0..count).filter_map(|_| next(tiles, &mut last)).collect()
+        };
+        assert_eq!(turns(&tiles, 5), [2, 7, 13, 40, 2]);
+        assert_eq!(turns(&tiles[..2], 3), [7, 2, 7]);
+        assert!(turns(&[], 1).is_empty());
     }
 }
