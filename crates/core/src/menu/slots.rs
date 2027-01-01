@@ -43,10 +43,12 @@ pub(super) fn player_of(game: &SaveGame) -> Option<Driver> {
     Some(Driver::from_bytes(record))
 }
 
-/// Only a game whose player holds numbers a game can have loads; a damaged file is as good as
-/// empty.
+/// Only a game whose player holds numbers a game can have, and whose other drivers can be raced
+/// against, loads; a damaged file is as good as empty.
 pub(super) fn playable(game: &SaveGame) -> bool {
-    player_of(game).is_some_and(|player| player.is_playable())
+    let mut records = game.drivers.as_chunks::<DRIVER_BYTES>().0.iter();
+    records.all(|record| Driver::from_bytes(record).can_drive())
+        && player_of(game).is_some_and(|player| player.is_playable())
 }
 
 impl Menu {

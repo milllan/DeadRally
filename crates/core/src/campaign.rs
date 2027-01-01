@@ -160,19 +160,27 @@ impl Driver {
         }
     }
 
-    /// Whether the record holds numbers a game can have, which the screens index tables
-    /// with: a car 0 to 5, upgrade levels 0 to 4, an even colour of `COPPER.PAL`'s 256 (the
-    /// licence and the paint make no other; the paint steps by 2 down to 0), one of the 20
-    /// faces, damage 0 to 100 and money the side panel can print.
-    pub(crate) fn is_playable(&self) -> bool {
+    /// Whether a race can be driven against the record: a car 0 to 5, upgrade levels 0 to 4, damage 0
+    /// to 100 and points no game comes near. Its face and its colour may be any, as in an edited
+    /// save: the screens leave out what there is no picture of.
+    pub(crate) fn can_drive(&self) -> bool {
         (0..=5).contains(&self.car)
             && [self.engine, self.tires, self.armour]
                 .iter()
                 .all(|level| (0..=4).contains(level))
+            && (0..=100).contains(&self.damage)
+            && (-1_000_000..=1_000_000).contains(&self.points)
+    }
+
+    /// Whether the record holds numbers a game's player can have, which the screens index tables
+    /// with: besides those an even colour of `COPPER.PAL`'s 256 (the licence and the paint make no
+    /// other; the paint steps by 2 down to 0), one of the 20 faces and money the side panel can
+    /// print.
+    pub(crate) fn is_playable(&self) -> bool {
+        self.can_drive()
             && (0..=254).contains(&self.colour)
             && self.colour % 2 == 0
             && (0..20).contains(&self.face)
-            && (0..=100).contains(&self.damage)
             && (-9_999_999..=9_999_999).contains(&self.money)
     }
 

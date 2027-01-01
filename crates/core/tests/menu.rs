@@ -1734,6 +1734,29 @@ fn a_damaged_saved_game_is_refused_like_an_empty_slot() {
     }
 }
 
+#[test]
+fn a_saved_game_with_damaged_opponents_is_refused_too() {
+    // Cut short behind the player's record, a file still has a player who can play, and opponents
+    // whose cars and upgrades are no game's: it stopped the game in the first race against them.
+    let mut whole = deadrally_gamedata::save_game::SaveGame::decode(&saved_game());
+    whole.driver_id = 2;
+    let file = whole.encode(3);
+    let mut wild = whole.clone();
+    // The engine of a driver behind the player.
+    wild.drivers[7 * 108 + 16..][..4].copy_from_slice(&i32::MIN.to_le_bytes());
+    let shop = [file.clone(), file[..1_000].to_vec(), wild.encode(3)].map(|file| {
+        let mut game = Game::new(assets(), common::config());
+        game.set_saved_games(vec![Some(file)]);
+        run(&mut game, MENU_SHOWN);
+        to_the_slots(&mut game);
+        step(&mut game, Key::Enter);
+        step(&mut game, Key::Space);
+        run(&mut game, 60);
+        pixel(&game, (300, 95)) == common::SHOP
+    });
+    assert_eq!(shop, [true, false, false]);
+}
+
 /// [`saved_game`] with the player holding `money` dollars.
 fn saved_game_with_money(money: i32) -> Vec<u8> {
     let mut game = deadrally_gamedata::save_game::SaveGame::decode(&saved_game());
@@ -2360,8 +2383,8 @@ fn loudest_after(game: &mut Game, key: Key) -> i32 {
 
 #[test]
 fn an_opponent_s_face_past_the_pictures_does_not_stop_the_preview() {
-    // A save's check covers the player's record only: an edited one may give the opponents
-    // faces past the pictures. The preview leaves such a face out instead of stopping the game.
+    // A save's check looks at the opponents' cars, not at their faces: an edited one may give them
+    // some past the pictures. The preview leaves such a face out instead of stopping the game.
     let mut file = deadrally_gamedata::save_game::SaveGame::decode(&saved_game_with_money(5_000));
     for driver in 0..19 {
         let at = driver * 108 + 64;
