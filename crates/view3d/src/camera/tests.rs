@@ -481,11 +481,39 @@ fn on_the_way_past_a_tower_the_car_is_seen_and_the_eye_gets_back_gently() {
             let hides = !cameras.circuit.solid.is_clear(at, shot.eye);
             hidden += usize::from(hides && shot.see_through < 1.5 && !shot.hides_car);
             if let Some(last) = last {
-                let out = far3(at, shot.eye) - far3(at, last.eye);
+                let out = (far3(at, shot.eye) - far3(at, last.eye)).abs();
                 assert!(out < 2.0, "{view:?} frame {i}: {out} m");
             }
             last = Some(shot);
         }
         assert!(hidden < 4, "{view:?}: {hidden} frames");
+    }
+}
+
+/// The picture from above looks ahead of the car, over a tower beside it that stays in the way all the time:
+/// the camera leaves the car at last all the same, and does not leap there.
+#[test]
+fn a_tower_that_stays_in_the_way_is_passed_without_a_leap() {
+    let cameras = cameras(vec![house([-17.0, -12.0], [-9.0, 12.0], 14.0)]);
+    for view in VIEWS {
+        let mut camera = Camera::new(view);
+        let car = on_road(&cameras, 213.0, 0.0);
+        let moment = Moment {
+            above: [car.at[0] + 10.0, car.at[1]],
+            ..moment(&car, FRAME)
+        };
+        let mut last: Option<Shot> = None;
+        for i in 0..160 {
+            if i == 40 {
+                camera.show(View::Above);
+            }
+            let shot = camera.follow(&moment, &cameras);
+            if let Some(last) = last {
+                let step = far3(shot.eye, last.eye);
+                assert!(step < 2.5, "{view:?} frame {i}: {step} m");
+            }
+            last = Some(shot);
+        }
+        assert!(!camera.is_changing(), "{view:?}");
     }
 }

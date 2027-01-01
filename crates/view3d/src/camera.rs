@@ -85,9 +85,12 @@ const HALF_TURN: f32 = 0.5;
 const THROUGH: f32 = 2.8;
 const SEES: f32 = 0.2;
 /// Where a building has had the eye nearer to the car on such a way, it gets back to its place at so many of
-/// the whole lengths a second, which may take so much longer than the way.
+/// the whole lengths a second, which may take longer than the way.
 const BACK: f32 = 2.5;
-const LONGER: f32 = 1.7;
+/// It looks out so many seconds ahead for one the way leads into, and comes nearer before it at so many of
+/// the whole lengths a second.
+const AHEAD: [f32; 4] = [0.07, 0.14, 0.21, 0.28];
+const COMES: f32 = 4.0;
 /// The eye keeps this far from walls, and the car is looked at so high up.
 const OFF_WALLS: f32 = 0.7;
 const ROOF: f32 = 1.2;
@@ -213,6 +216,8 @@ pub struct Camera {
     /// How much of the line from the car to its place the eye had in the last frame: less than 1 where that
     /// was in a building.
     near: f32,
+    /// Whether that was all it could have.
+    is_out: bool,
     /// The last frame's.
     now: Option<Round>,
 }
@@ -225,6 +230,7 @@ impl Camera {
             rig: None,
             left: None,
             near: 1.0,
+            is_out: true,
             now: None,
         }
     }
@@ -285,35 +291,56 @@ impl Camera {
             let rig = self.rig.get_or_insert_with(new);
             rig.follow(&going, cameras, moment)
         };
+        let at = [going.at[0], going.at[1], ROOF];
+        let mut soon = 1.0f32;
         if let Some(left) = &mut self.left {
             left.part += moment.time / left.takes;
-            pose = left.on_the_way(&Round::new(&pose, &going)).pose(&going);
-            if left.part >= LONGER || left.part >= 1.0 && self.near >= 1.0 {
+            let to = Round::new(&pose, &going);
+            pose = left.on_the_way(&to, 0.0).pose(&going);
+            for ahead in AHEAD {
+                let then = left.on_the_way(&to, ahead).pose(&going);
+                soon = soon.min(cameras.circuit.free(at, then.eye));
+            }
+            if left.part >= 1.0 && self.is_out {
                 self.left = None;
             }
         }
         self.now = Some(Round::new(&pose, &going));
         // Neither on the way from one view to another nor after a knock in a wall.
-        let at = [going.at[0], going.at[1], ROOF];
         if far3(at, pose.eye) > IN_CAR {
-            pose.eye = between(at, pose.eye, self.reach(cameras, at, pose.eye, moment.time));
+            let near = self.reach(cameras, (at, pose.eye), soon, moment.time);
+            pose.eye = between(at, pose.eye, near);
         } else {
-            self.near = 1.0;
+            (self.near, self.is_out) = (1.0, true);
         }
         pose.shot(&going, moment.bar)
     }
 
-    /// How much of the line from the car `to` its place the eye has on the way to another view: at once nearer
-    /// to the car if it would be in a building there, and gently back, but not through a building. All of it
-    /// that is free once it is there.
-    fn reach(&mut self, cameras: &Cameras, car: [f32; 3], to: [f32; 3], time: f32) -> f32 {
+    /// How much of the line from the car to its place the eye has on the way to another view: gently less
+    /// where it is to have less `soon`, at once if it would be in a building now, and gently back. That is
+    /// not through a building while the way takes its time; where one is still between them at its end, as
+    /// beside a tower, it goes through that, which is seen through, sooner than to leap past it.
+    fn reach(
+        &mut self,
+        cameras: &Cameras,
+        (car, to): ([f32; 3], [f32; 3]),
+        soon: f32,
+        time: f32,
+    ) -> f32 {
         let free = cameras.circuit.free(car, to);
-        self.near = if self.is_changing() {
-            let near = (self.near + BACK * time).min(free);
-            near * cameras.circuit.free(car, between(car, to, near))
-        } else {
-            free
+        self.near = match &self.left {
+            Some(left) => {
+                let near = (self.near + BACK * time).min(soon.max(self.near - COMES * time));
+                let near = near.min(free);
+                if left.part < 1.0 {
+                    near * cameras.circuit.free(car, between(car, to, near))
+                } else {
+                    near
+                }
+            }
+            None => free,
         };
+        self.is_out = self.near >= free;
         self.near
     }
 }
@@ -330,11 +357,13 @@ struct Left {
 }
 
 impl Left {
-    fn on_the_way(&mut self, to: &Round) -> Round {
+    /// Where it is so many seconds on.
+    fn on_the_way(&mut self, to: &Round, ahead: f32) -> Round {
         let turn = turned(self.from.yaw, to.yaw);
         let turn = self.turn.map_or(turn, |was| was + turned(was, turn));
         self.turn = Some(turn);
-        self.from.to(to, turn, level(self.part))
+        self.from
+            .to(to, turn, level(self.part + ahead / self.takes))
     }
 }
 
