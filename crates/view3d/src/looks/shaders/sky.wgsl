@@ -91,8 +91,10 @@ fn sky_look(way: vec3f, pixel: vec2f) -> vec3f {
     if frame.towards.w > 0.25 { c += vec3f(0.8, 0.9, 1.2) * bolt(to, turn) * frame.towards.w; }
     // Two rows of what stands far off, each darker than the one behind it.
     let up = to.y / max(length(to.xz), 1e-4);
+    // Asked for outside the branch: at its edge the chip would make it up, and there would be a line of dots
+    // across the sky.
+    let soft = fwidth(up);
     if up < 0.2 {
-        let soft = fwidth(up);
         let hazy = sky_at(vec3f(to.x, 0.0, to.z) / max(length(to.xz), 1e-4));
         for (var row = 0.0; row < 2.0; row += 1.0) {
             let line = skyline(turn, row);
@@ -105,7 +107,7 @@ fn sky_look(way: vec3f, pixel: vec2f) -> vec3f {
                 let grid = vec2f(turn * (1500.0 - 300.0 * row), up * 330.0);
                 let lit = step(0.86, chance(floor(grid) + line.y * 13.0));
                 let pane = step(0.25, fract(grid.x)) * step(0.4, fract(grid.y));
-                let small = 1.0 - smoothstep(0.35, 1.2, fwidth(up) * 330.0);
+                let small = 1.0 - smoothstep(0.35, 1.2, soft * 330.0);
                 body += vec3f(0.36, 0.23, 0.10) * lit * mix(0.35, pane, small) * night * min(seen * 2.2, 0.34);
             }
             c = mix(c, body, inside);
