@@ -158,11 +158,40 @@ fn seen(shot: &Shot, shake: [f64; 2], (across, left): (f32, f32)) -> Seen {
     projection.0[2][0] += off[0] / free;
     projection.0[2][1] += off[1];
     Seen {
-        projection: projection * Mat4::look(eye, target),
+        projection: projection * Mat4::look(eye, target, to_world(shot.up)),
         eye,
         car: to_world(shot.past[0]),
         before: to_world(shot.past[1]),
         see_through: shot.see_through,
         hides_car: shot.hides_car,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The camera's flight begins and ends with the picture from above, looking straight down: the
+    /// ground is to be where that has it, and not nowhere.
+    #[test]
+    fn from_above_the_ground_is_where_the_picture_has_it() {
+        let (at, high) = ([40.0, -25.0], 200.0 / 6.75);
+        let shot = Shot {
+            eye: [at[0], at[1], high],
+            target: [at[0], at[1], high - 10.0],
+            up: [0.0, 1.0, 0.0],
+            lens: 2.0 * (ABOVE_SEES / high).atan(),
+            shift: 0.0,
+            see_through: 0.0,
+            past: [[at[0], at[1], 0.0]; 2],
+            hides_car: false,
+        };
+        let seen = seen(&shot, [0.0; 2], (1.0, 0.0));
+        for [x, y] in [[0.0, 0.0], [0.5, 0.0], [0.0, 0.5], [-0.9, 0.9]] {
+            let on_ground = [at[0] + x * ABOVE_SEES, at[1] + y * ABOVE_SEES, 0.0];
+            let [a, b, _, far] = seen.projection.apply(to_world(on_ground));
+            let off = (a / far - x).hypot(b / far - y);
+            assert!(off < 1e-3, "{x}, {y}: {a}, {b}, {far}");
+        }
     }
 }
