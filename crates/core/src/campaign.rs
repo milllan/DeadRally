@@ -174,13 +174,14 @@ impl Driver {
 
     /// Whether the record holds numbers a game's player can have, which the screens index tables
     /// with: besides those an even colour of `COPPER.PAL`'s 256 (the licence and the paint make no
-    /// other; the paint steps by 2 down to 0), one of the 20 faces and money the side panel can
-    /// print.
+    /// other; the paint steps by 2 down to 0), one of the 20 faces, money the side panel can print
+    /// and the market's 0 to 8 mines, which the status bar draws one by one.
     pub(crate) fn is_playable(&self) -> bool {
         self.can_drive()
             && (0..=254).contains(&self.colour)
             && self.colour % 2 == 0
             && (0..20).contains(&self.face)
+            && (0..=8).contains(&self.mines)
             && (-9_999_999..=9_999_999).contains(&self.money)
     }
 

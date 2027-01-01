@@ -3,7 +3,9 @@
 //! (`confirmationPopup` 0x42DC70). DreeRally `ui/loadSaveGameScreen.c`, `savegame.c`; dRally
 //! `drencryption.c`.
 
-use deadrally_gamedata::save_game::{self, DRIVERS_BYTES, NAME_BYTES, PersonalBest, SaveGame};
+use deadrally_gamedata::save_game::{
+    self, DRIVERS_BYTES, NAME_BYTES, PersonalBest, SAVE_BYTES, SaveGame,
+};
 
 use super::draw::Focus;
 use super::licence::Nickname;
@@ -43,12 +45,15 @@ pub(super) fn player_of(game: &SaveGame) -> Option<Driver> {
     Some(Driver::from_bytes(record))
 }
 
-/// Only a game whose player holds numbers a game can have, and whose other drivers can be raced
-/// against, loads; a damaged file is as good as empty.
-pub(super) fn playable(game: &SaveGame) -> bool {
+/// The game in `file`, if it can be played: a whole one, whose player holds numbers a game can have,
+/// and whose other drivers can be raced against. A damaged file is as good as empty.
+pub(super) fn playable(file: &[u8]) -> Option<SaveGame> {
+    // What is missing of a shorter one would be read as zeros and decrypt into anything.
+    let game = (file.len() >= SAVE_BYTES).then(|| SaveGame::decode(file))?;
     let mut records = game.drivers.as_chunks::<DRIVER_BYTES>().0.iter();
-    records.all(|record| Driver::from_bytes(record).can_drive())
-        && player_of(game).is_some_and(|player| player.is_playable())
+    let whole = records.all(|record| Driver::from_bytes(record).can_drive())
+        && player_of(&game).is_some_and(|player| player.is_playable());
+    whole.then_some(game)
 }
 
 impl Menu {
@@ -91,8 +96,7 @@ impl Menu {
 
     /// The game in `slot` is on from now on; false when there is none.
     pub(super) fn load(&mut self, slot: usize) -> bool {
-        let game = self.slot_files[slot].as_deref().map(SaveGame::decode);
-        let Some(game) = game.filter(playable) else {
+        let Some(game) = self.slot_files[slot].as_deref().and_then(playable) else {
             return false;
         };
         let texts = &self.assets.menu.texts.campaign;
@@ -230,8 +234,7 @@ impl Menu {
         if self.keys.held(keys::F3) {
             let game = self.slot_files[save_game::QUICKSAVE_SLOT]
                 .as_deref()
-                .map(SaveGame::decode)
-                .filter(playable);
+                .and_then(playable);
             let Some(game) = game else {
                 return Some(Quick::NotFound);
             };

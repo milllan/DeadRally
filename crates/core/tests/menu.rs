@@ -1715,6 +1715,9 @@ fn a_damaged_saved_game_is_refused_like_an_empty_slot() {
         (12, i32::MIN),
         // The licence and the paint only make even colours; the paint steps by 2 to 0.
         (44, 1),
+        // The race draws each mine: a hundred million of them took it minutes a tick.
+        (92, 9),
+        (92, 100_000_000),
     ] {
         let mut file = deadrally_gamedata::save_game::SaveGame::decode(&saved_game());
         let at = 19 * 108 + offset;
@@ -1744,7 +1747,10 @@ fn a_saved_game_with_damaged_opponents_is_refused_too() {
     let mut wild = whole.clone();
     // The engine of a driver behind the player.
     wild.drivers[7 * 108 + 16..][..4].copy_from_slice(&i32::MIN.to_le_bytes());
-    let shop = [file.clone(), file[..1_000].to_vec(), wild.encode(3)].map(|file| {
+    // The last driver's mines, and what the game never looks at after them, are missing.
+    let end = file[..2_163].to_vec();
+    let files = [file.clone(), file[..1_000].to_vec(), wild.encode(3), end];
+    let shop = files.map(|file| {
         let mut game = Game::new(assets(), common::config());
         game.set_saved_games(vec![Some(file)]);
         run(&mut game, MENU_SHOWN);
@@ -1754,7 +1760,7 @@ fn a_saved_game_with_damaged_opponents_is_refused_too() {
         run(&mut game, 60);
         pixel(&game, (300, 95)) == common::SHOP
     });
-    assert_eq!(shop, [true, false, false]);
+    assert_eq!(shop, [true, false, false, false]);
 }
 
 /// [`saved_game`] with the player holding `money` dollars.
