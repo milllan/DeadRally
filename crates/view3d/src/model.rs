@@ -4,7 +4,7 @@
 //! of each place is the driver's paint. Its wheels are nodes of their own, called `wheel_fl` and so
 //! on, each round its own middle; one without any has none that turn.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use deadrally_core::world::{Picture, Rgba};
 use gltf::Gltf;
@@ -62,15 +62,9 @@ pub struct Wheel {
     pub radius: f32,
 }
 
-/// The players' own models, those there are.
+/// The players' own models of all but the cars, those there are.
 #[derive(Clone, Debug, Default)]
 pub struct Models {
-    /// Where they are from: the player's car has its pictures in full once it is known which that is.
-    pub dir: Option<PathBuf>,
-    /// By the cars' numbers: whole, burnt out, and the spikes on their fronts.
-    pub cars: [Option<Model>; FILES.len()],
-    pub wrecks: [Option<Model>; FILES.len()],
-    pub spikes: [Option<Model>; FILES.len()],
     pub people: [Option<Model>; 3],
     /// By [`deadrally_core::world::Pickup::kind`], less 1.
     pub pickups: [Option<Model>; PICKUPS.len()],
@@ -89,42 +83,43 @@ const PICKUPS: [&str; 8] = [
 ];
 
 impl Models {
-    /// Those in `dir`, and a warning for each file that cannot be used.
-    pub fn load(dir: &Path) -> (Models, Vec<String>) {
-        let names = FILES.map(str::to_owned).into_iter();
-        let names = names.chain(FILES.map(|name| format!("{name}-wreck")));
-        let names = names.chain(FILES.map(|name| format!("{name}-spikes")));
-        let names = names.chain([0, 1, 2].map(|kind| format!("person-{kind}")));
+    /// Those in `dir`.
+    pub fn load(dir: &Path) -> Models {
+        let names = [0, 1, 2].map(|kind| format!("person-{kind}")).into_iter();
         let names = names.chain(PICKUPS.map(str::to_owned));
         let names: Vec<String> = names.chain(["mine".to_owned()]).collect();
-        let load = |name: &String| {
-            let path = dir.join(format!("{name}.glb"));
-            // None is no fault.
-            let file = std::fs::read(&path).ok()?;
-            let read = read(&file, false);
-            Some(read.map_err(|fault| {
-                let instead = "The 3D view shows something simple for it.";
-                format!("{} {fault}. {instead}", path.display())
-            }))
-        };
-        let mut warnings = Vec::new();
-        let files = together(&names, load).into_iter();
-        let models: Vec<Option<Model>> = files
-            .map(|file| file?.map_err(|warning| warnings.push(warning)).ok())
-            .collect();
-        let mut models = models.into_iter();
+        let mut models = together(&names, |name| own(dir, name)).into_iter();
         let mut next = || models.next().flatten();
-        let models = Models {
-            dir: Some(dir.to_owned()),
-            cars: FILES.map(|_| next()),
-            wrecks: FILES.map(|_| next()),
-            spikes: FILES.map(|_| next()),
+        Models {
             people: [0, 1, 2].map(|_| next()),
             pickups: PICKUPS.map(|_| next()),
             mine: next(),
-        };
-        (models, warnings)
+        }
     }
+}
+
+/// What there is of a car's own models, by what comes after its name in the files: it whole, burnt out, and
+/// the spikes on its front.
+pub const OF_A_CAR: [&str; 3] = ["", "-wreck", "-spikes"];
+pub const WHOLE: usize = 0;
+pub const BURNT: usize = 1;
+pub const SPIKES: usize = 2;
+
+/// One of those, of the car of this number, from the folder `dir`.
+pub fn of_a_car(dir: &Path, kind: usize, which: usize) -> Option<Model> {
+    own(dir, &format!("{}{}", FILES.get(kind)?, OF_A_CAR[which]))
+}
+
+/// The model called so in `dir`, if there is one; what is wrong with one that cannot be used is told.
+fn own(dir: &Path, name: &str) -> Option<Model> {
+    let path = dir.join(format!("{name}.glb"));
+    // None is no fault.
+    let file = std::fs::read(&path).ok()?;
+    let model = read(&file, false).map_err(|fault| {
+        let instead = "The 3D view shows something simple for it.";
+        eprintln!("warning: {} {fault}. {instead}", path.display());
+    });
+    model.ok()
 }
 
 /// A car's model with its pictures in full, from the folder `dir`, if it is there and can be read.
@@ -418,7 +413,7 @@ mod tests {
         for file in broken {
             assert!(read(file, false).is_err());
         }
-        let (models, warnings) = Models::load(Path::new("there/is/none"));
-        assert!(models.cars.iter().all(Option::is_none) && warnings.is_empty());
+        let none = Path::new("there/is/none");
+        assert!(Models::load(none).mine.is_none() && of_a_car(none, 0, WHOLE).is_none());
     }
 }

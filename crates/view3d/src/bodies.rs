@@ -39,7 +39,7 @@ pub struct Part {
 }
 
 /// A model on the chip.
-struct OnChip {
+pub struct OnChip {
     corners: Buffer,
     order: Buffer,
     parts: Vec<Part>,
@@ -124,8 +124,7 @@ impl Bodies {
 
     /// Takes a model over to the chip; its number here.
     pub fn add_one(&mut self, chip: &Chip, model: &Model) -> usize {
-        self.models.push(OnChip::new(chip, &self.layout, model));
-        self.models.len() - 1
+        self.take_over(OnChip::new(chip, &self.layout, model))
     }
 
     /// The same for several at once, those that there are.
@@ -134,11 +133,14 @@ impl Bodies {
         let new = together(models, |model| {
             model.map(|model| OnChip::new(chip, layout, model))
         });
-        let number = |model: Option<OnChip>| {
-            self.models.push(model?);
-            Some(self.models.len() - 1)
-        };
-        new.into_iter().map(number).collect()
+        let new = new.into_iter();
+        new.map(|model| Some(self.take_over(model?))).collect()
+    }
+
+    /// One that is on the chip already: its number here.
+    pub fn take_over(&mut self, model: OnChip) -> usize {
+        self.models.push(model);
+        self.models.len() - 1
     }
 
     pub fn parts(&self, model: usize) -> &[Part] {
@@ -239,7 +241,8 @@ impl Bodies {
 }
 
 impl OnChip {
-    fn new(chip: &Chip, layout: &BindGroupLayout, model: &Model) -> OnChip {
+    /// Its pictures get on it by [`Bodies::layout`].
+    pub fn new(chip: &Chip, layout: &BindGroupLayout, model: &Model) -> OnChip {
         let mut corners = Vec::new();
         let mut order: Vec<u32> = Vec::new();
         let mut parts = Vec::new();
@@ -292,7 +295,7 @@ pub fn skin(chip: &Chip, layout: &BindGroupLayout, model: &Model) -> BindGroup {
         let size = [picture.width as u32, picture.height as u32];
         let texture = chip.texture(size, (levels.len() as u32, format));
         for (level, copy) in (0..).zip(&levels) {
-            chip.put((&texture, level), (0, 0), (&copy.pixels, copy.width as u32));
+            chip.put((&texture, level), (&copy.pixels, copy.width as u32));
         }
         texture
     };

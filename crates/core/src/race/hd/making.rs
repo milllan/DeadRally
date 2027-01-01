@@ -27,7 +27,7 @@ const A_TICK: usize = 2000;
 /// from the start.
 const SOON: usize = 4;
 /// How many ticks' shares one makes while a view in 3D waits for the whole track.
-const WANTED: usize = 3;
+const WANTED: usize = 2;
 
 /// A square of a picture, in the original's pixels.
 #[derive(Clone, Copy, Debug)]
@@ -274,8 +274,9 @@ impl Hd {
         self.next = next;
     }
 
-    /// All of the track made, for a race that starts with a view that sees far.
-    pub(in crate::race) fn make_all(&mut self) {
+    /// All of the track made at once.
+    #[cfg(test)]
+    pub(super) fn make_all(&mut self) {
         while self.make_far() {}
     }
 
