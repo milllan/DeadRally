@@ -573,3 +573,35 @@ fn a_tower_that_stays_in_the_way_is_passed_without_a_leap() {
     // Some of them do go through the tower, and another V comes then too.
     assert!(!within.is_empty() && within.iter().all(|&i| i < 150));
 }
+
+/// Past a wall that only some of the looks ahead see: the eye comes nearer to the car once and goes back once,
+/// and not to and fro with every look.
+#[test]
+fn a_wall_ahead_does_not_shake_the_eye() {
+    for (deep, high) in [(4.0, 9.0), (12.0, 9.0), (12.0, 14.0)] {
+        let cameras = cameras(vec![house([-28.0, -deep], [-24.0, deep], high)]);
+        for (view, speed) in VIEWS.into_iter().flat_map(|v| [(v, 0.0), (v, 15.0)]) {
+            for start in 0..40 {
+                let mut camera = Camera::new(View::Above);
+                let (mut near, mut way, mut turns) = (1.0, 0.0, 0);
+                for i in 0..140 {
+                    let along = 190.0 + start as f32 + speed * FRAME * i as f32;
+                    if i == 20 {
+                        camera.show(view);
+                    }
+                    camera.follow(&moment(&on_road(&cameras, along, speed), FRAME), &cameras);
+                    let step = camera.near - near;
+                    if step.abs() > 0.02 && camera.is_changing() {
+                        turns += usize::from(step * way < 0.0);
+                        way = step;
+                    }
+                    near = camera.near;
+                }
+                assert!(
+                    turns < 2,
+                    "{view:?} from {start} m at {speed}: {turns} turns"
+                );
+            }
+        }
+    }
+}

@@ -396,6 +396,40 @@ fn a_wall_in_the_way_is_see_through() {
     );
 }
 
+/// Who looks over the bonnet of their own wreck sees the race go on: its flames stood all round the eye, and
+/// the picture was white and flickered. From behind it they are to be seen.
+#[test]
+#[ignore = "needs a graphics chip or lavapipe"]
+fn a_wreck_s_flames_do_not_fill_the_view_from_it() {
+    use deadrally_view3d::View;
+    let mut view = view();
+    let ground = Plain([60, 50, 40, 255], vec![1; ACROSS * DOWN]);
+    let mut world = world(Vec::new());
+    // The flames have their shades from the race's palette.
+    Arc::get_mut(&mut world.track).expect("its own").palette = [[250, 190, 60]; 256];
+    while !view.take_ground(&world.track, &ground).expect("taken") {}
+    let mut burns = |from: View| -> Vec<f32> {
+        let frames = (0..160).map(|_| {
+            world.ticks += 16.0 / 14.0;
+            (world.cars[0].wrecked, world.cars[0].wrecked_at) = (true, Some(0));
+            world.cars[0].lit = false;
+            let frame = drawn_as(&mut view, &world, &ground, from);
+            let fiery = |[r, g, b]: &&[u8; 3]| *r > 200 && *g > 90 && *b < *r;
+            frame.iter().filter(fiery).count() as f32 / frame.len() as f32
+        });
+        frames.skip(60).collect()
+    };
+    let most = |parts: &[f32]| parts.iter().copied().fold(0.0, f32::max);
+    let (within, behind) = (burns(View::Bonnet), burns(View::Chase));
+    println!(
+        "fire on {} of the picture, from behind {}",
+        most(&within),
+        most(&behind)
+    );
+    assert!(most(&within) < 0.15, "{within:?}");
+    assert!(behind.iter().all(|&part| part > 0.005), "{behind:?}");
+}
+
 /// Who has the signs off (F5) has none, and who has the shadows off (F4) a car as light in one as beside
 /// it.
 #[test]
