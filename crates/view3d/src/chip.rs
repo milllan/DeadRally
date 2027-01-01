@@ -227,6 +227,7 @@ impl Chip {
                 Chip::SOFT,
                 Chip::SOFT,
                 picture,
+                picture,
             ],
         );
         let of_thing = layout(&device, &[picture, picture, Chip::SOFT]);
@@ -432,11 +433,11 @@ impl Chip {
         );
     }
 
-    /// A square picture of `bytes`, `side` wide with so many of them for each pixel, into a level and a
-    /// layer of `texture`.
+    /// A square picture of `bytes`, `side` wide with so many of them for each pixel, into a level of
+    /// `texture` from this column, row and layer on.
     pub fn put_bytes(
         &self,
-        (texture, level, layer): (&Texture, u32, u32),
+        (texture, level, [x, y, z]): (&Texture, u32, [u32; 3]),
         (bytes, side): (&[u8], u32),
         each: u32,
     ) {
@@ -444,11 +445,7 @@ impl Chip {
             TexelCopyTextureInfo {
                 texture,
                 mip_level: level,
-                origin: Origin3d {
-                    x: 0,
-                    y: 0,
-                    z: layer,
-                },
+                origin: Origin3d { x, y, z },
                 aspect: TextureAspect::All,
             },
             bytes,

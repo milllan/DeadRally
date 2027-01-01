@@ -25,7 +25,8 @@ pub fn grain(chip: &Chip) -> Texture {
     for (level, both) in (0..).zip(&levels) {
         let layers = both.chunks_exact(both.len() / LAYERS);
         for (layer, bytes) in (0..).zip(layers) {
-            chip.put_bytes((&grain, level, layer), (bytes, SIDE as u32 >> level), 4);
+            let to = (&grain, level, [0, 0, layer]);
+            chip.put_bytes(to, (bytes, SIDE as u32 >> level), 4);
         }
     }
     grain

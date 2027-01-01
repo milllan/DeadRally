@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use deadrally_core::world::{Ground, Rgba, SCALE, TILE, Tile, Track3d, World};
-use wgpu::{Buffer, BufferUsages, CommandEncoder, Texture, TextureView};
+use wgpu::{Buffer, BufferUsages, CommandEncoder, Texture, TextureFormat, TextureView};
 
 use crate::chip::{COLOUR, Chip};
 use crate::colours::{BLOCK, ROW, light, place_of, with_copies};
@@ -24,6 +24,9 @@ const NEAREST: usize = 6;
 /// A pixel one of whose colours is so far off the track's own, of 255, is all the race's: two steps of the
 /// palette, for on a dark road a tire's mark is no more.
 const CHANGED: u32 = 8;
+/// A tile has so many squares in a row, of one of the original's pixels each, that are told to have
+/// something of a picture or not.
+const SQUARES: usize = TILE / SCALE;
 /// So many tiles go to the chip in one go.
 const AT_ONCE: usize = 64;
 
@@ -34,6 +37,9 @@ pub trait Tiles {
     fn tile(&self, which: usize) -> Vec<Rgba>;
     /// The same before the race left anything on it; none if it has not.
     fn clean(&self, which: usize) -> Option<Vec<Rgba>>;
+    /// That with the pictures alone that the race has left there, its craters and mines; none if it has
+    /// left none.
+    fn pictured(&self, which: usize) -> Option<Vec<Rgba>>;
 }
 
 impl Tiles for Ground<'_> {
@@ -48,6 +54,10 @@ impl Tiles for Ground<'_> {
     fn clean(&self, which: usize) -> Option<Vec<Rgba>> {
         Ground::clean(self, which)
     }
+
+    fn pictured(&self, which: usize) -> Option<Vec<Rgba>> {
+        Ground::pictured(self, which)
+    }
 }
 
 pub struct GroundTexture {
@@ -55,6 +65,10 @@ pub struct GroundTexture {
     pub track: Arc<Track3d>,
     texture: Texture,
     pub view: TextureView,
+    /// Where the race has painted pictures into it, in [`SQUARES`]: they have their own colours, where a
+    /// tire's mark darkens the road's.
+    pictures: Texture,
+    pub pictured: TextureView,
     /// The number of each tile that is on the chip; 0 for one that is not there or holds something of
     /// a single frame.
     kept: Vec<u32>,
@@ -89,11 +103,16 @@ impl GroundTexture {
         let tiles = track.size.map(|side| side.div_ceil(TILE));
         let size = tiles.map(|tiles| tiles * TILE);
         let texture = chip.texture(size.map(|side| side as u32), (LEVELS, COLOUR));
+        let squares = tiles.map(|tiles| (tiles * SQUARES) as u32);
+        // A texture nobody has put anything into is all 0.
+        let pictures = chip.texture(squares, (1, TextureFormat::R8Unorm));
         let count = tiles[0] * tiles[1];
         GroundTexture {
             track: Arc::clone(track),
             view: texture.create_view(&Default::default()),
             texture,
+            pictured: pictures.create_view(&Default::default()),
+            pictures,
             kept: vec![0; count],
             across: tiles[0],
             means: vec![[0.0; 3]; count],
@@ -142,6 +161,7 @@ impl GroundTexture {
             if !self.was[which] {
                 self.begin(which, clean.as_ref().unwrap_or(&tile).clone());
             }
+            self.put_pictures(chip, which, (tiles.pictured(which), clean.as_deref()));
             self.put(chip, which, (tile, clean.as_deref()));
             self.kept[which] = tiles.revisions().1.get(which).copied().unwrap_or(0);
         }
@@ -177,6 +197,7 @@ impl GroundTexture {
         for Tile { which, pixels } in &world.painted {
             if *which < self.kept.len() {
                 let clean = tiles.clean(*which).unwrap_or_else(|| tiles.tile(*which));
+                self.put_pictures(chip, *which, (tiles.pictured(*which), Some(&clean)));
                 self.put(chip, *which, (pixels.clone(), Some(&clean)));
                 self.kept[*which] = 0;
             }
@@ -250,6 +271,28 @@ impl GroundTexture {
         let [r, g, b, _] = with_copies(&pixels, &mut self.bytes);
         self.sent.push(which);
         self.means[which] = light([r, g, b]);
+    }
+
+    /// Which of a tile's squares have something of the pictures the race has painted into it, if it has
+    /// any: it was `clean`, and is `pictured` with them.
+    fn put_pictures(
+        &self,
+        chip: &Chip,
+        which: usize,
+        (pictured, clean): (Option<Vec<Rgba>>, Option<&[Rgba]>),
+    ) {
+        let (Some(pictured), Some(clean)) = (pictured, clean) else {
+            return;
+        };
+        let mut squares = [0; SQUARES * SQUARES];
+        for (at, (pixel, clean)) in pictured.iter().zip(clean).enumerate() {
+            if own(pixel, clean) < 255 {
+                squares[at / TILE / SCALE * SQUARES + at % TILE / SCALE] = 255;
+            }
+        }
+        let [x, y] = [which % self.across, which / self.across].map(|at| (at * SQUARES) as u32);
+        let to = (&self.pictures, 0, [x, y, 0]);
+        chip.put_bytes(to, (&squares, SQUARES as u32), 1);
     }
 
     /// Whether every tile has been there once.

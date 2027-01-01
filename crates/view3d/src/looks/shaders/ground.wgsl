@@ -75,9 +75,11 @@ fn painted(at: vec2f, dx: vec2f, dy: vec2f, near: f32, rough: f32) -> Painted {
     let mark = max(under + (there.rgb - under) / marked, vec3f(0.0));
     // Dark paint is lifted most after this, and a mark with it: so it is the darker here.
     let darker = clamp(pow((bright(mark) + 0.0001) / (bright(under) + 0.0001), 1.6), 0.01, 1.0);
-    // Blood is redder than the road, and a crater has its own picture: what is no darker stays as it is.
+    // Blood is redder than the road, and a crater has a picture of its own, some of it as dark as a tire's
+    // mark: these stay as they are, and so does what is no darker.
     let red = (mark.r - max(mark.g, mark.b)) - (under.r - max(under.g, under.b));
-    let is_tire = (1.0 - smoothstep(0.03, 0.08, red)) * (1.0 - smoothstep(0.85, 1.0, darker));
+    let pictured = smoothstep(0.1, 0.5, textureSampleLevel(ground_pictured, held, at, 0.0).r);
+    let is_tire = (1.0 - smoothstep(0.03, 0.08, red)) * (1.0 - smoothstep(0.85, 1.0, darker)) * (1.0 - pictured);
     let left = smoothstep(0.1, 0.55, mix(1.0 - shape.a, 1.0 - there.a, 0.3));
     let other = mix(out.colour, now.rgb, clamp((1.0 - now.a) * 4.0, 0.0, 1.0));
     out.colour = mix(other, mix(out.colour, clean.rgb * darker, left), is_tire);
