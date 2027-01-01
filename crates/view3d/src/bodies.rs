@@ -14,6 +14,7 @@ use crate::coarser::coarser;
 use crate::colours::copies_of;
 use crate::maths::{Mat4, Vec3};
 use crate::model::{FLOATS, Model, Wheel};
+use crate::together::together;
 
 /// The numbers of a part that is drawn: where, in which paint, and in which state.
 const EACH: usize = 28;
@@ -122,9 +123,22 @@ impl Bodies {
     }
 
     /// Takes a model over to the chip; its number here.
-    pub fn add(&mut self, chip: &Chip, model: &Model) -> usize {
+    pub fn add_one(&mut self, chip: &Chip, model: &Model) -> usize {
         self.models.push(OnChip::new(chip, &self.layout, model));
         self.models.len() - 1
+    }
+
+    /// The same for several at once, those that there are.
+    pub fn add(&mut self, chip: &Chip, models: &[Option<&Model>]) -> Vec<Option<usize>> {
+        let layout = &self.layout;
+        let new = together(models, |model| {
+            model.map(|model| OnChip::new(chip, layout, model))
+        });
+        let number = |model: Option<OnChip>| {
+            self.models.push(model?);
+            Some(self.models.len() - 1)
+        };
+        new.into_iter().map(number).collect()
     }
 
     pub fn parts(&self, model: usize) -> &[Part] {

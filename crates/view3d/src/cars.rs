@@ -72,16 +72,15 @@ struct Shown {
 
 impl Cars {
     pub fn new(chip: &Chip, bodies: &mut Bodies, models: &Models) -> Cars {
-        let mut all = |models: &[Option<Model>; FILES.len()]| {
-            models
-                .each_ref()
-                .map(|model| model.as_ref().map(|model| bodies.add(chip, model)))
-        };
+        let all = models.cars.iter().chain(&models.wrecks);
+        let all: Vec<Option<&Model>> = all.chain(&models.spikes).map(Option::as_ref).collect();
+        let all = bodies.add(chip, &all);
+        let of = |first: usize| std::array::from_fn(|kind| all[first * FILES.len() + kind]);
         Cars {
-            models: all(&models.cars),
-            wrecks: all(&models.wrecks),
-            spikes: all(&models.spikes),
-            simple: bodies.add(chip, &simple::car()),
+            models: of(0),
+            wrecks: of(1),
+            spikes: of(2),
+            simple: bodies.add_one(chip, &simple::car()),
             sharp: Sharp::new(models.dir.clone()),
             rolled: Vec::new(),
         }

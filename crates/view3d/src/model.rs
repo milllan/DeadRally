@@ -11,6 +11,7 @@ use gltf::Gltf;
 use png::{Decoder, Transformations};
 
 use crate::maths::Vec3;
+use crate::together::together;
 
 /// The files, by the game's numbers of the cars.
 pub const FILES: [&str; 7] = [
@@ -89,26 +90,37 @@ const PICKUPS: [&str; 8] = [
 impl Models {
     /// Those in `dir`, and a warning for each file that cannot be used.
     pub fn load(dir: &Path) -> (Models, Vec<String>) {
-        let mut warnings = Vec::new();
-        let mut load = |name: String| {
+        let names = FILES.map(str::to_owned).into_iter();
+        let names = names.chain(FILES.map(|name| format!("{name}-wreck")));
+        let names = names.chain(FILES.map(|name| format!("{name}-spikes")));
+        let names = names.chain([0, 1, 2].map(|kind| format!("person-{kind}")));
+        let names = names.chain(PICKUPS.map(str::to_owned));
+        let names: Vec<String> = names.chain(["mine".to_owned()]).collect();
+        let load = |name: &String| {
             let path = dir.join(format!("{name}.glb"));
             // None is no fault.
             let file = std::fs::read(&path).ok()?;
             let read = read(&file, false);
-            let warning = |fault| {
+            Some(read.map_err(|fault| {
                 let instead = "The 3D view shows something simple for it.";
-                warnings.push(format!("{} {fault}. {instead}", path.display()));
-            };
-            read.map_err(warning).ok()
+                format!("{} {fault}. {instead}", path.display())
+            }))
         };
+        let mut warnings = Vec::new();
+        let files = together(&names, load).into_iter();
+        let models: Vec<Option<Model>> = files
+            .map(|file| file?.map_err(|warning| warnings.push(warning)).ok())
+            .collect();
+        let mut models = models.into_iter();
+        let mut next = || models.next().flatten();
         let models = Models {
             dir: Some(dir.to_owned()),
-            cars: FILES.map(|name| load(name.to_owned())),
-            wrecks: FILES.map(|name| load(format!("{name}-wreck"))),
-            spikes: FILES.map(|name| load(format!("{name}-spikes"))),
-            people: [0, 1, 2].map(|kind| load(format!("person-{kind}"))),
-            pickups: PICKUPS.map(|name| load(name.to_owned())),
-            mine: load("mine".to_owned()),
+            cars: FILES.map(|_| next()),
+            wrecks: FILES.map(|_| next()),
+            spikes: FILES.map(|_| next()),
+            people: [0, 1, 2].map(|_| next()),
+            pickups: PICKUPS.map(|_| next()),
+            mine: next(),
         };
         (models, warnings)
     }
@@ -126,16 +138,22 @@ pub fn in_full(dir: &Path, kind: usize) -> Option<Model> {
 fn read(file: &[u8], in_full: bool) -> Result<Model, String> {
     let gltf = Gltf::from_slice(file).map_err(|error| format!("is no glTF file: {error}"))?;
     let data = gltf.blob.as_deref().ok_or("has no data of its own")?;
+    let is_car = gltf.materials().any(|own| own.name() == Some("car"));
     let picture = |texture: gltf::Texture| {
         let gltf::image::Source::View { view, .. } = texture.source().source() else {
             return Err("has a picture outside the file".to_owned());
         };
         let bytes = data.get(view.offset()..view.offset() + view.length());
-        decoded(bytes.ok_or("ends early")?)
+        let whole = decoded(bytes.ok_or("ends early")?)?;
+        Ok(if is_car && !in_full {
+            halved(whole)
+        } else {
+            whole
+        })
     };
     let mut parts = Vec::new();
     let mut pictures = None;
-    let (mut is_plain, mut is_car) = (false, false);
+    let mut is_plain = false;
     for node in gltf.nodes() {
         let Some(mesh) = node.mesh() else {
             continue;
@@ -177,7 +195,6 @@ fn read(file: &[u8], in_full: bool) -> Result<Model, String> {
                     None => red_glass(&colour),
                 };
                 is_plain = material.name() == Some("small");
-                is_car = material.name() == Some("car");
                 pictures = Some((colour, finish, glow));
             }
         }
@@ -194,23 +211,13 @@ fn read(file: &[u8], in_full: bool) -> Result<Model, String> {
     let mut others = gltf.materials();
     let worn = others.find(|material| material.name() == Some("damage"));
     let worn = worn.map(|worn| looks(&worn, &picture)).transpose()?;
-    let sized = |picture| {
-        if is_car && !in_full {
-            halved(picture)
-        } else {
-            picture
-        }
-    };
     Ok(Model {
         parts,
-        colour: sized(colour),
-        finish: sized(finish),
-        glow: sized(glow),
+        colour,
+        finish,
+        glow,
         is_plain,
-        worn: worn.map(|(colour, finish)| Worn {
-            colour: sized(colour),
-            finish: sized(finish),
-        }),
+        worn: worn.map(|(colour, finish)| Worn { colour, finish }),
     })
 }
 
