@@ -8,6 +8,9 @@ use super::facades::{Kind, Walls};
 use crate::camera::Seen;
 use crate::maths::Vec3;
 
+/// So near, in metres, a crown's outline is ragged (`scene.wgsl`).
+const RAGGED: f32 = 90.0;
+
 /// How a lump is drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Way {
@@ -24,6 +27,7 @@ pub struct Lump {
     pub corners: Range<u32>,
     low: Vec3,
     high: Vec3,
+    /// There is a crown in it.
     leaves: bool,
     /// It is the track's own and not of what stands round that.
     own: bool,
@@ -45,7 +49,9 @@ impl Lump {
                 corners: start as u32..end as u32,
                 low: of(f32::min),
                 high: of(f32::max),
-                leaves: corners.iter().any(|corner| corner.kind == Kind::Leaves),
+                leaves: corners
+                    .iter()
+                    .any(|corner| corner.kind == Kind::Leaves && corner.size[0] == 1.0),
                 own: end <= own,
             }
         };
@@ -71,21 +77,34 @@ impl Lump {
         (self.middle() - seen.eye).dot(ahead) > -self.far()
     }
 
+    /// Whether any of it can be within so many metres of the way from `eye` to the end of `line`.
+    fn is_near(&self, eye: Vec3, line: Vec3, by: f32) -> bool {
+        let (mut from, mut to) = (0.0f32, 1.0f32);
+        for k in 0..3 {
+            let [low, high] = [self.low.0[k] - by, self.high.0[k] + by].map(|side| side - eye.0[k]);
+            // A way that goes along with these sides is between them all the time or never.
+            let goes = if line.0[k].abs() < 1e-6 {
+                1e-6
+            } else {
+                line.0[k]
+            };
+            let (a, b) = (low / goes, high / goes);
+            (from, to) = (from.max(a.min(b)), to.min(a.max(b)));
+        }
+        from <= to
+    }
+
     pub fn way(&self, seen: &Seen) -> Way {
         let is_in = |k: usize| self.low.0[k] < seen.eye.0[k] && seen.eye.0[k] < self.high.0[k];
         if self.own && (0..3).all(is_in) {
             return Way::Within;
         }
         // As far as the shaders have it in the way (`out_of_the_way`).
-        let hides = |to: Vec3, way: f32| {
-            let line = to - seen.eye;
-            let along = (self.middle() - seen.eye).dot(line) / line.dot(line).max(1e-3);
-            let nearest = seen.eye + line * along.clamp(0.0, 1.0);
-            way > 0.0 && self.away(nearest) < way * 1.1
-        };
+        let hides =
+            |to: Vec3, way: f32| way > 0.0 && self.is_near(seen.eye, to - seen.eye, way * 1.1);
         let own = [seen.car, seen.before].map(|to| (to, seen.see_through));
         let mut all = own.iter().chain(&seen.others);
-        if self.leaves || all.any(|&(to, way)| hides(to, way)) {
+        if self.leaves && self.away(seen.eye) < RAGGED || all.any(|&(to, way)| hides(to, way)) {
             Way::Holes
         } else {
             Way::Whole
