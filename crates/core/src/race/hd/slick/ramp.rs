@@ -21,6 +21,14 @@ pub(super) struct Shade {
     pub(super) over: Pixel,
 }
 
+impl Shade {
+    /// Whether anything of it is seen.
+    #[inline]
+    pub(super) fn shows(self) -> bool {
+        self.under.is_some() || self.over[1] != 0
+    }
+}
+
 /// Whether a pixel's own `entry` is fire: no track is painted in these. White, which a car's
 /// headlamps are, it only has in the layer.
 #[inline]

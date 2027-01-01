@@ -39,35 +39,40 @@ impl Painter {
 }
 
 impl Painter {
-    /// A square of the track.
+    /// A square of the track, its pixels row after row into `square`.
     pub(super) fn paint_track(
-        &mut self,
+        &self,
         picture: &Original,
         at: (usize, usize),
         size: (usize, usize),
-        ground: &mut Picture,
+        square: &mut Vec<u8>,
     ) -> usize {
-        let entries = &mut self.of_track;
+        let entries = &self.of_track;
+        let width = size.0 * SCALE;
+        square.resize(width * size.1 * SCALE, 0);
         self.brush.paint::<3>(picture, at, size, |(x, y), found| {
             let shown = match found {
                 Found::Flat(entry, _) => [entry; PLACES],
                 Found::Blended(blend) => entries.show(blend.colours, blend.near),
             };
-            ground.put_square((x * SCALE, y * SCALE), &shown);
+            let first = (y - at.1) * SCALE * width + (x - at.0) * SCALE;
+            for (row, line) in shown.as_chunks::<SCALE>().0.iter().enumerate() {
+                square[first + row * width..][..SCALE].copy_from_slice(line);
+            }
         })
     }
 
     /// A square of a picture stuck on a building; `hides` is how much each pixel hides of what is
     /// under it, from the square's first row on, rows as wide as the picture.
     pub(super) fn paint_stuck_on(
-        &mut self,
+        &self,
         picture: &Original,
         at: (usize, usize),
         size: (usize, usize),
         (ground, hides): (&mut Picture, &mut [u8]),
     ) -> usize {
         let top = at.1 * SCALE;
-        let entries = &mut self.of_scene;
+        let entries = &self.of_scene;
         self.brush.paint::<4>(picture, at, size, |(x, y), found| {
             let (shown, there) = match found {
                 Found::Flat(entry, there) => {
@@ -143,7 +148,8 @@ mod tests {
             clear: false,
         });
         let mut ground = Picture::new(width * SCALE, height * SCALE);
-        painter(track, turn).paint_track(&original, (0, 0), (width, height), &mut ground);
+        let size = (width, height);
+        painter(track, turn).paint_track(&original, (0, 0), size, &mut ground.pixels);
         ground
     }
 

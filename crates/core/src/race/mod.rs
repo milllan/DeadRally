@@ -58,6 +58,7 @@ use crate::audio::Sound;
 use crate::audio::mixer::UNITY;
 use crate::campaign::Rand;
 use crate::keys::Keys;
+use crate::share::Helping;
 use crate::trig::{cos, sin};
 use crate::world::{self, Ready, Shown3d, Small, Track3d};
 use crate::{Frame, TrackView};
@@ -66,7 +67,7 @@ use self::buffer::{Buffer, Layout};
 use self::driving::Car;
 use self::hd::Hd;
 pub use self::hd::{Boards, Ground};
-pub(crate) use self::hd::{NoteLetters, mixed};
+pub(crate) use self::hd::{NoteLetters, ahead_of_races, mixed};
 use self::lap_times::LapTimes;
 use self::practice::Practice;
 pub(crate) use self::practice::Start as PracticeStart;
@@ -498,6 +499,8 @@ pub(crate) struct Setup {
     pub(crate) rules: Rules,
     /// Whether its road is wet (DeadRally's, [`wet`]), whatever sky it is seen under.
     pub(crate) wet: bool,
+    /// Who helps to load it and to paint it.
+    pub(crate) helpers: Helping,
 }
 
 /// `recalculateCircuitImageOffset`'s lead (0x40D560): the view runs ahead of a moving car,
@@ -768,6 +771,7 @@ impl Race {
             contract,
             rules,
             wet,
+            helpers,
         } = setup;
         let mut track = Track::load(&archives.tracks[number], number)?;
         // The scene's lights and pictures are worked out before the track is turned round
@@ -824,6 +828,7 @@ impl Race {
             };
             // From the track's picture before anything is painted into it.
             let mut hd = Hd::new(layout.width, &track.image, still, &palette, smooth);
+            hd.set_helpers(&helpers);
             hd.look_ahead(look_ahead);
             hd.set_slick(slick);
             hd.set_shake(shake);
@@ -873,7 +878,12 @@ impl Race {
         let looks: Vec<(usize, bool)> = drivers.iter().map(|d| (d.car, d.spikes)).collect();
         let sprites = cars::sprites(&archives.engine, &looks, reversed)?;
         if let Some(hd) = &mut buffer.hd {
-            hd.set_cars(cars::own_pictures(car_pictures, (&looks, player), reversed));
+            hd.set_cars(cars::own_pictures(
+                car_pictures,
+                (&looks, player),
+                reversed,
+                &helpers,
+            ));
             hd.set_kinds(looks.clone());
             let car = drivers[player].car;
             let own = (car, car_pictures.from_the_side(car));
@@ -2265,7 +2275,7 @@ impl Race {
 
     /// The frame in the buffer copied onto the screen (0x4173E0).
     fn show_buffer(&mut self) {
-        self.screen = self.buffer.picture();
+        self.buffer.show_on(&mut self.screen);
         if let Some(hd) = &mut self.buffer.hd {
             hd.show(None);
         }

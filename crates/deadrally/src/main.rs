@@ -614,6 +614,8 @@ fn run() -> Result<(), Box<dyn Error>> {
         // that they go on past 4:3.
         game.set_wide_race(Some(race_columns(WINDOW_WIDTH, WINDOW_HEIGHT)));
     }
+    let painters = Arc::new(Painters::new());
+    game.set_helpers(painters.clone());
     if options.hd_races()
         && let Some(pictures) = game.sharpen_menus()
     {
@@ -655,7 +657,6 @@ fn run() -> Result<(), Box<dyn Error>> {
     let mut texture_size = (0, 0);
     let mut texture = None;
     let mut rgba = Vec::new();
-    let painters = Painters::new();
     let mut strip = KeyStrip::default();
     let mut aspect = (4, 3);
     let mut snapshots = Snapshots::new();

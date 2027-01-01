@@ -9,7 +9,9 @@ use super::lamps::Row;
 use super::lights::Lights;
 use super::plane::Plane;
 use super::sky::{CELL, Colour, Colours, DAY, GROUND, Sky};
+use super::takes::Takes;
 use super::used::BLOCK;
+use super::{Layer, ROWS};
 
 /// What there may be in a block of a row: light, a puddle, what shows some of its own colours, what
 /// is as by day, and spray.
@@ -30,6 +32,8 @@ const AT_ONCE: usize = 32;
 #[derive(Clone, Debug)]
 pub(crate) struct Dark<'a> {
     sky: &'a Sky,
+    /// What the pixels of each strip of the picture do in it.
+    strips: Vec<&'a Takes>,
     day: Colours,
     dark: Colours,
     lit_colours: Colours,
@@ -55,11 +59,13 @@ pub(crate) struct Dark<'a> {
 }
 
 impl<'a> Dark<'a> {
-    pub(super) fn new(sky: &'a Sky, day: &Colours) -> Dark<'a> {
+    pub(super) fn new(layer: &'a Layer, sky: &'a Sky, day: &Colours) -> Dark<'a> {
         let (dark, lit) = sky.air.colours(day);
         let further = sky.width + 4 * CELL;
+        let strips = layer.strips.iter();
         Dark {
             sky,
+            strips: strips.filter_map(|strip| strip.takes.as_deref()).collect(),
             day: *day,
             dark,
             lit_colours: lit,
@@ -102,8 +108,11 @@ impl<'a> Dark<'a> {
         }
         if let Some(rain) = self.rain.as_mut().filter(|_| !self.rained.contains(&y)) {
             let first = y / AT_ONCE * AT_ONCE;
-            self.rained = first..first + AT_ONCE;
-            self.sky.draw_rain(self.rained.clone(), rain);
+            let takes = self.strips[y / ROWS];
+            let end = (first + AT_ONCE).min(first / ROWS * ROWS + takes.own.len());
+            self.rained = first..end;
+            self.sky
+                .draw_rain(first..end, (&takes.dry, first % ROWS), rain);
         }
     }
 
@@ -116,7 +125,7 @@ impl<'a> Dark<'a> {
         paint: impl Fn(&mut [Colour], Range<usize>, &Colours),
     ) {
         self.reach(y);
-        let sky = self.sky;
+        let (sky, strip, of_strip) = (self.sky, self.strips[y / ROWS], y % ROWS);
         let from = sky.from.max(first);
         if first < from {
             paint(rgba, first..from, &self.day);
@@ -124,7 +133,7 @@ impl<'a> Dark<'a> {
         paint(rgba, from..sky.width, &self.dark);
         let (rain, of_rain) = match &self.rain {
             Some(rain) => (rain, y - self.rained.start),
-            None => (&sky.rain, y),
+            None => (&strip.rain, of_strip),
         };
         let drops = |rgba: &mut [Colour], columns: Range<usize>, drops: [u8; 3]| {
             for run in rain.runs(of_rain, columns) {
@@ -135,10 +144,10 @@ impl<'a> Dark<'a> {
         };
         drops(rgba, from..sky.width, sky.air.drops);
         self.blocks.clone_from(&self.lit);
-        let takes = sky.takes.row(y);
-        let (first, end) = sky.own[y];
+        let takes = strip.light.row(of_strip);
+        let (first, end) = strip.own[of_strip];
         // By whole blocks, also where the status bar comes in and ends within one.
-        for part in sky.takes.of(y, from / BLOCK * BLOCK..sky.width) {
+        for part in strip.light.of(of_strip, from / BLOCK * BLOCK..sky.width) {
             let marks = &mut self.blocks[part.start / BLOCK];
             let has_own = part.start < end && first < part.end;
             if *marks == 0 && !has_own {
@@ -234,7 +243,7 @@ fn runs(
 #[cfg(test)]
 mod tests {
     use super::super::sky::FIRE;
-    use super::super::{Air, Layer, Raindrop, Shading};
+    use super::super::{Air, Raindrop, Shading};
     use super::*;
     use crate::frame::colours;
 
@@ -390,14 +399,9 @@ mod tests {
         lights.water = vec![[150, 30]; lights.cells.len()];
         lights.round((30.0, 33.0), 40.0, [1.0, 0.5, 0.2]);
         lights.beam(((10.0, 60.0), (0.8, -0.6), 90.0), [70.0; 33], [1.5; 3]);
-        let rain = layer.rain(0);
-        rain.push(Raindrop::streak(
-            (9.0, 70.0),
-            (60.0, 20.0),
-            (1.6, 130.0),
-            HIGH,
-        ));
-        rain.push(Raindrop::ring((40.0, 64.0), 14.0, (1.3, 100.0), HIGH));
+        let streak = Raindrop::streak((9.0, 70.0), (60.0, 20.0), (1.6, 130.0), HIGH);
+        let ring = Raindrop::ring((40.0, 64.0), 14.0, (1.3, 100.0), HIGH);
+        layer.let_rain(0, vec![streak, ring]);
         layer.paint_as(DAY);
         for y in 40..80 {
             layer.cover(y, 25..50);
@@ -418,7 +422,7 @@ mod tests {
         assert!(whole == turned(&layer, &[70..HIGH, 0..33, 33..70]));
         let rain = [(20, 59), (54, 64)].map(|(x, y): (usize, usize)| y * WIDTH + x);
         let mut dry = layer.clone();
-        dry.rain(0).clear();
+        dry.take_drops();
         let dry = turned(&dry, std::slice::from_ref(&(0..HIGH)));
         assert!(rain.iter().all(|&at| whole[at] != dry[at]), "it rains");
         let covered = 64 * WIDTH + 26;
@@ -432,10 +436,11 @@ mod tests {
     #[test]
     fn a_wall_is_lit_at_its_foot() {
         let rgba = shown(NIGHT, [64, 64, 64, 0], |layer| {
-            layer.paint_evenly(Shading::new(-60.0, -0.99, 0.0));
+            let strips = layer.strips_mut();
+            strips.for_each(|strip| strip.paint_evenly(Shading::new(-60.0, -0.99, 0.0)));
             layer.cover(0, 0..WIDTH);
             let streak = Raindrop::streak((10.0, 1.0), (30.0, 1.0), (1.5, 200.0), 2);
-            layer.rain(0).push(streak);
+            layer.let_rain(0, vec![streak]);
         });
         assert!(rgba.iter().all(|colour| colour[3] == 255));
         let plain = shown(NIGHT, [0; 4], |_| {});

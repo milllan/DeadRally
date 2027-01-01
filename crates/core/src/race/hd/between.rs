@@ -61,7 +61,8 @@ impl Hd {
             if let Some(making) = &mut self.making {
                 let from = |at: i32| usize::try_from(at).unwrap_or(0);
                 let ((x, y), size) = area;
-                making.make_track(&mut self.ground, (from(x), from(y)), size);
+                let part = ((from(x), from(y)), size);
+                making.make_track(&mut self.ground, part, &self.helpers);
             }
             if let Paint::Mark { step, stain, .. } = &what {
                 let table = still.stain(*stain);
@@ -157,6 +158,7 @@ impl Hd {
             return;
         };
         self.paints();
+        self.stands = false;
         let (lead, left) = between.view();
         let off = self.shake.off(self.ticks, fraction);
         self.look(player.quarters(), (lead, off), left);
@@ -239,14 +241,7 @@ impl Hd {
                 let far = far.map(|arm| arm.end(car.angle));
                 self.light(self.in_picture(car.quarters()), far, &still.lit);
             }
-            Piece::Shadows => {
-                for corners in &still.shadows.triangles {
-                    self.shadow(
-                        corners.map(|corner| still.shadows.points[corner]),
-                        &still.shade,
-                    );
-                }
-            }
+            Piece::Shadows => self.shadows_on_track(still),
             Piece::Scene(order, pictures) => {
                 self.scene(still, order, (*pictures, look.map(|look| &look.lights)));
             }

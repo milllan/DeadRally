@@ -31,6 +31,7 @@ use self::shades::Look;
 use self::sides::Beside;
 use crate::animation::Letterbox;
 use crate::canvas::{HEIGHT, WIDTH};
+use crate::share::Helping;
 use crate::sharp::Source;
 use crate::{Frame, Sides};
 
@@ -137,11 +138,16 @@ pub struct MenuPictures {
 
 impl MenuPictures {
     /// The pictures in `assets`, for a `wide` screen or a 4:3 one, none of them made but the cars the
-    /// player has `own` ones for.
-    pub(crate) fn new(assets: &Assets, own: &MenuCars, wide: bool) -> MenuPictures {
+    /// player has `own` ones for; the `helpers` help with the films shown in them.
+    pub(crate) fn new(
+        assets: &Assets,
+        own: &MenuCars,
+        wide: bool,
+        helpers: Helping,
+    ) -> MenuPictures {
         let mut pictures = MenuPictures::none(&assets.menu.palette);
         pictures.wide = wide;
-        pictures.letterbox = Some(Letterbox::new(&assets.letterbox));
+        pictures.letterbox = Some(Letterbox::new(&assets.letterbox, helpers));
         pictures.list(assets);
         pictures.show_own_cars(&assets.menu, own);
         pictures
@@ -196,6 +202,8 @@ impl MenuPictures {
             self.make(listed, &mut maker);
         }
         self.mixed.make_all(&self.looks[0]);
+        // The races' own, which take as long to load without them.
+        crate::race::ahead_of_races();
     }
 
     fn make(&self, listed: &Listed, maker: &mut Maker) -> Made {

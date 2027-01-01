@@ -1,7 +1,7 @@
 # A view of the race in 3D: design
 
 - **Date:** 2026-12-31
-- **Status:** step A1 of issue #112: one circuit, the practice by day, the tilted camera, and the measurement that decides whether the way holds. The plan is the council's.
+- **Status:** steps A, C and D of issue #112: every race on every circuit under every sky, from the tilted camera. The plan is the council's.
 - **Scope:** beyond the original, in HD games.
 
 ## 1. Goal
@@ -28,4 +28,13 @@ All of the world is made by code from the original's own data (`crates/view3d/sr
 4. **The skies** (`air.rs`) are numbers for each sky and track. The world carries the sky, the weather's clock, the lightning and the water. The puddles are the core's own map, as from above, also where rain is only a look: V must not move a puddle. Night and rain take colour out of the road as they do from above. A reversed circuit has a palette of its own and so its sky takes the track's hue.
 5. **The rain** is drops that stand in the world, lit by the lamps, with splashes where they land. Of the two tried it was the cheaper, and it passes the car as one drives.
 
-**Cost** on an Iris Xe, 1536x960, each variant against the whole within one run: the world is about 2 to 3 ms of the chip's time, the walls 0.5 of it, the ground's shader 1.4, the rain 0.3, the wet road 0.2. A frame that draws the cars alone waits some 3 ms for the chip all the same.
+**Cost** on an Iris Xe, 1536x960, each variant against the whole within one run: the world is about 2 to 3 ms of the chip's time, the walls 0.5 of it, the ground's shader 1.0, the rain 0.3 to 0.5, the wet road 0.2. A frame that draws the cars alone waits some 3 ms for the chip all the same.
+
+## 4. The measurement
+
+`deadrally -hd --bench3d` plays a practice on the first circuit in the game's own loop with the computer at the wheel, and takes turns: two laps from above, two tilted, three times each. The gate: 95 % of the frames within 12 ms of work, the wait for the screen left out, and with vsync at most 5 % of them later than 17.5 ms after the last. What came out stands in the pull request of this step.
+
+## 5. Not yet
+
+- **B:** the camera behind the car, and buildings a low camera runs into. What such a camera sees, the sky, a skyline and the town past the track, is drawn already, but the tilted one hardly ever shows it.
+- **E:** other sizes than 1536x960 and their choice by a measurement; the row in Configure and the line in the race's help.

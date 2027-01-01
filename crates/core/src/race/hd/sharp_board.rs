@@ -14,6 +14,7 @@ use super::super::intro::HUD;
 use super::picture::Picture;
 use super::shapes::two;
 use super::{PLACES, SCALE};
+use crate::share::Helping;
 use crate::sharp::{
     BORDER, Brush, Colour, Found, Original, Places, Source, greater, lesser, near_their_own,
     weighted,
@@ -34,9 +35,10 @@ const EMPTY_SQUARE: Square = [[0; 3]; PLACES];
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct SharpBoard {
     brush: Brush<SCALE, PLACES>,
-    /// The squares made last, with their pixels' numbers, which say where each is; none until
-    /// there is one.
-    kept: Vec<[(u64, Square); WAYS]>,
+    /// The squares made last, and their pixels' numbers, which say where each is; none until there
+    /// is one. Apart, so that both begin as empty memory, which costs nothing.
+    numbers: Vec<[u64; WAYS]>,
+    kept: Vec<[Square; WAYS]>,
 }
 
 /// A board's `pixels`, for [`SharpBoard::paint`].
@@ -83,61 +85,107 @@ impl SharpBoard {
     pub(super) fn new(palette: &Palette) -> SharpBoard {
         SharpBoard {
             brush: Brush::new(palette.0.iter().map(|rgb| weighted(rgb.map(f32::from)))),
+            numbers: Vec::new(),
             kept: Vec::new(),
         }
     }
 
-    /// Paints these of the board's columns and rows into the `picture` of it.
+    /// Paints these `parts` of the board, some of its columns and rows each, into the `picture` of
+    /// it.
     pub(super) fn paint(
         &mut self,
         picture: &mut Picture,
         board: &Original,
-        (columns, rows): (Range<usize>, Range<usize>),
+        parts: &[(Range<usize>, Range<usize>)],
+        helpers: &Helping,
     ) {
         if self.kept.is_empty() {
-            self.kept = vec![[(NOTHING, EMPTY_SQUARE); WAYS]; 1 << KEPT_BITS];
+            self.numbers = vec![[NOTHING; WAYS]; 1 << KEPT_BITS];
+            self.kept = vec![[EMPTY_SQUARE; WAYS]; 1 << KEPT_BITS];
         }
-        let place = |number: u64| (number >> (u64::BITS - KEPT_BITS)) as usize;
+        for parts in parts.chunks(helpers.hands()) {
+            let made = parts.iter().map(|part| (part, Part::default()));
+            let mut made: Vec<_> = made.collect();
+            helpers.each(made.iter_mut(), |(part, made)| {
+                *made = self.part(board, part)
+            });
+            for ((columns, rows), part) in made {
+                for at in part.made {
+                    // The last one there goes.
+                    let number = part.numbers[at];
+                    let numbers = &mut self.numbers[place(number)];
+                    if !numbers.contains(&number) {
+                        let kept = &mut self.kept[place(number)];
+                        numbers.rotate_right(1);
+                        kept.rotate_right(1);
+                        (numbers[0], kept[0]) = (number, part.squares[at]);
+                    }
+                }
+                let squares = part.squares.chunks(columns.len());
+                for (y, row) in rows.clone().zip(squares) {
+                    show(picture, (columns.start, y), row);
+                }
+            }
+        }
+    }
+
+    /// The squares of these of the board's columns and rows: those that are kept, and the others
+    /// made.
+    fn part(&self, board: &Original, (columns, rows): &(Range<usize>, Range<usize>)) -> Part {
         let across = columns.len();
         let numbers = numbers(board, columns.clone(), rows.clone());
         let mut squares = vec![EMPTY_SQUARE; numbers.len()];
         // The columns and rows of those that are still to be made.
         let (mut left, mut right, mut top, mut foot) = (across, 0, rows.len(), 0);
+        let mut to_make = vec![false; numbers.len()];
         for (at, (square, &number)) in squares.iter_mut().zip(&numbers).enumerate() {
-            let kept = &self.kept[place(number)];
-            if let Some((_, kept)) = kept.iter().find(|(of, _)| *of == number) {
-                *square = *kept;
+            let place = place(number);
+            if let Some(way) = self.numbers[place].iter().position(|&of| of == number) {
+                *square = self.kept[place][way];
                 continue;
             }
+            to_make[at] = true;
             let (x, y) = (at % across, at / across);
             (left, right) = (left.min(x), right.max(x + 1));
             (top, foot) = (top.min(y), foot.max(y + 1));
         }
+        let mut made = Vec::new();
         if left < right {
             let first = (columns.start + left, rows.start + top);
             let size = (right - left, foot - top);
-            let (brush, kept) = (&self.brush, &mut self.kept);
-            brush.paint::<3>(board, first, size, |(x, y), found| {
-                let made = match found {
+            let brush = &self.brush;
+            let place_of = |(x, y): (usize, usize)| (y - rows.start) * across + x - columns.start;
+            let wanted = |at| to_make[place_of(at)];
+            brush.paint_some::<3>(board, first, size, wanted, |at, found| {
+                let at = place_of(at);
+                squares[at] = match found {
                     Found::Flat(entry, _) => [[entry, 0, 0]; PLACES],
                     Found::Blended(blend) => {
                         mixed(brush, blend.near, &near_their_own(brush, &blend))
                     }
                 };
-                let at = (y - rows.start) * across + x - columns.start;
-                squares[at] = made;
-                // The last one there goes.
-                let kept = &mut kept[place(numbers[at])];
-                if kept.iter().all(|(of, _)| *of != numbers[at]) {
-                    kept.rotate_right(1);
-                    kept[0] = (numbers[at], made);
-                }
+                made.push(at);
             });
         }
-        for (y, row) in rows.zip(squares.chunks(across)) {
-            show(picture, (columns.start, y), row);
+        Part {
+            numbers,
+            squares,
+            made,
         }
     }
+}
+
+/// Where the square of the pixels with this number is kept.
+fn place(number: u64) -> usize {
+    (number >> (u64::BITS - KEPT_BITS)) as usize
+}
+
+/// The squares of a part of a board, with their pixels' numbers, and which of them are new.
+#[derive(Default)]
+struct Part {
+    numbers: Vec<u64>,
+    squares: Vec<Square>,
+    made: Vec<usize>,
 }
 
 /// Puts a row of `squares` into a board's `picture`, the first at this pixel of the original's.

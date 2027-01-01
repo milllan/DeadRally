@@ -1,10 +1,11 @@
 //! The pictures stuck on the HD race's buildings: made as the track is ([`super::painter`]), with
 //! what is clear in them left out and a soft edge round the rest.
 
+use super::bands::Band;
 use super::effect_pictures::{Run, runs};
 use super::effects::edge;
 use super::picture::Picture;
-use crate::layer::{Layer, Pixel};
+use crate::layer::Pixel;
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Cutout {
@@ -30,8 +31,8 @@ impl Cutout {
     }
 }
 
-impl Picture {
-    /// `cutout` over the picture, its top left at (`x`, `y`); what falls outside is left out. With
+impl Band<'_> {
+    /// `cutout` over the band, its top left at (`x`, `y`) of the picture; what falls outside is left out. With
     /// `shaded` the light and shade on what it is stuck on lie on it too.
     pub(super) fn paint_cutout(&mut self, cutout: &Cutout, (x, y): (i32, i32), shaded: bool) {
         let from = &cutout.picture;
@@ -40,10 +41,15 @@ impl Picture {
                 .unwrap_or(0)
                 .clamp(self.left, self.width)
         };
-        for (row, (y, runs)) in (y..self.height() as i32).zip(&cutout.rows).enumerate() {
-            let Ok(y) = usize::try_from(y) else {
-                continue;
-            };
+        let (rows, top) = (self.its_rows(), self.top);
+        let above = usize::try_from(rows.start as i32 - y).unwrap_or(0);
+        let shown = cutout.rows.iter().enumerate().skip(above);
+        for (row, runs) in shown {
+            let y = (y + row as i32) as usize;
+            if y >= rows.end {
+                break;
+            }
+            let y = y - top;
             for run in runs {
                 let columns =
                     inside(x + run.columns.start as i32)..inside(x + run.columns.end as i32);
@@ -66,9 +72,7 @@ impl Picture {
                 for (at, line) in from.layer.parts(row, of_picture) {
                     let at = columns.start + at - first;
                     if shaded {
-                        for (x, &new) in (at..).zip(line) {
-                            self.layer.edge_shaded((x, y), new);
-                        }
+                        self.layer.change_shaded((at, y), line, edge_shaded);
                         continue;
                     }
                     self.layer.change(y, at..at + line.len(), |x, over| {
@@ -82,18 +86,15 @@ impl Picture {
     }
 }
 
-impl Layer {
-    /// An edge, `new` of a pixel, over what is there, in the light and shade on that.
-    fn edge_shaded(&mut self, (x, y): (usize, usize), new: Pixel) {
-        let own = new[1];
-        let lit = self.as_shaded((x, y), own);
-        self.change(y, x..x + 1, |_, over| {
-            for over in over {
-                let [entry, light, hides] = edge(*over, new);
-                *over = [entry, light.saturating_sub(own).saturating_add(lit), hides];
-            }
-        });
-    }
+/// An edge, `new` of a pixel, `over` what is there, so much of its light as `lit` in the light and
+/// shade on that.
+fn edge_shaded(over: &mut Pixel, new: Pixel, lit: u8) {
+    let [entry, light, hides] = edge(*over, new);
+    *over = [
+        entry,
+        light.saturating_sub(new[1]).saturating_add(lit),
+        hides,
+    ];
 }
 
 #[cfg(test)]
@@ -105,6 +106,11 @@ mod tests {
     /// A sign's posts stand on the ground, which shows between them and through their soft edges,
     /// and nothing of a sign that is partly under the status bar or past the picture's sides shows
     /// there.
+    fn stick(to: &mut Picture, cutout: &Cutout, at: (i32, i32), shaded: bool) {
+        let bands = to.bands();
+        bands.for_each(|mut band| band.paint_cutout(cutout, at, shaded));
+    }
+
     #[test]
     fn what_is_clear_shows_the_ground() {
         // Each row clear, an edge, whole with a second entry in it, and clear.
@@ -127,7 +133,7 @@ mod tests {
             }
             let before = to.clone();
             to.left = left;
-            to.paint_cutout(&sign, at, false);
+            stick(&mut to, &sign, at, false);
             for (place, (&entry, &old)) in to.pixels.iter().zip(&before.pixels).enumerate() {
                 let (x, y) = (place % 40, place / 40);
                 let (column, row) = (x as i32 - at.0, y as i32 - at.1);
@@ -160,9 +166,12 @@ mod tests {
             let mut wall = Picture::new(40, 8);
             wall.pixels.fill(9);
             for y in 0..8 {
-                wall.layer.shade(y, 0..40, &Shading::new(light, 0.0, 0.0));
+                let shading = Shading::new(light, 0.0, 0.0);
+                wall.layer
+                    .strips_mut()
+                    .for_each(|strip| strip.shade(y, 0..40, &shading));
             }
-            wall.paint_cutout(&sign, (10, 2), true);
+            stick(&mut wall, &sign, (10, 2), true);
             let mut palette = [[0; 3]; 256];
             palette[9] = [50, 40, 30];
             let frame = Frame {
