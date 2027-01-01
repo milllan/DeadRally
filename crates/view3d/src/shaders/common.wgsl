@@ -42,6 +42,9 @@ fn beside(at: vec3<f32>, to: vec3<f32>) -> f32 {
 // How much shows of what is at `at`: less where it hides the player's car or the road before it.
 fn out_of_the_way(at: vec3<f32>) -> f32 {
     let way = frame.car.w;
+    if way <= 0.0 {
+        return 1.0;
+    }
     let off = min(beside(at, frame.car.xyz), beside(at, frame.before.xyz));
     return mix(LEFT, 1.0, smoothstep(way * 0.35, way * 1.1, off));
 }

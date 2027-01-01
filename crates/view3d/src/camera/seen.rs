@@ -140,7 +140,8 @@ fn above(world: &World, across: f32) -> [f32; 2] {
 }
 
 /// `shot`, jolted by `shake` so that everything in it moves as far as in the picture from above, and
-/// in the car itself, where that is all there is to see, half as far.
+/// in the car itself, where that is all there is to see, half as far; less where it has some already
+/// ([`Shot::shakes`]).
 fn seen(shot: &Shot, shake: [f64; 2], (across, left): (f32, f32)) -> Seen {
     let (eye, target) = (to_world(shot.eye), to_world(shot.target));
     let wide = 1.0 / (shot.lens / 2.0).tan();
@@ -153,7 +154,7 @@ fn seen(shot: &Shot, shake: [f64; 2], (across, left): (f32, f32)) -> Seen {
     let ahead = [0, 1].map(|k| into[k] + up[k] * 10.0);
     let long = ahead[0].hypot(ahead[1]).max(1e-3);
     let [sin, cos] = ahead.map(|part| part / long);
-    let much = if shot.hides_car { 0.5 } else { 1.0 } / ABOVE_SEES;
+    let much = shot.shakes * if shot.hides_car { 0.5 } else { 1.0 } / ABOVE_SEES;
     let off = [(x * cos - y * sin) / across, x * sin + y * cos].map(|off| off * much);
     projection.0[2][0] += off[0] / free;
     projection.0[2][1] += off[1];
@@ -171,11 +172,9 @@ fn seen(shot: &Shot, shake: [f64; 2], (across, left): (f32, f32)) -> Seen {
 mod tests {
     use super::*;
 
-    /// The camera's flight begins and ends with the picture from above, looking straight down: the
-    /// ground is to be where that has it, and not nowhere.
-    #[test]
-    fn from_above_the_ground_is_where_the_picture_has_it() {
-        let (at, high) = ([40.0, -25.0], 200.0 / 6.75);
+    /// Straight down on the ground at `at`, as the picture from above is.
+    fn down(at: [f32; 2], shakes: f32, shake: [f64; 2]) -> Seen {
+        let high = 200.0 / 6.75;
         let shot = Shot {
             eye: [at[0], at[1], high],
             target: [at[0], at[1], high - 10.0],
@@ -183,15 +182,35 @@ mod tests {
             lens: 2.0 * (ABOVE_SEES / high).atan(),
             shift: 0.0,
             see_through: 0.0,
+            shakes,
             past: [[at[0], at[1], 0.0]; 2],
             hides_car: false,
         };
-        let seen = seen(&shot, [0.0; 2], (1.0, 0.0));
-        for [x, y] in [[0.0, 0.0], [0.5, 0.0], [0.0, 0.5], [-0.9, 0.9]] {
-            let on_ground = [at[0] + x * ABOVE_SEES, at[1] + y * ABOVE_SEES, 0.0];
-            let [a, b, _, far] = seen.projection.apply(to_world(on_ground));
-            let off = (a / far - x).hypot(b / far - y);
-            assert!(off < 1e-3, "{x}, {y}: {a}, {b}, {far}");
+        seen(&shot, shake, (1.0, 0.0))
+    }
+
+    /// Where the ground that is so far from `at`, in halves of the picture, shows in it.
+    fn shows(seen: &Seen, at: [f32; 2], [x, y]: [f32; 2]) -> [f32; 2] {
+        let on_ground = [at[0] + x * ABOVE_SEES, at[1] + y * ABOVE_SEES, 0.0];
+        let [a, b, _, far] = seen.projection.apply(to_world(on_ground));
+        [a / far, b / far]
+    }
+
+    /// The camera's flight begins and ends with the picture from above, looking straight down: the
+    /// ground is to be where that has it, and not nowhere. That picture's place has the shake in it,
+    /// which a 3D view adds by itself: as much, the same way, and never both.
+    #[test]
+    fn from_above_the_ground_is_where_the_picture_has_it() {
+        let (at, shake) = ([40.0, -25.0], [6.0, -4.0]);
+        let [x, y, _] = to_camera(Vec3::on_track(shake));
+        let jolted = [at[0] + x, at[1] + y];
+        let (own, added) = (down(jolted, 0.0, shake), down(at, 1.0, shake));
+        for place in [[0.0, 0.0], [0.5, 0.0], [0.0, 0.5], [-0.9, 0.9]] {
+            for (from, seen, to) in [(jolted, &own, place), (at, &added, shows(&own, at, place))] {
+                let [a, b] = shows(seen, from, place);
+                let off = (a - to[0]).hypot(b - to[1]);
+                assert!(off < 1e-3, "{place:?}: {a}, {b} and not {to:?}");
+            }
         }
     }
 }

@@ -15,7 +15,7 @@ V goes from above to Tilted, Chase, Bonnet and back to above. Each change is a f
 3. **A building never has the eye in it.** `solid.rs` knows the buildings as closed bodies. Chase looks 0.44 seconds ahead, and comes nearer before a wall at no more than 1.6 of its arms a second. Only where a wall is suddenly there does it jump nearer.
 4. **See-through:** what is near the lines from the eye to the car and to the road before it. The edge of that is a slope and no hole.
 5. **Bonnet** shows the front of the car's own model (`bonnet.rs`), cut from it as it is loaded, so that the nose tells where the car points. It is lowered where it would take more than the foot of the picture.
-6. **The shake** moves the picture as far as it does from above, in the car half as far.
+6. **The shake** moves the picture as far as it does from above, in the car half as far. The picture from above has the shake in its place already, so a flight from or to it hands over from one to the other.
 
 The camera has the race's time from its ticks and the player's from the frames, so a pause stops it but for a flight, and it is the same at any frame rate. It knows the race and changes nothing in it.
 

@@ -308,6 +308,7 @@ fn from_above_and_back_there_is_no_jump() {
             far3(shot.eye, [x, y, 200.0 / 6.75]) < 1e-3
                 && far3(shot.target, [x, y, 200.0 / 6.75 - 10.0]) < 1e-3
                 && far3(shot.up, [0.0, 1.0, 0.0]) < 1e-3
+                && shot.shakes == 0.0
         };
         let mut last = camera.follow(&moment(&car(0), FRAME), &cameras);
         assert!(above(&last, 0));
@@ -320,6 +321,11 @@ fn from_above_and_back_there_is_no_jump() {
             let shot = camera.follow(&moment(&car(i), FRAME), &cameras);
             assert!(far3(shot.eye, last.eye) < 1.6, "{view:?} frame {i}");
             assert!(far3(shot.up, last.up) < 0.15, "{view:?} frame {i}");
+            assert!(
+                (shot.shakes - last.shakes).abs() < 0.1,
+                "{view:?} frame {i}"
+            );
+            assert!(i != 119 || shot.shakes == 1.0, "{view:?}");
             last = shot;
         }
         assert!(above(&last, 239) && !camera.is_changing(), "{view:?}");

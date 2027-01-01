@@ -344,6 +344,7 @@ impl Round {
                 lens: mix(a.lens, b.lens),
                 see_through: mix(a.see_through, b.see_through),
                 before: mix(a.before, b.before),
+                shakes: mix(a.shakes, b.shakes),
                 ..*b
             },
         }

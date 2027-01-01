@@ -15,6 +15,9 @@ pub struct Shot {
     /// the road before it, is to be drawn see-through; 0 for nothing.
     pub see_through: f32,
     pub past: [[f32; 3]; 2],
+    /// How much of the view's shake the picture is still to be moved by: the picture from above is where
+    /// that has it already, and on the way from and to it a part of it is.
+    pub shakes: f32,
     /// Whether the eye is in the player's car, which is not to be drawn then.
     pub hides_car: bool,
 }

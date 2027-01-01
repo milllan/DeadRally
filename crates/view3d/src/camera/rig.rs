@@ -39,6 +39,8 @@ pub(super) struct Pose {
     pub(super) lens: f32,
     pub(super) see_through: f32,
     pub(super) before: f32,
+    /// [`Shot::shakes`].
+    pub(super) shakes: f32,
 }
 
 impl Pose {
@@ -52,6 +54,7 @@ impl Pose {
             lens: 2.0 * (ABOVE_SEES * moment.across).atan(),
             see_through: 0.0,
             before: 0.0,
+            shakes: 0.0,
         }
     }
 
@@ -72,6 +75,7 @@ impl Pose {
             lens: self.lens,
             shift: bar,
             see_through: self.see_through,
+            shakes: self.shakes,
             past: [[at[0], at[1], MIDDLE], [before[0], before[1], 0.0]],
             hides_car: far3(self.eye, [going.at[0], going.at[1], MIDDLE]) < IN_CAR,
         }
@@ -173,6 +177,7 @@ impl Rig {
             lens: 2.0 * (high * moment.across).atan(),
             see_through: tuning.see_through,
             before: mix(tuning.before),
+            shakes: 1.0,
         };
         if tuning.has_arm() {
             let arm = self.arm(going, tuning, circuit, time);

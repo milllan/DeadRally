@@ -25,9 +25,9 @@ pub fn with_bonnet(car: &Model) -> (Model, [f32; 2]) {
     let mut bonnet = Part {
         corners: Vec::new(),
         order: Vec::new(),
-        ..car.parts[0].clone()
+        at: Vec3::default(),
+        wheel: None,
     };
-    bonnet.at = Vec3::default();
     for part in car.parts.iter().filter(|part| part.wheel.is_none()) {
         for triangle in part.order.chunks(3) {
             add(part, triangle, &mut bonnet);
@@ -78,6 +78,7 @@ fn add(part: &Part, triangle: &[u32], to: &mut Part) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::Wheel;
 
     /// Whatever sticks out of a bonnet, the road over it is to be seen; and there is one to be seen.
     #[test]
@@ -96,5 +97,22 @@ mod tests {
             let least = corners().map(down).fold(f32::MAX, f32::min);
             assert!(least < DOWN + 0.1, "{least}");
         }
+    }
+
+    /// A model may have a wheel as its first part: its bonnet does not roll with that.
+    #[test]
+    fn a_bonnet_is_no_wheel() {
+        let mut car = crate::simple::car();
+        let mut wheel = car.parts[0].clone();
+        wheel.at = Vec3::new(1.2, 0.3, 0.7);
+        wheel.wheel = Some(Wheel {
+            front: true,
+            radius: 0.3,
+        });
+        car.parts.insert(0, wheel);
+        let (model, _) = with_bonnet(&car);
+        let bonnet = model.parts.last().unwrap();
+        assert!(bonnet.wheel.is_none() && bonnet.at == Vec3::default());
+        assert!(!bonnet.order.is_empty());
     }
 }
