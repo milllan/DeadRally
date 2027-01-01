@@ -1715,6 +1715,9 @@ fn a_damaged_saved_game_is_refused_like_an_empty_slot() {
         (12, i32::MIN),
         // The licence and the paint only make even colours; the paint steps by 2 to 0.
         (44, 1),
+        // The race draws each mine: a hundred million of them took it minutes a tick.
+        (92, 9),
+        (92, 100_000_000),
     ] {
         let mut file = deadrally_gamedata::save_game::SaveGame::decode(&saved_game());
         let at = 19 * 108 + offset;
@@ -1732,6 +1735,32 @@ fn a_damaged_saved_game_is_refused_like_an_empty_slot() {
             "offset {offset}: no shop"
         );
     }
+}
+
+#[test]
+fn a_saved_game_with_damaged_opponents_is_refused_too() {
+    // Cut short behind the player's record, a file still has a player who can play, and opponents
+    // whose cars and upgrades are no game's: it stopped the game in the first race against them.
+    let mut whole = deadrally_gamedata::save_game::SaveGame::decode(&saved_game());
+    whole.driver_id = 2;
+    let file = whole.encode(3);
+    let mut wild = whole.clone();
+    // The engine of a driver behind the player.
+    wild.drivers[7 * 108 + 16..][..4].copy_from_slice(&i32::MIN.to_le_bytes());
+    // The last driver's mines, and what the game never looks at after them, are missing.
+    let end = file[..2_163].to_vec();
+    let files = [file.clone(), file[..1_000].to_vec(), wild.encode(3), end];
+    let shop = files.map(|file| {
+        let mut game = Game::new(assets(), common::config());
+        game.set_saved_games(vec![Some(file)]);
+        run(&mut game, MENU_SHOWN);
+        to_the_slots(&mut game);
+        step(&mut game, Key::Enter);
+        step(&mut game, Key::Space);
+        run(&mut game, 60);
+        pixel(&game, (300, 95)) == common::SHOP
+    });
+    assert_eq!(shop, [true, false, false, false]);
 }
 
 /// [`saved_game`] with the player holding `money` dollars.
@@ -2360,8 +2389,8 @@ fn loudest_after(game: &mut Game, key: Key) -> i32 {
 
 #[test]
 fn an_opponent_s_face_past_the_pictures_does_not_stop_the_preview() {
-    // A save's check covers the player's record only: an edited one may give the opponents
-    // faces past the pictures. The preview leaves such a face out instead of stopping the game.
+    // A save's check looks at the opponents' cars, not at their faces: an edited one may give them
+    // some past the pictures. The preview leaves such a face out instead of stopping the game.
     let mut file = deadrally_gamedata::save_game::SaveGame::decode(&saved_game_with_money(5_000));
     for driver in 0..19 {
         let at = driver * 108 + 64;

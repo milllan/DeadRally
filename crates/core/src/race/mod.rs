@@ -1601,6 +1601,19 @@ impl Race {
         )
     }
 
+    /// Whether it has come to its end, and was not given up: the box says so, or it has been answered.
+    pub(crate) fn is_over(&self) -> bool {
+        matches!(
+            self.stage,
+            Stage::Pause { ending: true, .. }
+                | Stage::Ended(Outcome::Over)
+                | Stage::Outro {
+                    outcome: Outcome::Over,
+                    ..
+                }
+        )
+    }
+
     /// The timer's ticks so far, for how many a [`Race::tick`] took.
     pub(crate) fn timer(&self) -> u32 {
         self.clock.timer
@@ -2180,8 +2193,9 @@ impl Race {
     /// The race's state for comparing with the original's memory (`scripts/reference-watch.py`):
     /// the frame, the rocket flames' picture (`fp`, 0x456AFC), the ticks between the last two
     /// frames (`bt`, 0x4A9EA4) and before the next power-up (`pw`, 0x456AC4), `rand()`'s state
-    /// (`rs`), then for each car its numbers in the original's layout, floats as their bits.
-    pub(crate) fn trace(&self, rand: &Rand) -> String {
+    /// (`rs`), that of the race's `own` random numbers if it has some outside the campaign (`own`),
+    /// then for each car its numbers in the original's layout, floats as their bits.
+    pub(crate) fn trace(&self, rand: &Rand, own: Option<&Rand>) -> String {
         let mut line = format!(
             "{} fp{} bt{} pw{} rs{}",
             self.clock.frame,
@@ -2190,6 +2204,9 @@ impl Race {
             self.power_ups.wait(),
             rand.state()
         );
+        if let Some(own) = own {
+            line += &format!(" own{}", own.state());
+        }
         for car in &self.cars {
             let h = &car.handling;
             line += &format!(

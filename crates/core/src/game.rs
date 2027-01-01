@@ -744,7 +744,8 @@ impl Game {
     }
 
     /// While a race runs, its frame and each car's state in the original's layout, for
-    /// comparing with the original's memory (`scripts/reference-watch.py`, spec M4c).
+    /// comparing with the original's memory (`scripts/reference-watch.py`, spec M4c). A practice's, a
+    /// Quick Race's and a cup's have their own random numbers beside the campaign's.
     #[must_use]
     pub fn race_trace(&self) -> Option<String> {
         match &self.scene {
@@ -805,9 +806,18 @@ impl Game {
         }
     }
 
+    /// In the menus and the races, the wait the menu stands at, what the Quick Race's page is set to, and
+    /// whether the race is over, for checking which screens may change the campaign (`deadrally-headless monkey`).
+    #[must_use]
+    pub fn screen_trace(&self) -> Option<String> {
+        match &self.scene {
+            Scene::Menu(scene) => Some(scene.screen_trace()),
+            _ => None,
+        }
+    }
+
     /// The race under way goes on with the player's car driven as a trial's by
-    /// [`crate::trials::Pilot::Good`], for checking what follows a race won. Only against
-    /// DeadRally's own opponents.
+    /// [`crate::trials::Pilot::Good`], for checking what follows a race won.
     pub fn drive_player(&mut self) {
         if let Scene::Menu(menu) = &mut self.scene {
             menu.drive_player();

@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use crate::dr_cfg::ARENA;
 use crate::drive::Drive;
 use crate::save_game::{clock, in_hundredths};
+use crate::whole_file;
 
 const TAG: &[u8; 4] = b"DRPS";
 const TAG_OF_OWN: &[u8; 4] = b"DRPD";
@@ -155,12 +156,7 @@ pub fn load(path: &Path) -> (PracticeBest, Option<String>) {
 ///
 /// When the folder cannot be made or the file written.
 pub fn save(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    let partial = path.with_extension("dat.partial");
-    std::fs::write(&partial, bytes)?;
-    std::fs::rename(&partial, path)
+    whole_file::write(path, bytes)
 }
 
 #[cfg(test)]
