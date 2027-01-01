@@ -11,6 +11,9 @@ use super::Chance;
 use super::act::{CONFIG, CUPS, FILES, PRACTICE};
 
 const DRIVERS: usize = 20;
+/// The mines' control, and the key that leaves a race.
+const MINES: usize = 6;
+const Y: u32 = 0x15;
 /// The points of the others, the best first, as a campaign has them on the way.
 const BEST: i32 = 180;
 
@@ -174,8 +177,10 @@ pub fn files(
     }
     let mut config = defaults.clone();
     for control in 0..KEY_COUNT {
-        if chance.below(3) == 0 {
-            config.set_key(control, 2 + chance.below(82));
+        let key = 2 + chance.below(82);
+        // With the mines on Y no race can be left, as in the original (issue #123).
+        if chance.below(3) == 0 && (control, key) != (MINES, Y) {
+            config.set_key(control, key);
         }
     }
     config.set_use_joystick(chance.below(2));
