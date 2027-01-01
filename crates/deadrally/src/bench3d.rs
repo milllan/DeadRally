@@ -67,7 +67,8 @@ impl Frame {
         (self.waited, self.back) = (took.waited, took.back);
     }
 
-    fn work(&self) -> f64 {
+    /// All of it but what the screen takes.
+    pub fn work(&self) -> f64 {
         self.ticks + self.painted + self.drawn + self.boards + self.waited + self.back + self.laid
     }
 }
@@ -93,6 +94,8 @@ pub struct Bench {
     turns: Vec<String>,
     of_turn: Vec<f64>,
     computer: Vec<(f64, f64)>,
+    /// The rows of the last frame in 3D.
+    rows: Option<u32>,
     looked: Instant,
 }
 
@@ -204,6 +207,7 @@ impl Bench {
             turns: Vec::new(),
             of_turn: Vec::new(),
             computer: Vec::new(),
+            rows: None,
             looked: Instant::now(),
         }
     }
@@ -285,6 +289,9 @@ impl Bench {
             sum(|c| c.0),
             sum(|c| c.1)
         );
+        if let Some(rows) = self.rows.take() {
+            let _ = write!(line, "  {rows} rows");
+        }
         self.turns.push(line);
         self.of_turn.clear();
         self.computer.clear();
@@ -292,8 +299,8 @@ impl Bench {
         self.presented = None;
     }
 
-    /// A frame has been presented, in 3D or not.
-    pub fn add(&mut self, frame: Frame, in_3d: bool) {
+    /// A frame has been presented, in 3D with so many rows or not.
+    pub fn add(&mut self, frame: Frame, in_3d: Option<u32>) {
         let now = Instant::now();
         let since = self.presented.replace(now).map(|before| now - before);
         self.since_change += 1;
@@ -301,9 +308,13 @@ impl Bench {
             return;
         };
         let view = Self::view(turn);
-        if self.ticks < self.counts_from || self.since_change < LEFT_OUT || in_3d != (view == 1) {
+        if self.ticks < self.counts_from
+            || self.since_change < LEFT_OUT
+            || in_3d.is_some() != (view == 1)
+        {
             return;
         }
+        self.rows = in_3d;
         let parts = [
             frame.ticks,
             frame.painted,
