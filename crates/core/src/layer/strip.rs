@@ -29,7 +29,7 @@ pub(crate) fn ends_of(line: &[u8], is_one: impl Fn(u8) -> bool) -> Option<Range<
 
 #[derive(Debug)]
 pub(crate) struct Strip {
-    width: usize,
+    pub(super) width: usize,
     pub(super) blocks: Blocks,
     /// The light and shade under all that; none until there is some.
     pub(super) under: Option<Box<Under>>,

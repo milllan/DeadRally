@@ -246,6 +246,7 @@ mod tests {
     use super::super::{Air, Raindrop, Shading};
     use super::*;
     use crate::frame::colours;
+    use crate::share::Helping;
 
     const WIDTH: usize = 80;
     const NIGHT: Air = Air {
@@ -427,7 +428,7 @@ mod tests {
         assert!(rain.iter().all(|&at| whole[at] != dry[at]), "it rains");
         let covered = 64 * WIDTH + 26;
         assert!(whole[covered] == day()[usize::from(pixels[covered])]);
-        layer.settle();
+        layer.settle(&Helping::default());
         assert!(whole == turned(&layer, std::slice::from_ref(&(0..HIGH))));
     }
 

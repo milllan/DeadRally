@@ -547,6 +547,58 @@ fn a_wall_in_the_way_is_see_through() {
     );
 }
 
+/// Leaves that hang over a road went through a driver's eye as the car went under them, and hid more than
+/// half of the picture: so near they give way, and are there again further off. A hedge, as green and as
+/// near, is a wall and stays.
+#[test]
+#[ignore = "needs a graphics chip or lavapipe"]
+fn leaves_over_the_road_give_way_to_the_eye() {
+    use deadrally_view3d::View;
+    let middle = [ACROSS, DOWN].map(|tiles| (tiles * TILE / SCALE / 2) as f32);
+    // So many metres ahead of the car and aside, and so high.
+    let at = |ahead: f32, aside: f32, up: f32| {
+        let down = middle[1] - ahead * 6.75 / 1.2;
+        [middle[0] + aside * 6.75, down, up * 6.75 / 200.0]
+    };
+    let face = |corners| Face {
+        corners,
+        colours: [[0, 200, 0]; 3],
+        object: 0,
+    };
+    // Six facets in a row, as the original's ferns have them, two metres wide.
+    let leaf = |ahead: f32| -> Vec<Face> {
+        let edge = |n: usize| at(ahead, n as f32 / 3.5 - 1.0, [0.6, 2.4][n % 2]);
+        let facets = (0..6).map(|n| face([edge(n), edge(n + 1), edge(n + 2)]));
+        facets.collect()
+    };
+    let hedge = |ahead: f32| -> Vec<Face> {
+        let side = |k: usize, up: f32| {
+            let (on, aside) = [(0.0, -1.0), (0.0, 1.0), (1.0, 1.0), (1.0, -1.0)][k % 4];
+            at(ahead + on, aside, up)
+        };
+        let sides = (0..4).flat_map(|k| {
+            let [low, next] = [k, k + 1].map(|k| [side(k, 0.0), side(k, 2.4)]);
+            [[low[0], next[0], next[1]], [low[0], next[1], low[1]]]
+        });
+        let top = [0, 1, 2, 3].map(|k| side(k, 2.4));
+        let top = [[top[0], top[1], top[2]], [top[0], top[2], top[3]]];
+        sides.chain(top).map(face).collect()
+    };
+    let ground = Plain([120, 30, 30, 255], vec![1; ACROSS * DOWN]);
+    let green = |faces: Vec<Face>| {
+        let (world, mut view) = (world(faces), view());
+        get_ready(&mut view, &world, &ground);
+        let frame = drawn_as(&mut view, &world, &ground, View::Bonnet);
+        let green = frame.iter().filter(|[r, g, b]| g > r && g > b);
+        green.count() as f32 / frame.len() as f32
+    };
+    let (near, far) = (green(leaf(1.2)), green(leaf(9.0)));
+    let stands = green(hedge(1.2));
+    assert!(near < 0.02, "{near}");
+    assert!(far > 0.01, "{far}");
+    assert!(stands > 0.3, "{stands}");
+}
+
 /// Who looks over the bonnet of their own wreck sees the race go on: its flames stood all round the eye, and
 /// the picture was white and flickered. From behind it they are to be seen.
 #[test]
