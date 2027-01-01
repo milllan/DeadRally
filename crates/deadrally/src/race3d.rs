@@ -418,6 +418,14 @@ impl<'a> Race3d<'a> {
         self.drawn.strong_count() > 0
     }
 
+    /// How far the race is turned on the screen, in degrees as a car's angle: not at all from above.
+    pub fn turned(&self) -> f64 {
+        match &self.chip {
+            Chip::Ready(view) if self.shows() => view.turned().into(),
+            _ => 0.0,
+        }
+    }
+
     /// Whether the screen has to change for it, now that it gets what there is: in a pause the race's own
     /// picture stands while the camera flies on, and as it gets to the one from above that may be the
     /// same as before.

@@ -336,7 +336,7 @@ With `-hd`, "Practice" in the Start Racing menu lets you drive any of the 18 cir
 
 ### Stereo
 
-In a race you hear where the others are: a shot, a horn, a mine or its blast, a pick-up or a scream comes from its side of your car, never more than two thirds of the way, and as loud as before. A crash of your own, your engine, shots and horn, the announcer and the music stay in the middle, and the race itself is the same.
+In a race you hear where the others are: a shot, a horn, a mine or its blast, a pick-up or a scream comes from its side of your car, never more than two thirds of the way, and as loud as before. In [3D](#the-view-in-3d) that is its side in the view, whichever way the camera looks. A crash of your own, your engine, shots and horn, the announcer and the music stay in the middle, and the race itself is the same.
 
 **T** in a race switches it off and on, so that you can compare; a note says what it is now, and HD races have it on the list of keys. If you have put one of your controls on T, it stays that control. What you set is kept for the next start, as `stereo` in `config.toml`.
 

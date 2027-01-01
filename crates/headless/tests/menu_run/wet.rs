@@ -49,6 +49,28 @@ fn raced(on: Sky, ticks: u32, mut turn: impl FnMut(&mut Game, u32)) -> Vec<Optio
     raced
 }
 
+/// Without stereo the water off the others' wheels is as loud whichever way a view in 3D is turned.
+#[test]
+#[ignore = "needs game data (DEADRALLY_DATA)"]
+fn without_stereo_a_wet_race_sounds_the_same_from_every_side() {
+    let heard = |stereo: bool, degrees: f64| {
+        let mut sound = Vec::new();
+        raced(Sky::Rain, 2_500, |game, _| {
+            game.set_stereo(stereo);
+            game.set_view_turned(degrees);
+            game.take_audio(&mut sound);
+        });
+        sound
+    };
+    std::thread::scope(|scope| {
+        let of = [(false, 0.0), (false, 90.0), (true, 0.0), (true, 90.0)];
+        let of = of.map(|(stereo, degrees)| scope.spawn(move || heard(stereo, degrees)));
+        let [one, one_turned, two, two_turned] = of.map(|race| race.join().expect("it races"));
+        assert!(one == one_turned, "the camera is heard");
+        assert!(two != two_turned);
+    });
+}
+
 /// The race is wet or dry from its start to its end by what the page had. Whatever the player makes
 /// of the look on the way, with N, F7 or F11, it is the same race tick by tick; were it not, who turns
 /// the rain off would have a dry road.
