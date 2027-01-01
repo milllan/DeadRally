@@ -36,7 +36,10 @@ impl Hd {
 
     /// It, but not over a note of the original's on the track among the frame's `pieces`.
     pub(super) fn show_told(&mut self, told: &Told, pieces: &[Piece]) {
-        let area = told.area(LAP.cell, self.middle(), TIMES);
+        let right = self.width as i32;
+        let middle = ((self.left + right) / 2, right);
+        let middle = told.column(middle, (LAP.cell, GAP.cell), TIMES);
+        let area = told.area(LAP.cell, middle, TIMES);
         let mut notes = pieces.iter().filter_map(|piece| match piece {
             Piece::Note(text, at, _) => {
                 let (left, top) = self.in_picture(*at);
@@ -53,44 +56,38 @@ impl Hd {
             return;
         }
         match told {
-            Told::Lap(ended) => self.show_lap_end(*ended),
+            Told::Lap(ended) => self.show_lap_end(*ended, middle),
             Told::Within(gap) => {
                 let (gap, tone) = gap_text(*gap);
-                self.write_in_the_middle(&gap, WITHIN_ROW, WITHIN, ink(tone));
+                self.write_round((middle, WITHIN_ROW), &gap, WITHIN, ink(tone));
             }
             Told::Ghost(on) => {
-                self.write_in_the_middle(Told::ghost(*on), TIME_ROW, LAP, Ink::WHITE);
+                self.write_round((middle, TIME_ROW), Told::ghost(*on), LAP, Ink::WHITE);
             }
-            Told::Smart => self.write_in_the_middle(Told::SMART, TIME_ROW, LAP, Ink::WHITE),
+            Told::Smart => self.write_round((middle, TIME_ROW), Told::SMART, LAP, Ink::WHITE),
             Told::Rules(lines) => {
                 for line in &**lines {
                     let size = if line.big { GAP } else { LAP };
-                    self.write_in_the_middle(&line.text, line.row, size, ink(line.tone));
+                    self.write_round((middle, line.row), &line.text, size, ink(line.tone));
                 }
             }
         }
     }
 
-    fn show_lap_end(&mut self, ended: LapEnd) {
+    fn show_lap_end(&mut self, ended: LapEnd, middle: i32) {
         let time = ended.time();
-        self.write_in_the_middle(&time, TIME_ROW, LAP, Ink::WHITE);
+        self.write_round((middle, TIME_ROW), &time, LAP, Ink::WHITE);
         if let Some((gap, tone)) = ended.gap() {
-            self.write_in_the_middle(&gap, GAP_ROW, GAP, ink(tone));
+            self.write_round((middle, GAP_ROW), &gap, GAP, ink(tone));
         }
         if let Some((medal, row)) = ended.medal() {
-            self.write_in_the_middle(&medal, row, LAP, Ink::WHITE);
+            self.write_round((middle, row), &medal, LAP, Ink::WHITE);
         }
     }
 
-    fn middle(&self) -> i32 {
-        (self.left + self.width as i32) / 2
-    }
-
-    fn write_in_the_middle(&mut self, text: &str, row: i32, size: &Size, ink: Ink) {
-        let at = (
-            self.middle() - size.cell * text.len() as i32 / 2,
-            row * TIMES,
-        );
+    /// `text` from the original's row `row`, round the picture's column `middle`.
+    fn write_round(&mut self, (middle, row): (i32, i32), text: &str, size: &Size, ink: Ink) {
+        let at = (middle - size.cell * text.len() as i32 / 2, row * TIMES);
         let picture = &mut self.picture;
         self.letters.write(picture, text.as_bytes(), at, size, ink);
     }
@@ -98,7 +95,11 @@ impl Hd {
 
 #[cfg(test)]
 mod tests {
+    use super::super::super::buffer::{Buffer, Layout};
+    use super::super::super::hud::HudImages;
     use super::super::super::intro::HUD;
+    use super::super::super::rules::Rules;
+    use super::super::super::told::Teller;
     use super::super::SCALE;
     use super::super::tests::{all_of, alone, bar, car, hd, shown};
     use super::*;
@@ -156,6 +157,59 @@ mod tests {
                 };
                 assert_eq!(coloured(&mut rows(TIME_ROW..GAP_ROW - 3)), 0);
                 assert!(coloured(&mut rows(GAP_ROW..GAP_ROW + 11)) > 1_000, "{gap}");
+            }
+        }
+    }
+
+    /// The start's lights and the end's flag come over the view's last 80 columns: no word of who
+    /// drives and what the rules are is under them, nor under the status bar, in either picture,
+    /// on a screen of any shape.
+    #[test]
+    fn the_start_s_words_end_before_its_lights() {
+        let rules = [
+            Rules::Laps,
+            Rules::Knockout,
+            Rules::MineRun,
+            Rules::LastStanding,
+        ];
+        let openings = rules.into_iter().flat_map(|rules| {
+            let openings = [false, true].map(|wet| rules.opening(wet));
+            openings.into_iter().flatten().map(Told::Rules)
+        });
+        let images = HudImages::plain(9, 14);
+        for told in openings.chain([Told::Smart]) {
+            for (columns, left) in [(320, 64), (320, 0), (384, 64), (432, 64)] {
+                let clear = |inked: &mut dyn Iterator<Item = usize>, scale: usize| {
+                    let inked: Vec<usize> = inked.collect();
+                    let (first, last) = (inked.iter().min(), inked.iter().max());
+                    let view = left * scale..(columns - 80) * scale;
+                    let clear = [first, last].map(|at| at.is_some_and(|at| view.contains(at)));
+                    assert_eq!(
+                        clear, [true; 2],
+                        "{told:?}: {first:?} to {last:?} of {view:?}"
+                    );
+                };
+                let mut buffer = Buffer::new(Layout::new(columns));
+                let mut teller = Teller::default();
+                teller.tell(told.clone(), 1);
+                teller.draw(&mut buffer, &images, (left as i32, 1), &[]);
+                let picture = buffer.picture();
+                let inked = (0..picture.len()).filter(|&at| picture[at] != 0);
+                clear(&mut inked.map(|at| at % columns), 1);
+
+                let mut hd = hd(columns);
+                all_of(&mut hd, 99);
+                let car = car((200.0, 150.0), 0.0);
+                hd.move_view((&[car], 0), [0.0; 2], 0, left as i32);
+                hd.tell(told.clone());
+                hd.show(None);
+                let pixels = &hd.picture.pixels;
+                let inked = (0..pixels.len()).filter(|&at| pixels[at] != 99);
+                let width = hd.width;
+                clear(
+                    &mut inked.map(|at| at % width).filter(|&at| at >= left * SCALE),
+                    SCALE,
+                );
             }
         }
     }

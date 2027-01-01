@@ -8,7 +8,7 @@ use super::hd::{At, Sheet};
 
 /// A light's size and how far right of its place, at the view's right (column 240 of the
 /// original's 320), it starts.
-const WIDTH: usize = 80;
+pub(super) const WIDTH: usize = 80;
 const HEIGHT: usize = 60;
 const OUT: i32 = 80;
 /// The frames each light shows from.
