@@ -53,6 +53,8 @@ pub struct Seen {
     pub others: [(Vec3, f32); OTHERS],
     /// Whether the eye is in the player's car, which must not be drawn then.
     pub hides_car: bool,
+    /// The way that is up in the picture, in degrees as a car's angle: 0 up the track's picture.
+    pub turned: f32,
 }
 
 impl Seen {
@@ -236,6 +238,7 @@ fn seen(shot: &Shot, shake: [f64; 2], (across, left): (f32, f32)) -> Seen {
         see_through: shot.see_through,
         others: Default::default(),
         hides_car: shot.hides_car,
+        turned: (-sin).atan2(cos).to_degrees(),
     }
 }
 
@@ -282,6 +285,33 @@ mod tests {
                 let off = (a - to[0]).hypot(b - to[1]);
                 assert!(off < 1e-3, "{place:?}: {a}, {b} and not {to:?}");
             }
+        }
+    }
+
+    /// What the race is heard by: whatever way a camera looks, and from above whatever way the car does,
+    /// the way it is turned has its own right on the picture's right side.
+    #[test]
+    fn the_way_it_is_turned_is_up_in_the_picture() {
+        assert_eq!(down([40.0, -25.0], 0.0, [0.0; 2]).turned, 0.0);
+        for degrees in [0.0f32, 35.0, 90.0, 179.0, -120.0] {
+            let (sin, cos) = degrees.to_radians().sin_cos();
+            let (ahead, right) = ([-sin, cos], [cos, sin]);
+            let shot = Shot {
+                eye: [-9.0 * ahead[0], -9.0 * ahead[1], 4.0],
+                target: [0.0, 0.0, 1.0],
+                up: [0.0, 0.0, 1.0],
+                lens: 1.2,
+                shift: 0.0,
+                see_through: 0.0,
+                shakes: 1.0,
+                past: [[0.0; 3]; 2],
+                hides_car: false,
+            };
+            let seen = seen(&shot, [0.0; 2], (1.6, 0.0));
+            assert!((seen.turned - degrees).abs() < 1e-3, "{}", seen.turned);
+            let beside = to_world([right[0], right[1], 0.0]);
+            let [x, _, _, far] = seen.projection.apply(beside);
+            assert!(x / far > 0.05, "{degrees}: {x}");
         }
     }
 
@@ -333,6 +363,7 @@ mod tests {
             see_through: 0.0,
             others: Default::default(),
             hides_car: false,
+            turned: 0.0,
         };
         let within = |at: Vec3| {
             let [x, y, _, away] = seen.projection.apply(at);

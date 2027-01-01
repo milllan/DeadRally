@@ -432,6 +432,16 @@ impl Game {
         }
     }
 
+    /// The race under way is seen turned by so many `degrees` from now on, as a car's angle: 0, as each
+    /// race begins and as [`Game::show_original`] sets it, is the picture from above, whose top is the
+    /// track's; a view in 3D tells what has gone to the left of it ([`Game::world`]). In stereo each sound
+    /// comes from where its place is in that view. Only what is heard changes.
+    pub fn set_view_turned(&mut self, degrees: f64) {
+        if let Scene::Menu(menu) = &mut self.scene {
+            menu.set_view_turned(degrees);
+        }
+    }
+
     /// Whether they do now. The player may have turned it, so a host that keeps it asks after each
     /// tick.
     #[must_use]
