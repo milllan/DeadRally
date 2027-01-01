@@ -33,23 +33,21 @@
 // A player's Windows build opens no console window; a debug build keeps it for the stats.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
-mod bench3d;
-mod keeper;
-mod key_strip;
-mod keymap;
-mod overlay;
-mod pace;
-mod painters;
-mod race3d;
-mod snapshots;
-mod switches;
-
 use std::error::Error;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+use deadrally::bench3d::{self, Bench};
+use deadrally::keeper::{Keeper, Kept};
+use deadrally::key_strip::KeyStrip;
+use deadrally::keymap;
+use deadrally::overlay::Overlay;
+use deadrally::painters::Painters;
+use deadrally::race3d::{self, Race3d};
+use deadrally::snapshots::{self, Snapshots};
+use deadrally::switches::{self, Switches};
 use deadrally_core::host::{
     AudioGate, Focus, FrameClock, Pacer, RunStats, ShownFrame, Viewport, letterbox, race_columns,
     whole_scale,
@@ -76,15 +74,6 @@ use sdl3::messagebox::{MessageBoxFlag, show_simple_message_box};
 use sdl3::pixels::{Color, PixelFormat};
 use sdl3::render::{FRect, ScaleMode};
 use sdl3::video::{FullscreenType, Window};
-
-use self::bench3d::Bench;
-use self::keeper::{Keeper, Kept};
-use self::key_strip::KeyStrip;
-use self::overlay::Overlay;
-use self::painters::Painters;
-use self::race3d::Race3d;
-use self::snapshots::Snapshots;
-use self::switches::Switches;
 
 const BYTES_PER_SAMPLE: usize = 2;
 /// How many threads make the menus' sharp pictures while the intro runs.

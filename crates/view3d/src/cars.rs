@@ -112,6 +112,11 @@ impl Cars {
         }
     }
 
+    /// The wheels have rolled as far as those of `other`.
+    pub fn roll_as(&mut self, other: &Cars) {
+        self.rolled.clone_from(&other.rolled);
+    }
+
     /// Gets the cars of these numbers ready, on threads of its own, for a race that they are in; to be called
     /// again until they are there, which comes back.
     pub fn fetch(

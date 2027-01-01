@@ -88,6 +88,22 @@ pub struct View3d {
     turned: f32,
     target: Option<Target>,
     coming_target: Option<Receiver<Result<Target, Error>>>,
+    stand: Option<Stand>,
+}
+
+/// Where the camera was in the frame drawn last, for tools that look for faults in it. In metres, x and z
+/// as on the track's picture and y up from the ground.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Stand {
+    pub eye: [f32; 3],
+    /// What it looked at.
+    pub to: [f32; 3],
+    /// From there to the picture, column by column.
+    pub projection: [[f32; 4]; 4],
+    /// Whether the eye was in the player's car, of which there is only the bonnet then.
+    pub in_car: bool,
+    /// What stood within so many metres of the line from the eye to the player's car was seen through.
+    pub see_through: f32,
 }
 
 /// How a frame is to be drawn.
@@ -130,6 +146,7 @@ impl View3d {
             turned: 0.0,
             target: None,
             coming_target: None,
+            stand: None,
             chip,
         })
     }
@@ -274,6 +291,13 @@ impl View3d {
             seen.projection = over * seen.projection;
         }
         self.turned = seen.turned;
+        self.stand = Some(Stand {
+            eye: seen.eye.0,
+            to: seen.to.0,
+            projection: seen.projection.0,
+            in_car: seen.hides_car,
+            see_through: seen.see_through,
+        });
         let on_chip = (chip, &mut commands);
         course.ground.take_frame(on_chip, tiles, (world, &seen));
         kit.cars.sharpen(chip, &mut kit.bodies, world);
@@ -376,6 +400,32 @@ impl View3d {
     #[must_use]
     pub fn turned(&self) -> f32 {
         self.turned
+    }
+
+    /// Where the camera was in the frame drawn last.
+    #[must_use]
+    pub fn stand(&self) -> Option<Stand> {
+        self.stand
+    }
+
+    /// Sees the next frame as `other` would, which has had the whole race while this one may have had none
+    /// of it: for tools that draw a moment twice, the second time with nothing kept from the frames before.
+    pub fn see_as(&mut self, other: &View3d) {
+        self.camera = other.camera.clone();
+        self.sway = other.sway;
+        self.was = other.was;
+        if let (Some(kit), Some(other)) = (&mut self.kit, &other.kit) {
+            kit.cars.roll_as(&other.cars);
+            kit.effects.go_on_as(&other.effects);
+        }
+    }
+
+    /// Takes over all of the race's track anew, and with `looks` makes those anew too, for the same tools.
+    pub fn forget_race(&mut self, looks: bool) {
+        (self.coming, self.course) = (None, None);
+        if looks {
+            self.known = None;
+        }
     }
 
     /// Whether the last frame was without something the race has left on the ground: while the race stands
