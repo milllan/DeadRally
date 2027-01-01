@@ -11,8 +11,8 @@ use wgpu::{
     BindGroupLayoutDescriptor, BindGroupLayoutEntry, BindingResource, BindingType, BlendState,
     Buffer, BufferBindingType, BufferDescriptor, BufferUsages, ColorTargetState, ColorWrites,
     CommandEncoder, CompareFunction, DepthBiasState, DepthStencilState, Device, DeviceDescriptor,
-    DeviceType, Extent3d, Face, FilterMode, FragmentState, Instance, InstanceDescriptor, Limits,
-    MipmapFilterMode, MultisampleState, Origin3d, PipelineLayoutDescriptor, PollType,
+    DeviceType, Extent3d, Face, Features, FilterMode, FragmentState, Instance, InstanceDescriptor,
+    Limits, MipmapFilterMode, MultisampleState, Origin3d, PipelineLayoutDescriptor, PollType,
     PowerPreference, PrimitiveState, Queue, RenderPipeline, RenderPipelineDescriptor,
     RequestAdapterOptions, Sampler, SamplerBindingType, SamplerDescriptor, ShaderModuleDescriptor,
     ShaderSource, ShaderStages, TexelCopyBufferInfo, TexelCopyBufferLayout, TexelCopyTextureInfo,
@@ -57,6 +57,8 @@ pub struct Chip {
     pub queue: Queue,
     /// What it is called.
     pub name: String,
+    /// Whether its memory is the computer's own, so that what it writes need not be copied to be read.
+    pub shares: bool,
     /// The first thing that went wrong; from then on nothing it gives is to be trusted.
     fault: Arc<Mutex<Option<String>>>,
     /// What the shaders get: what all in the world have in common ([`crate::frame`]), and a thing's own
@@ -144,7 +146,18 @@ impl Chip {
             return Err(Error::NoChip(format!("{} is none", info.name)));
         }
         let largest = adapter.limits().max_texture_dimension_2d.min(LARGEST);
+        let shares = matches!(
+            info.device_type,
+            DeviceType::IntegratedGpu | DeviceType::Cpu
+        ) && adapter
+            .features()
+            .contains(Features::MAPPABLE_PRIMARY_BUFFERS);
         let device = ready(adapter.request_device(&DeviceDescriptor {
+            required_features: if shares {
+                Features::MAPPABLE_PRIMARY_BUFFERS
+            } else {
+                Features::empty()
+            },
             required_limits: Limits {
                 max_texture_dimension_2d: largest,
                 ..Limits::downlevel_defaults()
@@ -215,6 +228,7 @@ impl Chip {
         let of_thing = layout(&device, &[picture, picture, Chip::SOFT]);
         let chip = Chip {
             name: format!("{} ({:?})", info.name, info.backend),
+            shares,
             device,
             queue,
             fault,
