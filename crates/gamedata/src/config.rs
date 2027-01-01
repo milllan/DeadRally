@@ -34,6 +34,8 @@ pub struct Config {
     pub panel: Option<RacePanel>,
     /// `sky`: what hour and weather HD races have.
     pub sky: Option<Sky>,
+    /// `camera`: where they are seen from, those that can be seen otherwise than from above.
+    pub camera: Option<Camera>,
     /// `keys`: whether HD races begin with a list of the keys that change their picture.
     pub keys: Option<bool>,
     /// `shake`: whether blasts and crashes jolt the view of HD races.
@@ -128,6 +130,50 @@ impl RacePanel {
     }
 }
 
+/// Where an HD race is seen from.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Camera {
+    /// From above, as the original has it.
+    #[default]
+    Above,
+    /// In 3D: from behind the car and over it, turning with it.
+    Tilted,
+}
+
+impl Camera {
+    pub const ALL: [Camera; 2] = [Camera::Above, Camera::Tilted];
+
+    /// What the player calls it.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Camera::Above => "above",
+            Camera::Tilted => "tilted",
+        }
+    }
+
+    /// The one the player calls `name`.
+    #[must_use]
+    pub fn named(name: &str) -> Option<Camera> {
+        Camera::ALL.into_iter().find(|camera| camera.name() == name)
+    }
+
+    /// The one after it, round and round.
+    #[must_use]
+    pub fn next(self) -> Camera {
+        match self {
+            Camera::Above => Camera::Tilted,
+            Camera::Tilted => Camera::Above,
+        }
+    }
+
+    /// Whether the race is drawn in 3D for it.
+    #[must_use]
+    pub fn is_3d(self) -> bool {
+        self != Camera::Above
+    }
+}
+
 /// The hour and the weather an HD race is seen and heard in.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Sky {
@@ -203,12 +249,14 @@ pub struct HdPicture {
     pub map: bool,
     /// The sky they have.
     pub sky: Sky,
+    /// Where they are seen from.
+    pub camera: Camera,
 }
 
 impl HdPicture {
     /// Each setting's key in the file, and its value there.
     #[must_use]
-    pub fn settings(&self) -> [(&'static str, String); 9] {
+    pub fn settings(&self) -> [(&'static str, String); 10] {
         [
             ("slick", self.slick.to_string()),
             ("panel", format!("\"{}\"", self.panel.name())),
@@ -219,6 +267,7 @@ impl HdPicture {
             ("shake", self.shake.to_string()),
             ("map", self.map.to_string()),
             ("sky", format!("\"{}\"", self.sky.name())),
+            ("camera", format!("\"{}\"", self.camera.name())),
         ]
     }
 }
@@ -398,6 +447,15 @@ pub fn load_config(path: &Path) -> Result<Option<Config>, ConfigError> {
                 if config.sky.is_none() {
                     config.warnings.push(format!(
                         "`sky` in {} must be \"day\", \"night\", \"rain\" or \"storm\" (ignored)",
+                        path.display()
+                    ));
+                }
+            }
+            "camera" => {
+                config.camera = value.as_str().and_then(Camera::named);
+                if config.camera.is_none() {
+                    config.warnings.push(format!(
+                        "`camera` in {} must be \"above\" or \"tilted\" (ignored)",
                         path.display()
                     ));
                 }

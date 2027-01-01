@@ -14,7 +14,6 @@ use crate::menu::preview::ARENA_TRACK;
 
 use super::driving::{Car, LEFT, RIGHT, TURBO};
 use super::raster::ftol;
-use super::smart::Smart;
 use super::{Driver, Outcome, Race, Session, Setup};
 
 pub use super::Rules;
@@ -139,13 +138,12 @@ impl Watch {
 
 impl Race {
     /// The race under way goes on with the player's car driven by [`Pilot::Good`]; not where the
-    /// opponents are the original's.
+    /// opponents are the original's. In a practice there are none, and it gets that driving here.
     pub(crate) fn drive_player(&mut self) {
         if self.practice.is_some() && self.smart.is_none() {
-            // Nobody else is there to need the line; its numbers are its own.
-            let mut rand = Rand::new(0);
-            let water = self.water.as_deref();
-            self.smart = Smart::new(&self.track, &self.cars, &self.drivers, water, &mut rand);
+            let (cars, water) = (&self.cars, self.water.as_deref());
+            let rand = &mut Rand::new(0);
+            self.smart = super::smart::Smart::new(&self.track, cars, &self.drivers, water, rand);
         }
         let Some(smart) = &mut self.smart else {
             return;

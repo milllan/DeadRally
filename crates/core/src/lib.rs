@@ -32,6 +32,7 @@ mod sharp;
 mod startup;
 mod test_scene;
 mod trig;
+pub mod world;
 
 pub use audio::{render_effect, render_music};
 pub use frame::{Frame, Rows, Sides, WINDOW_HEIGHT, WINDOW_WIDTH, expand_6bit};

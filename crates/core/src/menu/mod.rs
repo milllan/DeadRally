@@ -69,6 +69,7 @@ use crate::canvas::{Canvas, HEIGHT, WIDTH, at};
 use crate::keys::{self, Keys};
 use crate::large::MenuPictures;
 use crate::share::Helping;
+use crate::world::{self, Boards, Ground, Ready, Shown3d, Small, Track3d};
 use crate::{AUDIO_FRAMES_PER_TICK, Frame, TrackView};
 
 /// The menus' sounds (`loadMenuSoundEffect`, 0x43C380): channel 1, at the configured effects
@@ -510,6 +511,8 @@ pub(crate) struct Menu {
     sky_turned: Option<deadrally_gamedata::Sky>,
     /// Whether an HD game shows the original's pictures (see [`crate::Game::show_original`]).
     pub(crate) original: bool,
+    /// Whether HD races get ready to give their world (see [`crate::Game::prepare_world`]).
+    prepares_world: bool,
     /// The player's own car pictures for those (see [`crate::Game::set_car_pictures`]).
     pub(crate) car_pictures: CarPictures,
     /// Who helps to load and to paint them (see [`crate::Game::set_helpers`]).
@@ -631,6 +634,7 @@ impl Menu {
             picture: crate::game::AT_THE_START,
             sky_turned: None,
             original: false,
+            prepares_world: false,
             car_pictures: CarPictures::default(),
             helpers: Helping::default(),
             quick: false,
@@ -747,6 +751,49 @@ impl Menu {
         if let Some(race) = self.race.as_mut().filter(|_| !self.original) {
             race.draw_between(fraction);
         }
+    }
+
+    /// The HD race's world in the place of its picture ([`crate::Game::show_world`]).
+    pub(crate) fn show_world(&mut self, on: bool) {
+        if let Some(race) = &mut self.race {
+            race.show_world(on);
+        }
+    }
+
+    /// Whether the race loading or under way can give it ([`crate::Game::world_ready`]).
+    pub(crate) fn world_ready(&self) -> Option<Ready> {
+        self.race.as_ref()?.world_ready()
+    }
+
+    /// HD races get ready for that ([`crate::Game::prepare_world`]).
+    pub(crate) fn prepare_world(&mut self, on: bool) {
+        self.prepares_world = on;
+        if let Some(race) = &mut self.race {
+            race.prepare_world(on);
+        }
+    }
+
+    /// The track and its ground ([`crate::Game::world_ground`]).
+    pub(crate) fn world_ground(&self) -> Option<(&Arc<Track3d>, Ground<'_>)> {
+        self.race.as_ref()?.world_ground()
+    }
+
+    /// It, while it shows ([`crate::Game::world`]).
+    pub(crate) fn world(&self) -> Option<Shown3d<'_>> {
+        let race = self.race.as_ref();
+        let race = race.filter(|_| self.racing() && !self.original)?;
+        race.world()
+    }
+
+    /// Its boards ([`crate::Game::world_boards`]).
+    pub(crate) fn world_boards(&mut self) -> Option<Boards<'_>> {
+        let shows = self.racing() && !self.original;
+        let race = self.race.as_mut().filter(|_| shows)?;
+        race.world_boards(self.palette.shown())
+    }
+
+    pub(crate) fn small_picture(&self, small: Small) -> Option<world::Picture> {
+        self.race.as_ref()?.small(small)
     }
 
     /// The HD race's view, while one runs ([`crate::Game::hd_race_view`]).

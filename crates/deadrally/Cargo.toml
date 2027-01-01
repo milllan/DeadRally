@@ -17,6 +17,7 @@ path = "src/main.rs"
 jiff = { version = "0.2", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo", "tzdb-bundle-platform"] }
 deadrally-core = { path = "../core" }
 deadrally-gamedata = { path = "../gamedata" }
+deadrally-view3d = { path = "../view3d" }
 directories = "6.0.0"
 png = "0.18.1"
 # Threads that stay from frame to frame and may borrow it, which the standard library has only for

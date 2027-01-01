@@ -1,0 +1,168 @@
+//! A car of a few boxes, for who has no model of it.
+
+use deadrally_core::world::Picture;
+
+use crate::maths::Vec3;
+use crate::model::{FLOATS, Model, Part, Wheel};
+
+pub fn car() -> Model {
+    // Its picture is of four colours: the paint, the glass, the rubber and the tail lamps.
+    const PAINT: f32 = 0.125;
+    const GLASS: f32 = 0.375;
+    const RUBBER: f32 = 0.625;
+    const LAMP: f32 = 0.875;
+    let mut body = Part {
+        corners: Vec::new(),
+        order: Vec::new(),
+        at: Vec3::default(),
+        wheel: None,
+    };
+    // From, to, how much shorter and narrower its top is, and its colour.
+    let boxes = [
+        ([-2.1, 0.3, -0.85], [2.1, 0.8, 0.85], [0.12, 0.08], PAINT),
+        ([-1.35, 0.8, -0.72], [0.75, 1.25, 0.72], [0.5, 0.14], GLASS),
+        ([-0.86, 1.25, -0.6], [0.26, 1.29, 0.6], [0.0, 0.0], PAINT),
+        ([-2.13, 0.55, -0.75], [-2.0, 0.68, -0.35], [0.0, 0.0], LAMP),
+        ([-2.13, 0.55, 0.35], [-2.0, 0.68, 0.75], [0.0, 0.0], LAMP),
+    ];
+    for (from, to, narrow, colour) in boxes {
+        block(&mut body, from, to, narrow, colour);
+    }
+    let mut parts = vec![body];
+    for (x, front) in [(1.3, true), (-1.25, false)] {
+        for z in [-0.8, 0.8] {
+            parts.push(wheel(Vec3::new(x, 0.34, z), front, RUBBER));
+        }
+    }
+    Model {
+        parts,
+        colour: Picture {
+            width: 4,
+            height: 1,
+            pixels: vec![
+                [0, 0, 0, 255],
+                [22, 26, 34, 0],
+                [18, 18, 18, 0],
+                [150, 10, 8, 0],
+            ],
+        },
+        finish: Picture {
+            width: 4,
+            height: 1,
+            pixels: vec![
+                [0, 60, 0, 255],
+                [0, 40, 0, 255],
+                [0, 220, 0, 255],
+                [0, 60, 0, 255],
+            ],
+        },
+    }
+}
+
+/// A flat side with these corners, in a row round it, added to `part`.
+fn side(part: &mut Part, corners: &[Vec3], colour: f32) {
+    let way = (corners[1] - corners[0])
+        .cross(corners[2] - corners[0])
+        .unit();
+    let first = (part.corners.len() / FLOATS) as u32;
+    for corner in corners {
+        part.corners.extend(corner.0);
+        part.corners.extend(way.0);
+        part.corners.extend([colour, 0.5]);
+    }
+    for at in 2..corners.len() as u32 {
+        part.order.extend([first, first + at - 1, first + at]);
+    }
+}
+
+fn block(part: &mut Part, from: [f32; 3], to: [f32; 3], narrow: [f32; 2], colour: f32) {
+    let foot = |x: f32, z: f32| Vec3::new(x, from[1], z);
+    let top = |x: f32, z: f32| {
+        let by = |at: f32, low: f32, by: f32| at + if at == low { by } else { -by };
+        Vec3::new(by(x, from[0], narrow[0]), to[1], by(z, from[2], narrow[1]))
+    };
+    // Round it as seen from above, against the clock.
+    let round = [
+        [from[0], to[2]],
+        [to[0], to[2]],
+        [to[0], from[2]],
+        [from[0], from[2]],
+    ];
+    side(part, &round.map(|[x, z]| top(x, z)), colour);
+    for at in 0..4 {
+        let [a, b] = [round[at], round[(at + 1) % 4]];
+        let corners = [
+            foot(a[0], a[1]),
+            foot(b[0], b[1]),
+            top(b[0], b[1]),
+            top(a[0], a[1]),
+        ];
+        side(part, &corners, colour);
+    }
+}
+
+fn wheel(at: Vec3, front: bool, colour: f32) -> Part {
+    const CORNERS: usize = 14;
+    const HALF: f32 = 0.12;
+    let radius = at.0[1];
+    let mut part = Part {
+        corners: Vec::new(),
+        order: Vec::new(),
+        at,
+        wheel: Some(Wheel { front, radius }),
+    };
+    let rim = |step: usize, z: f32| {
+        let turn = step as f32 / CORNERS as f32 * std::f32::consts::TAU;
+        Vec3::new(radius * turn.cos(), radius * turn.sin(), z)
+    };
+    let near: Vec<Vec3> = (0..CORNERS).map(|step| rim(step, HALF)).collect();
+    let far: Vec<Vec3> = (0..CORNERS).rev().map(|step| rim(step, -HALF)).collect();
+    side(&mut part, &near, colour);
+    side(&mut part, &far, colour);
+    for step in 0..CORNERS {
+        let corners = [
+            rim(step, HALF),
+            rim(step, -HALF),
+            rim(step + 1, -HALF),
+            rim(step + 1, HALF),
+        ];
+        side(&mut part, &corners, colour);
+    }
+    part
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A side whose front looks inwards would be lit as if the sun stood under the road.
+    #[test]
+    fn the_simple_car_s_sides_look_outwards() {
+        for part in car().parts {
+            let place = |at: u32| {
+                let corner = &part.corners[at as usize * FLOATS..][..FLOATS];
+                let of = |from: usize| Vec3::new(corner[from], corner[from + 1], corner[from + 2]);
+                (of(0), of(3))
+            };
+            let middle = if part.wheel.is_some() {
+                Vec3::default()
+            } else {
+                // Of the body's boxes the lamps are not round it.
+                continue;
+            };
+            for triangle in part.order.chunks(3) {
+                let (at, way) = place(triangle[0]);
+                assert!(way.dot(at - middle) > 0.0);
+            }
+        }
+        let body = &car().parts[0];
+        let ways: Vec<[f32; 3]> = body
+            .corners
+            .chunks(FLOATS)
+            .take(20)
+            .map(|c| [c[3], c[4], c[5]])
+            .collect();
+        assert!(ways[0][1] > 0.99, "the first box's top looks up");
+        assert!(ways[4][2] > 0.9 && ways[8][0] > 0.9 && ways[12][2] < -0.9 && ways[16][0] < -0.9);
+    }
+}
