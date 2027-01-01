@@ -119,6 +119,7 @@ impl Hd {
 
     /// A mine has gone off at `mine` of the track, the player's car at `car`.
     pub(in crate::race) fn mine_gone_off(&mut self, mine: (i32, i32), car: (f32, f32)) {
+        self.blast_born(mine);
         let way = [
             f64::from(car.0) - f64::from(mine.0),
             f64::from(car.1) - f64::from(mine.1),
@@ -287,7 +288,7 @@ mod tests {
         let mut seen = Vec::new();
         for tick in 0..6 {
             frame(&mut hd, car(at, 0.0), |hd| {
-                hd.note(b"$20".to_vec(), (150 * TIMES, 120 * TIMES))
+                hd.note(b"$20".to_vec(), (150 * TIMES, 120 * TIMES), 100)
             });
             if tick == 1 {
                 hd.mine_gone_off((195, 150), at);

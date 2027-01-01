@@ -36,7 +36,7 @@ fn stand(game: &Game) -> Vec<Stands> {
 }
 
 /// From the main menu to the page with car `car`, and R pressed so often.
-fn to_the_rules(game: &mut Game, car: usize, times: usize) {
+pub(super) fn to_the_rules(game: &mut Game, car: usize, times: usize) {
     to_the_page(game, car);
     for _ in 0..times {
         press(game, Key::R);

@@ -18,7 +18,7 @@ use super::moment::{At, Between, Moment, Paint, Piece};
 use super::picture::Picture;
 use super::screens::Screen;
 use super::slick::{Now, Slick};
-use super::world::area;
+use super::world::{area, whole_tiles};
 use super::{Arm, CAR, HEIGHT, Hd, SCALE, Sheet, Still, TIMES, Waves, quarters};
 
 impl Still {
@@ -60,10 +60,11 @@ impl Hd {
             }
             if let Some(making) = &mut self.making {
                 let from = |at: i32| usize::try_from(at).unwrap_or(0);
-                let ((x, y), size) = area;
+                let ((x, y), size) = whole_tiles(area);
                 let part = ((from(x), from(y)), size);
                 making.make_track(&mut self.ground, part, &self.helpers);
             }
+            self.clean.keep(&self.ground, area);
             if let Paint::Mark { step, stain, .. } = &what {
                 let table = still.stain(*stain);
                 self.stain_ground(step.area(), |ground| ground.stain(step, (0, 0), table));
@@ -83,6 +84,7 @@ impl Hd {
         self.last.clone_from(&self.next);
         self.ticks = self.ticks.wrapping_add(1);
         self.waves = waves;
+        self.forget_births();
         self.moving = true;
         self.moves_again();
         if !self.smooth {
@@ -244,7 +246,7 @@ impl Hd {
             Piece::Scene(order, pictures) => {
                 self.scene(still, order, (*pictures, look.map(|look| &look.lights)));
             }
-            Piece::Note(text, at) => {
+            Piece::Note(text, at, _) => {
                 // It is read, so it stands still on a view that is jolted.
                 let (x, y) = self.in_picture(*at);
                 let at = (x + self.jolted.0, y + self.jolted.1);

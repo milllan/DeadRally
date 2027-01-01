@@ -1,29 +1,38 @@
 //! The track's ground on the chip: one large texture, taken over tile by tile as the core has them
-//! ([`deadrally_core::world::Ground`]), and the smaller copies of each with it.
+//! ([`deadrally_core::world::Ground`]), and the smaller copies of each with it. The texture's fourth part
+//! tells how much of a pixel is the track's own: the looks are made from that alone, however late in a race
+//! they are, and leave what the race has left on it as it is.
 
 use std::sync::Arc;
 
 use deadrally_core::world::{Ground, Rgba, SCALE, TILE, Tile, Track3d, World};
-use wgpu::{BindGroup, Buffer, BufferUsages, RenderPass, RenderPipeline, Texture, VertexStepMode};
-use wgpu::{VertexBufferLayout, vertex_attr_array};
+use wgpu::{Buffer, BufferUsages, CommandEncoder, Texture, TextureView};
 
-use crate::chip::{COLOUR, Chip, Over};
-use crate::colours::{light, smaller};
+use crate::chip::{COLOUR, Chip};
+use crate::colours::{BLOCK, ROW, light, place_of, with_copies};
+use crate::looks;
 use crate::maths::Vec3;
 
 /// The levels of the texture: a tile's own, and its copies down to one pixel. There are none beyond
 /// that, for which tiles would have to be mixed.
 const LEVELS: u32 = TILE.ilog2() + 1;
-/// The levels a tile gets for a single frame: tire marks under the cars, which are near.
-const FOR_A_FRAME: u32 = 4;
-/// How far the ground goes on past the track, in metres: further than anything is seen.
-const PAST: f32 = 700.0;
+/// Of the tiles that have changed a frame takes over so many of those near the player's car, where its
+/// marks are new, and so many of the others. Near is less than so many tiles away, some 60 m.
+const NEAR: u32 = 24;
+const NEAREST: usize = 6;
+const OTHERS: usize = 2;
+/// A pixel so much brighter or darker than the track's own, of 255, is all the race's.
+const CHANGED: u32 = 24;
+/// So many tiles go to the chip in one go.
+const AT_ONCE: usize = 64;
 
 /// Where the view takes the ground's tiles from.
 pub trait Tiles {
     /// How many are in a row, and each one's number, at least 1, that grows whenever it changes.
     fn revisions(&self) -> (usize, &[u32]);
     fn tile(&self, which: usize) -> Vec<Rgba>;
+    /// The same before the race left anything on it; none if it has not.
+    fn clean(&self, which: usize) -> Option<Vec<Rgba>>;
 }
 
 impl Tiles for Ground<'_> {
@@ -34,74 +43,111 @@ impl Tiles for Ground<'_> {
     fn tile(&self, which: usize) -> Vec<Rgba> {
         Ground::tile(self, which)
     }
+
+    fn clean(&self, which: usize) -> Option<Vec<Rgba>> {
+        Ground::clean(self, which)
+    }
 }
 
 pub struct GroundTexture {
     /// The race it is of.
     pub track: Arc<Track3d>,
     texture: Texture,
-    skin: BindGroup,
-    corners: Buffer,
+    pub view: TextureView,
     /// The number of each tile that is on the chip; 0 for one that is not there or holds something of
     /// a single frame.
     kept: Vec<u32>,
     across: usize,
     /// Each tile's light all in all.
     means: Vec<[f32; 3]>,
-    whole: bool,
+    /// The last of those not near the car that had its turn.
+    turn: usize,
+    /// How bright the pixels of each tile that has been here are without what the race has left on them,
+    /// and how many tiles have not been here.
+    was: Vec<Vec<u8>>,
+    missing: usize,
+    /// All of the ground without that, if the looks are to be made from it, until somebody takes it.
+    start: Option<looks::Ground>,
+    /// The tiles on their way to the chip and their bytes, all of them in one go: a way for each of their
+    /// copies would take longer than all else.
+    sent: Vec<usize>,
+    bytes: Vec<u8>,
+    way: Buffer,
 }
 
 impl GroundTexture {
-    pub fn new(chip: &Chip, track: &Arc<Track3d>, blank: &Texture) -> GroundTexture {
+    /// `starts` if the looks are to be made from it.
+    pub fn new(chip: &Chip, track: &Arc<Track3d>, starts: bool) -> GroundTexture {
         let tiles = track.size.map(|side| side.div_ceil(TILE));
-        let size = tiles.map(|tiles| (tiles * TILE) as u32);
-        let texture = chip.texture(size, (LEVELS, COLOUR));
-        let far = track.metres();
-        let [left, top] = [-PAST; 2];
-        let [right, foot] = far.map(|side| side + PAST);
-        let four = [[left, top], [left, foot], [right, foot], [right, top]];
-        let corners = [0, 1, 2, 0, 2, 3].map(|at: usize| [four[at][0], 0.0, four[at][1]]);
+        let size = tiles.map(|tiles| tiles * TILE);
+        let texture = chip.texture(size.map(|side| side as u32), (LEVELS, COLOUR));
+        let count = tiles[0] * tiles[1];
         GroundTexture {
             track: Arc::clone(track),
-            skin: chip.skin(&texture, blank, true),
-            corners: chip.numbers(corners.as_flattened(), BufferUsages::VERTEX),
-            kept: vec![0; tiles[0] * tiles[1]],
-            across: tiles[0],
-            means: vec![[0.0; 3]; tiles[0] * tiles[1]],
-            whole: false,
+            view: texture.create_view(&Default::default()),
             texture,
+            kept: vec![0; count],
+            across: tiles[0],
+            means: vec![[0.0; 3]; count],
+            turn: 0,
+            was: vec![Vec::new(); count],
+            missing: count,
+            start: starts.then(|| looks::Ground {
+                width: size[0],
+                pixels: vec![[0; 4]; size[0] * size[1]],
+            }),
+            sent: Vec::new(),
+            bytes: Vec::new(),
+            way: chip.buffer((AT_ONCE * BLOCK) as u64, BufferUsages::COPY_SRC),
         }
     }
 
-    /// Takes over the tiles that are newer than those it has, `most` of them at once and those nearest
-    /// to `near` first; whether it has them all now.
-    pub fn take(&mut self, chip: &Chip, tiles: &dyn Tiles, near: Vec3, most: usize) -> bool {
+    /// Takes over tiles that have never been here, `most` of them at once. What changes in the others
+    /// meanwhile comes with the frames ([`GroundTexture::take_frame`]): a race in the rain changes more than
+    /// could be taken over, and would never have all of them.
+    pub fn take(&mut self, chip: &Chip, tiles: &dyn Tiles, most: usize) {
+        let missing = (0..self.was.len()).filter(|&which| self.was[which].is_empty());
+        let missing: Vec<usize> = missing.take(most).collect();
+        self.take_these(chip, tiles, missing.into_iter());
+        self.send_now(chip);
+    }
+
+    /// The tiles that are newer than those it has, those nearest to `near` first: how far off each is, in
+    /// tiles and squared, and which.
+    fn changed(&self, tiles: &dyn Tiles, near: Vec3) -> Vec<(u32, usize)> {
         let (_, revisions) = tiles.revisions();
         let changed = (0..self.kept.len()).filter(|&at| revisions.get(at) != Some(&self.kept[at]));
-        let mut changed: Vec<usize> = changed.collect();
-        let whole = changed.len() <= most;
-        if !whole {
-            let middle = near.to_track().map(|at| at * SCALE as f32 / TILE as f32);
-            let far = |&which: &usize| {
-                let place = [which % self.across, which / self.across];
-                let off = [0, 1].map(|axis| place[axis] as f32 + 0.5 - middle[axis]);
-                (off[0] * off[0] + off[1] * off[1]) as u32
-            };
-            changed.sort_by_cached_key(far);
-            changed.truncate(most);
-        }
-        for which in changed {
-            let mean = self.put(chip, which, &tiles.tile(which), LEVELS);
-            self.means[which] = mean.unwrap_or_default();
-            self.kept[which] = revisions.get(which).copied().unwrap_or(0);
-        }
-        self.whole |= whole;
-        whole
+        let middle = near.to_track().map(|at| at * SCALE as f32 / TILE as f32);
+        let far = |which: usize| {
+            let place = [which % self.across, which / self.across];
+            let off = [0, 1].map(|axis| place[axis] as f32 + 0.5 - middle[axis]);
+            (off[0] * off[0] + off[1] * off[1]) as u32
+        };
+        let mut changed: Vec<_> = changed.map(|which| (far(which), which)).collect();
+        changed.sort_unstable();
+        changed
     }
 
-    /// The ground for the frame of `world`: what is new in it, and over that what holds for this frame
-    /// alone.
-    pub fn take_frame(&mut self, chip: &Chip, tiles: &dyn Tiles, world: &World, most: usize) {
+    fn take_these(&mut self, chip: &Chip, tiles: &dyn Tiles, which: impl Iterator<Item = usize>) {
+        for which in which {
+            let tile = tiles.tile(which);
+            if self.was[which].is_empty() {
+                let clean = tiles.clean(which);
+                self.begin(which, clean.unwrap_or_else(|| tile.clone()));
+            }
+            self.put(chip, which, tile);
+            self.kept[which] = tiles.revisions().1.get(which).copied().unwrap_or(0);
+        }
+    }
+
+    /// The ground for the frame of `world`, whose `commands` begin with it: what is new in it, and over
+    /// that what holds for this frame alone.
+    pub fn take_frame(
+        &mut self,
+        (chip, commands): (&Chip, &mut CommandEncoder),
+        tiles: &dyn Tiles,
+        world: &World,
+    ) {
         let player = world.cars.get(world.view.player);
         let near = player.map_or(Vec3::default(), |car| Vec3::on_track(car.at));
         // Those would be put in twice.
@@ -111,63 +157,127 @@ impl GroundTexture {
                 *kept = now(tile.which);
             }
         }
-        self.take(chip, tiles, near, most);
+        let changed = self.changed(tiles, near);
+        let near = changed.partition_point(|(far, _)| *far < NEAR * NEAR);
+        let (close, others) = changed.split_at(near.min(NEAREST));
+        // In the rain the marks go out some seconds after the car, bit by bit all along the way behind it:
+        // the others take their turn, each time from where the last ones were.
+        let mut others: Vec<usize> = others.iter().map(|&(_, which)| which).collect();
+        others.sort_unstable();
+        let had = others.partition_point(|&which| which <= self.turn);
+        others.rotate_left(had);
+        others.truncate(OTHERS);
+        self.turn = others.last().copied().unwrap_or(self.turn);
+        let close = close.iter().map(|&(_, which)| which);
+        self.take_these(chip, tiles, close.chain(others));
         for Tile { which, pixels } in &world.painted {
             if *which < self.kept.len() {
-                self.put(chip, *which, pixels, FOR_A_FRAME);
+                self.put(chip, *which, pixels.clone());
                 self.kept[*which] = 0;
+            }
+        }
+        self.send(chip, commands);
+    }
+
+    /// The tiles put in go to the chip with these `commands`; only once with the same ones.
+    fn send(&mut self, chip: &Chip, commands: &mut CommandEncoder) {
+        if self.sent.is_empty() {
+            return;
+        }
+        chip.queue.write_buffer(&self.way, 0, &self.bytes);
+        for (number, which) in self.sent.iter().enumerate() {
+            let place = [which % self.across, which / self.across].map(|at| (at * TILE) as u32);
+            for level in 0..LEVELS {
+                let from = (number * BLOCK + place_of(level)) as u64;
+                let at = place.map(|at| at >> level);
+                let side = TILE as u32 >> level;
+                let to = (&self.texture, level, at);
+                chip.copy(commands, (&self.way, from, ROW as u32), to, side);
+            }
+        }
+        self.sent.clear();
+        self.bytes.clear();
+    }
+
+    /// The same by themselves.
+    fn send_now(&mut self, chip: &Chip) {
+        let mut commands = chip.device.create_command_encoder(&Default::default());
+        self.send(chip, &mut commands);
+        chip.queue.submit([commands.finish()]);
+    }
+
+    /// Where a tile begins on the ground.
+    fn place(&self, which: usize) -> [usize; 2] {
+        [which % self.across, which / self.across].map(|at| at * TILE)
+    }
+
+    /// A tile that has never been here, without what the race has left on it.
+    fn begin(&mut self, which: usize, mut clean: Vec<Rgba>) {
+        let place = self.place(which);
+        go_on(&mut clean, place, self.track.size);
+        self.was[which] = clean.iter().map(bright).collect();
+        self.missing -= 1;
+        let Some(start) = &mut self.start else {
+            return;
+        };
+        for (row, line) in clean.as_chunks::<TILE>().0.iter().enumerate() {
+            let first = (place[1] + row) * start.width + place[0];
+            if let Some(to) = start.pixels.get_mut(first..first + TILE) {
+                to.copy_from_slice(line);
             }
         }
     }
 
-    /// Puts a tile into the first so many `levels`; its light all in all, with all of them.
-    fn put(&self, chip: &Chip, which: usize, pixels: &[Rgba], levels: u32) -> Option<[f32; 3]> {
-        let place = [which % self.across, which / self.across].map(|at| (at * TILE) as u32);
-        let copies = smaller(pixels, levels as usize - 1);
-        let all = std::iter::once(pixels).chain(copies.iter().map(Vec::as_slice));
-        for (level, pixels) in (0..).zip(all) {
-            let at = (place[0] >> level, place[1] >> level);
-            chip.put((&self.texture, level), at, (pixels, TILE as u32 >> level));
+    fn put(&mut self, chip: &Chip, which: usize, mut pixels: Vec<Rgba>) {
+        go_on(&mut pixels, self.place(which), self.track.size);
+        for (pixel, &was) in pixels.iter_mut().zip(&self.was[which]) {
+            let off = u32::from(bright(pixel).abs_diff(was));
+            pixel[3] = 255 - (off * 255 / CHANGED).min(255) as u8;
         }
-        match copies.last()?.as_slice() {
-            &[[r, g, b, _]] => Some(light([r, g, b])),
-            _ => None,
+        if self.sent.len() == AT_ONCE {
+            self.send_now(chip);
         }
+        let [r, g, b, _] = with_copies(&pixels, &mut self.bytes);
+        self.sent.push(which);
+        self.means[which] = light([r, g, b]);
     }
 
     /// Whether every tile has been there once.
     pub fn is_whole(&self) -> bool {
-        self.whole
+        self.missing == 0
     }
 
-    /// The light of the ground along the track's sides, all in all: what it goes on as past them.
-    pub fn beyond(&self) -> [f32; 3] {
-        let down = self.means.len() / self.across;
-        let sides = self.means.iter().enumerate().filter(|(which, _)| {
-            let (x, y) = (which % self.across, which / self.across);
-            x == 0 || y == 0 || x + 1 == self.across || y + 1 == down
-        });
-        let (sum, count) = sides.fold(([0.0; 3], 0.0), |(sum, count), (_, mean)| {
-            (std::array::from_fn(|k| sum[k] + mean[k]), count + 1.0f32)
-        });
-        sum.map(|part| part / count.max(1.0))
+    /// All of the ground without what the race has left on it, which is there to be taken once.
+    pub fn start(&mut self) -> Option<looks::Ground> {
+        self.start.take()
     }
 
-    pub fn draw(&self, pass: &mut RenderPass) {
-        pass.set_bind_group(1, &self.skin, &[]);
-        pass.set_vertex_buffer(0, self.corners.slice(..));
-        pass.draw(0..6, 0..1);
+    /// Each tile's light all in all.
+    pub fn means(&self) -> &[[f32; 3]] {
+        &self.means
     }
 }
 
-pub fn pipeline(chip: &Chip) -> RenderPipeline {
-    let corner = VertexBufferLayout {
-        array_stride: 12,
-        step_mode: VertexStepMode::Vertex,
-        attributes: &vertex_attr_array![0 => Float32x3],
-    };
-    let source = include_str!("shaders/ground.wgsl");
-    chip.pipeline(source, &[corner], Over::Hides { one_sided: false })
+/// The last pixels of the tile that begins at `place` go on where a track of this `size` ends in it.
+fn go_on(pixels: &mut [Rgba], place: [usize; 2], size: [usize; 2]) {
+    let [across, down] = [0, 1].map(|axis| size[axis] - place[axis]);
+    if across < TILE {
+        for row in pixels.as_chunks_mut::<TILE>().0 {
+            let last = row[across - 1];
+            row[across..].fill(last);
+        }
+    }
+    if down < TILE {
+        let (track, past) = pixels.split_at_mut(down * TILE);
+        for row in past.as_chunks_mut::<TILE>().0 {
+            row.copy_from_slice(&track[(down - 1) * TILE..]);
+        }
+    }
+}
+
+/// How bright a pixel is, of 255.
+fn bright(&[r, g, b, _]: &Rgba) -> u8 {
+    ((54 * u32::from(r) + 183 * u32::from(g) + 19 * u32::from(b)) >> 8) as u8
 }
 
 /// A track's size in the view's measure.
