@@ -4,7 +4,7 @@
 
 use std::sync::{Arc, Weak};
 
-use deadrally_core::world::{BoardsPicture, Sky, Track3d, World};
+use deadrally_core::world::{BoardsPicture, SCALE, Sky, Track3d, World};
 use deadrally_headless::monkey::Fault;
 use deadrally_view3d::{Stand, View};
 
@@ -82,6 +82,9 @@ struct Kept {
     eye: Place,
     way: Place,
     car: Place,
+    /// The corner of the picture from above, in the views that go as that does: it stops at once at a track's
+    /// side, and is jolted.
+    above_at: Option<Place>,
     /// Whether it is on its way, and whether to or from the picture from above.
     changing: bool,
     above: bool,
@@ -172,6 +175,10 @@ impl Watch {
             eye: now.stand.eye,
             way: unit(less(now.stand.to, now.stand.eye)),
             car: on_track(car.at, 0.7),
+            above_at: matches!(now.from, View::Above | View::Tilted).then(|| {
+                let corner = world.view.corner;
+                on_track(corner.map(|at| f64::from(at) / SCALE as f64), 0.0)
+            }),
             changing: now.changing,
             above: now.from == View::Above,
             flash: world.weather.flash,
@@ -316,6 +323,15 @@ impl Watch {
             return;
         }
         let (eye, car) = (odd(|kept| kept.eye), length(odd(|kept| kept.car)));
+        // What it does with the picture from above is no leap of its own.
+        let all_go = [&before, &last, kept]
+            .iter()
+            .all(|kept| kept.above_at.is_some());
+        let eye = if all_go {
+            less(eye, odd(|kept| kept.above_at.unwrap_or_default()))
+        } else {
+            eye
+        };
         let eye = leap(eye, kept.way, length(less(kept.eye, kept.car)));
         let turn = [(&before, &last), (&last, kept)]
             .map(|(a, b)| dot(a.way, b.way).clamp(-1.0, 1.0).acos().to_degrees());
