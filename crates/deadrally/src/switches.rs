@@ -2,9 +2,8 @@
 //! F10 the look ahead, F9 and F11 the original's picture; and F6, which outside
 //! a race sets whether races begin with the list of them ([`crate::key_strip`]).
 //! Each is answered with what it is now. All but the original's picture are kept ([`crate::keeper`]),
-//! and a page in Configure changes them too. A race's own M, the map, N, the sky, and T, the stereo, are on
-//! that list as well,
-//! and where there is room Insert, which saves a picture ([`crate::snapshots`]).
+//! and a page in Configure changes them too. A race's own M, the map, N, the sky, V, the view, and T, the
+//! stereo, are on that list as well, and where there is room Insert, which saves a picture ([`crate::snapshots`]).
 
 use deadrally_core::host::KeyList;
 use deadrally_core::world::Ready;
@@ -34,8 +33,14 @@ impl Switches {
         matches!(key, F6 | F7 | F8 | F9 | F10 | F11)
     }
 
-    /// `key` pressed: what it changes in `game`, and the lines that say so.
-    pub fn press(&mut self, key: Scancode, game: &mut Game) -> Vec<String> {
+    /// Whether `key` changes only the picture from above, and nothing of a view in 3D.
+    pub fn is_for_above(key: Scancode) -> bool {
+        matches!(key, Scancode::F7 | Scancode::F10)
+    }
+
+    /// `key` pressed, while the race shows `in_3d` or not: what it changes in `game`, and the lines that
+    /// say so.
+    pub fn press(&mut self, key: Scancode, game: &mut Game, in_3d: bool) -> Vec<String> {
         let picture = &mut self.picture;
         let line = match key {
             Scancode::F6 => {
@@ -66,6 +71,8 @@ impl Switches {
         game.set_hd_picture(self.picture);
         if key == Scancode::F6 {
             vec![line]
+        } else if in_3d && Switches::is_for_above(key) {
+            vec![line, "SHOWS FROM ABOVE".to_owned()]
         } else {
             self.shows_in_hd(line)
         }
@@ -125,11 +132,11 @@ impl Switches {
         if self.original { "ORIGINAL" } else { "HD" }
     }
 
-    /// The keys that do something in the race on `track`, and what each is now, the one pressed
-    /// last `lit`; F12 where it does: `smooth` whether the frame is smoothed.
+    /// The keys that do something in the race on `track`, which shows `in_3d` or not, and what each is now,
+    /// the one pressed last `lit`; F12 where it does: `smooth` whether the frame is smoothed.
     pub fn list(
         &self,
-        track: TrackView,
+        (track, in_3d): (TrackView, bool),
         lit: Option<Scancode>,
         smooth: Option<bool>,
     ) -> Vec<(String, bool)> {
@@ -163,6 +170,7 @@ impl Switches {
             let camera = self.picture.camera.name().to_uppercase();
             list.push((Some(Scancode::V), format!("V VIEW {camera}")));
         }
+        list.retain(|(key, _)| !(in_3d && key.is_some_and(Switches::is_for_above)));
         list.push((Some(Scancode::F11), format!("F11 {}", self.picture())));
         if let Some(smooth) = smooth {
             list.push((Some(Scancode::F12), format!("F12 SMOOTH {}", on(smooth))));
@@ -225,7 +233,7 @@ mod tests {
         let mut now = START;
         let mut press = |now: &mut Switches, key, lines: &[&str]| {
             assert!(Switches::has(key));
-            assert_eq!(now.press(key, &mut game), lines, "{key:?}");
+            assert_eq!(now.press(key, &mut game, false), lines, "{key:?}");
             assert_eq!(game.hd_picture(), now.picture, "{key:?}");
         };
         press(&mut now, Scancode::F7, &["SLICK LOOK OFF"]);
@@ -244,6 +252,41 @@ mod tests {
         press(&mut now, Scancode::F6, &["LIST OF KEYS ON"]);
         assert_eq!(now, START);
         assert!(!Switches::has(Scancode::F12) && !Switches::has(Scancode::F5));
+    }
+
+    /// In 3D the slick look and the look ahead change nothing that one sees: a player who tries them there
+    /// would take the keys for broken. So they are not on its list, and say where they show.
+    #[test]
+    fn what_is_for_the_picture_from_above_says_so_in_3d() {
+        let (mut game, mut now) = (Game::test_scene(), START);
+        let mut press = |key, lines: &[&str]| {
+            assert_eq!(now.press(key, &mut game, true), lines, "{key:?}");
+        };
+        press(Scancode::F7, &["SLICK LOOK OFF", "SHOWS FROM ABOVE"]);
+        press(Scancode::F10, &["LOOK AHEAD 3 OF 3", "SHOWS FROM ABOVE"]);
+        press(Scancode::F8, &["PANEL: NEW"]);
+        press(Scancode::F6, &["LIST OF KEYS OFF"]);
+        press(Scancode::F11, &["ORIGINAL PICTURE"]);
+        let track = TrackView {
+            left: 256,
+            columns: 1536,
+            in_window: false,
+            practice: false,
+            retry: false,
+            ghost: None,
+            list_key: true,
+            map: Some(true),
+            sky: Some(Sky::Day),
+            stereo: Some(true),
+            world: Some(Ready::Now),
+        };
+        for (in_3d, of_above) in [(false, 2), (true, 0)] {
+            let list = START.list((track, in_3d), None, None);
+            let has = |key: &str| list.iter().any(|(text, _)| text.starts_with(key));
+            let there = ["F7 ", "F10 "].into_iter().filter(|key| has(key));
+            assert_eq!(there.count(), of_above);
+            assert!(has("F8 ") && has("V ") && has("M "));
+        }
     }
 
     /// V goes round, and says why a view in 3D does not show at once: a player who sees nothing change
@@ -312,7 +355,7 @@ mod tests {
             items.collect::<Vec<_>>().join("  ")
         };
         assert_eq!(
-            text(START.list(race, Some(Scancode::F8), None)),
+            text(START.list((race, false), Some(Scancode::F8), None)),
             "K KEYS  F7 SLICK ON  <F8 PANEL SHARP>  F10 AHEAD 2  M MAP ON  N DAY  \
              F11 HD  \
              T STEREO ON  INS PHOTO"
@@ -322,13 +365,13 @@ mod tests {
             sky: Some(Sky::Storm),
             ..race
         };
-        assert!(text(START.list(storm, None, None)).ends_with("INS PHOTO"));
+        assert!(text(START.list((storm, false), None, None)).ends_with("INS PHOTO"));
         // On a 4:3 screen it would make the whole list smaller.
         let narrow = TrackView {
             columns: 1280,
             ..race
         };
-        assert!(!text(START.list(narrow, None, None)).contains("INS"));
+        assert!(!text(START.list((narrow, false), None, None)).contains("INS"));
         let original = Switches {
             original: true,
             picture: HdPicture {
@@ -348,7 +391,7 @@ mod tests {
             ..race
         };
         assert_eq!(
-            text(original.list(practice, Some(Scancode::F9), Some(false))),
+            text(original.list((practice, false), Some(Scancode::F9), Some(false))),
             "F6 KEYS  IN HD: F7 SLICK ON  F8 PANEL SHARP  F10 AHEAD OFF  M MAP OFF  N STORM  \
              V VIEW ABOVE  <F11 ORIGINAL>  \
              F12 SMOOTH OFF  BACKSPACE RETRY  G GHOST ON  ESC LEAVE"

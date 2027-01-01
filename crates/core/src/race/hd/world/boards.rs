@@ -85,6 +85,11 @@ impl Hd {
             if !piece.is_over_the_view() || matches!(piece, Piece::Note(..)) {
                 continue;
             }
+            if let Piece::Told(told) = piece {
+                // So none of those is in its way here.
+                self.show_told(told, &[]);
+                continue;
+            }
             paint(self, piece);
             match piece {
                 Piece::StatusBar(..) => {
