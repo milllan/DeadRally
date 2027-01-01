@@ -21,6 +21,8 @@ fn corner(@builtin(vertex_index) n: u32) -> Corner {
 // speckled the original has it there.
 struct Painted { colour: vec3f, paint: f32, speckled: f32 }
 
+// The ground's pixels to a metre each way (`maths.rs`).
+const PIXELS = vec2f(27.0, 22.5);
 // A mark of the race is seen no finer than so many of the picture's pixels, for its shape and for how dark it
 // is; it is eight of them wide.
 const SOFT: f32 = 3.0;
@@ -28,20 +30,20 @@ const WIDE: f32 = 7.0;
 
 // The picture at `at` (0 to 1 each way), without the original's speckles, which from here are blots as
 // large as a plate. A line's side is drawn sharp: each side takes its colour from a little further in,
-// where the picture is not soft any more.
-fn painted(at: vec2f, dx: vec2f, dy: vec2f, near: f32, rough: f32) -> Painted {
-    let now = textureSampleGrad(ground_picture, held, at, dx, dy);
-    let clean = textureSampleGrad(ground_clean, held, at, dx, dy);
+// where the picture is not soft any more. From one pixel to those beside it it is `dx` and `dy` of the clean
+// picture's, and it is looked at so many levels `softer` than that.
+fn painted(at: vec2f, dx: vec2f, dy: vec2f, softer: f32, near: f32, rough: f32) -> Painted {
+    let now = textureSampleBias(ground_picture, held, at, softer);
+    let clean = textureSampleBias(ground_clean, held, at, softer);
     // Far off, where a speckle is no larger than the grain close up, some of them are left.
-    let size = vec2f(textureDimensions(ground_clean));
-    let sees = max(length(dx * size), length(dy * size));
+    let sees = max(length(dx), length(dy));
     var out = Painted(mix(clean.rgb, now.rgb, 0.3 * smoothstep(1.0, 4.0, sees)), 0.0, clean.a);
     if near > 0.0 {
-        let edge = textureSampleGrad(ground_edges, held, at, dx, dy);
+        let level = max(0.5 * log2(min(dot(dx, dx), dot(dy, dy))), 0.0);
+        let edge = textureSampleLevel(ground_edges, held, at, level);
         let much = edge.y * near;
         if much > 0.02 {
-            let way = normalize(edge.zw * 2.0 - 1.0 + vec2f(1e-4, 0.0)) / size * 3.0;
-            let level = max(0.5 * log2(min(dot(dx * size, dx * size), dot(dy * size, dy * size))), 0.0);
+            let way = normalize(edge.zw * 2.0 - 1.0 + vec2f(1e-4, 0.0)) / frame.share.zw * 6.0;
             let dark = textureSampleLevel(ground_clean, held, at - way * edge.x, level).rgb;
             let light = textureSampleLevel(ground_clean, held, at + way * (1.0 - edge.x), level).rgb;
             // How much of that a pixel sees: from a line's dark side to its bright one are some four of
@@ -54,14 +56,14 @@ fn painted(at: vec2f, dx: vec2f, dy: vec2f, near: f32, rough: f32) -> Painted {
         }
     }
     // What the race has left there since the start lies over all that.
-    let whole = size * 2.0;
-    let along = vec2f(length(dx * whole), length(dy * whole));
+    let along = vec2f(length(dx), length(dy)) * 2.0;
     // Most of the road has nothing of it near by, which a small copy tells for next to nothing.
     if textureSampleLevel(ground_picture, held, at, max(log2(max(along.x, along.y)), 4.0)).a > 0.995 {
         return out;
     }
+    let to = 2.0 / frame.share.zw;
     let shape = textureSampleGrad(ground_picture, held, at,
-        dx * max(SOFT / along.x, 1.0), dy * max(SOFT / along.y, 1.0));
+        dx * to * max(SOFT / along.x, 1.0), dy * to * max(SOFT / along.y, 1.0));
     if shape.a > 0.98 {
         return out;
     }
@@ -176,11 +178,10 @@ fn ground_look(at: vec3f) -> vec3f {
     // How far past the picture's sides.
     let past = max(max(-p, p - size), vec2f(0.0));
     let out = length(past);
-    let share = of_ground();
-    let held_at = clamp(place, vec2f(0.0005), vec2f(0.9995)) * share;
+    let share = frame.share.xy;
     let wide = 1.0 + out * 0.9;
-    let gx = dpx / size * share * wide;
-    let gy = dpy / size * share * wide;
+    // The clean picture has a pixel for two of the other's. Past the track's side both go on with its last.
+    let to_clean = PIXELS * 0.5 * wide;
 
     // How much of a grain's 256th a pixel sees: the grain's own levels fade it out.
     let turned = vec2f(p.x * 0.8 - p.y * 0.6, p.x * 0.6 + p.y * 0.8);
@@ -189,7 +190,7 @@ fn ground_look(at: vec3f) -> vec3f {
     let broad = textureSample(grain, again, turned * 0.0171, 0).a;
     let texels = max(length(dpx), length(dpy)) * 27.0;
     let near = 1.0 - smoothstep(1.0, 3.0, texels);
-    let picture = painted(held_at, gx, gy, near * step(out, 0.0), other.a);
+    let picture = painted(place * share, dpx * to_clean, dpy * to_clean, log2(wide), near * step(out, 0.0), other.a);
     var c = picture.colour;
     let land_at = clamp(place, vec2f(0.004), vec2f(0.996)) * share;
     let land = textureSampleLevel(ground_land, held, land_at, clamp(out * 0.25, 0.0, 6.0)).rgb;
@@ -234,9 +235,13 @@ fn ground_look(at: vec3f) -> vec3f {
     let split = min(other.b, mix(1.0, fine.b, 0.5));
     rough *= 1.0 - (1.0 - split) * 0.72 * amounts.z;
     c *= max(rough, 0.12);
-    let light = painted_lamps(at);
-    let cars = lamps_at(at) * 1.8;
     let night = frame.zenith.w;
+    // Nothing of them is seen below on a dry day.
+    var light = vec3f(0.0);
+    if night > 0.0 || frame.goes.w > 0.0 {
+        light = painted_lamps(at);
+    }
+    let cars = lamps_at(at) * 1.8;
     // By night and in the rain there is less colour in all of it, but for what a lamp lights.
     let pale = 0.42 * max(night, 0.8 * min(frame.goes.w, 1.0)) * (1.0 - 0.6 * min(bright(light + cars), 1.0));
     c = mix(c, vec3f(bright(c)), pale);

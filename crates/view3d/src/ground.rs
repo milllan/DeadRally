@@ -273,6 +273,14 @@ impl GroundTexture {
         self.means[which] = light([r, g, b]);
     }
 
+    /// How much of the texture the track takes across and down, which goes on past it to whole tiles, and
+    /// the texture's own columns and rows.
+    pub fn share(&self) -> [f32; 4] {
+        let [wide, high] = [self.texture.width(), self.texture.height()].map(|side| side as f32);
+        let [across, down] = self.track.size.map(|side| side as f32);
+        [across / wide, down / high, wide, high]
+    }
+
     /// Which of a tile's squares have something of the pictures the race has painted into it, if it has
     /// any: it was `clean`, and is `pictured` with them.
     fn put_pictures(
