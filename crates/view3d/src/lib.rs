@@ -19,7 +19,7 @@ mod scene;
 mod simple;
 mod target;
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use deadrally_core::world::{Picture, Small, Track3d, World};
@@ -53,7 +53,8 @@ const FRAME: usize = 16 + 7 * 4;
 struct Place {
     ground: GroundTexture,
     scene: Scene,
-    cameras: Cameras,
+    /// Worked out on a thread of its own: that takes a few frames' time.
+    cameras: Arc<OnceLock<Cameras>>,
 }
 
 pub struct View3d {
@@ -137,22 +138,23 @@ impl View3d {
     }
 
     /// Takes over the `track` of a race and some of its ground, while something else still shows; best
-    /// called with each frame. Whether all of it is there, so that it can be drawn.
+    /// called with each frame. Whether all of it is there, and the cameras, so that it can be drawn.
     ///
     /// # Errors
     ///
     /// If the chip fails.
     pub fn take_ground(&mut self, track: &Arc<Track3d>, tiles: &dyn Tiles) -> Result<bool, Error> {
         let place = self.place(track);
+        let cameras = Arc::clone(&place.cameras);
         if place.ground.is_whole() {
-            return Ok(true);
+            return Ok(cameras.get().is_some());
         }
         let whole = {
             let (chip, place) = self.parts(track);
             place.ground.take(chip, tiles, Vec3::default(), TILES)
         };
         self.chip.sound()?;
-        Ok(whole)
+        Ok(whole && cameras.get().is_some())
     }
 
     /// The things of this race, made if they are another's.
@@ -163,10 +165,17 @@ impl View3d {
             self.flats.forget();
             self.camera = Follower::new(View::Tilted);
         }
-        self.place.get_or_insert_with(|| Place {
-            ground: GroundTexture::new(&self.chip, track, &self.blank),
-            scene: Scene::new(&self.chip, track, &self.blank),
-            cameras: camera::cameras(track),
+        self.place.get_or_insert_with(|| {
+            let cameras = Arc::new(OnceLock::new());
+            let (made, of) = (Arc::clone(&cameras), Arc::clone(track));
+            std::thread::spawn(move || {
+                made.get_or_init(|| camera::cameras(&of));
+            });
+            Place {
+                ground: GroundTexture::new(&self.chip, track, &self.blank),
+                scene: Scene::new(&self.chip, track, &self.blank),
+                cameras,
+            }
         })
     }
 
@@ -199,7 +208,8 @@ impl View3d {
         };
         let how = (shape.view, shape.elapsed);
         let seat = |kind| self.cars.seat(kind);
-        let of = (world, &place.cameras);
+        let cameras = place.cameras.get_or_init(|| camera::cameras(&world.track));
+        let of = (world, cameras);
         let Some(seen) = self.camera.follow(of, how, seat, (across, left)) else {
             // A race with nobody in it is not begun yet.
             return Err(Error::Failed("there is no car to look at".to_owned()));

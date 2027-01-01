@@ -55,7 +55,7 @@ fn to_world([x, y, z]: [f32; 3]) -> Vec3 {
     Vec3([x, z, -y])
 }
 
-/// The cameras of a race on `track`: worked out once, which takes some tenths of a second.
+/// The cameras of a race on `track`: worked out once, which takes up to a tenth of a second.
 pub fn cameras(track: &Track3d) -> Cameras {
     let count = track.faces.iter().map(|face| face.object + 1).max();
     let mut objects = vec![Vec::new(); count.unwrap_or(0)];
