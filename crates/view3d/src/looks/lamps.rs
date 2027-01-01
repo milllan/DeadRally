@@ -5,6 +5,7 @@
 use deadrally_core::world::Face;
 
 use super::facades::{Corner, Kind};
+use super::garden;
 use super::maps::Map;
 use super::space::{ACROSS, DOWN, V3, cross, length, linear, places, sub};
 
@@ -36,18 +37,9 @@ pub fn find(faces: &[Face], corners: &mut [Corner], pools: &Map, hooks: bool) ->
         };
         let size: V3 = std::array::from_fn(|k| high[k] - low[k]);
         let wide = size[0].max(size[2]);
-        if high[1] < 2.0
-            && wide < 1.3
-            && low[1] < 0.3
-            && is_bright(own())
-            && pool_at(low, pools) > 60
-        {
-            // A garden lamp.
-            let at = [
-                (low[0] + high[0]) / 2.0,
-                high[1] * 0.8,
-                (low[2] + high[2]) / 2.0,
-            ];
+        if let Some(lamp) = garden::lamp(own()) {
+            let (low, high) = garden::glass(lamp);
+            let at = std::array::from_fn(|k| (low[k] + high[k]) / 2.0);
             lamps.push(light_at(at, 1.5, pools, 0.8));
             heads.push((low, high));
         } else if (3.0..14.0).contains(&high[1]) && (1.5..16.0).contains(&wide) && size[1] > 2.5 {
@@ -168,10 +160,6 @@ fn flat_heads<'a>(faces: impl Iterator<Item = &'a Face>, above: f32) -> Vec<(V3,
 fn is_leaf(face: &Face) -> bool {
     let [r, g, b] = face.colours[0].map(i32::from);
     g > 40 && g * 10 > r * 12 && g * 10 > b * 13
-}
-
-fn is_bright<'a>(mut faces: impl Iterator<Item = &'a Face>) -> bool {
-    faces.any(|face| face.colours[0].iter().all(|&part| part > 150))
 }
 
 fn bounds(points: &[V3]) -> Option<(V3, V3)> {
