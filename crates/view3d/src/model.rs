@@ -10,6 +10,7 @@ use deadrally_core::world::{Picture, Rgba};
 use gltf::Gltf;
 use png::{Decoder, Transformations};
 
+use crate::chip::LARGEST;
 use crate::maths::Vec3;
 use crate::together::together;
 
@@ -132,10 +133,17 @@ pub fn in_full(dir: &Path, kind: usize) -> Option<Model> {
     read(&file, true).ok()
 }
 
-/// The model in a `.glb` file, or what is wrong with that. A car's pictures are half as large as in the
+/// The model in a `.glb` file, or what is wrong with that. The parser falls over some broken ones, which
+/// is no more than that one file's fault.
+fn read(file: &[u8], in_full: bool) -> Result<Model, String> {
+    let parsed = std::panic::catch_unwind(|| parsed(file, in_full));
+    parsed.unwrap_or_else(|_| Err("is broken".to_owned()))
+}
+
+/// The same of one that is not too broken for the parser. A car's pictures are half as large as in the
 /// file unless they are wanted `in_full`: that is as much as is seen of the others, and takes some 23
 /// MB on the chip instead of 90.
-fn read(file: &[u8], in_full: bool) -> Result<Model, String> {
+fn parsed(file: &[u8], in_full: bool) -> Result<Model, String> {
     let gltf = Gltf::from_slice(file).map_err(|error| format!("is no glTF file: {error}"))?;
     let data = gltf.blob.as_deref().ok_or("has no data of its own")?;
     let is_car = gltf.materials().any(|own| own.name() == Some("car"));
@@ -181,7 +189,10 @@ fn read(file: &[u8], in_full: bool) -> Result<Model, String> {
             }
             let count = (part.corners.len() / FLOATS) as u32;
             match reader.read_indices() {
-                Some(order) => part.order.extend(order.into_u32().map(|at| first + at)),
+                // The last number there is, which no corner has, for one past all numbers.
+                Some(order) => part
+                    .order
+                    .extend(order.into_u32().map(|at| first.saturating_add(at))),
                 None => part.order.extend(first..count),
             }
             if part.order.iter().any(|&at| at >= count) {
@@ -205,7 +216,10 @@ fn read(file: &[u8], in_full: bool) -> Result<Model, String> {
                 radius: high.fold(0.1, f32::max),
             });
         }
-        parts.push(part);
+        // The chip cannot draw nothing.
+        if !part.order.is_empty() {
+            parts.push(part);
+        }
     }
     let (colour, finish, glow) = pictures.ok_or("has nothing in it")?;
     let mut others = gltf.materials();
@@ -282,6 +296,11 @@ fn decoded(file: &[u8]) -> Result<Picture, String> {
     let mut decoder = Decoder::new(std::io::Cursor::new(file));
     decoder.set_transformations(Transformations::ALPHA | Transformations::STRIP_16);
     let mut reader = decoder.read_info().map_err(bad)?;
+    if reader.info().width.max(reader.info().height) > LARGEST {
+        return Err(format!(
+            "has a picture of more than {LARGEST} pixels a side"
+        ));
+    }
     let size = reader
         .output_buffer_size()
         .ok_or("has too large a picture")?;
@@ -307,6 +326,70 @@ fn decoded(file: &[u8]) -> Result<Picture, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A file with one triangle of these corners, and a picture so wide.
+    fn triangle(order: [u32; 3], wide: u32) -> Vec<u8> {
+        let mut data: Vec<u8> = Vec::new();
+        for number in [0.0f32, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0] {
+            data.extend(number.to_le_bytes());
+        }
+        data.extend(order.iter().flat_map(|at| at.to_le_bytes()));
+        let picture = data.len();
+        let mut encoder = png::Encoder::new(&mut data, wide, 1);
+        encoder.set_color(png::ColorType::Rgba);
+        let mut writer = encoder.write_header().expect("a picture");
+        let pixels = vec![200; wide as usize * 4];
+        writer.write_image_data(&pixels).expect("its pixels");
+        writer.finish().expect("its end");
+        let long = data.len() - picture;
+        data.resize(data.len().next_multiple_of(4), 0);
+        let mut text = format!(
+            r#"{{"asset":{{"version":"2.0"}},"buffers":[{{"byteLength":{}}}],
+            "bufferViews":[{{"buffer":0,"byteLength":36}},{{"buffer":0,"byteOffset":36,"byteLength":12}},
+            {{"buffer":0,"byteOffset":{picture},"byteLength":{long}}}],
+            "accessors":[{{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[1,1,0]}},
+            {{"bufferView":1,"componentType":5125,"count":3,"type":"SCALAR"}},
+            {{"bufferView":0,"componentType":5126,"count":3,"type":"VEC2"}}],
+            "images":[{{"bufferView":2,"mimeType":"image/png"}}],"textures":[{{"source":0}}],
+            "materials":[{{"pbrMetallicRoughness":{{"baseColorTexture":{{"index":0}}}}}}],
+            "meshes":[{{"primitives":[{{"attributes":{{"POSITION":0,"NORMAL":0,"TEXCOORD_0":2}},"indices":1,"material":0}}]}}],
+            "nodes":[{{"mesh":0,"name":"body"}}]}}"#,
+            data.len()
+        );
+        while text.len() % 4 != 0 {
+            text.push(' ');
+        }
+        let whole = (28 + text.len() + data.len()) as u32;
+        let mut file = b"glTF".to_vec();
+        for number in [2, whole, text.len() as u32] {
+            file.extend(number.to_le_bytes());
+        }
+        file.extend(b"JSON");
+        file.extend(text.as_bytes());
+        file.extend((data.len() as u32).to_le_bytes());
+        file.extend(b"BIN\0");
+        file.extend(data);
+        file
+    }
+
+    /// What cannot be drawn is that one file's fault and never ends the view.
+    #[test]
+    fn a_file_that_is_wrong_inside_is_a_warning_too() {
+        let whole = triangle([0, 1, 2], 4);
+        assert_eq!(read(&whole, false).expect("a model").parts.len(), 1);
+        let fault = |file: &[u8]| read(file, false).expect_err("no model");
+        assert!(fault(&triangle([0, 1, u32::MAX], 4)).contains("corner"));
+        assert!(fault(&triangle([0, 1, 2], LARGEST + 1)).contains("pixels a side"));
+        // Any digit another one: no matter what the parser makes of it.
+        let digits = (0..whole.len()).filter(|&at| whole[at].is_ascii_digit());
+        for at in digits {
+            for &digit in b"09" {
+                let mut broken = whole.clone();
+                broken[at] = digit;
+                let _ = read(&broken, false);
+            }
+        }
+    }
 
     /// Whatever lies in the folder is told and never ends the game.
     #[test]

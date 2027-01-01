@@ -18,8 +18,11 @@ use super::ways::CarNow;
 /// How long what flies off a car is seen, and off a wall, in ticks.
 const HIT: f32 = 26.0;
 const SPARK: f32 = 30.0;
-/// How long a flash shows, in ticks: over one, or some frames would have none.
-const FLASHES_FOR: f32 = 1.35;
+/// How long a flash shows, in ticks, after the half of one before its own: over one in all, or some frames
+/// would have none.
+const FLASHES_FOR: f32 = 0.85;
+/// Every trace has got to its end after so many.
+const SHOT: f32 = 6.0;
 /// How fast a bullet's trace goes, in metres a tick, and how long it is at most.
 const FAST: f32 = 5.6;
 const TRACE: f32 = 3.4;
@@ -35,7 +38,9 @@ impl Frame<'_> {
             let Some(car) = self.cars.get(shot.slot).copied() else {
                 continue;
             };
-            let age = self.time - shot.born as f32;
+            let Some(age) = self.since(shot.born, SHOT) else {
+                continue;
+            };
             let seed = mixed(shot.born as i32, shot.slot as i32 + 9);
             let way = ahead(shot.angle);
             // The flash goes along with its car; the bullet has left it.
@@ -43,7 +48,7 @@ impl Frame<'_> {
                 self.flash(self.muzzle(shot, &car), way, seed);
             }
             if shot.born % 2 == 0 {
-                let Some(was) = self.ways[shot.slot].at(shot.born as f32) else {
+                let Some(was) = self.ways[shot.slot].at(self.when(shot.born)) else {
                     continue;
                 };
                 let from = self.muzzle(shot, &was);
@@ -125,7 +130,9 @@ impl Frame<'_> {
             let Some(car) = self.cars.get(hit.target).copied().filter(|car| car.shows) else {
                 continue;
             };
-            let age = self.time - hit.born as f32;
+            let Some(age) = self.since(hit.born, HIT) else {
+                continue;
+            };
             let seed = mixed(
                 hit.born as i32,
                 hit.target as i32 * 4 + i32::from(hit.players),
@@ -151,12 +158,13 @@ impl Frame<'_> {
             }
             self.lights
                 .add(at, 3.4, FIRELIGHT, light * (1.0 - age / 5.0).max(0.0));
-            let Some(was) = self.ways[hit.target].at(hit.born as f32) else {
+            let when = self.when(hit.born);
+            let Some(was) = self.ways[hit.target].at(when) else {
                 continue;
             };
             let from = place([was.x + hit.off[0], was.y + hit.off[1]], at[1]);
             // What flies off keeps most of the car's own speed.
-            let carried = times(speed(self.ways[hit.target].goes(hit.born as f32)), 0.85);
+            let carried = times(speed(self.ways[hit.target].goes(when)), 0.85);
             for piece in 0..pieces {
                 let side = if piece % 2 == 0 { 1.0 } else { -1.0 };
                 let mut goes = times(way, -1.5 + 3.5 * part(seed, piece + 10));
@@ -179,7 +187,9 @@ impl Frame<'_> {
     pub(super) fn sparks(&mut self) {
         let births = self.births;
         for spark in &births.sparks {
-            let age = self.time - spark.born as f32;
+            let Some(age) = self.since(spark.born, SPARK) else {
+                continue;
+            };
             let seed = mixed(
                 spark.born as i32,
                 mixed(spark.at[0] as i32, spark.at[1] as i32) as i32,
@@ -187,7 +197,7 @@ impl Frame<'_> {
             let at = place(spark.at, 0.5 + 0.5 * part(seed, 1));
             self.struck(at, age, seed);
             // A gun held on a wall is no fountain: a few pieces of every other shot.
-            if spark.born % 3 != 0 || age / SPARK >= 1.0 {
+            if spark.born % 3 != 0 {
                 continue;
             }
             self.lights

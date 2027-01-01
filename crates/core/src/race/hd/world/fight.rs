@@ -77,11 +77,10 @@ impl Hd {
         }
     }
 
-    /// Somebody on the track in the race's next frame.
+    /// Somebody on the track in the race's next frame: told also while nobody wants the world, for who
+    /// does in a pause has no other frame.
     pub(in crate::race) fn person(&mut self, person: Person) {
-        if self.three_d.as_ref().is_some_and(|own| own.wanted) {
-            self.next.people.push(person);
-        }
+        self.next.people.push(person);
     }
 
     /// Those that are over are forgotten, and all of them once nobody wants the world.

@@ -30,6 +30,8 @@ const DARK: f32 = 0.93;
 const AWAY: f32 = 0.8;
 /// The state of one that is burnt out, one more than the most damaged that still drives.
 const WRECK: usize = 4;
+/// The Adversary's car.
+const SPECIAL: usize = 6;
 /// Nothing of a car is further from its middle, in metres.
 const REACH: f32 = 4.0;
 /// How bright the lamps are: the tail lamps when it brakes and when they are only on, the head lamps,
@@ -52,6 +54,7 @@ struct Rolled {
 pub struct Cars {
     /// The simple one, and by the car's number their models, burnt out too, and their spikes.
     simple: usize,
+    simple_spikes: usize,
     models: [Option<usize>; FILES.len()],
     wrecks: [Option<usize>; FILES.len()],
     spikes: [Option<usize>; FILES.len()],
@@ -81,6 +84,7 @@ impl Cars {
             wrecks: of(1),
             spikes: of(2),
             simple: bodies.add_one(chip, &simple::car()),
+            simple_spikes: bodies.add_one(chip, &simple::spikes()),
             sharp: Sharp::new(models.dir.clone()),
             rolled: Vec::new(),
         }
@@ -132,8 +136,19 @@ impl Cars {
                 let own = wheel.map_or(Mat4::model(X, at), |wheel| turned(wheel, at, car));
                 bodies.put((model, part), body * own, &car.state);
             }
-            if let Some(spikes) = of(&self.spikes).filter(|_| car.spikes) {
-                bodies.put_whole(spikes, body, &car.state);
+            // The Adversary's always has some, and a model of it has them in its body.
+            let has_spikes = if car.kind == SPECIAL {
+                model == self.simple
+            } else {
+                car.spikes
+            };
+            if has_spikes {
+                let front = Vec3::new(bodies.reach(model)[1][0], 0.0, 0.0);
+                let (spikes, placed) = match of(&self.spikes) {
+                    Some(own) => (own, body),
+                    None => (self.simple_spikes, body * Mat4::model(X, front)),
+                };
+                bodies.put_whole(spikes, placed, &car.state);
             }
         }
         shadows

@@ -91,7 +91,9 @@ impl Frame<'_> {
     pub(super) fn tires(&mut self) {
         let births = self.births;
         for puff in &births.puffs {
-            let age = self.time - puff.born as f32;
+            let Some(age) = self.since(puff.born, PUFF) else {
+                continue;
+            };
             let gone = age / PUFF;
             let seed = mixed(puff.at[0] as i32 * 7 + puff.born as i32, puff.at[1] as i32);
             let left = 1.0 - gone;
@@ -251,11 +253,10 @@ impl Frame<'_> {
             if mines.clone().any(near) {
                 continue;
             }
-            let age = self.time - spray.born as f32;
-            let gone = age / SPRAY;
-            if !(0.0..1.0).contains(&gone) {
+            let Some(age) = self.since(spray.born, SPRAY) else {
                 continue;
-            }
+            };
+            let gone = age / SPRAY;
             let seed = mixed(
                 spray.at[0] as i32 * 3 + spray.born as i32,
                 spray.at[1] as i32,

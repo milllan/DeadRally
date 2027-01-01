@@ -343,6 +343,30 @@ fn what_shows_the_race_otherwise_has_the_world_only_where_it_can() {
     assert!(hd.world().is_some(), "it moves again");
 }
 
+/// V in a pause shows the tick it stands at, which was drawn while nobody wanted the world.
+#[test]
+fn the_people_are_there_for_who_looks_in_a_pause() {
+    let mut hd = smooth_or_not(384, true);
+    hd.make_all();
+    for _ in 0..2 {
+        hd.move_view((&[car((200.0, 150.0), 0.0)], 0), [0.0; 2], 0, 64);
+        hd.person(crate::world::Person {
+            at: [190.0, 150.0],
+            picture: Small::of(Sheet::Pedestrians, 0),
+            kind: 0,
+            angle: 0.0,
+            step: 0,
+            lies: false,
+        });
+        hd.show(None);
+        hd.draw_between(0.3);
+    }
+    hd.stop();
+    hd.prepare_world(true, &grey(), (1, false, &[]));
+    hd.show_world(true);
+    assert_eq!(hd.world().expect("it shows").world.people.len(), 1);
+}
+
 /// All of the box's tiles in their places.
 fn pause_tiles() -> Vec<pause::Shown> {
     let columns = (0..pause::BOX_WIDTH).step_by(pause::TILE);

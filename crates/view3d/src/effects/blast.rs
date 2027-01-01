@@ -23,7 +23,9 @@ impl Frame<'_> {
     pub(super) fn blasts(&mut self) {
         let births = self.births;
         for blast in &births.blasts {
-            let age = self.time - blast.born as f32;
+            let Some(age) = self.since(blast.born, BLAST) else {
+                continue;
+            };
             let colour = self.dust_colour(blast.at);
             let seed = mixed(blast.at[0] as i32, blast.at[1] as i32);
             self.blast((place(blast.at, 0.25), seed), age, 1.0, colour);
@@ -31,12 +33,11 @@ impl Frame<'_> {
         for slot in 0..self.cars.len() {
             let car = self.cars[slot];
             let Some(at) = car.wrecked_at else { continue };
-            let age = self.time - at as f32;
+            let Some(age) = self.since(at, BLAST) else {
+                continue;
+            };
             // Where it was wrecked: the blast stays behind as it rolls on.
-            let Some(was) = self.ways[slot]
-                .at(at as f32)
-                .filter(|_| (0.0..BLAST).contains(&age))
-            else {
+            let Some(was) = self.ways[slot].at(self.when(at)) else {
                 continue;
             };
             let from = place([was.x, was.y], 0.9);

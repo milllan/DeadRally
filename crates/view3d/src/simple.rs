@@ -144,6 +144,42 @@ pub fn car() -> Model {
     }
 }
 
+/// Three spikes for the front of a car, which is where they begin, for who has no model of them.
+pub fn spikes() -> Model {
+    const HIGH: f32 = 0.56;
+    const LONG: f32 = 0.8;
+    const WIDE: f32 = 0.13;
+    let mut part = Part {
+        name: "spikes".to_owned(),
+        corners: Vec::new(),
+        order: Vec::new(),
+        at: Vec3::default(),
+        wheel: None,
+    };
+    for z in [-0.55, 0.0, 0.55] {
+        // Round it as seen from before the car, against the clock.
+        let foot = [[0.0, -WIDE], [WIDE, 0.0], [0.0, WIDE], [-WIDE, 0.0]];
+        let foot = foot.map(|[up, aside]| Vec3::new(-0.1, HIGH + up, z + aside));
+        let tip = Vec3::new(LONG, HIGH, z);
+        for at in 0..4 {
+            side(&mut part, &[foot[at], foot[(at + 1) % 4], tip], 0.5);
+        }
+    }
+    let plain = |pixel| Picture {
+        width: 1,
+        height: 1,
+        pixels: vec![pixel],
+    };
+    Model {
+        parts: vec![part],
+        colour: plain([176, 176, 184, 0]),
+        finish: plain([0, 110, 120, 255]),
+        glow: plain([0; 4]),
+        worn: None,
+        is_plain: true,
+    }
+}
+
 /// A flat side with these corners, in a row round it, added to `part`.
 fn side(part: &mut Part, corners: &[Vec3], colour: f32) {
     let way = (corners[1] - corners[0])
@@ -220,6 +256,17 @@ fn wheel(at: Vec3, front: bool, colour: f32) -> Part {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_spikes_sides_look_outwards() {
+        let part = &spikes().parts[0];
+        for three in part.corners.as_chunks::<{ 3 * FLOATS }>().0 {
+            let sum = |k: usize| three[k] + three[FLOATS + k] + three[2 * FLOATS + k];
+            // Off the spike's own middle line, a third of it at the tip.
+            let out = [1, 2].map(|k| sum(k) / 3.0 - three[2 * FLOATS + k]);
+            assert!(out[0] * three[4] + out[1] * three[5] > 0.0);
+        }
+    }
 
     /// A side whose front looks inwards would be lit as if the sun stood under the road.
     #[test]
