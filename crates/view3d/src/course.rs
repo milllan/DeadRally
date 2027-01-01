@@ -44,7 +44,7 @@ impl Course {
     ) -> Course {
         let known = known.filter(|looks| looks.track == *track);
         Course {
-            ground: GroundTexture::new(chip, track),
+            ground: GroundTexture::new(chip, track, known.is_none()),
             signs: Signs::new(chip, track, blank),
             earth: None,
             looks: known.map_or(Looks::Later, |looks| Looks::Made(Arc::clone(looks))),
@@ -68,7 +68,9 @@ impl Course {
         if let Looks::Later = self.looks {
             let (tell, told) = channel();
             let (chip, track) = (chip.clone(), Arc::clone(&self.ground.track));
-            let start = self.ground.start();
+            let Some(start) = self.ground.start() else {
+                return Err(Error::Failed("the track's ground is gone".to_owned()));
+            };
             std::thread::spawn(move || {
                 // Nobody listens once the race is over.
                 let _ = tell.send(TrackLooks::new(&chip, &track, &start));

@@ -24,6 +24,34 @@ impl Tiles for Plain {
     fn tile(&self, _: usize) -> Vec<Rgba> {
         vec![self.0; TILE * TILE]
     }
+
+    fn clean(&self, _: usize) -> Option<Vec<Rgba>> {
+        None
+    }
+}
+
+/// The same with a bright cross on each tile from its second number on.
+struct Marked(Plain);
+
+impl Tiles for Marked {
+    fn revisions(&self) -> (usize, &[u32]) {
+        self.0.revisions()
+    }
+
+    fn tile(&self, which: usize) -> Vec<Rgba> {
+        let mut tile = self.0.tile(which);
+        if self.0.1[which] > 1 {
+            for at in 0..TILE {
+                tile[TILE * TILE / 2 + at] = [255; 4];
+                tile[TILE * at + TILE / 2] = [255; 4];
+            }
+        }
+        tile
+    }
+
+    fn clean(&self, which: usize) -> Option<Vec<Rgba>> {
+        (self.0.1[which] > 1).then(|| self.0.tile(which))
+    }
 }
 
 /// The player's car in the middle of a track with these faces, looking up its picture.
@@ -90,7 +118,7 @@ fn view() -> View3d {
 }
 
 /// The frame's pixels, red, green and blue.
-fn drawn(view: &mut View3d, world: &World, ground: &Plain) -> Vec<[u8; 3]> {
+fn drawn(view: &mut View3d, world: &World, ground: &dyn Tiles) -> Vec<[u8; 3]> {
     let shape = Shape {
         size: SIZE,
         left: 0.0,
@@ -143,6 +171,51 @@ fn what_is_painted_for_a_frame_shows_in_that_alone() {
     for _ in 0..2 {
         assert!(greens(&drawn(&mut view, &world, &ground)) > 500);
     }
+}
+
+/// A view that comes late in a race shows what one shows that was there from the start, and so does the
+/// next race on the track with the looks of that one: the marks are no part of the track. And it is
+/// ready however much of the ground changes meanwhile, as it does in the rain.
+#[test]
+#[ignore = "needs a graphics chip or lavapipe"]
+fn a_view_that_comes_late_shows_the_same() {
+    let mut world = world(Vec::new());
+    let ready = |view: &mut View3d, world: &World, ground: &mut Marked, changes: bool| {
+        // Its looks are made on a thread meanwhile.
+        for _ in 0..2000 {
+            if view.take_ground(&world.track, ground).expect("taken") {
+                return;
+            }
+            if changes {
+                ground.0.1.iter_mut().for_each(|number| *number += 1);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        panic!("never ready");
+    };
+    let plain = || Marked(Plain([90, 60, 40, 255], vec![1; ACROSS * DOWN]));
+    // All that has changed comes with the frames, a few tiles with each.
+    let last = |view: &mut View3d, world: &World, ground: &Marked| {
+        (0..ACROSS * DOWN).for_each(|_| drop(drawn(view, world, ground)));
+        drawn(view, world, ground)
+    };
+    let (mut early, mut ground) = (view(), plain());
+    ready(&mut early, &world, &mut ground, false);
+    let clean = drawn(&mut early, &world, &ground);
+    ground.0.1.fill(2);
+    let marked = last(&mut early, &world, &ground);
+    assert!(marked != clean);
+
+    let (mut late, mut ground) = (view(), plain());
+    ground.0.1.fill(2);
+    ready(&mut late, &world, &mut ground, true);
+    assert!(last(&mut late, &world, &ground) == marked, "late");
+    // Another race on the same track.
+    let track = Track3d::clone(&world.track);
+    world.track = Arc::new(track);
+    let mut ground = plain();
+    ready(&mut late, &world, &mut ground, false);
+    assert!(drawn(&mut late, &world, &ground) == clean, "the next race");
 }
 
 /// The ground lies where the cars, the walls and the mines have it, whatever the track's size: on one
@@ -254,6 +327,52 @@ fn signs_and_shadows_go_when_they_are_off() {
     let (none, light) = seen(false, false);
     assert!(sign > 300 && none == 0, "{sign} {none}");
     assert!(light > dark * 21 / 20, "{light} {dark}");
+}
+
+/// A house has windows, by night lit ones, and without the pictures (F5) bare walls.
+#[test]
+#[ignore = "needs a graphics chip or lavapipe"]
+fn windows_go_with_the_pictures() {
+    let middle = [ACROSS, DOWN].map(|tiles| (tiles * TILE / SCALE / 2) as f32);
+    // Ahead of the car, some 14 m wide, 9 m high and 10 m deep.
+    let corner = |k: usize, height: f32| {
+        let (x, y) = [
+            (-40.0, -160.0),
+            (40.0, -160.0),
+            (40.0, -100.0),
+            (-40.0, -100.0),
+        ][k % 4];
+        [middle[0] + x, middle[1] + y, height]
+    };
+    let face = |corners| Face {
+        corners,
+        colours: [[90, 80, 70]; 3],
+        object: 0,
+    };
+    let wall = |k: usize| {
+        let (foot, top) = (
+            [k + 1, k].map(|k| corner(k, 0.0)),
+            [k, k + 1].map(|k| corner(k, 0.3)),
+        );
+        [
+            face([foot[0], foot[1], top[0]]),
+            face([foot[0], top[0], top[1]]),
+        ]
+    };
+    let mut world = world((0..4).flat_map(wall).collect());
+    world.weather.sky = Sky::Night;
+    let mut view = view();
+    let ground = Plain([60, 50, 40, 255], vec![1; ACROSS * DOWN]);
+    while !view.take_ground(&world.track, &ground).expect("taken") {}
+    let mut with = |signs: bool| {
+        world.signs = signs;
+        drawn(&mut view, &world, &ground)
+    };
+    let (windows, bare) = (with(true), with(false));
+    assert!(bare == with(false), "nothing else changes");
+    let brighter = |(a, b): &(&[u8; 3], &[u8; 3])| a[0] > b[0].saturating_add(20);
+    let count = windows.iter().zip(&bare).filter(brighter).count();
+    assert!(count > 100, "{count}");
 }
 
 /// A program that pretends to be a chip is far too slow for a race, so the game must not take it for

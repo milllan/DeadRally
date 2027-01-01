@@ -19,7 +19,7 @@ use crate::place::Place;
 /// The cells of the houses' walls are in rows of so many.
 const CELLS: u32 = 1024;
 
-/// A track's ground as it was at the start of a race.
+/// A track's ground without what a race has left on it.
 #[derive(Clone, Debug, Default)]
 pub struct Ground {
     pub width: usize,

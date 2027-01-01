@@ -103,7 +103,7 @@ use self::stains::Step;
 use self::status_bar::StatusBar;
 use self::weather::{Squares, Weather};
 pub use self::world::{Boards, Ground};
-use self::world::{State, ThreeD};
+use self::world::{Clean, State, ThreeD};
 use crate::world::Births;
 
 pub(super) use self::lap_end::{GAP_ROW, MEDAL_ROWS, TIME_ROW, WITHIN_ROW};
@@ -257,9 +257,10 @@ pub(crate) struct Hd {
     waves: Option<Waves>,
     still: Rc<Still>,
     enlarger: Enlarger,
-    /// The track's picture, with the skid marks, the mines and the craters painted in; what the
-    /// next tick's frame has more than that; and what has come since that frame was drawn.
+    /// The track's picture, with the skid marks, the mines and the craters painted in, and what is under
+    /// those; what the next tick's frame has more than that; and what has come since that frame was drawn.
     ground: Picture,
+    clean: Clean,
     painted: Vec<Paint>,
     to_paint: Vec<Paint>,
     /// Each wheel's last step that left a mark.
@@ -362,6 +363,7 @@ impl Hd {
             still: Rc::new(still),
             enlarger: Enlarger::new(palette),
             ground: Picture::new(track.width as usize * SCALE, track.height as usize * SCALE),
+            clean: Clean::default(),
             painted: Vec::new(),
             to_paint: Vec::new(),
             steps: Vec::new(),

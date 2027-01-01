@@ -61,6 +61,8 @@ pub struct Frame<'a> {
     /// The track's number, its size in metres and its ground.
     pub track: (usize, [f32; 2], Land),
     pub air: &'a Air,
+    /// Whether the player has the pictures on what stands there.
+    pub pictures: bool,
     /// The weather's clock, in ticks.
     pub ticks: f64,
 }
@@ -195,7 +197,7 @@ impl Frame<'_> {
         let mut numbers = self.seen.projection.0.as_flattened().to_vec();
         numbers.extend(view.as_flattened());
         numbers.extend(self.air.rows(number, land).as_flattened());
-        numbers.extend([x, z, 1.0 / LIT.1, 0.0]);
+        numbers.extend([x, z, 1.0 / LIT.1, f32::from(u8::from(self.pictures))]);
         debug_assert_eq!(numbers.len(), NUMBERS);
         numbers
     }
