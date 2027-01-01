@@ -5,7 +5,7 @@
 use deadrally_core::world::Face;
 
 use super::garden;
-use super::leaves::crown;
+use super::leaves::{crown, hang};
 use super::objects::{Group, Object, is_green, objects};
 use super::space::{V3, mixed, places as places_of};
 use crate::place::Place;
@@ -14,6 +14,10 @@ use crate::place::Place;
 /// with the trunk and the side without light, which are not.
 const CUTS: usize = 4;
 const TREE: f32 = 0.15;
+/// The same of a plant whose leaves hang: most of it. And the [`Corner::cells`] of leaves that do, which
+/// give way to the eye.
+const PLANT: f32 = 0.5;
+pub const HANGS: [u8; 2] = [1, 0];
 
 /// What a surface is, as `scene.wgsl` has it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -65,6 +69,7 @@ pub struct Corner {
     /// Where the first cell begins, and a cell's size.
     pub grid: [f32; 4],
     pub kind: Kind,
+    /// How many cells it has across and up; of leaves, [`HANGS`] if they do.
     pub cells: [u8; 2],
     /// Chance, the same for the whole object.
     pub chance: u8,
@@ -163,6 +168,10 @@ impl Walls {
         let crown = is_tree.then(|| crown(&top, CUTS, object.index as u32));
         let crown = crown.flatten();
         let has_crown = crown.is_some();
+        let hangs = grows && grown > PLANT && {
+            let own: Vec<_> = object.faces.iter().map(|&face| places[face]).collect();
+            hang(&own)
+        };
         self.leaves(
             crown.as_deref().unwrap_or_default(),
             object.lit_leaves((faces, places)),
@@ -176,6 +185,9 @@ impl Walls {
             let leafy = is_leafy(group);
             let stone = matches!(place, Place::Rock | Place::Desert | Place::Jungle);
             let kind = if leafy {
+                if hangs {
+                    cells.0 = HANGS;
+                }
                 Kind::Leaves
             } else if group.stands() && is_house && size[0] > 1.2 {
                 if let Some((grid, count)) = layout(size) {
@@ -236,7 +248,7 @@ impl Walls {
                 size: [1.0, 0.0],
                 grid: [0.0; 4],
                 kind: Kind::Leaves,
-                cells: [0; 2],
+                cells: HANGS,
                 chance: 0,
                 first: 0,
             }
