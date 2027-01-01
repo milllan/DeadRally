@@ -1,0 +1,25 @@
+[package]
+name = "deadrally-hunt3d"
+description = "Looks for faults in DeadRally's 3D view: races driven and keys pressed with it on, each frame checked."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "hunt3d"
+path = "src/main.rs"
+
+[dependencies]
+deadrally = { path = "../deadrally" }
+deadrally-core = { path = "../core" }
+deadrally-gamedata = { path = "../gamedata" }
+deadrally-headless = { path = "../headless" }
+deadrally-view3d = { path = "../view3d" }
+png = "0.18.1"
+sdl3 = { version = "0.20.0", features = ["build-from-source-static"] }
+
+[lints]
+workspace = true

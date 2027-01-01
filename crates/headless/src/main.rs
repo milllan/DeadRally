@@ -16,7 +16,6 @@ mod bench;
 mod drives;
 mod dump;
 mod medals;
-mod monkey;
 mod races;
 mod rgb;
 mod wav;
@@ -39,6 +38,7 @@ use deadrally_gamedata::{
     DATA_ENV_VAR, LOOK_AHEAD_MOST, Located, Outcome, RacePanel, Sky, config_path, locate,
 };
 use deadrally_gamedata::{save_game, sound};
+use deadrally_headless::{locate_data, monkey};
 use sha2::{Digest, Sha256};
 
 use crate::rgb::{Difference, Rgb};
@@ -201,7 +201,7 @@ fn main() -> ExitCode {
         });
     }
     if args.first().is_some_and(|command| command == "monkey") {
-        return monkey::main(&args[1..]).unwrap_or_else(|message| {
+        return monkey::main(&args[1..], None).unwrap_or_else(|message| {
             eprintln!("error: {message}");
             ExitCode::FAILURE
         });
@@ -794,24 +794,6 @@ fn check_data(cli: Option<&Path>) -> ExitCode {
             ExitCode::from(EXIT_UNKNOWN_VERSION)
         }
     }
-}
-
-/// Finds and validates the data like `check-data`, warning instead of failing on an unknown
-/// version.
-fn locate_data(cli: Option<&Path>) -> Result<Located, String> {
-    let config = config_path();
-    let env = std::env::var_os(DATA_ENV_VAR);
-    let located =
-        locate(cli, env.as_deref(), config.as_deref()).map_err(|error| error.to_string())?;
-    for warning in &located.config_warnings {
-        eprintln!("warning: {warning}");
-    }
-    if let Outcome::Unknown { closest, .. } = &located.validation.outcome {
-        eprintln!(
-            "warning: unknown data version (closest: {closest}); it may not match the original"
-        );
-    }
-    Ok(located)
 }
 
 /// A key pressed after a number of ticks (0: before the first tick) and released then or
