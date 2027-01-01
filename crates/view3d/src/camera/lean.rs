@@ -77,6 +77,7 @@ impl Lean {
             before: before.map(|before| before * self.part),
             shakes: 0.0,
             nearer: self.far - ABOVE,
+            letters: 1.0,
         }
     }
 }

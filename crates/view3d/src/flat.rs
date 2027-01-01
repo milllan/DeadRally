@@ -26,13 +26,10 @@ const ABOVE: f32 = 0.02;
 const PERSON: f32 = 1.0 / (4.0 * 6.75);
 /// The same of a power-up, which is small for what it is.
 const PICKUP: f32 = PERSON * 0.85;
-/// What is written is drawn at this part of the way to its place, each pixel of it as large as this
-/// part of how far that is: some 26 pixels of 960 are a letter.
+/// What is written is drawn at this part of the way to its place.
 const WRITTEN_AT: f32 = 0.2;
-const WRITTEN: f32 = 0.001_35;
-/// An eye far off has too narrow a lens for that: there each is one of the 800 rows of the picture from above,
-/// which has the word as large.
-const FROM_ABOVE: f32 = 1.0 / 400.0;
+/// Half of the rows that [`Seen::letters`] counts.
+const ROWS: f32 = 400.0;
 /// In the place of how dark a shadow is: a picture that is never made way for.
 const AS_IT_IS: f32 = -1.0;
 
@@ -215,7 +212,7 @@ pub fn shows(picture: &Picture) -> bool {
 
 /// How large a pixel of what is written is at a distance of 1.
 pub fn written(seen: &Seen) -> f32 {
-    WRITTEN + (seen.half * FROM_ABOVE - WRITTEN) * seen.is_far_off()
+    seen.letters * seen.half / ROWS
 }
 
 /// Its square, of a picture so many pixels wide and high.

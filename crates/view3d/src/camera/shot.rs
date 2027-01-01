@@ -21,6 +21,12 @@ pub struct Shot {
     /// So many metres of the way from the eye count for nothing in what is less to be seen the further off it
     /// is: from far off with a narrow lens one sees as from near by.
     pub nearer: f32,
+    /// How large a pixel of what is written over the race is, in rows of the picture from above, of which there
+    /// are 800.
+    pub letters: f32,
+    /// How the car goes, in metres a second: what the rain's streaks lean by. The eye goes as it does but for its
+    /// turning, and from one view to another far and fast, which would lay the rain down.
+    pub goes: [f32; 2],
     /// Whether the eye is in the player's car, which is not to be drawn then.
     pub hides_car: bool,
 }
