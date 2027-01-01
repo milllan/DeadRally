@@ -45,3 +45,13 @@ A frame in Chase, in Suburbia's storm, before any of what follows, median in ms:
 - **Link-time optimisation and no overflow checks in the libraries:** nothing that can be measured.
 - **The houses' shader apart from that of all else:** nothing, though it lets the chip work on twice as many pixels in one go: it does as many sums as before.
 - **Leaving out of the houses' shader what is not seen at a pixel,** panes outside their windows, pipes far from the wall's end, bricks far off: nothing either.
+- **A finer model for cars near by, between the whole one and that for afar:** a car has some 14,000 triangles, and with 1 cm of freedom it loses a tenth to a third of them. Even the one for afar, 5 cm off, for all cars would only bring 0.2 ms.
+
+## 4. What is left
+
+**Where a frame goes now,** in a fight in Suburbia's storm in Chase, at 1280x800, median in ms, 8.4 in all: the race's ticks 0.8, the scene handed over until the chip begins 1.0, the chip 4.5 from then on, the frame to SDL 0.7, and between all that some small things. The boards and the ground's tiles for the next frame, 1.9, fall into the chip's time. The chip has 2 million cycles to do and runs at 400 MHz.
+
+**The wait for the chip** is so the largest part. Two ways lead past it, and both are somebody's choice:
+
+1. **A frame drawn ahead** (above): 2.4 ms less at the median, for a frame's delay of every key.
+2. **The chip shows the frame itself.** A trial of its own, a picture of 1536x960 with four samples that takes the chip 4 ms, and 3 ms of other work, cost the thread 8.9 ms by way of memory and SDL, and 3.5 ms where wgpu showed it, with the same delay: the wait and the way through memory are both gone. But SDL's renderer cannot draw into such a window. Everything the game draws by it, from the picture from above, the menus and the films to the notes and the status bar, would need a second way by wgpu, and the first one would have to stay for computers without Vulkan, Direct3D 12 or Metal. And SDL's window is none that Rust lets another thread share, so the surface on it takes `unsafe`, which these crates forbid.
