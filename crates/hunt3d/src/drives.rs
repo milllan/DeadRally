@@ -266,7 +266,6 @@ impl Viewer for Seen<'_> {
     }
 
     fn show(&mut self, game: &mut Game, moment: &Moment) -> Result<Shown<'_>, String> {
-        self.press(game);
         let time = (f64::from(moment.tick) + moment.fraction) * TICK_NANOS as f64;
         let look = Look {
             moment: time as u64,
@@ -276,6 +275,8 @@ impl Viewer for Seen<'_> {
             original: moment.original,
         };
         let shows = self.screen.show(game, &look);
+        // As in the app a key comes when the frame is drawn, and not after a tick that is not.
+        self.press(game);
         let at = self.frame;
         self.frame += 1;
         let shows = shows.map_err(|fault| fault.to_string())?;
