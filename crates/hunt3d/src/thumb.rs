@@ -29,7 +29,7 @@ pub fn thumb(screen: &[u8], size: [u32; 2]) -> Thumb {
 }
 
 /// The columns that the status bar has on a screen so wide, whether it is in or not.
-pub fn bar(width: usize) -> usize {
+fn bar(width: usize) -> usize {
     width.min(256)
 }
 

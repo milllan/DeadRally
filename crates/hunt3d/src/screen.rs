@@ -14,7 +14,7 @@ use deadrally_headless::monkey::{Fault, Look};
 use deadrally_view3d::{Adapters, Models, View};
 use sdl3::pixels::{Color, PixelFormat};
 use sdl3::rect::Rect;
-use sdl3::render::{FRect, TextureCreator, WindowCanvas};
+use sdl3::render::{BlendMode, FRect, ScaleMode, TextureCreator, WindowCanvas};
 use sdl3::video::WindowContext;
 
 use crate::Common;
@@ -168,18 +168,7 @@ impl Screen {
             canvas.clear();
             let target = FRect::new(0.0, 0.0, size[0] as f32, size[1] as f32);
             self.race3d.lay(canvas, target).map_err(sdl)?;
-            let read = canvas
-                .read_pixels(Rect::new(0, 0, size[0], size[1]))
-                .map_err(sdl)?;
-            let read = read.convert_format(PixelFormat::RGBA32).map_err(sdl)?;
-            let row = read.pitch() as usize;
-            read.with_lock(|bytes| {
-                let rows = self
-                    .pixels
-                    .chunks_mut(size[0] as usize * 4)
-                    .zip(bytes.chunks(row));
-                rows.for_each(|(to, from)| to.copy_from_slice(&from[..to.len()]));
-            });
+            read_back(canvas, size, &mut self.pixels).map_err(sdl)?;
         }
         if !shows {
             let asked = std::mem::take(&mut self.asked);
@@ -306,7 +295,13 @@ impl Screen {
         let Some(view) = self.race3d.view() else {
             return Ok(());
         };
-        sight.look((game, view, walls), &frame, &mut self.told)
+        let (canvas, creator) = self.sdl.as_mut().expect("there from the start");
+        let on = self.size;
+        let laid = |rgba: &[u8]| {
+            let laid = lay_alone((canvas, creator), (rgba, size), on);
+            laid.map_err(|error| Fault::new("SDL fails", &error.to_string()))
+        };
+        sight.look((game, view, walls), &frame, laid, &mut self.told)
     }
 
     /// A picture the player saves is what the screen has.
@@ -358,6 +353,39 @@ impl Drop for Screen {
     fn drop(&mut self) {
         WINDOW.set(self.sdl.take());
     }
+}
+
+/// What is on the screen, as far as `size` goes.
+fn read_back(canvas: &WindowCanvas, size: [u32; 2], to: &mut [u8]) -> Result<(), sdl3::Error> {
+    let read = canvas.read_pixels(Rect::new(0, 0, size[0], size[1]))?;
+    let read = read.convert_format(PixelFormat::RGBA32)?;
+    let row = read.pitch() as usize;
+    read.with_lock(|bytes| {
+        let rows = to.chunks_mut(size[0] as usize * 4).zip(bytes.chunks(row));
+        rows.for_each(|(to, from)| to.copy_from_slice(&from[..to.len()]));
+    });
+    Ok(())
+}
+
+/// A frame of `size` on a screen of `on`, made larger as the app's own is ([`Race3d::lay`]).
+fn lay_alone(
+    (canvas, creator): (&mut WindowCanvas, &TextureCreator<WindowContext>),
+    (rgba, size): (&[u8], [u32; 2]),
+    on: [u32; 2],
+) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+    let mut texture = creator.create_texture_static(PixelFormat::RGBA32, size[0], size[1])?;
+    texture.set_blend_mode(BlendMode::None);
+    texture.set_scale_mode(ScaleMode::Linear);
+    texture.update(None, rgba, size[0] as usize * 4)?;
+    canvas.clear();
+    canvas.copy(
+        &texture,
+        None,
+        Some(FRect::new(0.0, 0.0, on[0] as f32, on[1] as f32)),
+    )?;
+    let mut pixels = vec![0; (on[0] * on[1] * 4) as usize];
+    read_back(canvas, on, &mut pixels)?;
+    Ok(pixels)
 }
 
 fn failed(lines: [&str; 2]) -> Fault {

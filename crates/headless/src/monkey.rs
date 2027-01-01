@@ -8,6 +8,7 @@ mod campaigns;
 mod eye;
 mod hand;
 mod host;
+mod picture;
 mod rules;
 
 use std::backtrace::Backtrace;
@@ -29,6 +30,7 @@ pub use self::eye::{Eye, Look, Opens};
 use self::hand::Hand;
 pub use self::host::Tally;
 use self::host::{Host, Way, World};
+use self::picture::Picture;
 
 /// How long each run is by itself: a quarter of an hour of the game's time.
 const TICKS: u32 = 60_000;
@@ -129,14 +131,6 @@ fn catch_panics() {
     }));
 }
 
-/// The game's own picture in a frame: the how many-th frame of the run it is, its tick and its sum.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Picture {
-    frame: u32,
-    tick: u32,
-    sum: u64,
-}
-
 /// A run from its start to its last tick, or to its fault and the tick of that.
 #[derive(Default)]
 struct Run {
@@ -210,12 +204,14 @@ fn play(
 /// The first tick in which the run is another with its races without HD, or its pictures are others
 /// without help, if it is one of those played again and there is one.
 fn another_way(world: &World, seed: u32, run: &Run, beats: &AtomicU64) -> Option<(u32, Fault)> {
+    let rough = run.pictures.iter().filter(|one| one.is_rough());
+    let rough = rough.map(|one| one.frame).collect();
     let (way, rule) = if is_without_hd(seed) {
         (Way::WithoutHd(run.began.clone()), "another race without HD")
     } else if is_alone(seed) {
-        (Way::Alone, "another picture without help")
+        (Way::Alone(rough), "another picture without help")
     } else if world.eyes.is_some() {
-        (Way::FromAbove, "another game without the 3D view")
+        (Way::FromAbove(rough), "another game without the 3D view")
     } else {
         return None;
     };
@@ -232,7 +228,7 @@ fn another_way(world: &World, seed: u32, run: &Run, beats: &AtomicU64) -> Option
     };
     let another = compared.iter().find(|one| {
         let other = others.find(|other| other.frame == one.frame);
-        other != Some(one)
+        !other.is_some_and(|other| one.is_like(other))
     });
     if let Some(one) = another {
         let rule = format!("{rule}: its picture from above");

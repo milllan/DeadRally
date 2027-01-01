@@ -135,6 +135,7 @@ impl Sight {
         &mut self,
         (game, main, walls): (&Game, &View3d, &Walls),
         frame: &Frame,
+        laid: impl FnOnce(&[u8]) -> Result<Vec<u8>, Fault>,
         told: &mut Told,
     ) -> Result<(), Fault> {
         let failed = |error: deadrally_view3d::Error| {
@@ -182,26 +183,27 @@ impl Sight {
         };
         let afresh = draw(shown.world)?;
         told.count("frames looked at closely");
-        if frame.size == frame.on {
-            let (share, (square, at)) = another(&afresh, frame, left);
-            told.most("part of a frame that is another afresh", share);
-            told.most("part of a square that is another afresh", square);
-            let wet = shown.world.weather.sky.is_wet();
-            if share > AFRESH[usize::from(wet)] || square > IN_A_SQUARE[usize::from(wet)] {
-                let text = format!(
-                    "{:.1} % of it, {:.0} % of a square at {at:?}, {:?}",
-                    share * 100.0,
-                    square * 100.0,
-                    frame.from
-                );
-                told.odd(
-                    "a frame is another afresh",
-                    (frame.tick, &text),
-                    Some(frame.screen),
-                );
-                let name = format!("a-frame-is-another-afresh-{}-it", frame.tick);
-                told.picture(&name, &afresh);
-            }
+        // At the screen's size, as the screen has the other.
+        let on_screen = laid(&afresh)?;
+        let (share, (square, at)) = another(&on_screen, frame, left);
+        told.count(&format!("frames of {} rows compared", frame.size[1]));
+        told.most("part of a frame that is another afresh", share);
+        told.most("part of a square that is another afresh", square);
+        let wet = shown.world.weather.sky.is_wet();
+        if share > AFRESH[usize::from(wet)] || square > IN_A_SQUARE[usize::from(wet)] {
+            let text = format!(
+                "{:.1} % of it, {:.0} % of a square at {at:?}, {:?}",
+                share * 100.0,
+                square * 100.0,
+                frame.from
+            );
+            told.odd(
+                "a frame is another afresh",
+                (frame.tick, &text),
+                Some(frame.screen),
+            );
+            let name = format!("a-frame-is-another-afresh-{}-it", frame.tick);
+            told.picture(&name, &on_screen);
         }
         let things = Thing::all(shown.world, frame.boards.width);
         // Words are soon gone, so they come first; of the rest some others each time.

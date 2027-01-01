@@ -8,7 +8,7 @@ use deadrally_core::world::{BoardsPicture, Sky, Track3d, World};
 use deadrally_headless::monkey::Fault;
 use deadrally_view3d::{Stand, View};
 
-use crate::thumb::{Thumb, alike, apart, bar, thumb};
+use crate::thumb::{Thumb, alike, apart, thumb};
 use crate::told::Told;
 use crate::walls::{Place, Walls, cross, dot, length, less, on_track};
 
@@ -436,7 +436,8 @@ fn pixels(now: &Now, told: &mut Told) -> Result<(), Fault> {
     let (mut sum, mut squares) = (0.0f64, 0.0f64);
     let boards = now.boards;
     for y in (0..height).step_by(5) {
-        for x in (bar(width)..width).step_by(5) {
+        // Under the status bar's place too: where it is in it covers that, and where it is not the view does.
+        for x in (0..width).step_by(5) {
             let at = (y * width + x) * 4;
             let pixel = [now.screen[at], now.screen[at + 1], now.screen[at + 2]];
             bare += u32::from(pixel == BARE);

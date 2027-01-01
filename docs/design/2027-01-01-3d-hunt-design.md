@@ -68,7 +68,7 @@ No race and no game was another with the 3D view than without, none failed, and 
 - **The eye to and fro at a wall.** On its way from one view to another the camera looked ahead at four moments, and a wall is between two of them every few frames: the eye went nearer to the car and back by 1 to 5 m, up to nine times in one flight. Mended ([#137](https://github.com/milllan/DeadRally/pull/137)).
 - **Memory** does not grow from race to race. Of 50 races on all circuits the chip's driver has 880 MB after the first, 924 after ten, 938 after 25 and 945 after the last, since it keeps what it has had once; with 60 short races on one circuit it is 870 and 873 from the tenth to the last. The computer's goes up and down between 870 and 1,110 MB.
 
-What is left and as it is meant to be: Chase comes nearer to the car at once where a wall is suddenly there, by 1 to 3 m, a few times an hour, and by 4.7 m once in a flight; the eye passes through fences and lamp posts, which are seen through; a lamp over the road hides the car as a flight from or to the picture from above begins or ends, as it does in that; and one's own mine lights up the whole picture of the view from the car for a moment.
+What is left and as it is meant to be: Chase comes nearer to the car at once where the car has run up against a wall, once and then slowly back, mostly by 1 to 2 m and five times by more, up to 5.5 m, and by 4.7 m once in a flight; the eye passes through fences and lamp posts, which are seen through; a lamp over the road hides the car as a flight from or to the picture from above begins or ends, as it does in that; and one's own mine lights up the whole picture of the view from the car for a moment.
 
 ## 6. What it does not see
 

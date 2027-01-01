@@ -49,10 +49,10 @@ pub enum Way {
     AsTheApp,
     /// The races that begin in these ticks without HD.
     WithoutHd(Vec<u32>),
-    /// With nobody to help with the pictures.
-    Alone,
-    /// Without the eye: V steps nothing, and every frame is the picture from above.
-    FromAbove,
+    /// With nobody to help with the pictures, of which these frames are compared roughly.
+    Alone(Vec<u32>),
+    /// Without the eye: V steps nothing, and every frame is the picture from above; so are these.
+    FromAbove(Vec<u32>),
 }
 
 /// The app's threads as one: it does the pieces from the last to the first.
@@ -239,7 +239,7 @@ impl<'a> Host<'a> {
         game.set_todays_drive(file(TODAY).and_then(TodaysDrive::parse));
         game.set_today(Some(self.day));
         game.set_wide_race(Some(race_columns(self.window.0, self.window.1)));
-        if self.way != Way::Alone {
+        if !matches!(self.way, Way::Alone(_)) {
             game.set_helpers(Arc::new(Backwards));
         }
         game.sharpen_menus();
@@ -482,13 +482,17 @@ impl<'a> Host<'a> {
         if self.game.track_view().is_some() || !self.game.is_racing() {
             self.since_eye = self.since_eye.saturating_add(1);
         }
-        let eyes = self.world.eyes.is_some() && self.since_eye > 2;
-        if super::is_alone(self.seed) && self.world.eyes.is_none() || eyes {
-            self.pictures.push(Picture {
-                frame: self.frames,
-                tick: self.tick,
-                sum: rules::sum_of(&self.rgba),
-            });
+        if super::is_alone(self.seed) || self.world.eyes.is_some() {
+            // The first ones after the eye's, which in a pause are all until its end.
+            let roughly = match &self.way {
+                Way::Alone(frames) | Way::FromAbove(frames) => {
+                    frames.binary_search(&self.frames).is_ok()
+                }
+                _ => self.since_eye <= 2,
+            };
+            let at = (self.frames, self.tick);
+            let picture = Picture::new(at, &self.rgba, width as usize, roughly);
+            self.pictures.push(picture);
         }
         // What the app lays over it.
         let view = letterbox(self.window.0, self.window.1, aspect);
@@ -615,6 +619,11 @@ impl<'a> Host<'a> {
         if self.columns == 0 {
             self.columns = columns;
             self.began.push(self.tick);
+            // As without HD, whose menus have fewer rows for a tick: the same row is chosen after it.
+            if super::is_without_hd(self.seed) {
+                self.game.set_hd_race(false);
+                self.game.set_hd_race(true);
+            }
             let cars = race.matches(" | ").count();
             let screen = self.game.screen_trace().unwrap_or_default();
             match rules::name(&screen).as_str() {
@@ -683,24 +692,26 @@ impl<'a> Host<'a> {
             Err(Fault::new(format!("{what} does not read back"), &told))
         };
         let mut written = 0u64;
-        let mut kept = |bytes: &[u8]| {
-            let add = |sum: u64, &byte: &u8| (sum ^ u64::from(byte)).wrapping_mul(0x100_0000_01B3);
-            written = bytes.iter().fold(written ^ bytes.len() as u64, add);
+        // Which file it is, and what is in it.
+        let mut kept = |file: usize, bytes: &[u8]| {
+            let add = |sum: u64, byte: u64| (sum ^ byte).wrapping_mul(0x100_0000_01B3);
+            let start = add(add(written, file as u64 + 1), bytes.len() as u64);
+            written = bytes.iter().map(|&byte| u64::from(byte)).fold(start, add);
         };
         if let Some(bytes) = self.game.take_config() {
-            kept(&bytes);
+            kept(CONFIG, &bytes);
             same("dr.cfg", &bytes, DrCfg::parse(&bytes).map(|c| c.to_bytes()))?;
             self.files[CONFIG] = Some(bytes);
         }
         if let Some(bytes) = self.game.take_practice_best() {
             let again = PracticeBest::parse(&bytes).map(|best| best.to_bytes());
-            kept(&bytes);
+            kept(PRACTICE, &bytes);
             same("practice.dat", &bytes, again)?;
             self.files[PRACTICE] = Some(bytes);
             self.count("practice laps kept");
         }
         if let Some((kind, bytes)) = self.game.take_cups_won() {
-            kept(&bytes);
+            kept(CUPS + kind as usize, &bytes);
             same(
                 "cups.dat",
                 &bytes,
@@ -711,12 +722,12 @@ impl<'a> Host<'a> {
         }
         if let Some(bytes) = self.game.take_todays_drive() {
             let again = TodaysDrive::parse(&bytes).map(TodaysDrive::to_bytes);
-            kept(&bytes);
+            kept(TODAY, &bytes);
             same("today.dat", &bytes, again)?;
             self.files[TODAY] = Some(bytes);
         }
         while let Some((slot, bytes)) = self.game.take_saved_game() {
-            kept(&bytes);
+            kept(slot, &bytes);
             self.count("games saved");
             if self.saves_checked < SAVES_CHECKED {
                 self.saves_checked += 1;

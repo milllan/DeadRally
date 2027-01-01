@@ -49,10 +49,11 @@ fn a_race_and_a_game_are_the_same_with_the_3d_view() {
         let (fine, said) = hunt(args);
         assert!(fine, "{args:?}: {said}");
         assert!(said.contains("frames in 3D, tilted"), "{args:?}: {said}");
-        assert!(
-            said.contains("frames looked at closely"),
-            "{args:?}: {said}"
-        );
+        // Also of fewer rows than the screen has.
+        let compared = said.lines().filter(|line| line.ends_with(" rows compared"));
+        let count = |line: &str| line.split_whitespace().next()?.parse::<u32>().ok();
+        let compared: u32 = compared.filter_map(count).sum();
+        assert!(compared >= 3, "{args:?}: {compared} compared, {said}");
         assert!(!said.contains("is another afresh:"), "{args:?}: {said}");
     }
 }

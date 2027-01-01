@@ -9,6 +9,9 @@ use crate::drives::{Asked, Seen, assets};
 use crate::screen::Screen;
 use crate::{Common, memory};
 
+/// Of so many races the memory is judged.
+const ENOUGH: usize = 20;
+
 pub fn main(common: &Common, args: &[OsString]) -> Result<ExitCode, String> {
     let mut asked = Asked::default();
     (asked.count, asked.ticks) = (Some(50), Some(1_500));
@@ -21,12 +24,13 @@ pub fn main(common: &Common, args: &[OsString]) -> Result<ExitCode, String> {
         ..common.clone()
     };
     let mut screen = Screen::new(&common, "again".to_owned(), 1)?;
-    let mut all = Vec::new();
+    let (mut all, mut faults) = (Vec::new(), 0);
     for (at, drive) in asked.drives().into_iter().enumerate() {
         let course = drive.course(load()).map_err(|fault| fault.to_string())?;
         let mut seen = Seen::new(&mut screen, at as u32, asked.view, None);
         let driven = drive.show(load(), &course, &mut seen);
         let now = memory::now();
+        faults += u32::from(driven.is_err());
         let end = driven.map_or_else(|fault| format!("FAULT {fault}"), |_| String::new());
         println!(
             "race {:>3}: {:>7.1} MB, chip {:>7.1} MB {end}",
@@ -44,6 +48,8 @@ pub fn main(common: &Common, args: &[OsString]) -> Result<ExitCode, String> {
     let grown = |part| most(last, part) - most(half, part);
     let (own, chip) = (grown(|memory| memory.own), grown(|memory| memory.chip));
     println!("the second half of the races has {own:.1} MB more at most, the chip {chip:.1} MB");
-    let grows = own > 40.0 || chip > 20.0;
-    Ok(ExitCode::from(u8::from(grows)))
+    // A few races are not enough for that.
+    let grows = all.len() >= ENOUGH && (own > 40.0 || chip > 20.0);
+    println!("{faults} of {} races with a fault", last.len() + half.len());
+    Ok(ExitCode::from(u8::from(grows || faults > 0)))
 }
