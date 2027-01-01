@@ -89,6 +89,9 @@ fn ready<F: Future>(future: F) -> F::Output {
 pub enum Over {
     /// It hides it; with `one_sided` only where its front is seen.
     Hides { one_sided: bool },
+    /// The same of what has its shape there already ([`Chip::shape_pipeline`]): it is drawn where that is
+    /// what hides all else.
+    Fills { one_sided: bool },
     /// It is see-through, its colour already less by as much, and lies on what is there.
     LiesOn,
 }
@@ -97,14 +100,15 @@ pub enum Over {
 struct Drawing<'a> {
     groups: &'a [Option<&'a BindGroupLayout>],
     source: String,
-    /// The functions in it for a corner and a pixel.
-    entries: [&'a str; 2],
+    /// The functions in it for a corner and, unless all of a shape is there, a pixel.
+    entries: (&'a str, Option<&'a str>),
     vertices: &'a [VertexBufferLayout<'a>],
     /// Whether what is seen from behind is left out.
     culls: bool,
-    /// Whether it leaves its depths there, if there are any.
-    depth: Option<bool>,
-    colour: ColorTargetState,
+    /// Whether it leaves its depths there, and by what of them it is drawn, if there are any.
+    depth: Option<(bool, CompareFunction)>,
+    /// None of a shape.
+    colour: Option<ColorTargetState>,
 }
 
 /// The same of one in the world's own pass.
@@ -540,19 +544,44 @@ impl Chip {
     }
 
     fn world(&self, what: InWorld) -> RenderPipeline {
-        let hides = what.over != Over::LiesOn;
+        let (one_sided, depth) = match what.over {
+            Over::Hides { one_sided } => (one_sided, (true, CompareFunction::LessEqual)),
+            Over::Fills { one_sided } => (one_sided, (false, CompareFunction::Equal)),
+            Over::LiesOn => (false, (false, CompareFunction::LessEqual)),
+        };
+        let lies_on = what.over == Over::LiesOn;
         self.drawing(&Drawing {
             groups: what.groups,
             source: format!("{FRAME}\n{COMMON}\n{}", what.source),
-            entries: what.entries,
+            entries: (what.entries[0], Some(what.entries[1])),
             vertices: what.vertices,
-            culls: what.over == Over::Hides { one_sided: true },
-            depth: Some(hides),
-            colour: ColorTargetState {
+            culls: one_sided,
+            depth: Some(depth),
+            colour: Some(ColorTargetState {
                 format: COLOUR,
-                blend: (!hides).then_some(BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                blend: lies_on.then_some(BlendState::PREMULTIPLIED_ALPHA_BLENDING),
                 write_mask: ColorWrites::ALL,
-            },
+            }),
+        })
+    }
+
+    /// One that leaves only the depths of something in the world, for a pass that has nothing else
+    /// ([`crate::target`]). The function for a pixel says which of its samples are covered; without
+    /// one all are.
+    pub fn shape_pipeline(
+        &self,
+        (source, entries): (&str, (&str, Option<&str>)),
+        vertices: &[VertexBufferLayout],
+        one_sided: bool,
+    ) -> RenderPipeline {
+        self.drawing(&Drawing {
+            groups: &[Some(&self.of_frame)],
+            source: format!("{FRAME}\n{COMMON}\n{source}"),
+            entries,
+            vertices,
+            culls: one_sided,
+            depth: Some((true, CompareFunction::LessEqual)),
+            colour: None,
         })
     }
 
@@ -561,15 +590,15 @@ impl Chip {
         let what = Drawing {
             groups: &[Some(&self.of_view)],
             source: format!("{FRAME}\n{source}"),
-            entries: ["corner", "pixel"],
+            entries: ("corner", Some("pixel")),
             vertices,
             culls: false,
             depth: None,
-            colour: ColorTargetState {
+            colour: Some(ColorTargetState {
                 format: TextureFormat::Rgba16Float,
                 blend: Some(BlendState::PREMULTIPLIED_ALPHA_BLENDING),
                 write_mask: ColorWrites::ALL,
-            },
+            }),
         };
         self.drawing(&what)
     }
@@ -591,13 +620,14 @@ impl Chip {
                 immediate_size: 0,
             });
         let vertices: Vec<_> = what.vertices.iter().cloned().map(Some).collect();
+        let colours: Vec<_> = what.colour.iter().cloned().map(Some).collect();
         self.device
             .create_render_pipeline(&RenderPipelineDescriptor {
                 label: None,
                 layout: Some(&layout),
                 vertex: VertexState {
                     module: &module,
-                    entry_point: Some(what.entries[0]),
+                    entry_point: Some(what.entries.0),
                     compilation_options: Default::default(),
                     buffers: &vertices,
                 },
@@ -605,10 +635,10 @@ impl Chip {
                     cull_mode: what.culls.then_some(Face::Back),
                     ..Default::default()
                 },
-                depth_stencil: what.depth.map(|written| DepthStencilState {
+                depth_stencil: what.depth.map(|(written, seen)| DepthStencilState {
                     format: DEPTH,
                     depth_write_enabled: Some(written),
-                    depth_compare: Some(CompareFunction::LessEqual),
+                    depth_compare: Some(seen),
                     stencil: Default::default(),
                     bias: DepthBiasState::default(),
                 }),
@@ -616,11 +646,11 @@ impl Chip {
                     count: what.depth.map_or(1, |_| SAMPLES),
                     ..Default::default()
                 },
-                fragment: Some(FragmentState {
+                fragment: what.entries.1.map(|pixel| FragmentState {
                     module: &module,
-                    entry_point: Some(what.entries[1]),
+                    entry_point: Some(pixel),
                     compilation_options: Default::default(),
-                    targets: &[Some(what.colour.clone())],
+                    targets: &colours,
                 }),
                 multiview_mask: None,
                 cache: None,
