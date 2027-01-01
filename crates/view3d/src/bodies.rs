@@ -4,7 +4,7 @@
 
 use std::ops::Range;
 
-use deadrally_core::world::Picture;
+use deadrally_core::world::{Car, Picture};
 use wgpu::{BindGroup, BindGroupLayout, Buffer, BufferUsages, IndexFormat, RenderPass};
 use wgpu::{RenderPipeline, TextureFormat, TextureViewDimension};
 use wgpu::{VertexBufferLayout, VertexStepMode, vertex_attr_array};
@@ -25,6 +25,14 @@ const FAR: f32 = 12.0;
 const FINE: f32 = 0.05;
 /// So many parts there may be in a frame.
 const MOST: usize = 512;
+
+/// The state of one that is burnt out, one more than the most damaged that still drives.
+pub const WRECK: usize = 4;
+
+/// How damaged a car is ([`State::damage`]).
+pub fn damage_of(car: &Car) -> usize {
+    if car.wrecked { WRECK } else { car.damage }
+}
 
 /// A part of a model on the chip.
 pub struct Part {
@@ -61,7 +69,7 @@ pub struct State {
     /// How much of the sun's light it is in.
     pub sun: f32,
     pub lamps: Lamps,
-    /// 0 as good as new, to 3, and 4 burnt out.
+    /// 0 as good as new, to 3, and [`WRECK`].
     pub damage: usize,
 }
 

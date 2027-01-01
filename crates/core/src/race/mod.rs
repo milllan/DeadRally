@@ -2945,13 +2945,13 @@ impl Race {
         }
     }
 
-    /// The track and its ground, once it is ready.
+    /// Which car each driver of an HD race has.
     pub(crate) fn world_cars(&self) -> Vec<usize> {
         let hd = self.buffer.hd.as_ref();
         hd.map(|hd| hd.world_cars()).unwrap_or_default()
     }
 
-    /// Its track, and its ground as it is now.
+    /// Its track, and its ground as it is now, once that is ready.
     pub(crate) fn world_ground(&self) -> Option<(&Arc<Track3d>, Ground<'_>)> {
         self.buffer.hd.as_ref()?.world_ground()
     }

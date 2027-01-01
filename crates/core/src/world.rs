@@ -169,8 +169,7 @@ pub struct View {
     /// Its corner on the track and the picture's column it starts at, in the ground's pixels.
     pub corner: [i32; 2],
     pub left: i32,
-    /// How far it looks ahead of the player's car, and how far a jolt has it off its place.
-    pub lead: [f64; 2],
+    /// How far a jolt has it off its place.
     pub shake: [f64; 2],
 }
 
@@ -183,8 +182,6 @@ pub struct Car {
     pub at: [f64; 2],
     /// The way it goes, in degrees: 0 is up the track's picture, and it grows to the left.
     pub angle: f64,
-    /// The way the original's picture shows it, a tick older where a wall has turned it.
-    pub facing: f64,
     /// In the original's pixels a tick, less than 0 backwards.
     pub speed: f32,
     /// -1, all to the left, to 1, all to the right.

@@ -90,7 +90,6 @@ fn world(faces: Vec<Face>) -> World {
             player: 0,
             corner: [0, 0],
             left: 0,
-            lead: [0.0; 2],
             shake: [0.0; 2],
         },
         weather: Weather {
@@ -103,7 +102,6 @@ fn world(faces: Vec<Face>) -> World {
             kind: 0,
             at: middle,
             angle: 0.0,
-            facing: 0.0,
             speed: 0.0,
             steering: 0.0,
             braking: false,

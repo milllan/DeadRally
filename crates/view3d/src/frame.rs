@@ -10,7 +10,7 @@ use wgpu::{
 use crate::air::{Air, Land};
 use crate::camera::Seen;
 use crate::chip::{Chip, bytes};
-use crate::maths::{Mat4, Vec3};
+use crate::maths::{Mat4, TICK, Vec3};
 use crate::place::Place;
 
 /// The side of the picture of the lamps' and the fires' light, in pixels and in metres.
@@ -18,7 +18,6 @@ pub const LIT: (u32, f32) = (256, 96.0);
 const NUMBERS: usize = 16 + 27 * 4;
 /// The weather's clock is kept so short, in seconds, that the shaders' numbers stay fine.
 const CLOCK: f64 = 4096.0;
-const TICK: f64 = 0.014;
 
 /// The pictures of a track that group 0 has; [`Shared`] has blank ones for those that are not there.
 #[derive(Clone, Copy, Debug, Default)]

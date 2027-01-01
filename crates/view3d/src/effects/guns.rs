@@ -9,8 +9,8 @@ use super::fire::FIRELIGHT;
 use super::frame::Frame;
 use super::shapes::{BALLS, FLASHES};
 use super::space::{
-    Vec3, add, ahead, dot, either, length, mixed, on, part, place, right_of, smooth, speed, sub,
-    times, unit,
+    TICK, Vec3, add, ahead, dot, either, length, mixed, on, part, place, right_of, smooth, speed,
+    sub, times, unit,
 };
 use super::sprites::{Lies, MIRRORED, Of, Sprite};
 use super::ways::CarNow;
@@ -182,7 +182,7 @@ impl Frame<'_> {
                     [0.0, fast * (0.15 + 0.5 * part(seed, piece + 50)), 0.0],
                 );
                 let much = smooth(1.0, 0.35, gone * (0.8 + 0.4 * part(seed, piece + 70)));
-                self.piece(from, add(goes, carried), age * 0.014, (wide, 1.1 * much));
+                self.piece(from, add(goes, carried), age * TICK, (wide, 1.1 * much));
             }
         }
     }
@@ -213,7 +213,7 @@ impl Frame<'_> {
                     either(seed, piece + 50) * 6.0,
                 ];
                 let much = smooth(1.0, 0.4, age / SPARK * 1.3);
-                self.piece(at, goes, age * 0.014, (0.02, 0.9 * much));
+                self.piece(at, goes, age * TICK, (0.02, 0.9 * much));
             }
         }
     }

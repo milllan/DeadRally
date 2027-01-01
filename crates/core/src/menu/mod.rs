@@ -789,7 +789,7 @@ impl Menu {
         }
     }
 
-    /// The track and its ground ([`crate::Game::world_ground`]).
+    /// Which car each driver of it has ([`crate::Game::world_cars`]).
     pub(crate) fn world_cars(&self) -> Vec<usize> {
         let race = self.race.as_ref();
         race.map(crate::race::Race::world_cars).unwrap_or_default()
