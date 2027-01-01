@@ -144,12 +144,7 @@ pub enum Camera {
 }
 
 impl Camera {
-    pub const ALL: [Camera; 4] = [
-        Camera::Above,
-        Camera::Tilted,
-        Camera::Chase,
-        Camera::Bonnet,
-    ];
+    pub const ALL: [Camera; 4] = [Camera::Above, Camera::Tilted, Camera::Chase, Camera::Bonnet];
 
     /// What the player calls it.
     #[must_use]
