@@ -4,7 +4,9 @@
 use super::colours::{ROW_FIRE, ROW_JET, ROW_SPARK};
 use super::frame::{Frame, of_car};
 use super::shapes::{FIRES, GLOW, JETS, STREAK};
-use super::space::{Vec3, add, ahead, either, mixed, on, part, place, smooth, speed, times, unit};
+use super::space::{
+    Vec3, add, ahead, either, length, mixed, on, part, place, smooth, speed, sub, times, unit,
+};
 use super::sprites::{Lies, MIRRORED, Of, Sprite};
 use super::ways::WRECK;
 
@@ -21,6 +23,10 @@ const FLAMES: [([f32; 3], f32, f32); 5] = [
     ([0.2, 0.5, 0.45], 1.45, 0.62),
 ];
 
+/// A flame is whole from so many metres from the eye on, and there is none of it nearer than the first: one
+/// looks over the bonnet of one's own wreck from among them, and saw nothing else.
+const FROM_EYE: [f32; 2] = [1.4, 3.0];
+
 impl Frame<'_> {
     /// One flame up from its foot.
     pub(super) fn flame(
@@ -31,6 +37,12 @@ impl Frame<'_> {
         lean: Vec3,
         (times_, less): (f32, f32),
     ) {
+        let far = length(sub(add(at, [0.0, tall / 2.0, 0.0]), self.eye));
+        let whole = smooth(FROM_EYE[0], FROM_EYE[1], far);
+        if whole <= 0.0 {
+            return;
+        }
+        let (tall, wide) = (tall * whole, wide * whole);
         let time = self.time * (0.42 + 0.14 * part(seed, 1)) + part(seed, 2) * FIRES.1 as f32;
         let picture = FIRES.0 + time as u32 % FIRES.1;
         let sprite = Sprite::new(picture, Lies::Along, Of::Heat(ROW_FIRE))
