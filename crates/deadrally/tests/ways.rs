@@ -18,6 +18,8 @@ use sdl3::render::FRect;
 
 /// The owner's screen, on which nothing is a whole number of times as large.
 const SCREEN: [u32; 2] = [2560, 1600];
+/// The tick of a race in which F1 is pressed.
+const FADES: u32 = 560;
 const MINUTE: Duration = Duration::from_secs(60);
 
 /// One of the two, with what it has of the race and of the notes.
@@ -137,6 +139,10 @@ fn apart(what: &str, [one, other]: [Vec<u8>; 2]) -> (u8, Option<[usize; 2]>) {
     assert_eq!(one.len(), other.len(), "{what}");
     let (mut most, mut far): (u8, Option<[usize; 2]>) = (0, None);
     for (at, (one, other)) in one.iter().zip(&other).enumerate() {
+        // A window is never see-through, whatever this byte says.
+        if at % 4 == 3 {
+            continue;
+        }
         let by = one.abs_diff(*other);
         most = most.max(by);
         if by > 1 {
@@ -164,7 +170,7 @@ fn both_ways_show_the_same() {
     let chip = Stage::unseen(&window, creators[1], (Adapters::Any, SCREEN)).unwrap();
     println!("the other by {}", chip.screen().unwrap().name());
     let mut ways = [Stage::sdl(canvas, creators[0]), chip].map(Way::new);
-    let mut found = Vec::new();
+    let (mut found, mut faded) = (Vec::new(), 0);
 
     let mut film = game(Sky::Day);
     // The films, the logos and the title, whose pixels are seen or mixed.
@@ -203,13 +209,9 @@ fn both_ways_show_the_same() {
             game.show_world(all && game.world_ready().is_some());
             game.draw_between(0.5);
             // F1 takes the race's light away for the help.
-            if tick == 560 {
-                for pressed in [true, false] {
-                    game.input(InputEvent::Key {
-                        key: Key::F1,
-                        pressed,
-                    });
-                }
+            if [FADES, FADES + 5].contains(&tick) {
+                let (key, pressed) = (Key::F1, tick == FADES);
+                game.input(InputEvent::Key { key, pressed });
             }
             let [one, other] = &mut ways;
             if let (Some(one), Some(other)) = (one.race3d.view(), other.race3d.view()) {
@@ -220,19 +222,23 @@ fn both_ways_show_the_same() {
                 let drawn = way.race3d.draw(&mut game, &way.stage, (moment, camera));
                 assert_eq!(drawn, None);
             }
-            if !(tick % 100 == 99 || (561..570).contains(&tick)) {
+            let light = game.world().map_or(1.0, |shown| shown.light);
+            if !(tick % 100 == 99 || light < 1.0 && tick % 8 == 0) {
                 continue;
             }
             let in_3d = ways.each_ref().map(|way| way.race3d.shows());
-            assert!(in_3d == [true; 2] || tick < 450, "never in 3D: {in_3d:?}");
+            let has_come = !(450..=FADES).contains(&tick) || in_3d == [true; 2];
+            assert!(has_come, "never in 3D: {in_3d:?}");
             let shown = ways.each_mut().map(|way| match way.race3d.shows() {
                 true => way.show_3d(&game),
                 false => way.show_flat(&game, true),
             });
-            let what = format!("{} at {tick}, in 3D {in_3d:?}", camera.name());
+            faded += usize::from(light < 1.0 && in_3d == [true; 2]);
+            let what = format!("{} at {tick}, in 3D {in_3d:?}, {light}", camera.name());
             found.push(apart(&what, shown));
         }
     }
+    assert!(faded > 2, "F1 has to darken the race in 3D: {faded}");
     // One column may be another. In 3D that is the status bar's edge, through which half a pixel of what is
     // under it shines: black by SDL, whose frame has nothing there, and the air's colour by the chip. Of a
     // picture whose pixels are not mixed it is one that lies exactly between two of them.
