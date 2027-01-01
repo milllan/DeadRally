@@ -74,7 +74,8 @@ impl Hd {
     /// Works the status bar's colours out ahead in `palette`, the one shown, while the race's
     /// picture shows as painted with all of the bar in.
     pub(in crate::race) fn work_ahead(&mut self, palette: &Palette) {
-        if self.moving && self.as_painted && self.left == HUD as i32 * TIMES {
+        let shows = self.as_painted && !self.world_shows();
+        if self.moving && shows && self.left == HUD as i32 * TIMES {
             let picture = &mut self.picture;
             picture
                 .layer

@@ -217,7 +217,13 @@ impl Hd {
     /// The rain of this tick on the marks.
     pub(super) fn wash_ground(&mut self) {
         let Weather { wash, tick, .. } = &mut self.weather;
-        wash.wash(&mut self.ground, *tick);
+        let mut tiles = self.three_d.as_mut().and_then(|own| own.tiles());
+        let width = self.ground.width;
+        wash.wash(&mut self.ground, *tick, |at| {
+            if let Some(tiles) = &mut tiles {
+                tiles.touch((((at % width) as i32, (at / width) as i32), (1, 1)));
+            }
+        });
     }
 
     pub(super) fn is_day(&self) -> bool {

@@ -140,8 +140,13 @@ impl Watch {
 
 impl Race {
     /// The race under way goes on with the player's car driven by [`Pilot::Good`]; not where the
-    /// opponents are the original's.
+    /// opponents are the original's. In a practice there are none, and it gets that driving here.
     pub(crate) fn drive_player(&mut self) {
+        if self.practice.is_some() && self.smart.is_none() {
+            let (cars, water) = (&self.cars, self.water.as_deref());
+            let rand = &mut Rand::new(0);
+            self.smart = super::smart::Smart::new(&self.track, cars, &self.drivers, water, rand);
+        }
         let Some(smart) = &mut self.smart else {
             return;
         };

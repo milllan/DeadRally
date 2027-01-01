@@ -3,11 +3,11 @@
 
 use std::sync::OnceLock;
 
-use super::super::pause::{BOX_HEIGHT, BOX_WIDTH};
-use super::SCALE;
+use super::super::pause::{self, BOX_HEIGHT, BOX_WIDTH};
 use super::letters::{BLACK, Ink, LOGO, Letters, SMALL, at};
 use super::picture::Picture;
 use super::shapes::{ACROSS, DOWN, blend, frame, inside};
+use super::{SCALE, TIMES};
 use crate::trig::sin;
 
 /// The first line's row and column, and the rows from one to the next (0x40650C).
@@ -60,6 +60,16 @@ fn draw_empty() -> Picture {
     letters.write(&mut picture, b"DEATH", at(37, 10), LOGO, ink);
     letters.write(&mut picture, b"RALLY", at(37, 39), LOGO, ink);
     picture
+}
+
+/// The square `tile` of the box in its place on `to`.
+pub(super) fn put(tile: &pause::Shown, of: &Picture, to: &mut Picture) {
+    const SIDE: usize = pause::TILE * SCALE;
+    // To the nearest, as the original: a landed tile is a little off its place.
+    let at = |at: i32| ((i64::from(at) * i64::from(TIMES) + 0x8000) >> 16) as i32;
+    let at = (at(tile.x), at(tile.y));
+    let from = (tile.column * SCALE, tile.row * SCALE);
+    to.paint_part((of, from, (SIDE, SIDE)), at);
 }
 
 /// `lines` written into the box.

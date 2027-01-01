@@ -1,0 +1,23 @@
+[package]
+name = "deadrally-view3d"
+description = "Draws a DeadRally race in 3D on the graphics chip, off the screen, from what deadrally-core gives of it."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+deadrally-core = { path = "../core" }
+# The players' own car models, `.glb` files. Its pictures are read with png, not its own reader.
+gltf = { version = "1.4.1", default-features = false, features = ["names", "utils"] }
+png = "0.18.1"
+# Only the systems' own interfaces: no OpenGL, behind which there may be no chip.
+wgpu = { version = "31.0.1", default-features = false, features = ["std", "wgsl", "vulkan", "dx12", "metal"] }
+
+[dev-dependencies]
+deadrally-gamedata = { path = "../gamedata" }
+
+[lints]
+workspace = true
