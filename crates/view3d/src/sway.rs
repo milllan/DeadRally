@@ -17,7 +17,7 @@ const SWELLS: f32 = 0.07;
 /// How long it takes to come and to go, in seconds.
 const COMES: f32 = 0.5;
 
-#[derive(Debug, Default)]
+#[derive(Clone, Copy, Debug, Default)]
 pub struct Sway(f32);
 
 impl Sway {

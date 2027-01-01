@@ -105,6 +105,11 @@ impl Effects {
         }
     }
 
+    /// The cars have come the ways that `other` has seen them come.
+    pub fn go_on_as(&mut self, other: &Effects) {
+        self.ways.clone_from(&other.ways);
+    }
+
     /// Another race begins.
     pub fn forget(&mut self) {
         self.colours = None;

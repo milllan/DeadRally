@@ -7,7 +7,7 @@ use std::sync::Arc;
 use deadrally_core::host::{KeyList, Note, Viewport, letterbox, race_columns};
 use deadrally_core::{
     AUDIO_CHANNELS, AUDIO_FRAMES_PER_TICK, Frame, Game, Helpers, InputEvent, Key, PadAxis,
-    PadButton,
+    PadButton, TICK_NANOS,
 };
 use deadrally_gamedata::assets::Assets;
 use deadrally_gamedata::car_pictures::CarPictures;
@@ -20,6 +20,8 @@ use deadrally_gamedata::{GameSettings, HdPicture, LOOK_AHEAD_MOST, Validation};
 
 use super::act::{Act, CONFIG, CUPS, Harm, PRACTICE, TODAY};
 use super::campaigns::{self, Stage};
+use super::eye::{Eye, Look, Opens};
+use super::picture::{Closeness, Picture};
 use super::rules::{self, Standing, fields};
 use super::{Chance, Fault};
 
@@ -31,11 +33,15 @@ const LONGEST_HOME: u32 = 12_000;
 const ESCAPE_EVERY: u32 = 25;
 /// So many saved games are loaded again in one run: each takes another start of the game.
 const SAVES_CHECKED: u32 = 6;
+/// The time from one frame of a film to the next: a screen of 60 Hz.
+const FRAME: u64 = 16_666_667;
 
 /// What each run starts from.
 pub struct World {
     pub validation: Validation,
     pub pictures: CarPictures,
+    /// Who shows the races besides the game itself.
+    pub eyes: Option<Opens>,
 }
 
 /// How a run is played.
@@ -44,8 +50,10 @@ pub enum Way {
     AsTheApp,
     /// The races that begin in these ticks without HD.
     WithoutHd(Vec<u32>),
-    /// With nobody to help with the pictures.
-    Alone,
+    /// With nobody to help with the pictures, of which these frames are compared roughly.
+    Alone(Vec<u32>),
+    /// Without the eye: V steps nothing, and every frame is the picture from above; so are these.
+    FromAbove(Vec<u32>),
 }
 
 /// The app's threads as one: it does the pieces from the last to the first.
@@ -100,7 +108,19 @@ pub struct Host<'a> {
     /// A sum of the race and the campaign after each tick; and the tick and a sum of each frame, where
     /// those are compared.
     pub trail: Vec<u64>,
-    pub pictures: Vec<(u32, u64)>,
+    pub pictures: Vec<Picture>,
+    frames: u32,
+    /// How many of the game's own there have been of a race that moves since the eye showed it. The first ones
+    /// have some pixels a shade off, as every one has whose status bar is painted anew
+    /// (`crates/hunt3d/src/drives.rs` looks at those).
+    since_eye: u32,
+    /// Who shows the races besides, and until when every frame of a screen is drawn.
+    eye: Option<Box<dyn Eye>>,
+    film: u32,
+    /// What was wrong with the frame before a key.
+    broken: Option<Fault>,
+    /// The tick drawn last, and the part of the way to the next one.
+    drawn: (u32, f64),
     pub tally: Tally,
     /// The screens passed and since when.
     pub screens: Vec<(u32, String)>,
@@ -171,6 +191,12 @@ impl<'a> Host<'a> {
             way,
             trail: Vec::new(),
             pictures: Vec::new(),
+            frames: 0,
+            since_eye: u32::MAX,
+            eye: None,
+            film: 0,
+            broken: None,
+            drawn: (u32::MAX, 0.0),
             tally: Tally::new(),
             screens: Vec::new(),
             list: KeyList::default(),
@@ -178,6 +204,11 @@ impl<'a> Host<'a> {
             samples: Vec::new(),
             rgba: Vec::new(),
         };
+        if world.eyes.is_some() {
+            for _ in 0..seed / 4 % 4 {
+                host.picture.camera = host.picture.camera.next();
+            }
+        }
         host.count(&format!("runs from {stage:?}"));
         host.start(assets);
         host
@@ -212,10 +243,15 @@ impl<'a> Host<'a> {
         game.set_todays_drive(file(TODAY).and_then(TodaysDrive::parse));
         game.set_today(Some(self.day));
         game.set_wide_race(Some(race_columns(self.window.0, self.window.1)));
-        if self.way != Way::Alone {
+        if !matches!(self.way, Way::Alone(_)) {
             game.set_helpers(Arc::new(Backwards));
         }
         game.sharpen_menus();
+        let eyes = self.world.eyes.as_ref();
+        self.keep_tally();
+        self.eye = eyes
+            .filter(|_| self.way == Way::AsTheApp)
+            .map(|open| open(self.seed, self.starts));
         self.game = game;
         self.starts += 1;
         self.held.clear();
@@ -223,6 +259,19 @@ impl<'a> Host<'a> {
         (self.original, self.drives, self.moving) = (false, false, 0);
         self.trace.clear();
         self.standing = None;
+    }
+
+    /// Adds what the eye has counted.
+    pub fn keep_tally(&mut self) {
+        let counted = self.eye.as_mut().map(|eye| eye.take_tally());
+        for (what, count) in counted.unwrap_or_default() {
+            let all = self.tally.entry(what.clone()).or_default();
+            *all = if what.starts_with("longest") {
+                count.max(*all)
+            } else {
+                *all + count
+            };
+        }
     }
 
     fn restart(&mut self) {
@@ -266,6 +315,7 @@ impl<'a> Host<'a> {
                 self.home.get_or_insert(self.tick);
             }
             Act::Frame(hundredths) => return self.frame(f64::from(hundredths.min(99)) / 100.0),
+            Act::Film(ticks) => self.film = self.film.max(self.tick + ticks),
             Act::Window(width, height) => {
                 self.window = (width, height);
                 let columns = race_columns(width, height);
@@ -328,6 +378,17 @@ impl<'a> Host<'a> {
             Key::F6 => picture.keys = !picture.keys,
             Key::F7 => picture.slick = !picture.slick,
             Key::F8 => picture.panel = picture.panel.next(),
+            Key::V if pressed && self.steps_view() => {
+                // The app has drawn every tick before it takes a key.
+                self.draw_for_key();
+                let from = picture.camera;
+                picture.camera = from.next();
+                if let Some(eye) = &mut self.eye {
+                    eye.step(from, picture.camera);
+                }
+                self.count("views gone to");
+                self.game.input(InputEvent::Key { key, pressed });
+            }
             Key::F10 => picture.look_ahead = (picture.look_ahead + 1) % (LOOK_AHEAD_MOST + 1),
             _ => self.game.input(InputEvent::Key { key, pressed }),
         }
@@ -335,6 +396,37 @@ impl<'a> Host<'a> {
             self.picture = picture;
             self.game.set_hd_picture(picture);
         }
+    }
+
+    /// The eye shows the tick as it is, a frame of no account but for a fault in it; if it has not yet: a
+    /// frame that goes back in time would end a flight.
+    fn draw_for_key(&mut self) {
+        if self.drawn.0 == self.tick {
+            return;
+        }
+        self.drawn = (self.tick, 0.0);
+        let look = self.look(0.0);
+        if let Some(eye) = &mut self.eye
+            && let Err(fault) = eye.show(&mut self.game, &look)
+        {
+            self.broken.get_or_insert(fault);
+        }
+    }
+
+    fn look(&self, fraction: f64) -> Look {
+        Look {
+            moment: u64::from(self.tick) * TICK_NANOS + (fraction * TICK_NANOS as f64) as u64,
+            fraction,
+            tick: self.tick,
+            camera: self.picture.camera,
+            original: self.original,
+        }
+    }
+
+    /// Whether V steps the view.
+    fn steps_view(&self) -> bool {
+        let track = self.game.track_view().filter(|_| self.game.is_racing());
+        self.eye.is_some() && track.is_some_and(|track| track.world.is_some())
     }
 
     fn let_go(&mut self) {
@@ -372,7 +464,24 @@ impl<'a> Host<'a> {
 
     /// The frame so far after the last tick as the app draws it, whose size must be the window's.
     fn frame(&mut self, fraction: f64) -> Result<(), Fault> {
-        self.game.draw_between(fraction);
+        self.frames += 1;
+        // Nor does any other frame go back with an eye, or for the run it is compared with.
+        let fraction = match self.drawn {
+            (tick, at) if tick == self.tick && self.world.eyes.is_some() => fraction.max(at),
+            _ => fraction,
+        };
+        self.drawn = (self.tick, fraction);
+        let look = self.look(fraction);
+        match &mut self.eye {
+            Some(eye) => {
+                if eye.show(&mut self.game, &look)? {
+                    self.count("frames drawn in 3D");
+                    self.since_eye = 0;
+                    return Ok(());
+                }
+            }
+            None => self.game.draw_between(fraction),
+        }
         let frame = self.game.frame();
         let racing = self.game.is_racing().then_some(self.columns);
         let window = race_columns(self.window.0, self.window.1);
@@ -385,8 +494,26 @@ impl<'a> Host<'a> {
         } = frame;
         self.rgba.resize(width as usize * height as usize * 4, 0);
         frame.write_rgba(&mut self.rgba);
-        if super::is_alone(self.seed) {
-            self.pictures.push((self.tick, rules::sum_of(&self.rgba)));
+        if self.game.track_view().is_some() || !self.game.is_racing() {
+            self.since_eye = self.since_eye.saturating_add(1);
+        }
+        if super::is_alone(self.seed) || self.world.eyes.is_some() {
+            // The first ones after the eye's, which in a pause are all until its end.
+            let roughly = match &self.way {
+                Way::Alone(frames) | Way::FromAbove(frames) => {
+                    frames.binary_search(&self.frames).is_ok()
+                }
+                _ => self.since_eye <= 2,
+            };
+            let at = (self.frames, self.tick);
+            let closeness = if roughly {
+                let stands = self.game.track_view().is_none();
+                Closeness::Roughly { stands }
+            } else {
+                Closeness::Exactly
+            };
+            let picture = Picture::new(at, &self.rgba, width as usize, closeness);
+            self.pictures.push(picture);
         }
         // What the app lays over it.
         let view = letterbox(self.window.0, self.window.1, aspect);
@@ -454,6 +581,7 @@ impl<'a> Host<'a> {
 
     /// A tick, as the app's loop has it, and all rules after it.
     pub fn tick(&mut self) -> Result<(), Fault> {
+        self.broken.take().map_or(Ok(()), Err)?;
         self.way_home()?;
         self.game.input(InputEvent::Away {
             away: self.away && self.settings.pause_unfocused,
@@ -484,6 +612,17 @@ impl<'a> Host<'a> {
         if self.game.quit_requested() {
             self.restart();
         }
+        self.film()
+    }
+
+    /// The frames that a screen has until the next tick, while they are all drawn.
+    fn film(&mut self) -> Result<(), Fault> {
+        let now = u64::from(self.tick) * TICK_NANOS;
+        let mut due = now.next_multiple_of(FRAME);
+        while self.tick <= self.film && due < now + TICK_NANOS {
+            self.frame((due - now) as f64 / TICK_NANOS as f64)?;
+            due += FRAME;
+        }
         Ok(())
     }
 
@@ -501,6 +640,11 @@ impl<'a> Host<'a> {
         if self.columns == 0 {
             self.columns = columns;
             self.began.push(self.tick);
+            // As without HD, whose menus have fewer rows for a tick: the same row is chosen after it.
+            if super::is_without_hd(self.seed) {
+                self.game.set_hd_race(false);
+                self.game.set_hd_race(true);
+            }
             let cars = race.matches(" | ").count();
             let screen = self.game.screen_trace().unwrap_or_default();
             match rules::name(&screen).as_str() {
@@ -568,17 +712,27 @@ impl<'a> Host<'a> {
             let told = format!("{} bytes", bytes.len());
             Err(Fault::new(format!("{what} does not read back"), &told))
         };
+        let mut written = 0u64;
+        // Which file it is, and what is in it.
+        let mut kept = |file: usize, bytes: &[u8]| {
+            let add = |sum: u64, byte: u64| (sum ^ byte).wrapping_mul(0x100_0000_01B3);
+            let start = add(add(written, file as u64 + 1), bytes.len() as u64);
+            written = bytes.iter().map(|&byte| u64::from(byte)).fold(start, add);
+        };
         if let Some(bytes) = self.game.take_config() {
+            kept(CONFIG, &bytes);
             same("dr.cfg", &bytes, DrCfg::parse(&bytes).map(|c| c.to_bytes()))?;
             self.files[CONFIG] = Some(bytes);
         }
         if let Some(bytes) = self.game.take_practice_best() {
             let again = PracticeBest::parse(&bytes).map(|best| best.to_bytes());
+            kept(PRACTICE, &bytes);
             same("practice.dat", &bytes, again)?;
             self.files[PRACTICE] = Some(bytes);
             self.count("practice laps kept");
         }
         if let Some((kind, bytes)) = self.game.take_cups_won() {
+            kept(CUPS + kind as usize, &bytes);
             same(
                 "cups.dat",
                 &bytes,
@@ -589,10 +743,12 @@ impl<'a> Host<'a> {
         }
         if let Some(bytes) = self.game.take_todays_drive() {
             let again = TodaysDrive::parse(&bytes).map(TodaysDrive::to_bytes);
+            kept(TODAY, &bytes);
             same("today.dat", &bytes, again)?;
             self.files[TODAY] = Some(bytes);
         }
         while let Some((slot, bytes)) = self.game.take_saved_game() {
+            kept(slot, &bytes);
             self.count("games saved");
             if self.saves_checked < SAVES_CHECKED {
                 self.saves_checked += 1;
@@ -600,6 +756,10 @@ impl<'a> Host<'a> {
                 self.count("saved games loaded again");
             }
             self.files[slot] = Some(bytes);
+        }
+        // Laps with their ghosts, cups and saved games are the same with the eye and without.
+        if let Some(sum) = self.trail.last_mut().filter(|_| self.world.eyes.is_some()) {
+            *sum ^= written;
         }
         Ok(())
     }
