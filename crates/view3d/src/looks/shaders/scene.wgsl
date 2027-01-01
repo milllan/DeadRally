@@ -32,7 +32,8 @@ fn corner(corner: Given) -> Corner {
     out.wall = corner.wall;
     out.normal = corner.normal.xyz;
     let c = corner.colour.rgb;
-    out.colour = mix(c / 12.92, pow((c + 0.055) / 1.055, vec3f(2.4)), step(vec3f(0.04045), c));
+    let light = mix(c / 12.92, pow((c + 0.055) / 1.055, vec3f(2.4)), step(vec3f(0.04045), c));
+    out.colour = lifted(light, 1.0);
     out.size = corner.size;
     out.grid = corner.grid;
     out.about = corner.about;
@@ -251,7 +252,7 @@ fn look(in: Corner, front: bool) -> vec3f {
     var normal = normalize(in.normal);
     let to_eye = normalize(frame.eye.xyz - in.place);
     let soft = max(fwidth(in.wall), vec2f(1e-4));
-    var c = lifted(in.colour, 1.0);
+    var c = in.colour;
     var shines = vec3f(0.0);
     let grime = all_round(in.place, normal, 0.11, 0);
     let foot = in.place.y;

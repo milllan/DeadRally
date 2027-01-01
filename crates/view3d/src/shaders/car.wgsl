@@ -14,6 +14,8 @@ struct Corner {
     // On the car itself.
     @location(5) own: vec3<f32>,
     @location(6) @interpolate(flat) lamps: vec4<f32>,
+    // The light of the lamps painted on the track, which is softer than a car's corners are apart.
+    @location(7) painted: vec3<f32>,
 }
 
 struct Pixel {
@@ -51,6 +53,7 @@ fn corner(
     out.paint = paint;
     out.state = state;
     out.lamps = lamps;
+    out.painted = painted_lamps(out.at);
     return out;
 }
 
@@ -102,7 +105,7 @@ fn pixel(in: Corner, @builtin(front_facing) front: bool) -> Pixel {
 
     // The painted shadow it stands in takes the sun's light, and some of the sky's.
     let sun = frame.key.rgb * max(dot(way, frame.sun.xyz), 0.0);
-    let around = light_at(in.at, way) - sun;
+    let around = light_on(way) + in.painted * (0.65 + 0.65 * way.y) + lamps_on(in.at) - sun;
     let light = around * mix(0.75, 1.0, in.state.x) + sun * in.state.x;
     let shine = mix(220.0, 6.0, sqrt(rough));
     let spark = pow(max(dot(way, half_way), 0.0), shine) * (1.0 - rough) * 1.6 * in.state.x;

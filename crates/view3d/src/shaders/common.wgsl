@@ -43,15 +43,21 @@ fn sky_at(to: vec3f) -> vec3f {
     let low = 1.0 - clamp(to.y, 0.0, 1.0);
     let near = low * low;
     var c = mix(frame.zenith.rgb, frame.far.rgb, near * near * low);
-    let there = max(dot(to, frame.towards.xyz), 0.0);
-    c += frame.glow.rgb * (pow(there, frame.glow.w) * 0.55 + pow(there, frame.glow.w * 12.0) * 0.5) * near;
+    let wide = pow(max(dot(to, frame.towards.xyz), 0.0), frame.glow.w);
+    // The same with a power twelve times as high.
+    let four = wide * wide * wide * wide;
+    c += frame.glow.rgb * ((wide * 0.55 + four * four * four * 0.5) * near);
     return c;
 }
 
 // How much of what is seen at a place is the air before it.
 fn air_before(at: vec3f) -> f32 {
     // Near by it is clear: from above the track has the original's own depth of colour.
-    let thick = max(distance(at, frame.eye.xyz) - 14.0, 0.0) * frame.sun.w * 1.15;
+    let far = distance(at, frame.eye.xyz) - 14.0;
+    if far <= 0.0 {
+        return 0.0;
+    }
+    let thick = far * frame.sun.w * 1.15;
     // Thinner higher up.
     let high = exp(-max(at.y, 0.0) * 0.018);
     return 1.0 - exp(-thick * sqrt(thick) * high);
@@ -69,16 +75,13 @@ fn through_air(colour: vec3f, at: vec3f) -> vec3f {
     return mix(colour, sky_at(way), much - 0.006);
 }
 
-// How much of the pictures of the ground the track takes: they go on past it to whole tiles.
-// 27 by 22.5 of the ground's pixels are a square metre (`maths.rs`).
-fn of_ground() -> vec2f {
-    return frame.track.xy * vec2f(27.0, 22.5) / vec2f(textureDimensions(ground_picture));
-}
-
 // The light of the lamps that stand on the track, painted into its ground.
 fn painted_lamps(at: vec3f) -> vec3f {
+    if frame.above.w <= 0.0 {
+        return vec3f(0.0);
+    }
     let past = length(max(max(-at.xz, at.xz - frame.track.xy), vec2f(0.0)));
-    let light = textureSampleLevel(ground_lamps, held, at.xz / frame.track.xy * of_ground(), 1.0).rgb;
+    let light = textureSampleLevel(ground_lamps, held, at.xz / frame.track.xy * frame.share.xy, 1.0).rgb;
     return light * light * exp(-past * 0.5 - max(at.y, 0.0) * 0.30) * frame.above.w;
 }
 
@@ -87,6 +90,9 @@ fn painted_lamps(at: vec3f) -> vec3f {
 fn lamps_at(at: vec3f) -> vec3f {
     let on = (at.xz - frame.lit.xy) * frame.lit.z;
     let side = min(min(on.x, on.y), min(1.0 - on.x, 1.0 - on.y));
+    if side <= 0.0 {
+        return vec3f(0.0);
+    }
     let up = clamp(1.0 - at.y * 0.16, 0.0, 1.0);
     return textureSampleLevel(lamps, lamps_soft, on, 0.0).rgb * smoothstep(0.0, 0.04, side) * up * up;
 }
@@ -128,35 +134,32 @@ fn water_at(at: vec3f) -> vec2f {
 // How much is left of what is in the way of seeing the player's car: one of a pixel's four samples.
 const LEFT: f32 = 0.25;
 
-// How far `at` is from the line between the camera and `to`; far past its end.
-fn beside(at: vec3f, to: vec3f) -> f32 {
-    let line = to - frame.eye.xyz;
-    let along = dot(at - frame.eye.xyz, line) / dot(line, line);
-    return select(distance(at, frame.eye.xyz + line * max(along, 0.0)), 1000.0, along > 0.95);
-}
-
-// How much shows of what is at `at`, from 0 to 1, where nothing is to be within `way` metres of the line
-// to `to`.
-fn beside_way(at: vec3f, to: vec3f, way: f32) -> f32 {
-    return smoothstep(way * 0.35, way * 1.1, beside(at, to));
+// How far a place, `off` the eye, is from the line between that and `to`, in lengths of the last of `to` and
+// squared; far past its end.
+fn beside(off: vec3f, to: vec4f) -> f32 {
+    let line = to.xyz - frame.eye.xyz;
+    let along = dot(off, line) / dot(line, line);
+    let aside = off - line * max(along, 0.0);
+    return select(dot(aside, aside) / (to.w * to.w), 1e6, along > 0.95);
 }
 
 // How much shows of what is at `at`: less where it hides the player's car, the road before it, or
-// another car or a mine near by.
+// another car or a mine near by. Round the line to each nothing is to be within so many metres.
 fn out_of_the_way(at: vec3f) -> f32 {
     let way = frame.car.w;
     if way <= 0.0 {
         return 1.0;
     }
-    var shows = min(beside_way(at, frame.car.xyz, way), beside_way(at, frame.before.xyz, way));
+    let off = at - frame.eye.xyz;
+    var nearest = min(beside(off, frame.car), beside(off, vec4f(frame.before.xyz, way)));
     for (var k = 0; k < 4; k++) {
         let other = frame.others[k];
         if other.w <= 0.0 {
             break;
         }
-        shows = min(shows, beside_way(at, other.xyz, other.w));
+        nearest = min(nearest, beside(off, other));
     }
-    return mix(LEFT, 1.0, shows);
+    return mix(LEFT, 1.0, smoothstep(0.35, 1.1, sqrt(nearest)));
 }
 
 // The samples of a pixel that are covered by what shows so much. Two walls one behind the other cover
@@ -172,9 +175,11 @@ fn samples(shows: f32, at: vec4f) -> u32 {
 // A pixel's colour from its light. What is brighter than white keeps its hue; and less than half a step
 // of a colour's 256 goes to and fro, or a dark sky would be in bands.
 fn unbanded(light: vec3f, pixel: vec2f) -> vec3f {
-    let most = max(max(light.r, light.g), max(light.b, 1e-5));
-    let over = max(most - 0.42, 0.0);
-    let c = light * ((min(most, 0.42) + 0.58 * (1.0 - exp(-over / 0.95))) / most);
+    let most = max(light.r, max(light.g, light.b));
+    var c = light;
+    if most > 0.42 {
+        c *= (1.0 - 0.58 * exp((0.42 - most) / 0.95)) / most;
+    }
     let n = fract(52.9829189 * fract(dot(pixel, vec2f(0.06711056, 0.00583715)))) - 0.5;
     return max(c + n * (sqrt(c) * 0.0075 + 0.0002), vec3f(0.0));
 }

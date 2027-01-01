@@ -48,6 +48,9 @@ struct Frame {
     // The picture of the lamps' and the fires' light (`lamps`): its first corner on the ground, and one
     // through its side. And 1 if walls have windows, doors and signs, 0 if the player has them off.
     lit: vec4f,
+    // How much of the ground's pictures the track takes across and down: they go on past it to whole tiles.
+    // And the columns and rows of the largest of them.
+    share: vec4f,
 }
 
 @group(0) @binding(0) var<uniform> frame: Frame;

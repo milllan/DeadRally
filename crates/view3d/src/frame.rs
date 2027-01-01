@@ -15,7 +15,7 @@ use crate::place::Place;
 
 /// The side of the picture of the lamps' and the fires' light, in pixels and in metres.
 pub const LIT: (u32, f32) = (256, 96.0);
-const NUMBERS: usize = 16 + 26 * 4;
+const NUMBERS: usize = 16 + 27 * 4;
 /// The weather's clock is kept so short, in seconds, that the shaders' numbers stay fine.
 const CLOCK: f64 = 4096.0;
 const TICK: f64 = 0.014;
@@ -60,6 +60,8 @@ pub struct Frame<'a> {
     pub goes: Vec3,
     /// The track's number, its size in metres and its ground.
     pub track: (usize, [f32; 2], Land),
+    /// How much of its pictures that takes, and how large they are ([`crate::ground::GroundTexture::share`]).
+    pub share: [f32; 4],
     pub air: &'a Air,
     /// Whether the player has the pictures on what stands there.
     pub pictures: bool,
@@ -203,6 +205,7 @@ impl Frame<'_> {
         numbers.extend(self.seen.others.iter().flat_map(|&(at, way)| with(at, way)));
         numbers.extend(self.air.rows(number, land).as_flattened());
         numbers.extend([x, z, 1.0 / LIT.1, f32::from(u8::from(self.pictures))]);
+        numbers.extend(self.share);
         debug_assert_eq!(numbers.len(), NUMBERS);
         numbers
     }
