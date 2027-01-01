@@ -24,35 +24,41 @@ fn hunt(args: &[&str]) -> (bool, String) {
 #[test]
 #[ignore = "needs game data (DEADRALLY_DATA) and a graphics chip or lavapipe"]
 fn a_race_and_a_game_are_the_same_with_the_3d_view() {
-    for args in [
-        &[
-            "drives",
-            "--from",
-            "4",
-            "--count",
-            "1",
-            "--ticks",
-            "900",
-            "--closely",
-            "100",
-        ][..],
-        &[
-            "monkey",
-            "--seed",
-            "9",
-            "--ticks",
-            "6000",
-            "--closely",
-            "100",
-        ],
+    // Each in frames of fewer rows than the screen has.
+    for (args, rows) in [
+        (
+            &[
+                "drives",
+                "--from",
+                "4",
+                "--count",
+                "1",
+                "--ticks",
+                "900",
+                "--closely",
+                "100",
+            ][..],
+            640,
+        ),
+        (
+            &[
+                "monkey",
+                "--seed",
+                "9",
+                "--ticks",
+                "6000",
+                "--closely",
+                "100",
+            ],
+            800,
+        ),
     ] {
         let (fine, said) = hunt(args);
         assert!(fine, "{args:?}: {said}");
         assert!(said.contains("frames in 3D, tilted"), "{args:?}: {said}");
-        // Also of fewer rows than the screen has.
-        let compared = said.lines().filter(|line| line.ends_with(" rows compared"));
-        let count = |line: &str| line.split_whitespace().next()?.parse::<u32>().ok();
-        let compared: u32 = compared.filter_map(count).sum();
+        let compared = format!("  frames of {rows} rows compared");
+        let compared = said.lines().find_map(|line| line.strip_suffix(&compared));
+        let compared = compared.map_or(0, |count| count.trim().parse::<u32>().unwrap());
         assert!(compared >= 3, "{args:?}: {compared} compared, {said}");
         assert!(!said.contains("is another afresh:"), "{args:?}: {said}");
     }

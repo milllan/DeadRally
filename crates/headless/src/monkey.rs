@@ -236,7 +236,10 @@ fn another_way(world: &World, seed: u32, run: &Run, beats: &AtomicU64) -> Option
     }
     let mut both = run.trail.iter().zip(&other.trail);
     let parts = both.position(|(one, other)| one != other);
-    let tick = parts.or(Some(other.trail.len()).filter(|&at| at < ticks))? as u32;
+    let ends = Some(other.trail.len()).filter(|&at| at < ticks);
+    // One in the frames after its last tick leaves the trails alike.
+    let breaks = || other.fault.as_ref().map(|&(at, _)| at);
+    let tick = parts.or(ends).map(|at| at as u32).or_else(breaks)?;
     let told = if let Some((_, fault)) = &other.fault {
         format!("{fault:?}")
     } else {

@@ -309,9 +309,9 @@ impl Screen {
         self.told.count("pictures saved");
         if photo.size != (self.size[0], self.size[1]) {
             let text = format!("{:?}", photo.size);
-            return self
-                .told
+            self.told
                 .odd("a saved picture of another size", (tick, &text), None);
+            return;
         }
         let pairs = photo
             .rgba
@@ -329,13 +329,12 @@ impl Screen {
             .most("part of a saved picture that is another", share);
         if share > 0.02 {
             let text = format!("{:.1} % of it", share * 100.0);
-            self.told.odd(
-                "a saved picture is another",
-                (tick, &text),
-                Some(&self.pixels),
-            );
-            let name = format!("a-saved-picture-is-another-{tick}-it");
-            self.told.picture(&name, &photo.rgba);
+            let at = (tick, &text[..]);
+            let told = &mut self.told;
+            if told.odd("a saved picture is another", at, Some(&self.pixels)) {
+                let name = format!("a-saved-picture-is-another-{tick}-it");
+                told.picture(&name, &photo.rgba);
+            }
         }
     }
 

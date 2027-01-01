@@ -46,19 +46,21 @@ impl Told {
         *most = (*most).max((value * 100.0).clamp(0.0, 1e9) as u64);
     }
 
-    /// Something odd in the frame of this `tick`, `screen` what shows.
-    pub fn odd(&mut self, kind: &str, (tick, told): (u32, &str), screen: Option<&[u8]>) {
+    /// Something odd in the frame of this `tick`, `screen` what shows. Whether that is kept as a picture.
+    pub fn odd(&mut self, kind: &str, (tick, told): (u32, &str), screen: Option<&[u8]>) -> bool {
         self.count(&format!("odd: {kind}"));
         let count = self.counts.entry(kind.to_owned()).or_default();
         *count += 1;
         println!("ODD {} tick {tick}: {kind}: {told}", self.name);
-        if let (Some(screen), true) = (screen, *count <= self.pictures) {
-            let name = format!("{}-{tick}", kind.replace(' ', "-"));
-            self.picture(&name, screen);
-            if self.last.len() == screen.len() {
-                self.picture(&format!("{name}-before"), &self.last);
-            }
+        let Some(screen) = screen.filter(|_| *count <= self.pictures) else {
+            return false;
+        };
+        let name = format!("{}-{tick}", kind.replace(' ', "-"));
+        self.picture(&name, screen);
+        if self.last.len() == screen.len() {
+            self.picture(&format!("{name}-before"), &self.last);
         }
+        true
     }
 
     pub fn picture(&self, name: &str, screen: &[u8]) {

@@ -164,9 +164,10 @@ impl Sight {
             }
             std::thread::sleep(Duration::from_millis(1));
         }
-        view.see_as(main);
         let left = left_of(shown.world, frame.boards, frame.on[0]);
         let mut draw = |world: &World| -> Result<Vec<u8>, Fault> {
+            // Each time: a car left out takes its smoke with it.
+            view.see_as(main);
             let shape = Shape {
                 size: frame.size,
                 left: left / frame.on[0] as f32,
@@ -204,13 +205,11 @@ impl Sight {
                 square * 100.0,
                 frame.from
             );
-            told.odd(
-                "a frame is another afresh",
-                (frame.tick, &text),
-                Some(frame.screen),
-            );
-            let name = format!("a-frame-is-another-afresh-{}-it", frame.tick);
-            told.picture(&name, &on_screen);
+            let at = (frame.tick, &text[..]);
+            if told.odd("a frame is another afresh", at, Some(frame.screen)) {
+                let name = format!("a-frame-is-another-afresh-{}-it", frame.tick);
+                told.picture(&name, &on_screen);
+            }
         }
         let things = Thing::all(shown.world, frame.boards.width);
         // Words are soon gone, so they come first; of the rest some others each time.

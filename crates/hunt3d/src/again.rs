@@ -39,6 +39,10 @@ pub fn main(common: &Common, args: &[OsString]) -> Result<ExitCode, String> {
             now.chip
         );
         all.push(now);
+        // The view may be gone until a race is over in the app's way.
+        if faults > 0 {
+            break;
+        }
     }
     // The first races have the looks of every kind made, and the pictures of all there is.
     let (half, last) = all.split_at(all.len() / 2);
