@@ -85,7 +85,9 @@ impl Cars {
             seats[kind] = seat;
             Some(car)
         });
-        let all = cars.iter().chain(&models.wrecks);
+        let burnt = |wreck: &Option<Model>| Some(with_bonnet(wreck.as_ref()?).0);
+        let wrecks = models.wrecks.each_ref().map(burnt);
+        let all = cars.iter().chain(&wrecks);
         let all: Vec<Option<&Model>> = all.chain(&models.spikes).map(Option::as_ref).collect();
         let all = bodies.add(chip, &all);
         let of = |first: usize| std::array::from_fn(|kind| all[first * FILES.len() + kind]);
@@ -141,28 +143,28 @@ impl Cars {
             let of = |models: &[Option<usize>]| models.get(car.kind).copied().flatten();
             let is_own = own == Some(car.at);
             let body = Mat4::model(car.ahead, bonnet.filter(|_| is_own).unwrap_or(car.at));
+            let wreck = of(&self.wrecks).filter(|_| car.state.damage == WRECK);
+            let model = wreck.unwrap_or_else(|| self.model(car.kind));
+            let state = State {
+                // A wreck's own model is burnt as it is.
+                damage: wreck.map_or(car.state.damage, |_| 0),
+                ..car.state
+            };
+            let nose = bodies.parts(model).len() - 1;
             if is_own {
-                let model = self.model(car.kind);
-                let last = bodies.parts(model).len() - 1;
-                bodies.put((model, last), body, &car.state);
+                bodies.put((model, nose), body, &state);
                 continue;
             }
-            if car.state.damage == WRECK
-                && let Some(wreck) = of(&self.wrecks)
-            {
-                let burnt = State {
-                    damage: 0,
-                    ..car.state
-                };
-                bodies.put_whole(wreck, body, &burnt);
-                continue;
-            }
-            let model = self.model(car.kind);
             // The bonnet is the last.
-            for part in 0..bodies.parts(model).len() - 1 {
+            for part in 0..nose {
                 let Part { at, wheel, .. } = bodies.parts(model)[part];
+                // One that is burnt out slides.
+                let wheel = wheel.filter(|_| wreck.is_none());
                 let own = wheel.map_or(Mat4::model(X, at), |wheel| turned(wheel, at, car));
-                bodies.put((model, part), body * own, &car.state);
+                bodies.put((model, part), body * own, &state);
+            }
+            if wreck.is_some() {
+                continue;
             }
             // The Adversary's always has some, and a model of it has them in its body.
             let has_spikes = if car.kind == SPECIAL {

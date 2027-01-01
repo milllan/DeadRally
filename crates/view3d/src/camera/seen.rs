@@ -25,11 +25,16 @@ const NEAR_IN_CAR: f32 = 0.25;
 const FAR: f32 = 700.0;
 
 /// So many other cars and mines are seen through what is in the way of them, as far from the player's
-/// car as the picture from above shows them, less and less over the last metres; and how near to the
-/// line to one something is in its way, where it is [`Seen::see_through`] of this to the player's.
+/// car as the picture from above shows them. They go out over the last so many metres of that, and over
+/// so many before the first that has no place among them; and what is less than so many before the camera
+/// counts as further off, as far as all of that where it is beside it.
 const OTHERS: usize = 4;
 const AROUND: f32 = 30.0;
 const LAST: f32 = 5.0;
+const CHANGES: f32 = 3.0;
+const BESIDE: f32 = 8.0;
+/// How near to the line to one something is in its way, and to the player's own: where that is
+/// [`Seen::see_through`] of it, the others have as much of theirs.
 const CAR_WAY: f32 = 2.2;
 const MINE_WAY: f32 = 1.2;
 const OWN_WAY: f32 = 2.8;
@@ -153,32 +158,44 @@ impl Follower {
         let shot = self.camera.follow(&moment, cameras);
         let seen = seen(&shot, world.view.shake, (across, left));
         Some(Seen {
-            others: others(world, &seen),
+            others: nearest(others(world), &seen),
             ..seen
         })
     }
 }
 
-/// The cars nearest to the player's, and then the mines, as [`Seen::others`].
-fn others(world: &World, seen: &Seen) -> [(Vec3, f32); OTHERS] {
+/// The cars but the player's, and the mines: where each is, and how near to the line there something is
+/// in its way.
+fn others(world: &World) -> impl Iterator<Item = (Vec3, f32)> {
     let cars = world.cars.iter().enumerate();
     let cars = cars.filter(|(slot, car)| *slot != world.view.player && car.shows);
     let cars = cars.map(|(_, car)| (Vec3::on_track(car.at) + Vec3::UP * MIDDLE, CAR_WAY));
     let mines = world.mines.iter();
     let mines = mines.map(|at| (Vec3::on_track(at.map(f64::from)), MINE_WAY));
+    cars.chain(mines)
+}
+
+/// Those of them that are [`Seen::others`]: the nearest to the player's car. Each goes out by and by as it
+/// gets too far off, behind the camera or as far as the first that has no place here, so that no hole in
+/// a wall is there or gone at once.
+fn nearest(others: impl Iterator<Item = (Vec3, f32)>, seen: &Seen) -> [(Vec3, f32); OTHERS] {
     let part = (seen.see_through / OWN_WAY).min(1.0);
-    let way = |(at, way): (Vec3, f32)| {
-        let far = (at - seen.car).length();
-        let way = way * part * ((AROUND - far) / LAST).clamp(0.0, 1.0);
-        (way > 0.0).then_some((far, (at, way)))
+    let ahead = (seen.to - seen.eye).unit();
+    // What is beside the camera counts as further off, and what is behind it as too far.
+    let far = |at: Vec3| {
+        let beside = (BESIDE - (at - seen.eye).dot(ahead)).max(0.0);
+        (at - seen.car).length() + beside * AROUND / BESIDE
     };
-    let by_far = |a: &(f32, (Vec3, f32)), b: &(f32, (Vec3, f32))| a.0.total_cmp(&b.0);
-    let mut cars: Vec<_> = cars.filter_map(way).collect();
-    let mut mines: Vec<_> = mines.filter_map(way).collect();
-    cars.sort_by(by_far);
-    mines.sort_by(by_far);
-    let mut near = cars.into_iter().chain(mines).map(|(_, other)| other);
-    std::array::from_fn(|_| near.next().unwrap_or_default())
+    let mut all: Vec<_> = others.map(|(at, way)| (far(at), at, way)).collect();
+    all.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let next = all.get(OTHERS).map_or(f32::MAX, |other| other.0);
+    std::array::from_fn(|k| {
+        let Some(&(far, at, way)) = all.get(k) else {
+            return Default::default();
+        };
+        let left = ((AROUND - far) / LAST).min((next - far) / CHANGES);
+        (at, way * part * left.clamp(0.0, 1.0))
+    })
 }
 
 /// The middle of the picture from above on the ground: of the part the status bar leaves free.
@@ -265,6 +282,39 @@ mod tests {
                 let off = (a - to[0]).hypot(b - to[1]);
                 assert!(off < 1e-3, "{place:?}: {a}, {b} and not {to:?}");
             }
+        }
+    }
+
+    /// A mine before the car matters more than a car far off, and one behind the camera hides nothing. And
+    /// as they drive past each other, none of the holes in the walls comes or goes at once.
+    #[test]
+    fn the_nearest_others_are_seen_through_walls_and_change_gently() {
+        let mut seen = down([0.0, 0.0], 0.0, [0.0; 2]);
+        (seen.eye, seen.to) = (Vec3::new(0.0, 3.0, 9.0), Vec3::new(0.0, 1.0, 0.0));
+        (seen.car, seen.see_through) = (Vec3::default(), OWN_WAY);
+        let at = |x: f32, z: f32| Vec3::new(x, 0.0, z);
+        let cars = [at(0.0, -20.0), at(3.0, -22.0), at(-3.0, -24.0)].map(|at| (at, CAR_WAY));
+        let mines = [at(0.0, -6.0), at(4.0, -8.0), at(0.0, 14.0)].map(|at| (at, MINE_WAY));
+        let all = cars.into_iter().chain(mines);
+        let found = nearest(all, &seen).map(|(at, _)| at.0[2]);
+        assert_eq!(found, [-6.0, -8.0, -20.0, -22.0]);
+
+        // One comes by from far behind the camera to far ahead, past five that stand there.
+        let stand = [-4.0, -9.0, -12.0, -15.0, -21.0].map(|z| (at(2.0, z), CAR_WAY));
+        let ways = |z: f32| {
+            let all = stand.into_iter().chain([(at(-2.0, z), CAR_WAY)]);
+            let near = nearest(all, &seen);
+            let of = |which: Vec3| near.iter().filter(move |other| other.0 == which);
+            let all = stand.map(|(at, _)| at).into_iter().chain([at(-2.0, z)]);
+            all.map(|which| of(which).map(|other| other.1).sum())
+                .collect()
+        };
+        let mut last: Vec<f32> = ways(20.0);
+        for step in 1..=1200 {
+            let now = ways(20.0 - step as f32 * 0.05);
+            let most = now.iter().zip(&last).map(|(a, b)| (a - b).abs());
+            assert!(most.fold(0.0, f32::max) < 0.25, "{step}: {last:?} {now:?}");
+            last = now;
         }
     }
 

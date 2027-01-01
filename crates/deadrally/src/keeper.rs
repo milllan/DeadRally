@@ -9,12 +9,15 @@ use deadrally_gamedata::{GameSettings, HdPicture, save_settings};
 /// held down writes once.
 const SETTLED: u32 = 36;
 
-/// What is kept: how HD races look, the page "Game", and who the opponents are.
+/// What is kept: how HD races look, the page "Game", who the opponents are, and what the computer keeps
+/// up with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Kept {
     pub picture: HdPicture,
     pub game: GameSettings,
     pub smart_opponents: bool,
+    /// The rows of the 3D view's frames in the next race, which the game finds out by itself.
+    pub view_rows: u32,
 }
 
 impl Kept {
@@ -22,7 +25,8 @@ impl Kept {
     fn settings(self) -> impl Iterator<Item = (&'static str, String)> {
         let smart = ("smart_opponents", self.smart_opponents.to_string());
         let picture = self.picture.settings().into_iter();
-        picture.chain(self.game.settings()).chain([smart])
+        let rows = ("view_rows", self.view_rows.to_string());
+        picture.chain(self.game.settings()).chain([smart, rows])
     }
 }
 
@@ -121,6 +125,7 @@ mod tests {
             quick_start: true,
         },
         smart_opponents: false,
+        view_rows: 800,
     };
 
     #[test]
@@ -148,6 +153,7 @@ mod tests {
         }
         (kept.game.stereo, kept.smart_opponents) = (false, true);
         kept.game.autosave = false;
+        kept.view_rows = 640;
         keeper.pass(1, kept);
         drop(keeper);
         let config = load_config(&path).unwrap().unwrap();
@@ -155,6 +161,7 @@ mod tests {
         assert_eq!((config.stereo, config.autosave), (Some(false), Some(false)));
         assert_eq!((config.quick_start, config.quick_screens), (None, None));
         assert_eq!(config.smart_opponents, Some(true));
+        assert_eq!(config.view_rows, Some(640));
         assert_eq!((config.panel, config.keys), (Some(RacePanel::New), None));
     }
 

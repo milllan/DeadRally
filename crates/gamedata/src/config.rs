@@ -36,6 +36,9 @@ pub struct Config {
     pub sky: Option<Sky>,
     /// `camera`: where they are seen from, those that can be seen otherwise than from above.
     pub camera: Option<Camera>,
+    /// `view_rows`: how large the frames of the view in 3D are, one of [`VIEW_ROWS`]: the game finds out
+    /// what the computer keeps up with and writes it.
+    pub view_rows: Option<u32>,
     /// `keys`: whether HD races begin with a list of the keys that change their picture.
     pub keys: Option<bool>,
     /// `shake`: whether blasts and crashes jolt the view of HD races.
@@ -80,6 +83,11 @@ pub struct Config {
 /// How far ahead HD races look when the player does not say, and at most.
 pub const LOOK_AHEAD_USUAL: u8 = 2;
 pub const LOOK_AHEAD_MOST: u8 = 3;
+/// The rows that the 3D view's frames may have, the largest first; they have as many columns as the
+/// screen's shape asks for. And how many they have on a computer that is not known yet: a first race that
+/// is smooth is worth more than one that is sharp, and a fast computer goes up after it.
+pub const VIEW_ROWS: [u32; 3] = [960, 800, 640];
+pub const VIEW_ROWS_USUAL: u32 = 800;
 
 /// The status bar at the left of HD races, and the small board that stands in for it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -463,6 +471,16 @@ pub fn load_config(path: &Path) -> Result<Option<Config>, ConfigError> {
                 if config.camera.is_none() {
                     config.warnings.push(format!(
                         "`camera` in {} must be \"above\", \"tilted\", \"chase\" or \"bonnet\" (ignored)",
+                        path.display()
+                    ));
+                }
+            }
+            "view_rows" => {
+                let rows = value.as_integer().and_then(|rows| u32::try_from(rows).ok());
+                config.view_rows = rows.filter(|rows| VIEW_ROWS.contains(rows));
+                if config.view_rows.is_none() {
+                    config.warnings.push(format!(
+                        "`view_rows` in {} must be 960, 800 or 640 (ignored)",
                         path.display()
                     ));
                 }
