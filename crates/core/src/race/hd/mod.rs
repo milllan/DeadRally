@@ -305,6 +305,8 @@ pub(crate) struct Hd {
     /// colours were worked out ahead.
     bar_stays: bool,
     changed: Vec<Range<usize>>,
+    /// The same rows since the picture shown wavering got the bar, if it has all of it.
+    changed_since_wavering: Option<Vec<Range<usize>>>,
     small_board: SmallBoard,
     /// Which panel shows: those two, or the original's own boards.
     panel: RacePanel,
@@ -392,6 +394,7 @@ impl Hd {
             status_bar: StatusBar::default(),
             bar_stays: false,
             changed: Vec::new(),
+            changed_since_wavering: None,
             small_board: SmallBoard::default(),
             panel: RacePanel::New,
             original_boards: OriginalBoards::new(palette),

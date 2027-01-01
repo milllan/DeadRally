@@ -12,7 +12,7 @@ use super::status_bar::Moving;
 use super::{HEIGHT, Hd, SCALE, TIMES, contract, side_car};
 
 /// The status bar's columns.
-const BAR: usize = HUD * SCALE;
+pub(super) const BAR: usize = HUD * SCALE;
 
 impl Buffer {
     /// The status bar just drawn, `left` columns of it in, for the HD race's next frame.
@@ -141,7 +141,11 @@ impl Hd {
                 let part = (bar, (0, rows.start), (BAR, rows.len()));
                 self.picture.paint_part(part, (0, rows.start as i32));
             }
+            if let Some(since) = &mut self.changed_since_wavering {
+                since.extend(changed.iter().cloned());
+            }
         } else {
+            self.changed_since_wavering = None;
             let at = (self.left - BAR as i32, 0);
             self.picture.paint_picture(bar, at);
         }

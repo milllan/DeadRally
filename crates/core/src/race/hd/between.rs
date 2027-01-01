@@ -109,6 +109,10 @@ impl Hd {
     /// The picture painted shown as the race does.
     pub(super) fn show_painted(&mut self) {
         self.paints();
+        if self.screen != Screen::Race {
+            // That was made in the place of the wavering picture.
+            self.changed_since_wavering = None;
+        }
         self.screen = Screen::Race;
         self.as_painted = true;
         if let Some(waves) = self
@@ -117,6 +121,8 @@ impl Hd {
         {
             self.waver(&waves);
             self.waves = Some(waves);
+        } else {
+            self.changed_since_wavering = None;
         }
     }
 

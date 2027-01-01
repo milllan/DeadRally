@@ -5,6 +5,7 @@
 use std::ops::Range;
 
 use super::bands::Band;
+use super::boards::BAR;
 use super::picture::Picture;
 use super::{HEIGHT, Hd, TIMES};
 use crate::layer::{SIDE, Square, pull};
@@ -22,7 +23,8 @@ pub(in crate::race) struct Waves {
 const _: () = assert!(SIDE == 2 * TIMES as usize);
 
 impl Hd {
-    /// The picture painted shown wavering. What no square goes to shows as it is.
+    /// The picture painted shown wavering. What no square goes to shows as it is; of the status bar,
+    /// which stays from picture to picture, only the rows that have changed are taken anew.
     pub(super) fn waver(&mut self, waves: &Waves) {
         let view = self.left..self.width as i32;
         let slid = view.start - waves.left * TIMES;
@@ -30,6 +32,9 @@ impl Hd {
         self.as_painted = false;
         self.picture.layer.settle(&self.helpers);
         self.shown.layer.begin_in_light_of(&self.picture.layer);
+        let has_bar = view.start == BAR as i32;
+        let changed = self.changed_since_wavering.take().filter(|_| has_bar);
+        let first = if changed.is_some() { BAR } else { 0 };
         let picture = &self.picture;
         let inside = |(x, y): (i32, i32)| {
             let side = SIDE as i32;
@@ -38,14 +43,20 @@ impl Hd {
         };
         self.helpers.each(self.shown.bands(), |band| {
             band.layer.empty(&(view.start as usize..picture.width));
+            let rows = band.its_rows();
+            for changed in changed.iter().flatten() {
+                for y in changed.start.max(rows.start)..changed.end.min(rows.end) {
+                    band.take_row((0, y), picture, y, 0..BAR);
+                }
+            }
             let mut pulled = Vec::with_capacity(picture.width / SIDE);
-            for y in band.its_rows().step_by(SIDE) {
+            for y in rows.step_by(SIDE) {
                 let row_of = |at: i32| (at * TIMES) as usize;
                 let squares = &waves.squares;
-                let first = squares.partition_point(|&((_, at), _)| row_of(at) < y);
-                let of_row = squares[first..].iter();
+                let above = squares.partition_point(|&((_, at), _)| row_of(at) < y);
+                let of_row = squares[above..].iter();
                 pulled.clear();
-                let mut done = 0;
+                let mut done = first;
                 for &((x, at), (dx, dy)) in of_row.take_while(|((_, at), _)| row_of(*at) == y) {
                     let (x, at) = (x * TIMES + slid, at * TIMES);
                     if x >= view.end {
@@ -64,6 +75,11 @@ impl Hd {
                 band.stay(picture, y, done..picture.width);
                 band.pull(picture, y, &pulled);
             }
+        });
+        self.changed_since_wavering = has_bar.then(|| {
+            let mut changed = changed.unwrap_or_default();
+            changed.clear();
+            changed
         });
     }
 }
@@ -174,6 +190,15 @@ mod tests {
         layer.paint_as([DAY, OBJECT, GROUND][tick % 3]);
     }
 
+    /// The bar of the next frame, which is there, shows this speed.
+    fn at_speed(hd: &mut Hd, speed: usize) {
+        hd.next.pieces.pop();
+        let mut now = shown();
+        now.instruments.speed = speed;
+        let original = bar(&now);
+        hd.status_bar(now, original);
+    }
+
     /// The palette's blue is `blue`.
     fn palette(blue: u8) -> Palette {
         Palette(std::array::from_fn(|entry| {
@@ -221,6 +246,7 @@ mod tests {
                 frame(&mut hd, car(at, 3.0 * tick as f32), |hd| {
                     hd.next.view.left = left;
                 });
+                at_speed(&mut hd, 3 * tick);
                 buffer.hd = Some(Box::new(hd));
                 let table = waver::Waves::default();
                 waver::show(&mut screen, &mut buffer, &table, &mut phase, left);
@@ -231,7 +257,8 @@ mod tests {
                 paint_a_town(&mut hd.picture, tick);
                 let mut turned = hd.clone();
                 turned.helpers = backwards();
-                turned.shown = Picture::beside(256, hd.width, HEIGHT);
+                turned.shown = Picture::beside(BAR, hd.width, HEIGHT);
+                turned.changed_since_wavering = None;
                 hd.helpers = Helping::default();
                 hd.waver(&waves);
                 turned.waver(&waves);
@@ -278,11 +305,7 @@ mod tests {
         for tick in 0..40_usize {
             let wavers = tick % 10 > 4;
             frame(&mut hd, car((200.0, 150.0), 0.0), |_| {});
-            hd.next.pieces.pop();
-            let mut now = shown();
-            now.instruments.speed = 7 * tick;
-            let original = bar(&now);
-            hd.status_bar(now, original);
+            at_speed(&mut hd, 7 * tick);
             let squares = vec![((100, 50), (3, -5))];
             hd.show(wavers.then_some(Waves { left: 64, squares }));
             for fraction in [0.2, 0.8] {
@@ -303,6 +326,9 @@ mod tests {
                 // A copy has nothing that was worked out ahead.
                 let anew = seen(&on_screen.clone(), &palette);
                 assert!(seen(on_screen, &palette) == anew, "tick {tick}");
+                if let Some(waves) = &hd.waves {
+                    assert!(hd.shown == one_by_one(&hd, waves), "tick {tick}: the bar");
+                }
             }
         }
     }
