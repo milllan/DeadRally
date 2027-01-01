@@ -11,7 +11,7 @@ const STEPS: usize = 4096;
 
 struct Tables {
     light: [f32; 256],
-    byte: Vec<u8>,
+    byte: [u8; STEPS],
     /// The light as a part of [`WHOLE`].
     whole: [u32; 256],
 }
@@ -37,7 +37,7 @@ static TABLES: LazyLock<Tables> = LazyLock::new(|| {
     Tables {
         whole: light.map(|light| (light * WHOLE + 0.5) as u32),
         light,
-        byte: (0..STEPS).map(byte).collect(),
+        byte: std::array::from_fn(byte),
     }
 });
 
@@ -50,8 +50,8 @@ pub fn light(colour: [u8; 3]) -> [f32; 3] {
 /// from a buffer wants them.
 pub const ROW: usize = 256;
 pub const BLOCK: usize = ROW * (TILE + TILE / 2);
-/// Light as a whole number, so that a tile is worked out in some microseconds.
-const WHOLE: f32 = 1_048_560.0;
+/// Light as a whole number, so that a tile is worked out in some microseconds: 256 to each of the [`STEPS`].
+const WHOLE: f32 = ((STEPS - 1) * 256) as f32;
 
 /// Where in a [`BLOCK`] the copy of this level begins: the tile itself, and under it all others side by
 /// side.
@@ -67,32 +67,36 @@ pub fn place_of(level: u32) -> usize {
 /// lie on a grid of their own size, so no copy's pixel has something of two tiles, and each tile can be
 /// put in alone.
 pub fn with_copies(tile: &[Rgba], to: &mut Vec<u8>) -> Rgba {
-    let tables = &*TABLES;
+    let Tables { whole, byte, .. } = &*TABLES;
     let start = to.len();
-    to.extend_from_slice(tile.as_flattened());
     to.resize(start + BLOCK, 0);
-    let mut last = [[0u32; 4]; TILE * TILE];
+    let block = &mut to[start..];
+    block[..ROW * TILE].copy_from_slice(tile.as_flattened());
+    let (mut last, mut next) = ([[0; 4]; TILE * TILE], [[0; 4]; TILE * TILE / 4]);
     for (last, &[r, g, b, own]) in last.iter_mut().zip(tile) {
-        let [r, g, b] = [r, g, b].map(|part| tables.whole[usize::from(part)]);
+        let [r, g, b] = [r, g, b].map(|part| whole[usize::from(part)]);
         *last = [r, g, b, u32::from(own) << 12];
     }
     let mut pixel = [0; 4];
     for level in 1..=TILE.ilog2() {
         let side = TILE >> level;
-        let first = start + place_of(level);
-        for y in 0..side {
-            for x in 0..side {
-                // They lie closer together from level to level, in the same place.
-                let at = |down: usize, across: usize| (y * 2 + down) * side * 2 + x * 2 + across;
-                let four = [at(0, 0), at(0, 1), at(1, 0), at(1, 1)].map(|at| last[at]);
-                let mean: [u32; 4] = std::array::from_fn(|k| {
-                    (four[0][k] + four[1][k] + four[2][k] + four[3][k]) / 4
-                });
-                last[y * side + x] = mean;
-                pixel = bytes_of(mean);
-                to[first + y * ROW + x * 4..][..4].copy_from_slice(&pixel);
+        let rows = block[place_of(level)..].chunks_mut(ROW);
+        let four = last.chunks_exact(side * 4).zip(next.chunks_exact_mut(side));
+        for (row, (two, next)) in rows.zip(four).take(side) {
+            let (above, below) = two.split_at(side * 2);
+            let pairs = above
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .zip(below.as_chunks::<2>().0);
+            let to = next.iter_mut().zip(row.as_chunks_mut::<4>().0);
+            for ((next, to), ([a, b], [c, d])) in to.zip(pairs) {
+                *next = std::array::from_fn(|k| (a[k] + b[k] + c[k] + d[k]) / 4);
+                pixel = bytes_of(*next, byte);
+                *to = pixel;
             }
         }
+        last[..side * side].copy_from_slice(&next[..side * side]);
     }
     pixel
 }
@@ -119,13 +123,13 @@ pub fn copies_of(picture: &Picture) -> Vec<Picture> {
 }
 
 /// The bytes of light given as parts of [`WHOLE`], and of a number 4096 times as large.
-fn bytes_of([r, g, b, own]: [u32; 4]) -> Rgba {
-    let step = |part: u32| (part as usize * (STEPS - 1) + 524_280) / 1_048_560;
-    let [r, g, b] = [r, g, b].map(|part| TABLES.byte[step(part)]);
+fn bytes_of([r, g, b, own]: [u32; 4], byte: &[u8; STEPS]) -> Rgba {
+    let [r, g, b] = [r, g, b].map(|part| byte[(part + 128) as usize / 256 % STEPS]);
     [r, g, b, ((own + 2048) >> 12) as u8]
 }
 
 fn copies(picture: &Picture, part: impl Fn(&Rgba) -> [u32; 4]) -> Vec<Picture> {
+    let byte = &TABLES.byte;
     let mut last: Vec<[u32; 4]> = picture.pixels.iter().map(part).collect();
     let (mut width, mut height) = (picture.width, picture.height);
     let mut all = Vec::new();
@@ -133,7 +137,7 @@ fn copies(picture: &Picture, part: impl Fn(&Rgba) -> [u32; 4]) -> Vec<Picture> {
         all.push(Picture {
             width,
             height,
-            pixels: last.iter().map(|&pixel| bytes_of(pixel)).collect(),
+            pixels: last.iter().map(|&pixel| bytes_of(pixel, byte)).collect(),
         });
         if width <= 1 && height <= 1 {
             return all;

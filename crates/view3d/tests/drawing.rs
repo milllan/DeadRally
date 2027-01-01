@@ -256,6 +256,81 @@ fn a_view_that_comes_late_shows_the_same() {
     assert!(drawn(&mut late, &world, &ground) == clean, "the next race");
 }
 
+/// Who drives on from above for a while and comes back to 3D sees at once what has changed there, and so does
+/// who pauses the race: some frames more are drawn until nothing is left out. In a race that goes on it
+/// comes in turns.
+#[test]
+#[ignore = "needs a graphics chip or lavapipe"]
+fn who_comes_back_sees_the_ground_as_it_is() {
+    let mut world = world(Vec::new());
+    let mut view = view();
+    let mut ground = Marked(Plain(ROAD, vec![1; ACROSS * DOWN]));
+    get_ready(&mut view, &world, &ground);
+    let clean = drawn(&mut view, &world, &ground);
+    let pauses = |view: &mut View3d, world: &World, ground: &Marked| {
+        let mut frames = 0;
+        while view.is_behind() {
+            assert!(frames < 30, "never whole");
+            (frames, _) = (frames + 1, drawn(view, world, ground));
+        }
+        drawn(view, world, ground)
+    };
+    ground.0.1.fill(2);
+    world.ticks += 1.0;
+    let first = drawn(&mut view, &world, &ground);
+    let whole = pauses(&mut view, &world, &ground);
+    assert!(first != clean && first != whole);
+    // The same once more, after a minute from above.
+    ground.0.1.fill(1);
+    world.ticks += 4000.0;
+    assert!(drawn(&mut view, &world, &ground) == clean, "clean");
+    assert!(pauses(&mut view, &world, &ground) == clean);
+    ground.0.1.fill(2);
+    world.ticks += 4000.0;
+    assert!(drawn(&mut view, &world, &ground) == whole, "marked");
+}
+
+/// All of the ground has changed, as in the rain, and one tile of it has a green picture from its second
+/// number on.
+struct Cratered(Plain, usize);
+
+impl Tiles for Cratered {
+    fn revisions(&self) -> (usize, &[u32]) {
+        self.0.revisions()
+    }
+
+    fn tile(&self, which: usize) -> Vec<Rgba> {
+        self.pictured(which).unwrap_or_else(|| self.0.tile(which))
+    }
+
+    fn clean(&self, which: usize) -> Option<Vec<Rgba>> {
+        self.0.clean(which)
+    }
+
+    fn pictured(&self, which: usize) -> Option<Vec<Rgba>> {
+        let there = which == self.1 && self.0.1[which] > 1;
+        there.then(|| vec![[0, 255, 0, 255]; TILE * TILE])
+    }
+}
+
+/// A crater is there with the blast that makes it, and does not wait for the marks that the rain washes out.
+#[test]
+#[ignore = "needs a graphics chip or lavapipe"]
+fn a_crater_comes_before_the_rain_s_washing() {
+    let mut world = world(Vec::new());
+    let mut view = view();
+    // Six tiles up the track from the car, 17 metres.
+    let which = (DOWN / 2 - 6) * ACROSS + ACROSS / 2;
+    let mut ground = Cratered(Plain(ROAD, vec![1; ACROSS * DOWN]), which);
+    get_ready(&mut view, &world, &ground);
+    let greens = |frame: &[[u8; 3]]| frame.iter().filter(|&&pixel| is_green(pixel)).count();
+    assert_eq!(greens(&drawn(&mut view, &world, &ground)), 0);
+    ground.0.1.fill(2);
+    world.ticks += 1.0;
+    let there = greens(&drawn(&mut view, &world, &ground));
+    assert!(there > 100, "{there}");
+}
+
 /// A road mixed from dots of two browns, with a band down each tile that the race has turned into other two,
 /// and over that a picture that it has painted into each, of one colour.
 struct Dots {
