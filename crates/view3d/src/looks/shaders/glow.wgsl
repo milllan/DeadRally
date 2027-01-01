@@ -34,7 +34,10 @@ fn glow_corner(@builtin(vertex_index) n: u32, lamp: Lamp) -> Corner {
     out.off = off;
     out.lamp = lamp.at.xyz;
     let on = max(frame.zenith.w, rains() * 0.55);
-    out.colour = lamp.colour.rgb * on * exp(-far * frame.sun.w * 0.8);
+    // An eye within its width would have it all over the picture, and all at once no more as the lamp
+    // gets behind it.
+    let near = smoothstep(0.5, 2.0, far / lamp.at.w);
+    out.colour = lamp.colour.rgb * on * near * exp(-far * frame.sun.w * 0.8);
     return out;
 }
 
