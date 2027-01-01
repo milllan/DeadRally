@@ -77,9 +77,6 @@ fn through_air(colour: vec3f, at: vec3f) -> vec3f {
 
 // The light of the lamps that stand on the track, painted into its ground.
 fn painted_lamps(at: vec3f) -> vec3f {
-    if frame.above.w <= 0.0 {
-        return vec3f(0.0);
-    }
     let past = length(max(max(-at.xz, at.xz - frame.track.xy), vec2f(0.0)));
     let light = textureSampleLevel(ground_lamps, held, at.xz / frame.track.xy * frame.share.xy, 1.0).rgb;
     return light * light * exp(-past * 0.5 - max(at.y, 0.0) * 0.30) * frame.above.w;

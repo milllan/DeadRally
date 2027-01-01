@@ -32,7 +32,8 @@ pub(in crate::race::hd) struct Tiles {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(in crate::race::hd) struct Clean {
     tiles: BTreeMap<usize, Picture>,
-    pictured: BTreeMap<usize, Picture>,
+    /// With how many pictures there have been.
+    pictured: BTreeMap<usize, (Picture, u32)>,
 }
 
 impl Clean {
@@ -56,8 +57,10 @@ impl Clean {
         for which in tiles_of(area, size) {
             if let Some(clean) = self.tiles.get(&which) {
                 let tile = self.pictured.entry(which);
+                let (tile, count) = tile.or_insert_with(|| (clean.clone(), 0));
                 let corner = [which % size[0], which / size[0]].map(|at| (at * TILE) as i32);
-                put(tile.or_insert_with(|| clean.clone()), corner.into());
+                put(tile, corner.into());
+                *count += 1;
             }
         }
     }
@@ -230,7 +233,14 @@ impl<'a> Ground<'a> {
     /// the tires' marks; none if there are no pictures in it.
     #[must_use]
     pub fn pictured(&self, which: usize) -> Option<Vec<Rgba>> {
-        let tile = self.clean.pictured.get(&which)?;
+        let (tile, _) = self.clean.pictured.get(&which)?;
         Some(colours(tile, self.palette))
+    }
+
+    /// How many pictures the race has painted into it so far.
+    #[must_use]
+    pub fn pictures(&self, which: usize) -> u32 {
+        let tile = self.clean.pictured.get(&which);
+        tile.map_or(0, |&(_, count)| count)
     }
 }

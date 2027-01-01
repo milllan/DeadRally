@@ -189,11 +189,12 @@ impl View3d {
         let Some((chip, course)) = self.course(track)? else {
             return Ok(false);
         };
-        if !course.ground.is_whole() {
-            let start = Instant::now();
-            while !course.ground.is_whole() && start.elapsed() < SPARE {
-                course.ground.take(chip, tiles, TILES);
-            }
+        let start = Instant::now();
+        let mut any = false;
+        while start.elapsed() < SPARE && course.ground.take(chip, tiles, TILES) {
+            any = true;
+        }
+        if any {
             chip.hand_over()?;
         }
         let made = course.make(chip)?;
@@ -260,8 +261,6 @@ impl View3d {
         };
         let (chip, kit) = (&self.chip, &mut **kit);
         let mut commands = chip.device.create_command_encoder(&Default::default());
-        let on_chip = (chip, &mut commands);
-        course.ground.take_frame(on_chip, tiles, world);
         let how = (shape.view, shape.elapsed);
         let seat = |kind| kit.cars.seat(kind);
         let of = (world, &*course.cameras);
@@ -272,6 +271,8 @@ impl View3d {
         if let Some(over) = self.sway.over(world, shape.elapsed, across) {
             seen.projection = over * seen.projection;
         }
+        let on_chip = (chip, &mut commands);
+        course.ground.take_frame(on_chip, tiles, (world, &seen));
         kit.cars.sharpen(chip, &mut kit.bodies, world);
         kit.bodies.begin(seen.eye);
         let mut stands = Vec::new();
@@ -366,6 +367,14 @@ impl View3d {
     #[must_use]
     pub fn is_changing(&self) -> bool {
         self.camera.is_changing()
+    }
+
+    /// Whether the last frame was without something the race has left on the ground: while the race stands
+    /// another one has to be drawn for it.
+    #[must_use]
+    pub fn is_behind(&self) -> bool {
+        let course = self.course.as_ref();
+        course.is_some_and(|course| course.ground.is_behind())
     }
 
     /// Waits for the picture drawn last and gives it to `take`.
