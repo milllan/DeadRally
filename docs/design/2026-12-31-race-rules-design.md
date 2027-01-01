@@ -21,6 +21,7 @@ R on the Quick Race's page steps through them. The box right of the snapshot say
 - Who is in danger in the knockout, in the last quarter of the leader's lap: a red frame that comes and goes round their board, a red ring round them on the map, and three falling beeps. If it is the player, the top of the view says "LAST - OUT AT THE LINE".
 - Who is out: "FARMER TED OUT", or "WRECKED". The car blinks for a second and a half, as the original's pick-ups do before they go, and is gone. From the moment it is out nothing touches it. Its board is crossed out as a wreck's.
 - The player's end: "YOU ARE OUT - YOU CAME 3RD" at once, and the box two seconds later. The others drive on unseen for the page, as in a Quick Race.
+- Where: in the middle of the view's top, or as far left of it as the longest line needs to end before the start's lights and the end's flag, which come over it. On a 4:3 screen that is most of what is said, on a 16:10 one only the longest. The lines of one telling move together; a lap's time is narrow enough to stay.
 
 ## 3. Decisions
 
