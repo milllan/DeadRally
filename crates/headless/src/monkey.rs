@@ -398,7 +398,8 @@ impl Work<'_> {
     fn run(&self, seed: u32, beats: &AtomicU64) -> Result<(), String> {
         let whole = (self.monkey.ticks, Way::AsTheApp);
         let mut run = play(self.world, seed, None, whole, beats);
-        if run.fault.is_none() {
+        let again = run.fault.is_none();
+        if again {
             run.fault = another_way(self.world, seed, &run, beats);
         }
         {
@@ -414,8 +415,9 @@ impl Work<'_> {
             *tally.entry("runs".into()).or_default() += 1;
             *tally.entry("ticks".into()).or_default() += run.trail.len() as u64;
             *tally.entry("runs without HD too".into()).or_default() +=
-                u64::from(is_without_hd(seed));
-            *tally.entry("runs without help too".into()).or_default() += u64::from(is_alone(seed));
+                u64::from(again && is_without_hd(seed));
+            *tally.entry("runs without help too".into()).or_default() +=
+                u64::from(again && is_alone(seed));
         }
         let Some((tick, fault)) = run.fault else {
             return Ok(());

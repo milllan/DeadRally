@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use deadrally_core::Frame;
-use deadrally_gamedata::dr_cfg::{HEADER_BYTES, PAYLOAD_BYTES};
+use deadrally_gamedata::dr_cfg::{DrCfg, HEADER_BYTES, PAYLOAD_BYTES};
 use deadrally_gamedata::save_game::{AUTOSAVE_SLOT, SAVE_BYTES};
 
 use super::Fault;
@@ -103,6 +103,14 @@ pub fn fields(trace: &str) -> BTreeMap<&str, &str> {
         }
     }
     fields
+}
+
+/// The difficulty in `dr.cfg`, which a [`deadrally_core::Game::campaign_trace`] ends with.
+pub fn difficulty(trace: &str) -> Option<u32> {
+    let bytes = trace.lines().next_back()?.trim_matches(['[', ']']);
+    let bytes = bytes.split(", ").map(|byte| byte.parse().ok());
+    let config = DrCfg::parse(&bytes.collect::<Option<Vec<u8>>>()?)?;
+    Some(config.difficulty())
 }
 
 /// Whether a saved game holds this field of the campaign: every one its drivers are in, and the

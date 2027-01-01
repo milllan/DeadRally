@@ -90,8 +90,8 @@ pub struct Host<'a> {
     moving: u32,
     /// The columns of the race under way.
     columns: u32,
-    /// The campaign as it was when a race outside it was opened, and its drivers.
-    apart: Option<String>,
+    /// The campaign after the last tick, and its drivers.
+    trace: String,
     standing: Option<Standing>,
     saves_checked: u32,
     way: Way,
@@ -164,7 +164,7 @@ impl<'a> Host<'a> {
             drives: false,
             moving: 0,
             columns: 0,
-            apart: None,
+            trace: String::new(),
             standing: None,
             saves_checked: 0,
             began: Vec::new(),
@@ -221,7 +221,8 @@ impl<'a> Host<'a> {
         self.held.clear();
         self.screen.clear();
         (self.original, self.drives, self.moving) = (false, false, 0);
-        (self.apart, self.standing) = (None, None);
+        self.trace.clear();
+        self.standing = None;
     }
 
     fn restart(&mut self) {
@@ -491,7 +492,7 @@ impl<'a> Host<'a> {
         let race = self.game.race_trace();
         self.trail.push(race.as_deref().map_or(0, rules::sum));
         let Some(race) = race else {
-            if self.drives {
+            if self.drives && self.screen.ends_with(" over") {
                 self.count("races driven to their end");
             }
             (self.moving, self.drives, self.columns) = (0, false, 0);
@@ -528,37 +529,32 @@ impl<'a> Host<'a> {
         Ok(())
     }
 
-    /// The campaign, each time the screen is another: what changed it was the one before.
+    /// The campaign: what changed it in this tick was the screen before it.
     fn campaign(&mut self) -> Result<(), Fault> {
         let screen = self.game.screen_trace().unwrap_or_default();
         let (before, now) = (rules::name(&self.screen), rules::name(&screen));
         *self.tally.entry(format!("ticks on {now}")).or_default() += 1;
         self.screen = screen;
-        if before == now {
-            return Ok(());
+        if before != now {
+            self.screens.push((self.tick, now.clone()));
         }
-        self.screens.push((self.tick, now.clone()));
         let trace = self.game.campaign_trace().unwrap_or_default();
         if let Some(sum) = self.trail.last_mut() {
             *sum ^= rules::sum(&trace);
         }
-        let standing = Standing::of(&trace);
-        if let (Some(was), Some(is)) = (&self.standing, &standing) {
-            was.check(is, &before)?;
-        }
-        self.standing = standing;
-        let apart = rules::is_apart(&now);
-        if let Some(left) = &self.apart
-            && *left != trace
-        {
-            let what = rules::difference(left, &trace);
-            let rule = format!("{before} changes the campaign");
-            return Err(Fault::new(rule, &what));
-        }
-        if !apart {
-            self.apart = None;
-        } else if self.apart.is_none() {
-            self.apart = Some(trace);
+        // Mostly nothing has changed.
+        if trace != self.trace {
+            let standing = Standing::of(&trace);
+            if let (Some(was), Some(is)) = (&self.standing, &standing) {
+                was.check(is, &before)?;
+            }
+            self.standing = standing;
+            if rules::is_apart(&before) {
+                let what = rules::difference(&self.trace, &trace);
+                let rule = format!("{before} changes the campaign");
+                return Err(Fault::new(rule, &what));
+            }
+            self.trace = trace;
         }
         Ok(())
     }
@@ -613,7 +609,10 @@ impl<'a> Host<'a> {
     fn loads_again(&self, slot: usize, file: &[u8]) -> Result<(), Fault> {
         let mine = self.game.campaign_trace().unwrap_or_default();
         let assets = Assets::load(&self.world.validation).expect("read before");
-        let config = assets.menu.default_config.clone();
+        // Another difficulty than the saved game's, which has to bring its own.
+        let difficulty = rules::difficulty(&mine).unwrap_or_default();
+        let mut config = assets.menu.default_config.clone();
+        config.set_difficulty((difficulty + 1) % 3);
         let mut game = Game::with_seed(assets, config, 1);
         game.quick_start();
         let auto = slot == AUTOSAVE_SLOT;
@@ -653,6 +652,14 @@ impl<'a> Host<'a> {
             game.tick();
         }
         let again = game.campaign_trace().unwrap_or_default();
+        let other = rules::difficulty(&again);
+        if other != Some(difficulty) {
+            let told = format!("slot {slot}: {difficulty} then {other:?}");
+            return Err(Fault::new(
+                "a saved game loads with another difficulty",
+                &told,
+            ));
+        }
         let (mine, again) = (fields(&mine), fields(&again));
         for (name, value) in &mine {
             if rules::is_saved(name, auto) && again.get(name) != Some(value) {

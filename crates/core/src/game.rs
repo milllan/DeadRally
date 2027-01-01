@@ -806,8 +806,8 @@ impl Game {
         }
     }
 
-    /// In the menus and the races, the wait the menu stands at and what the Quick Race's page is set
-    /// to, for checking which screens may change the campaign (`deadrally-headless monkey`).
+    /// In the menus and the races, the wait the menu stands at, what the Quick Race's page is set to, and
+    /// whether the race is over, for checking which screens may change the campaign (`deadrally-headless monkey`).
     #[must_use]
     pub fn screen_trace(&self) -> Option<String> {
         match &self.scene {

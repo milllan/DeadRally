@@ -24,13 +24,13 @@ After each tick (`rules.rs`):
 
 1. No panic, and no tick that takes minutes.
 2. Money, points and ranks change only on the screens that may do that: a race's end, the results, the shop, the market, what they lead to, and where a game begins, is loaded or ends.
-3. A practice, a Quick Race and a cup leave all of the campaign as it was, its `rand()` and `dr.cfg` too (`Game::campaign_trace`).
+3. A practice, a Quick Race and a cup leave all of the campaign as it was, its `rand()` and `dr.cfg` too (`Game::campaign_trace`), after each tick and not only at their end.
 4. A race the computer drives is over within seven minutes, boxes not counted.
 5. From any moment Escape alone leads to the main menu. Where it is no answer the monkey gives one: Y to the box it opens in a race, Enter to an offer after the sign-up and to the paint, as in the original, and yes to leaving a cup.
-6. A game that is saved is loaded by another start of the game, through its menus, and is the same campaign; the other files read back as they were written.
+6. A game that is saved is loaded by another start of the game, through its menus, and is the same campaign of the same difficulty; the other files read back as they were written.
 7. A frame has all its pixels and the shape of its race or its window.
 8. What lies over the picture is inside it, in any window.
-9. Every fourth run is played again with its races without HD: each race's cars, numbers and `rand()`, and the campaign, are the same after each tick. In both the help has no page of HD keys, as another page to turn makes other keys of those after it.
+9. Every fourth run is played again with its races without HD: each race's cars, numbers and `rand()`, its own outside the campaign too, and the campaign, are the same after each tick. In both the help has no page of HD keys, as another page to turn makes other keys of those after it.
 10. Another fourth is played again with nobody to help with the pictures: each frame is the same to the last bit.
 
 ## 4. What it tells
@@ -43,7 +43,7 @@ deadrally-headless monkey --minutes 60 --seed 5000 --jobs 12
 deadrally-headless monkey --seed 1009 --keys captures/monkey/seed-1009.keys
 ```
 
-New in the core are `Game::screen_trace`, which screen it is, for the rules; and `Game::drive_player` drives in a practice and against the original's opponents and the Adversary too.
+New in the core are `Game::screen_trace`, which screen it is and whether a race is over, for the rules; and `Game::drive_player` drives in a practice and against the original's opponents and the Adversary too.
 
 To see that the rules see anything, three faults were put in on purpose: a practice that moves the campaign's `rand()`, an automatic save without one of its fields, and an HD race with a `rand()` more. Each was found within a dozen runs of six minutes of play.
 

@@ -692,12 +692,14 @@ impl Menu {
 
     /// Which screen it is ([`crate::Game::screen_trace`]).
     pub(crate) fn screen_trace(&self) -> String {
+        let over = self.race.as_ref().is_some_and(crate::race::Race::is_over);
+        let over = if over { " over" } else { "" };
         if let State::QuickRace(step) = self.state {
             let quick = &self.quick_race;
             let set = (quick.car, quick.rules, quick.sky, self.cup.shows);
-            return format!("QuickRace({step:?}) {set:?}");
+            return format!("QuickRace({step:?}) {set:?}{over}");
         }
-        format!("{:?}", self.state)
+        format!("{:?}{over}", self.state)
     }
 
     /// Shows the menus larger and sharp from now on, with `pictures`.
