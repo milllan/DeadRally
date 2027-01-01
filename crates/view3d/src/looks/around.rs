@@ -5,6 +5,7 @@
 use deadrally_core::world::Face;
 
 use super::facades::{Corner, Kind, Walls};
+use super::leaves::crown;
 use super::space::{
     V3, add, cross, encoded, length, light, linear, mixed, part, places, sub, times, unit,
 };
@@ -311,35 +312,23 @@ fn trees(walls: &mut Walls, size: [f32; 2]) {
             [-off, along]
         };
         let high = 5.0 + 7.0 * of(2);
-        tree(walls, [at[0], 0.0, at[1]], high, number);
+        // Nobody comes near those further off.
+        let cuts = if off < 11.0 { 2 } else { 1 };
+        tree(walls, [at[0], 0.0, at[1]], high, (number, cuts));
         if number % 9 == 8 || number + 1 == count {
             walls.ends.push(walls.corners.len());
         }
     }
 }
 
-fn tree(walls: &mut Walls, foot: V3, high: f32, number: u32) {
+fn tree(walls: &mut Walls, foot: V3, high: f32, (number, cuts): (u32, usize)) {
     let of = |k: u32| part(number, 800 + k);
     let wide = high * (0.28 + 0.14 * of(1));
     let middle = add(foot, [0.0, high - wide * 0.8, 0.0]);
     let green = [22.0 + 20.0 * of(2), 38.0 + 26.0 * of(3), 10.0];
-    let mut put = |place: V3, normal: V3, colour: [f32; 3], kind: Kind| {
-        let [r, g, b] = colour.map(|part| part as u8);
-        walls.corners.push(Corner {
-            place,
-            normal,
-            colour: [r, g, b, 255],
-            wall: [place[0] + place[2], place[1]],
-            size: [2.0, high],
-            grid: [0.0; 4],
-            kind,
-            cells: [0; 2],
-            chance: (number & 255) as u8,
-            first: 0,
-        });
-    };
     const ACROSS: usize = 7;
     const UP: usize = 4;
+    let mut facets = Vec::with_capacity(ACROSS * UP * 2);
     let ball = |n: usize, row: usize| -> V3 {
         let n = n % ACROSS;
         let turn = (n as f32 + 0.5 * (row % 2) as f32) / ACROSS as f32 * std::f32::consts::TAU;
@@ -363,16 +352,12 @@ fn tree(walls: &mut Walls, foot: V3, high: f32, number: u32) {
                 ball(n + 1, row + 1),
                 ball(n, row + 1),
             ];
-            for k in [0, 1, 2, 0, 2, 3] {
-                put(
-                    add(middle, times(four[k], wide)),
-                    unit(four[k]),
-                    green,
-                    Kind::Leaves,
-                );
-            }
+            let four = four.map(|at| add(middle, times(at, wide)));
+            facets.extend([[0, 2, 1], [0, 3, 2]].map(|three| three.map(|k| four[k])));
         }
     }
+    let crown = crown(&facets, cuts, number);
+    walls.leaves(crown.as_deref().unwrap_or_default(), green);
     let thick = 0.16 + 0.1 * of(5);
     for side in 0..4 {
         let turn = |n: usize| {
@@ -383,12 +368,19 @@ fn tree(walls: &mut Walls, foot: V3, high: f32, number: u32) {
         let up = [0.0, high - wide, 0.0];
         let four = [a, b, add(b, up), add(a, up)];
         for k in [0, 1, 2, 0, 2, 3] {
-            put(
-                add(foot, four[k]),
-                unit(add(a, b)),
-                [44.0, 30.0, 16.0],
-                Kind::Plain,
-            );
+            let place = add(foot, four[k]);
+            walls.corners.push(Corner {
+                place,
+                normal: unit(add(a, b)),
+                colour: [44, 30, 16, 255],
+                wall: [place[0] + place[2], place[1]],
+                size: [2.0, high],
+                grid: [0.0; 4],
+                kind: Kind::Plain,
+                cells: [0; 2],
+                chance: (number & 255) as u8,
+                first: 0,
+            });
         }
     }
 }

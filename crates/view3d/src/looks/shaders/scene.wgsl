@@ -72,10 +72,11 @@ fn house(in: Corner, c: vec3f, soft: vec2f) -> Surface {
     let fine = 1.0 - smoothstep(0.015, 0.06, wide);
     let some = 1.0 - smoothstep(0.08, 0.35, wide);
     let grime = textureSample(grain, again, wall * vec2f(0.071, 0.083) + own, 0);
-    let grit = textureSample(grain, again, wall * 0.47 + own, 0);
+    let grit = textureSample(grain, again, wall * 0.47 + own, 2);
     let runs = textureSample(grain, again, vec2f(wall.x * 0.071 + own, wall.y * 0.034), 1).g;
 
     var colour = c;
+    var shines = vec3f(0.0);
     // What it is made of.
     if in.about.x == HOUSE {
         if own < 0.36 {
@@ -93,16 +94,27 @@ fn house(in: Corner, c: vec3f, soft: vec2f) -> Surface {
             let joint = 1.0 - boxed(q, slab * 0.5 - 0.022, soft);
             let light = 1.0 - boxed(q + vec2f(0.03, -0.03), slab * 0.5 - 0.022, soft);
             let each = chance(floor((wall - in.grid.xy) / slab) + own) - 0.5;
-            colour *= mix(1.0, (1.0 + 0.18 * light) * (1.0 - 0.55 * joint), some) * (1.0 + each * 0.16);
+            // The holes its mould was held by.
+            let hole = length(abs(q) - slab * 0.5 + 0.42);
+            let held = 1.0 - smoothstep(0.022, 0.034, hole);
+            colour *= mix(1.0, (1.0 + 0.18 * light) * (1.0 - 0.55 * joint), some) * (1.0 + each * 0.16) * (1.0 - 0.6 * held * fine);
         } else {
             // Sheets of metal.
             let wave = fract(wall.x / 0.24);
-            let fold = 0.80 + 0.40 * smoothstep(0.0, 0.5, wave) * (1.0 - smoothstep(0.6, 1.0, wave));
-            let seam = between(fract(wall.y / 2.4) * 2.4, 0.0, 0.035, soft.y);
-            colour *= mix(1.0, fold * (1.0 - 0.45 * seam), fine);
+            // Ridges, one side of each in the light and one in the shade, held by a screw at each seam.
+            let rises = smoothstep(0.0, 0.10, wave) * (1.0 - smoothstep(0.10, 0.22, wave));
+            let falls = smoothstep(0.50, 0.62, wave) * (1.0 - smoothstep(0.62, 0.74, wave));
+            let up = smoothstep(0.02, 0.2, wave) * (1.0 - smoothstep(0.52, 0.7, wave));
+            let fold = 0.84 + 0.20 * up + 0.34 * rises - 0.42 * falls;
+            let over = fract(wall.y / 2.4) * 2.4;
+            let seam = between(over, 0.0, 0.035, soft.y);
+            let screw = 1.0 - smoothstep(0.011, 0.017, length(vec2f((wave - 0.37) * 0.24, over - 0.10)));
+            colour *= mix(1.0, fold * (1.0 - 0.45 * seam) * (1.0 - 0.45 * screw), fine);
+            // Bare metal has some of the sky's light in it, where the rain has left it bare.
+            shines = frame.far.rgb * (0.025 + 0.05 * up + 0.13 * rises) * (1.0 - 0.8 * smoothstep(0.35, 0.65, runs)) * some;
         }
     }
-    colour *= 0.80 + 0.40 * grime.a + (grit.r - 0.5) * 0.35 * fine;
+    colour *= 0.74 + 0.52 * grime.a + ((grit.b - 0.5) * 1.3 + (grit.a - 0.5) * 0.35) * fine;
 
     // A band at each storey, and the top.
     let storey = (wall.y - in.grid.y) / max(in.grid.w, 0.1);
@@ -112,7 +124,6 @@ fn house(in: Corner, c: vec3f, soft: vec2f) -> Surface {
     let from_top = in.size.y - wall.y;
     colour *= 1.0 + some * (0.30 * between(from_top, -1.0, 0.16, soft.y) + 0.10 * between(from_top, 0.16, 0.42, soft.y) - 0.45 * between(from_top, 0.42, 0.56, soft.y));
 
-    var shines = vec3f(0.0);
     var dirt = 0.0;
     let count = vec2i(in.about.yz);
     let cell = (wall - in.grid.xy) / max(in.grid.zw, vec2f(0.1));
@@ -264,18 +275,16 @@ fn look(in: Corner, front: bool) -> vec3f {
         c *= mix(1.0, 0.74 + 0.60 * layer + 0.22 * ledge, 1.0 - abs(normal.y) * 0.7);
         c *= 1.0 - 0.55 * (1.0 - grime.b) - 0.35 * (1.0 - large.b);
     } else if kind == LEAVES {
-        let clump = all_round(in.place, normal, 0.19, 0);
-        let blades = all_round(in.place, normal, 0.41, 1);
-        let thick = clump.a * 0.6 + clump.g * 0.4;
-        // A ragged outline.
+        let leaf = all_round(in.place, normal, 0.36, 2);
+        let is_crown = in.size.x == 1.0;
+        // Of a crown's outline only leaves are seen, and the air between them.
         let rim = abs(dot(to_eye, normal));
-        ragged = rim < 0.30 * thick && far < 90.0;
-        c *= 0.45 + 0.95 * thick + (blades.r - 0.5) * 1.9 + (clump.g - 0.5) * 0.4;
-        c *= 0.70 + 0.45 * clamp(normal.y + 0.4, 0.0, 1.3);
-        c = max(c, vec3f(0.0));
+        ragged = is_crown && rim < 0.42 && leaf.g < 1.05 - rim * 2.3 && far < 90.0;
+        c *= select(0.55 + 0.9 * leaf.r, 0.05 + 1.9 * leaf.r, is_crown) * (0.72 + 0.56 * grime.a);
+        c *= 0.75 + 0.45 * clamp(normal.y + 0.4, 0.0, 1.3);
     } else if kind == LOW {
-        let grit = all_round(in.place, normal, 0.52, 0);
-        c *= 0.76 + 0.38 * grime.a + (grit.r - 0.5) * 0.45;
+        let grit = all_round(in.place, normal, 0.47, 2);
+        c *= 0.76 + 0.38 * grime.a + (grit.b - 0.5) * 1.1 + (grit.a - 0.5) * 0.35;
         let part = abs(fract(in.wall.x / 2.6) - 0.5) * 2.6;
         c *= 1.0 - 0.45 * between(part, 1.28, 9.0, soft.x) * (1.0 - smoothstep(0.08, 0.3, soft.x));
         let from_top = in.size.y - in.wall.y;
@@ -291,8 +300,8 @@ fn look(in: Corner, front: bool) -> vec3f {
         c *= 0.6;
     } else {
         // Posts and gates: the original's, a little worn.
-        let grit = all_round(in.place, normal, 0.45, 0);
-        c *= 0.80 + 0.34 * grime.a + (grit.r - 0.5) * 0.35;
+        let grit = all_round(in.place, normal, 0.45, 2);
+        c *= 0.80 + 0.34 * grime.a + (grit.b - 0.5) * 0.9 + (grit.a - 0.5) * 0.3;
         c = mix(c, c * vec3f(0.75, 0.48, 0.32), smoothstep(0.60, 0.78, grime.a * 0.7 + grit.a * 0.4) * 0.6);
     }
 
@@ -302,6 +311,8 @@ fn look(in: Corner, front: bool) -> vec3f {
     }
     if !front && kind != LEAVES { normal = -normal; }
     var light = light_on(normal);
+    // The road gives back some of its light, and its colour with it, to what stands there or hangs over it.
+    light += frame.beyond.rgb * frame.ground.rgb * frame.beyond.w * (1.0 - normal.y) * 0.9 * exp(-max(in.place.y, 0.0) * 0.22);
     // The lamps light a wall's foot, as they do in the original seen from above.
     let before = in.place + normal * 0.5;
     light += painted_lamps(in.place + vec3f(normal.x, 0.0, normal.z) * 1.6) * 1.7 + lamps_on(before);

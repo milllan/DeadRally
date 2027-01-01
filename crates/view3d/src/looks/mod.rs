@@ -6,7 +6,9 @@
 
 mod around;
 mod facades;
+mod garden;
 mod lamps;
+mod leaves;
 mod lumps;
 mod made;
 mod maps;
@@ -22,6 +24,7 @@ use crate::air::Air;
 use crate::camera::Seen;
 use crate::chip::Chip;
 
+pub use self::garden::lamps as garden_lamps;
 pub use self::lumps::Lump;
 pub use self::made::{Ground, TrackLooks};
 pub use self::noise::grain;

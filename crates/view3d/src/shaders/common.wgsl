@@ -12,7 +12,7 @@
 @group(0) @binding(4) var ground_edges: texture_2d<f32>;
 @group(0) @binding(5) var ground_lamps: texture_2d<f32>;
 @group(0) @binding(6) var ground_land: texture_2d<f32>;
-// One tiling grain for everything, in two layers (`looks/noise.rs`).
+// One tiling grain for everything, in three layers (`looks/noise.rs`).
 @group(0) @binding(7) var grain: texture_2d_array<f32>;
 // What is in each cell of the houses' walls (`looks/facades.rs`).
 @group(0) @binding(8) var wall_cells: texture_2d<u32>;
