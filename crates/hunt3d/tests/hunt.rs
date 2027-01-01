@@ -24,7 +24,7 @@ fn hunt(args: &[&str]) -> (bool, String) {
 #[test]
 #[ignore = "needs game data (DEADRALLY_DATA) and a graphics chip or lavapipe"]
 fn a_race_and_a_game_are_the_same_with_the_3d_view() {
-    // Each in frames of fewer rows than the screen has.
+    // One in frames of fewer rows than the screen has, one in frames of more.
     for (args, rows) in [
         (
             &[
@@ -38,7 +38,7 @@ fn a_race_and_a_game_are_the_same_with_the_3d_view() {
                 "--closely",
                 "100",
             ][..],
-            640,
+            800,
         ),
         (
             &[
@@ -50,7 +50,7 @@ fn a_race_and_a_game_are_the_same_with_the_3d_view() {
                 "--closely",
                 "100",
             ],
-            800,
+            1200,
         ),
     ] {
         let (fine, said) = hunt(args);

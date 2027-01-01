@@ -60,8 +60,8 @@ use deadrally_gamedata::car_pictures::CarPictures;
 use deadrally_gamedata::cups::CupKind;
 use deadrally_gamedata::{
     Camera, Config, DATA_ENV_VAR, DataSource, GameSettings, HdPicture, LOOK_AHEAD_MOST,
-    LOOK_AHEAD_USUAL, LocateError, Outcome, RacePanel, Sky, VIEW_ROWS_USUAL, config_path,
-    load_config, locate, save_data_path,
+    LOOK_AHEAD_USUAL, LocateError, Outcome, RacePanel, Sky, VIEW_ROWS, VIEW_ROWS_USUAL,
+    config_path, load_config, locate, save_data_path,
 };
 use deadrally_gamedata::{cups, dr_cfg, practice, save_game, today};
 use sdl3::Sdl;
@@ -112,8 +112,9 @@ struct Options {
     view_rows: u32,
     /// Measures the 3D view's frames and ends ([`bench3d`]), in a race or not.
     bench3d: Option<bool>,
-    /// On which page of the practice, from 1 up, and under which sky.
+    /// On which page of the practice, from 1 up, and under which sky; with how many rows all along.
     bench3d_on: (usize, Sky),
+    bench3d_rows: Option<u32>,
     data: Option<PathBuf>,
 }
 
@@ -142,6 +143,7 @@ fn parse_options(args: impl IntoIterator<Item = OsString>) -> Result<Options, St
         view_rows: VIEW_ROWS_USUAL,
         bench3d: None,
         bench3d_on: (1, Sky::Day),
+        bench3d_rows: None,
         data: None,
     };
     let mut args = args.into_iter();
@@ -181,6 +183,12 @@ fn parse_options(args: impl IntoIterator<Item = OsString>) -> Result<Options, St
                 let page = next().and_then(|page| page.parse().ok());
                 let sky = next().and_then(|sky| Sky::named(&sky));
                 options.bench3d_on = page.zip(sky).ok_or("--bench3d-on: a page and a sky")?;
+                options.bench3d = options.bench3d.or(Some(false));
+            }
+            Some("--bench3d-rows") => {
+                let rows = args.next().and_then(|rows| rows.to_str()?.parse().ok());
+                let rows = rows.filter(|rows| VIEW_ROWS.contains(rows));
+                options.bench3d_rows = Some(rows.ok_or("--bench3d-rows: 1200, 960, 800 or 640")?);
                 options.bench3d = options.bench3d.or(Some(false));
             }
             // macOS's Finder may add its process serial number on a first launch.
@@ -403,17 +411,20 @@ fn sleep_until(start: Instant, until: u64) {
     }
 }
 
-/// How many times a second the screen the window is on is refreshed; 0 when it does not tell.
-fn refresh_rate(window: &Window) -> f64 {
+/// How many times a second the screen the window is on is refreshed, and how many rows of pixels it has,
+/// also where the desktop is enlarged and the window has fewer; 0 when it does not tell.
+fn screen(window: &Window) -> (f64, u32) {
     let mode = window.get_display().and_then(|display| display.get_mode());
-    mode.map_or(0.0, |mode| {
+    mode.map_or((0.0, 0), |mode| {
+        let rows = (mode.h as f32 * mode.pixel_density).round() as u32;
         // The rate itself is rounded to hundredths: off by that, the beat would run through the
         // screen's every few minutes.
-        if mode.refresh_rate_numerator > 0 && mode.refresh_rate_denominator > 0 {
+        let rate = if mode.refresh_rate_numerator > 0 && mode.refresh_rate_denominator > 0 {
             f64::from(mode.refresh_rate_numerator) / f64::from(mode.refresh_rate_denominator)
         } else {
             f64::from(mode.refresh_rate)
-        }
+        };
+        (rate, rows)
     })
 }
 
@@ -661,6 +672,7 @@ fn run() -> Result<(), Box<dyn Error>> {
     let mut overlay = Overlay::default();
     let models = race3d::models_dir(config_path().as_deref(), options.hd_races());
     let mut race3d = Race3d::new(models, options.view_rows);
+    race3d.pin(options.bench3d_rows);
     let on = options.bench3d_on;
     let mut bench = options
         .bench3d
@@ -671,7 +683,8 @@ fn run() -> Result<(), Box<dyn Error>> {
     let mut gate = AudioGate::new();
     let mut focus = Focus::default();
     let mut stats = RunStats::new();
-    let mut clock = FrameClock::new(refresh_rate(canvas.window()));
+    let (rate, mut rows) = screen(canvas.window());
+    let mut clock = FrameClock::new(rate);
     let mut shown = ShownFrame::default();
     let mut shown_as = None;
     let mut redraw = true;
@@ -679,14 +692,20 @@ fn run() -> Result<(), Box<dyn Error>> {
     let mut last = 0;
     let mut last_report = start;
 
+    // When the last pass had its frame shown, or had none that is another.
+    let mut shown_at = start;
+
     let mut events = sdl.event_pump()?;
     'running: loop {
         // The moment this pass's frame stands for.
+        let mut waited = Duration::ZERO;
         let moment = if options.vsync {
             clock.vsynced(nanos(start.elapsed()))
         } else {
             let due = clock.due(nanos(start.elapsed()));
+            let wait_start = Instant::now();
             sleep_until(start, clock.wake(due));
+            waited = wait_start.elapsed();
             due
         };
         for event in events.poll_iter() {
@@ -897,7 +916,9 @@ fn run() -> Result<(), Box<dyn Error>> {
                     }
                     // It may have been uncovered, or be on another screen.
                     redraw = true;
-                    clock.set_refresh(refresh_rate(canvas.window()));
+                    let rate;
+                    (rate, rows) = screen(canvas.window());
+                    clock.set_refresh(rate);
                 }
                 Event::RenderTargetsReset { .. } | Event::RenderDeviceReset { .. } => {
                     redraw = true;
@@ -1024,7 +1045,7 @@ fn run() -> Result<(), Box<dyn Error>> {
         let camera = switches.picture.camera;
         let wants_3d = race3d.wants(camera) && options.hd_races() && !switches.original;
         let part_start = Instant::now();
-        let mut problem = race3d.prepare(&mut game, wants_3d);
+        let mut problem = race3d.prepare(&mut game, wants_3d, rows);
         game.draw_between(pacer.fraction());
         frame_took.painted = part_start.elapsed().as_secs_f64();
         problem = race3d
@@ -1117,20 +1138,28 @@ fn run() -> Result<(), Box<dyn Error>> {
             clock.ready(moment, nanos(start.elapsed()));
         }
         if changed {
+            let wait_start = Instant::now();
             if !options.vsync {
                 sleep_until(start, moment);
             }
             let present_start = Instant::now();
             canvas.present();
-            took += present_start.elapsed();
-            frame_took.presented = present_start.elapsed().as_secs_f64();
-            race3d.weigh(frame_took.work());
+            let presented = Instant::now();
+            took += presented - present_start;
+            frame_took.presented = (presented - present_start).as_secs_f64();
+            waited += presented - wait_start;
+            let since = presented - std::mem::replace(&mut shown_at, presented);
+            let of_frame = (since.as_secs_f64(), waited.as_secs_f64());
+            race3d.weigh(of_frame, clock.refresh());
             if let Some(bench) = &mut bench {
                 bench.add(frame_took, race3d.shows().then(|| race3d.rows()));
             }
             stats.add_present(u32::try_from(took.as_micros()).unwrap_or(u32::MAX));
-        } else if options.vsync {
-            sleep_until(start, clock.next());
+        } else {
+            if options.vsync {
+                sleep_until(start, clock.next());
+            }
+            shown_at = Instant::now();
         }
 
         let now = Instant::now();
@@ -1182,6 +1211,20 @@ mod tests {
         assert!(options.windowed && options.test_scene && options.vsync);
         assert_eq!(options.data, Some(PathBuf::from("/games/dr")));
         assert_eq!(parse(&[]).unwrap().data, None);
+    }
+
+    /// Only a measurement holds a size: a game that is played finds its own, and keeps it in the file.
+    #[test]
+    fn a_size_that_stays_is_for_the_bench() {
+        let rows =
+            |list: &[&str]| parse(list).map(|options| (options.bench3d, options.bench3d_rows));
+        assert_eq!(rows(&[]), Ok((None, None)));
+        let race = ["--bench3d=race", "--bench3d-rows", "1200"];
+        assert_eq!(rows(&race[1..]), Ok((Some(false), Some(1200))));
+        assert_eq!(rows(&race), Ok((Some(true), Some(1200))));
+        for rows_of in ["0", "7", "100000", "many"] {
+            assert!(rows(&["--bench3d-rows", rows_of]).is_err(), "{rows_of}");
+        }
     }
 
     #[test]

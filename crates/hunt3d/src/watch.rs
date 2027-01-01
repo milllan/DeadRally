@@ -12,8 +12,8 @@ use crate::thumb::{Thumb, alike, apart, thumb};
 use crate::told::Told;
 use crate::walls::{Place, Walls, cross, dot, length, less, on_track};
 
-/// The screen's rows, as many as the view's largest frames have, so that nothing is made larger on it; and
-/// the most columns that a race has there, which has as many as its shape says.
+/// The screen's rows, as many as the boards' pixels are wide for; and the most columns that a race has
+/// there, which has as many as its shape says.
 pub const ROWS: u32 = 960;
 pub const MOST_COLUMNS: u32 = 2304;
 /// What a race has on a usual screen.
