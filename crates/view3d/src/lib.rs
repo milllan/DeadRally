@@ -337,6 +337,7 @@ impl View3d {
                     Vec3::default()
                 },
                 track: (number, world.track.metres(), track.land),
+                share: course.ground.share(),
                 air: &air,
                 pictures: world.signs,
                 ticks: world.weather.ticks,
