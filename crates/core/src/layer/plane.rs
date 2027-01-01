@@ -43,6 +43,34 @@ impl Plane {
         &self.values[y * self.width..][..self.width]
     }
 
+    /// What is from row `y` on, row after row.
+    #[inline]
+    pub(super) fn rows_from(&self, y: usize) -> &[u8] {
+        &self.values[y * self.width..]
+    }
+
+    /// The same, to be written: then the rows that were are to be looked over
+    /// ([`Plane::look_over`]).
+    #[inline]
+    pub(super) fn rows_from_mut(&mut self, y: usize) -> &mut [u8] {
+        &mut self.values[y * self.width..]
+    }
+
+    /// Finds out where there is something in the blocks `columns` of row `y` are in.
+    pub(super) fn look_over(&mut self, y: usize, columns: Range<usize>) {
+        let row = &self.values[y * self.width..][..self.width];
+        let (blocks, rest) = row.as_chunks::<BLOCK>();
+        let whole = columns.start / BLOCK..(columns.end.div_ceil(BLOCK)).min(blocks.len());
+        for (at, block) in whole.clone().zip(&blocks[whole]) {
+            if *block != [self.usual; BLOCK] {
+                self.used.add(y, at);
+            }
+        }
+        if rest.iter().any(|&value| value != self.usual) {
+            self.used.add(y, blocks.len());
+        }
+    }
+
     /// See [`Used::runs`].
     #[inline]
     pub(super) fn runs(

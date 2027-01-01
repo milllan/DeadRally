@@ -18,6 +18,7 @@ mod lamps;
 mod lights;
 mod parts;
 mod plane;
+mod pulled;
 mod sky;
 mod strip;
 mod takes;
@@ -34,9 +35,11 @@ pub(crate) use self::dark::Dark;
 pub(crate) use self::drops::Raindrop;
 pub(crate) use self::lamps::{BEHIND, Light, Point, RAYS, SPREAD, TALL, smooth};
 pub(crate) use self::lights::Lights;
+pub(crate) use self::pulled::{SIDE, Square, pull};
 pub(crate) use self::sky::{Air, CELL, DAY, GROUND, OBJECT, PUDDLE};
 pub(crate) use self::strip::{ROWS, Strip, ends_of};
 pub(crate) use self::under::{Glow, Shading, look_up};
+use crate::share::Helping;
 
 /// Its light's palette entry, how much of that it adds, and how much it hides.
 pub(crate) type Pixel = [u8; 3];
@@ -230,7 +233,7 @@ impl Layer {
 
     /// The picture is about to be shown in another way: its lights and its drops are worked out all
     /// over it, for parts of it to be taken.
-    pub(crate) fn settle(&mut self) {
+    pub(crate) fn settle(&mut self, helpers: &Helping) {
         let Some(sky) = &mut self.sky else {
             return;
         };
@@ -238,13 +241,14 @@ impl Layer {
         if !sky.is_raining() {
             return;
         }
-        for (top, strip) in (0..).step_by(ROWS).zip(&mut self.strips) {
+        let (raining, strips) = (&**sky, (0..).step_by(ROWS).zip(&mut self.strips));
+        helpers.each(strips, |(top, strip)| {
             if let Some(takes) = &mut strip.takes {
-                let rows = top..top + takes.own.len();
-                sky.draw_rain(rows, (&takes.dry, 0), &mut takes.rain);
+                let rows = *top..*top + takes.own.len();
+                raining.draw_rain(rows, (&takes.dry, 0), &mut takes.rain);
                 takes.dry_up();
             }
-        }
+        });
         sky.drops.clear();
     }
 

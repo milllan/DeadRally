@@ -1,5 +1,6 @@
-//! What shows the HD race's picture other than as it is: wavering, tilted by the intro and at
-//! the race's end, turned at its other end, under the pause's box, and behind the help's pages.
+//! What shows the HD race's picture other than as it is: tilted by the intro and at the race's
+//! end, turned at its other end, under the pause's box, and behind the help's pages; wavering it is
+//! in [`super::wavering`].
 //! The original's screens say how far each has got; their pictures are not used, but for the
 //! help's pages.
 
@@ -13,16 +14,6 @@ use super::letters::{Ink, SMALL, at};
 use super::{HEIGHT, Hd, SCALE, TIMES, pause_box};
 use crate::layer::DAY;
 use crate::sharp::Source;
-
-/// The effect power-up's waves for a frame, right of column `left` of the original's: each
-/// square of 2 of the original's pixels by its corner, in the original's pixels, and how far
-/// from there it is pulled, in quarters of them. Between two ticks they go with the status bar's
-/// edge.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(in crate::race) struct Waves {
-    pub(in crate::race) left: i32,
-    pub(in crate::race) squares: Vec<((i32, i32), (i32, i32))>,
-}
 
 /// What shows the picture painted, and how, so that it can show another one in its place
 /// ([`Hd::set_slick`]).
@@ -54,39 +45,6 @@ fn spread(columns: &mut Vec<u32>, count: usize, (first, step): (u32, u32)) {
 }
 
 impl Hd {
-    /// The picture painted shown wavering.
-    pub(super) fn waver(&mut self, waves: &Waves) {
-        const SIDE: i32 = 2 * TIMES;
-        let left = self.left;
-        let slid = left - waves.left * TIMES;
-        self.paints();
-        self.as_painted = false;
-        self.picture.layer.settle();
-        self.shown.copy(&self.picture);
-        let (width, height) = (self.width as i32, HEIGHT as i32);
-        for &((x, y), (dx, dy)) in &waves.squares {
-            let (x, y) = (x * TIMES + slid, y * TIMES);
-            if x >= width {
-                continue;
-            }
-            let (from_x, from_y) = (x + dx, y + dy);
-            let inside =
-                from_x >= left && from_x + SIDE <= width && from_y >= 0 && from_y + SIDE <= height;
-            // At the right side a square may be cut off as they slide.
-            let count = SIDE.min(width - x);
-            if inside {
-                let from = (from_x as usize, from_y as usize);
-                let part = (&self.picture, from, (count as usize, SIDE as usize));
-                self.shown.paint_part(part, (x, y));
-                continue;
-            }
-            for row in 0..SIDE {
-                let to = (x as usize, (y + row) as usize);
-                self.shown.blacken(to, count as usize);
-            }
-        }
-    }
-
     /// The intro's and the race's end's view of the picture painted, tilted `factor` degrees
     /// from edge-on ([`intro::view_row`]): the status bar's right part in at the left, each row
     /// of the view from further down it and narrowed towards the middle; `from_below` as the
@@ -105,7 +63,7 @@ impl Hd {
         let (row_step, narrowing) = intro::tilt(factor);
         let across = self.width - bar;
         self.as_painted = false;
-        self.picture.layer.settle();
+        self.picture.layer.settle(&self.helpers);
         self.shown.layer.begin_as(&self.picture.layer);
         let picture = &self.picture;
         self.helpers.each(self.shown.bands(), |band| {
@@ -158,7 +116,7 @@ impl Hd {
         self.paints();
         self.screen = Screen::Turned((cos, sin));
         self.as_painted = false;
-        self.picture.layer.settle();
+        self.picture.layer.settle(&self.helpers);
         self.shown.layer.begin_as(&self.picture.layer);
         let (width, height) = (self.width as i32, HEIGHT as i32);
         let shaded = !self.picture.layer.is_empty();
@@ -284,15 +242,16 @@ impl Hd {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use std::sync::Arc;
 
+    use super::super::Waves;
     use super::super::picture::Picture;
-    use super::super::tests::{all_of, car, frame, hd, smooth_or_not};
+    use super::super::tests::{car, frame, hd};
     use super::*;
 
     /// The race's picture painted, each pixel by its place.
-    fn painted() -> Hd {
+    pub(in super::super) fn painted() -> Hd {
         let mut hd = hd(320);
         for (at, pixel) in hd.picture.pixels.iter_mut().enumerate() {
             *pixel = (at % 1280 % 101 + at / 1280 % 97) as u8 + 1;
@@ -411,7 +370,7 @@ mod tests {
         with_it(&hd, "the race's end");
         hd.show_turned((900, 200));
         with_it(&hd, "its other end");
-        let squares = vec![((102, 50), (3, -5)), ((64, 0), (0, -1))];
+        let squares = vec![((64, 0), (0, -1)), ((102, 50), (3, -5))];
         hd.left = 64 * TIMES;
         hd.waver(&Waves { left: 64, squares });
         with_it(&hd, "the waves");
@@ -437,65 +396,5 @@ mod tests {
         }
         hd.clear();
         assert!(hd.layer().is_none(), "the screen cleared");
-    }
-
-    /// While the effect power-up lasts, still waves show the picture as it is, a square pulled
-    /// from outside is black, and nothing left of the view moves.
-    #[test]
-    fn the_wavering_view_pulls_its_squares_from_the_picture() {
-        let mut hd = painted();
-        let squares = vec![
-            ((100, 50), (0, 0)),
-            ((102, 50), (3, -5)),
-            ((64, 0), (0, -1)),
-        ];
-        hd.left = 64 * TIMES;
-        hd.waver(&Waves { left: 64, squares });
-        let at = |picture: &[u8], x: usize, y: usize| picture[y * 1280 + x];
-        assert_eq!(
-            at(&hd.shown.pixels, 401, 201),
-            at(&hd.picture.pixels, 401, 201)
-        );
-        assert_eq!(
-            at(&hd.shown.pixels, 409, 201),
-            at(&hd.picture.pixels, 412, 196)
-        );
-        assert_eq!(at(&hd.shown.pixels, 257, 1), 0);
-        assert_eq!(at(&hd.shown.pixels, 255, 1), at(&hd.picture.pixels, 255, 1));
-    }
-
-    /// While the status bar slides, in or out, the waves begin at its edge as it is drawn: nothing
-    /// of the bar wavers and nothing beside it stands still. Each square here is pulled from 4
-    /// pixels to its left, so the first two columns of them are black.
-    #[test]
-    fn the_waves_go_with_the_sliding_bar_s_edge() {
-        for (from, to) in [(56, 60), (64, 62), (2, 0), (0, 4)] {
-            let mut hd = smooth_or_not(320, true);
-            all_of(&mut hd, 1);
-            let slide = |hd: &mut Hd, left: i32| {
-                frame(hd, car((200.0, 150.0), 0.0), |hd| hd.next.view.left = left);
-            };
-            slide(&mut hd, from);
-            let columns = (from..320).step_by(2);
-            let squares = columns.flat_map(|x| (0..200).step_by(2).map(move |y| (x, y)));
-            let squares = squares.map(|at| (at, (-4 * TIMES, 0))).collect();
-            hd.show(Some(Waves {
-                left: from,
-                squares,
-            }));
-            slide(&mut hd, to);
-            for fraction in [0.0, 0.3, 0.7, 1.0] {
-                hd.draw_between(fraction);
-                let edge = hd.left as u16;
-                for y in [0, 333, 799] {
-                    for x in 0..edge {
-                        assert_eq!(hd.shown.pixel((x, y)), hd.picture.pixel((x, y)));
-                    }
-                    let beside = (edge..edge + 40).map(|x| hd.shown.pixel((x, y)).0);
-                    let black = beside.take_while(|&entry| entry == 0).count();
-                    assert_eq!(black, 16, "{from} to {to}, {fraction}");
-                }
-            }
-        }
     }
 }

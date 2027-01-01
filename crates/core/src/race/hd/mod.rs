@@ -56,6 +56,7 @@ mod slick;
 mod small_board;
 mod stains;
 mod status_bar;
+mod wavering;
 mod weather;
 mod world;
 
@@ -110,11 +111,11 @@ pub(super) use self::lap_end::{GAP_ROW, MEDAL_ROWS, TIME_ROW, WITHIN_ROW};
 pub(crate) use self::letters::NoteLetters;
 pub(super) use self::moment::{Arm, At};
 use self::screens::Screen;
-pub(super) use self::screens::Waves;
 use self::shake::Shake;
 pub(super) use self::shake::{HARD, NEAR};
 pub(crate) use self::slick::mixed;
 pub(super) use self::slick::{Extra, Hit, Noise};
+pub(super) use self::wavering::Waves;
 
 /// How many times as wide and as high as the original's the HD picture is.
 pub(crate) const SCALE: usize = 4;
