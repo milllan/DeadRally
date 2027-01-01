@@ -59,10 +59,16 @@ fn through_air(colour: vec3f, at: vec3f) -> vec3f {
     return mix(colour, sky_at(way), air_before(at));
 }
 
+// How much of the pictures of the ground the track takes: they go on past it to whole tiles.
+// 27 by 22.5 of the ground's pixels are a square metre (`maths.rs`).
+fn of_ground() -> vec2f {
+    return frame.track.xy * vec2f(27.0, 22.5) / vec2f(textureDimensions(ground_picture));
+}
+
 // The light of the lamps that stand on the track, painted into its ground.
 fn painted_lamps(at: vec3f) -> vec3f {
     let past = length(max(max(-at.xz, at.xz - frame.track.xy), vec2f(0.0)));
-    let light = textureSampleLevel(ground_lamps, held, at.xz / frame.track.xy, 1.0).rgb;
+    let light = textureSampleLevel(ground_lamps, held, at.xz / frame.track.xy * of_ground(), 1.0).rgb;
     return light * light * exp(-past * 0.5 - max(at.y, 0.0) * 0.30) * frame.above.w;
 }
 

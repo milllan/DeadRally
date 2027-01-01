@@ -174,6 +174,10 @@ impl GroundTexture {
 
     fn put(&mut self, chip: &Chip, which: usize, mut pixels: Vec<Rgba>) {
         let place = [which % self.across, which / self.across].map(|at| at * TILE);
+        go_on(
+            &mut pixels,
+            [0, 1].map(|axis| self.track.size[axis] - place[axis]),
+        );
         let was = &mut self.was[which];
         if was.is_empty() {
             was.extend(pixels.iter().map(bright));
@@ -210,6 +214,22 @@ impl GroundTexture {
     /// Each tile's light all in all.
     pub fn means(&self) -> &[[f32; 3]] {
         &self.means
+    }
+}
+
+/// A tile's last pixels go on where the track ends in it after so many.
+fn go_on(pixels: &mut [Rgba], [across, down]: [usize; 2]) {
+    if across < TILE {
+        for row in pixels.as_chunks_mut::<TILE>().0 {
+            let last = row[across - 1];
+            row[across..].fill(last);
+        }
+    }
+    if down < TILE {
+        let (track, past) = pixels.split_at_mut(down * TILE);
+        for row in past.as_chunks_mut::<TILE>().0 {
+            row.copy_from_slice(&track[(down - 1) * TILE..]);
+        }
     }
 }
 

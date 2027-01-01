@@ -133,10 +133,11 @@ fn ground_look(at: vec3f) -> vec3f {
     // How far past the picture's sides.
     let past = max(max(-p, p - size), vec2f(0.0));
     let out = length(past);
-    let held_at = clamp(place, vec2f(0.0005), vec2f(0.9995));
+    let share = of_ground();
+    let held_at = clamp(place, vec2f(0.0005), vec2f(0.9995)) * share;
     let wide = 1.0 + out * 0.9;
-    let gx = dpx / size * wide;
-    let gy = dpy / size * wide;
+    let gx = dpx / size * share * wide;
+    let gy = dpy / size * share * wide;
 
     // How much of a grain's 256th a pixel sees: the grain's own levels fade it out.
     let turned = vec2f(p.x * 0.8 - p.y * 0.6, p.x * 0.6 + p.y * 0.8);
@@ -147,7 +148,7 @@ fn ground_look(at: vec3f) -> vec3f {
     let near = 1.0 - smoothstep(0.45, 1.3, texels);
     let picture = painted(held_at, gx, gy, near * step(out, 0.0), 1.0 - smoothstep(0.13, 0.42, texels), fine.r);
     var c = picture.rgb;
-    let land_at = clamp(place, vec2f(0.004), vec2f(0.996));
+    let land_at = clamp(place, vec2f(0.004), vec2f(0.996)) * share;
     let land = textureSampleLevel(ground_land, held, land_at, clamp(out * 0.25, 0.0, 6.0)).rgb;
     c = lifted_ground(c, land, 1.0);
 

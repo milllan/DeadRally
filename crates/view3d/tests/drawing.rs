@@ -140,6 +140,37 @@ fn what_is_painted_for_a_frame_shows_in_that_alone() {
     }
 }
 
+/// The ground lies where the cars, the walls and the mines have it, whatever the track's size: on one
+/// that is not made of whole tiles it was up to two metres off.
+#[test]
+#[ignore = "needs a graphics chip or lavapipe"]
+fn the_ground_lies_as_it_does_on_a_track_of_whole_tiles() {
+    let mut view = view();
+    let ground = Plain([90, 60, 40, 255], vec![1; ACROSS * DOWN]);
+    let mut middle = |less: usize| {
+        let mut world = world(Vec::new());
+        let track = Arc::get_mut(&mut world.track).expect("nobody else has it");
+        track.size = [ACROSS, DOWN].map(|tiles| tiles * TILE - less);
+        while !view.take_ground(&world.track, &ground).expect("taken") {}
+        world.painted.push(Tile {
+            which: (DOWN / 2 - 2) * ACROSS + ACROSS / 2,
+            pixels: vec![[255, 0, 0, 255]; TILE * TILE],
+        });
+        let frame = drawn(&mut view, &world, &ground);
+        let red = (0..frame.len()).filter(|&at| frame[at][0] > 200 && frame[at][1] < 60);
+        let across = SIZE[0] as usize;
+        let places: Vec<[usize; 2]> = red.map(|at| [at % across, at / across]).collect();
+        [0, 1].map(|axis| {
+            let sum: usize = places.iter().map(|place| place[axis]).sum();
+            sum as f32 / places.len() as f32
+        })
+    };
+    let (whole, cut) = (middle(0), middle(TILE - 4));
+    for axis in 0..2 {
+        assert!((whole[axis] - cut[axis]).abs() < 1.0, "{whole:?} {cut:?}");
+    }
+}
+
 /// A wall between the camera and the car leaves a quarter of what is behind it, and one beside them
 /// nothing.
 #[test]
