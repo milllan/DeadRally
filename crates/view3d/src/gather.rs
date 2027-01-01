@@ -17,6 +17,8 @@ const PIXEL: u32 = 4;
 /// What one call of the shader sees to, as it has it.
 const GROUP: [u32; 2] = [16, 4];
 
+/// All its parts are handles.
+#[derive(Clone)]
 pub struct Gather {
     layout: BindGroupLayout,
     pipeline: ComputePipeline,

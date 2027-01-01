@@ -1,10 +1,14 @@
 //! The cars of a frame: which model each has, where its wheels have got to, what light it is in, and
 //! the shadow under it.
 
+use std::path::PathBuf;
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
+
 use deadrally_core::world::{Car, Ghost, World};
 
+use crate::Error;
 use crate::air::SUN;
-use crate::bodies::{Bodies, Lamps, Part, State};
+use crate::bodies::{Bodies, Lamps, OnChip, Part, State};
 use crate::bonnet::with_bonnet;
 use crate::camera::Seen;
 use crate::chip::Chip;
@@ -12,9 +16,10 @@ use crate::colours::light;
 use crate::effects::Body;
 use crate::flat;
 use crate::maths::{Mat4, Vec3};
-use crate::model::{FILES, Model, Models, Wheel};
+use crate::model::{BURNT, FILES, OF_A_CAR, SPIKES, WHOLE, Wheel, of_a_car};
 use crate::sharp::Sharp;
 use crate::simple;
+use crate::together::together;
 
 /// How much of a practice's ghost shows: one of a pixel's four samples, so that it has no grain.
 const GHOST: f32 = 0.25;
@@ -52,15 +57,30 @@ struct Rolled {
     far: f32,
 }
 
+/// The player's own models of a car, those there are of [`OF_A_CAR`], and where the eye is in it.
+#[derive(Clone, Copy, Default)]
+struct Own {
+    models: [Option<usize>; OF_A_CAR.len()],
+    seat: Option<[f32; 2]>,
+}
+
+/// One of those on the chip, but not among the others yet: which of them it is, and of which car.
+struct Made {
+    kind: usize,
+    which: usize,
+    model: Option<(OnChip, [f32; 2])>,
+}
+
 pub struct Cars {
-    /// The simple one, and by the car's number their models, burnt out too, and their spikes.
+    /// The simple one, its spikes, and where the player's eye is in it.
     simple: usize,
     simple_spikes: usize,
-    models: [Option<usize>; FILES.len()],
-    /// Where the player's eye is in each of those, and in the simple one.
-    seats: ([[f32; 2]; FILES.len()], [f32; 2]),
-    wrecks: [Option<usize>; FILES.len()],
-    spikes: [Option<usize>; FILES.len()],
+    seat: [f32; 2],
+    /// The folder of the player's own, and by their numbers those that have raced so far: to read all there
+    /// can be takes ten times as long as one race's.
+    dir: Option<PathBuf>,
+    own: [Option<Own>; FILES.len()],
+    coming: Option<Receiver<Result<Vec<Made>, Error>>>,
     sharp: Sharp,
     rolled: Vec<Rolled>,
 }
@@ -77,50 +97,102 @@ struct Shown {
 }
 
 impl Cars {
-    pub fn new(chip: &Chip, bodies: &mut Bodies, models: &Models) -> Cars {
+    /// The player's own models are in `dir`.
+    pub fn new(chip: &Chip, bodies: &mut Bodies, dir: Option<PathBuf>) -> Cars {
         let (simple, seat) = with_bonnet(&simple::car());
-        let mut seats = [seat; FILES.len()];
-        let cars: [Option<Model>; FILES.len()] = std::array::from_fn(|kind| {
-            let (car, seat) = with_bonnet(models.cars[kind].as_ref()?);
-            seats[kind] = seat;
-            Some(car)
-        });
-        let burnt = |wreck: &Option<Model>| Some(with_bonnet(wreck.as_ref()?).0);
-        let wrecks = models.wrecks.each_ref().map(burnt);
-        let all = cars.iter().chain(&wrecks);
-        let all: Vec<Option<&Model>> = all.chain(&models.spikes).map(Option::as_ref).collect();
-        let all = bodies.add(chip, &all);
-        let of = |first: usize| std::array::from_fn(|kind| all[first * FILES.len() + kind]);
         Cars {
-            models: of(0),
-            seats: (seats, seat),
-            wrecks: of(1),
-            spikes: of(2),
             simple: bodies.add_one(chip, &simple),
             simple_spikes: bodies.add_one(chip, &simple::spikes()),
-            sharp: Sharp::new(models.dir.clone()),
+            seat,
+            own: std::array::from_fn(|_| None),
+            coming: None,
+            sharp: Sharp::new(dir.clone()),
+            dir,
             rolled: Vec::new(),
         }
     }
 
+    /// Gets the cars of these numbers ready, on threads of its own, for a race that they are in; to be called
+    /// again until they are there, which comes back.
+    pub fn fetch(
+        &mut self,
+        chip: &Chip,
+        bodies: &mut Bodies,
+        kinds: &[usize],
+    ) -> Result<bool, Error> {
+        let Some(dir) = &self.dir else {
+            return Ok(true);
+        };
+        if let Some(coming) = &self.coming {
+            let made = match coming.try_recv() {
+                Ok(made) => made?,
+                Err(TryRecvError::Empty) => return Ok(false),
+                Err(TryRecvError::Disconnected) => {
+                    return Err(Error::Failed("the cars are not made".to_owned()));
+                }
+            };
+            self.coming = None;
+            for Made { kind, which, model } in made {
+                let own = self.own[kind].get_or_insert_default();
+                if let Some((model, seat)) = model {
+                    own.models[which] = Some(bodies.take_over(model));
+                    if which == WHOLE {
+                        own.seat = Some(seat);
+                    }
+                }
+            }
+        }
+        let is_new = |kind: &usize| matches!(self.own.get(*kind), Some(None));
+        let mut new: Vec<usize> = kinds.iter().copied().filter(is_new).collect();
+        new.sort_unstable();
+        new.dedup();
+        if new.is_empty() {
+            return Ok(true);
+        }
+        let of = |kind: usize| (0..OF_A_CAR.len()).map(move |which| (kind, which));
+        let all: Vec<(usize, usize)> = new.into_iter().flat_map(of).collect();
+        let (tell, told) = channel();
+        let (chip, layout, dir) = (chip.clone(), bodies.layout(), dir.clone());
+        std::thread::spawn(move || {
+            let made = together(&all, |&(kind, which)| {
+                let model = of_a_car(&dir, kind, which).map(|model| {
+                    // Spikes are no car.
+                    let (model, seat) = match which {
+                        SPIKES => (model, <[f32; 2]>::default()),
+                        _ => with_bonnet(&model),
+                    };
+                    (OnChip::new(&chip, &layout, &model), seat)
+                });
+                Made { kind, which, model }
+            });
+            // Nobody listens once the game has ended.
+            let _ = tell.send(chip.settle().map(|()| made));
+        });
+        self.coming = Some(told);
+        Ok(false)
+    }
+
+    /// The player's own model of this car, whole or another one [`OF_A_CAR`].
+    fn own(&self, kind: usize, which: usize) -> Option<usize> {
+        self.own.get(kind)?.as_ref()?.models[which]
+    }
+
     fn model(&self, kind: usize) -> usize {
-        self.models
-            .get(kind)
-            .copied()
-            .flatten()
-            .unwrap_or(self.simple)
+        self.own(kind, WHOLE).unwrap_or(self.simple)
     }
 
     /// The player's own car has its pictures in full, whichever it is now.
     pub fn sharpen(&mut self, chip: &Chip, bodies: &mut Bodies, world: &World) {
         let player = world.cars.get(world.view.player);
-        let of = |car: &Car| Some((car.kind, self.models.get(car.kind).copied().flatten()?));
-        self.sharp.follow(chip, bodies, player.and_then(of));
+        let of = |car: &Car| Some((car.kind, self.own(car.kind, WHOLE)?));
+        let own = player.and_then(of);
+        self.sharp.follow(chip, bodies, own);
     }
 
     /// Where the player's eye is in the car of this number: so far before its middle, and so high.
     pub fn seat(&self, kind: usize) -> [f32; 2] {
-        self.seats.0.get(kind).copied().unwrap_or(self.seats.1)
+        let own = self.own.get(kind).and_then(Option::as_ref);
+        own.and_then(|own| own.seat).unwrap_or(self.seat)
     }
 
     /// The cars of `world` among the frame's `bodies`, and the shadow under each. Of the player's there
@@ -140,10 +212,11 @@ impl Cars {
         let shadows = shown.iter().map(shadow).collect();
         shown.extend(world.ghost.as_ref().map(ghost_shown));
         for car in &shown {
-            let of = |models: &[Option<usize>]| models.get(car.kind).copied().flatten();
             let is_own = own == Some(car.at);
             let body = Mat4::model(car.ahead, bonnet.filter(|_| is_own).unwrap_or(car.at));
-            let wreck = of(&self.wrecks).filter(|_| car.state.damage == WRECK);
+            let wreck = self
+                .own(car.kind, BURNT)
+                .filter(|_| car.state.damage == WRECK);
             let model = wreck.unwrap_or_else(|| self.model(car.kind));
             let state = State {
                 // A wreck's own model is burnt as it is.
@@ -174,7 +247,7 @@ impl Cars {
             };
             if has_spikes {
                 let front = Vec3::new(bodies.reach(model)[1][0], 0.0, 0.0);
-                let (spikes, placed) = match of(&self.spikes) {
+                let (spikes, placed) = match self.own(car.kind, SPIKES) {
                     Some(own) => (own, body),
                     None => (self.simple_spikes, body * Mat4::model(X, front)),
                 };

@@ -11,6 +11,7 @@ use wgpu::{Texture, TextureFormat};
 
 use super::space::{part, smooth};
 use crate::chip::Chip;
+use crate::together::together;
 
 const SIDE: usize = 1024;
 const LAYERS: usize = 2;
@@ -23,7 +24,11 @@ pub fn grain(chip: &Chip) -> Texture {
     for (level, both) in (0..).zip(&levels) {
         let layers = both.chunks_exact(both.len() / LAYERS);
         for (layer, bytes) in (0..).zip(layers) {
-            chip.put_bytes((&grain, level, layer), (bytes, SIDE as u32 >> level), 4);
+            chip.put_layer(
+                (&grain, level, layer),
+                (bytes, [SIDE as u32 >> level; 2]),
+                4,
+            );
         }
     }
     grain
@@ -82,12 +87,15 @@ impl Stones {
         let n = self.cells as i32;
         let (x, y) = (x * n as f32, y * n as f32);
         let (cx, cy) = (x.floor() as i32, y.floor() as i32);
-        let (mut first, mut second, mut which) = (9.0f32, 9.0f32, 0);
+        let (mut first, mut second, mut which) = (81.0f32, 81.0f32, 0);
         for j in cy - 1..=cy + 1 {
+            let row = around(j, n) * self.cells;
             for i in cx - 1..=cx + 1 {
-                let cell = (j.rem_euclid(n) * n + i.rem_euclid(n)) as usize;
+                let cell = row + around(i, n);
                 let [dx, dy] = self.at[cell];
-                let far = (i as f32 + dx - x).hypot(j as f32 + dy - y);
+                let (dx, dy) = (i as f32 + dx - x, j as f32 + dy - y);
+                // Squared, until it is known which they are.
+                let far = dx * dx + dy * dy;
                 if far < first {
                     second = first;
                     first = far;
@@ -97,51 +105,86 @@ impl Stones {
                 }
             }
         }
-        (first, second, which)
+        (first.sqrt(), second.sqrt(), which)
     }
 }
 
-/// Smooth hills that tile, `cells` each way.
-fn hills(x: f32, y: f32, cells: usize, seed: u32) -> f32 {
-    let (x, y) = (x * cells as f32, y * cells as f32);
-    let (cx, cy) = (x.floor(), y.floor());
-    let of = |i: f32, j: f32| {
-        let wrap = |v: f32| (v as i32).rem_euclid(cells as i32) as u32;
-        part(wrap(cy + j) * 4096 + wrap(cx + i), seed)
-    };
-    let (tx, ty) = (smooth(0.0, 1.0, x - cx), smooth(0.0, 1.0, y - cy));
-    let row = |j: f32| of(0.0, j) + (of(1.0, j) - of(0.0, j)) * tx;
-    row(0.0) + (row(1.0) - row(0.0)) * ty
+/// `at` on a ring of `n` from 0 on; it is no further off than that.
+fn around(at: i32, n: i32) -> usize {
+    let at = if at < 0 { at + n } else { at };
+    (if at < n { at } else { at - n }) as usize
+}
+
+/// Smooth hills that tile, so many across and down, by how high each corner between them is: that is asked
+/// for at every place of the picture.
+struct Hills {
+    across: usize,
+    down: usize,
+    high: Vec<f32>,
+}
+
+impl Hills {
+    /// `cells` each way.
+    fn new(cells: usize, seed: u32) -> Hills {
+        Hills::stretched(cells, cells, seed)
+    }
+
+    fn stretched(across: usize, down: usize, seed: u32) -> Hills {
+        let high = |at: usize| part((at / across * 4096 + at % across) as u32, seed);
+        Hills {
+            across,
+            down,
+            high: (0..across * down).map(high).collect(),
+        }
+    }
+
+    fn at(&self, x: f32, y: f32) -> f32 {
+        let (x, y) = (x * self.across as f32, y * self.down as f32);
+        let (cx, cy) = (x.floor(), y.floor());
+        let (across, down) = (self.across as i32, self.down as i32);
+        let columns = [0, 1].map(|i| around(cx as i32 + i, across));
+        let (tx, ty) = (smooth(0.0, 1.0, x - cx), smooth(0.0, 1.0, y - cy));
+        let row = |j: i32| {
+            let row = around(cy as i32 + j, down) * self.across;
+            let [left, right] = columns.map(|column| self.high[row + column]);
+            left + (right - left) * tx
+        };
+        let above = row(0);
+        above + (row(1) - above) * ty
+    }
 }
 
 /// Hills on hills, 0 to 1, about 0.5.
-fn clouds(x: f32, y: f32, cells: usize, octaves: u32, seed: u32) -> f32 {
-    let (mut sum, mut all) = (0.0, 0.0);
-    for octave in 0..octaves {
-        let share = 0.55f32.powi(octave as i32);
-        sum += share * hills(x, y, cells << octave, seed + octave);
-        all += share;
+struct Clouds(Vec<(f32, Hills)>);
+
+impl Clouds {
+    fn new(cells: usize, octaves: u32, seed: u32) -> Clouds {
+        let share = |octave: u32| 0.55f32.powi(octave as i32);
+        let all: f32 = (0..octaves).map(share).sum();
+        let hills = |octave| {
+            let of = Hills::new(cells << octave, seed + octave);
+            (share(octave) / all, of)
+        };
+        Clouds((0..octaves).map(hills).collect())
     }
-    sum / all
+
+    fn at(&self, x: f32, y: f32) -> f32 {
+        self.0
+            .iter()
+            .map(|(share, hills)| share * hills.at(x, y))
+            .sum()
+    }
 }
 
-/// `each` of every place, 0 to 1 both ways, on as many threads as the computer has.
+/// `each` of every place, 0 to 1 both ways.
 fn places(each: impl Fn(f32, f32) -> f32 + Sync) -> Vec<f32> {
-    let threads = std::thread::available_parallelism().map_or(1, usize::from);
-    let rows = SIDE.div_ceil(threads);
     let place = |at: usize| (at as f32 + 0.5) / SIDE as f32;
-    let mut out = vec![0.0; SIDE * SIDE];
-    std::thread::scope(|scope| {
-        for (part, out) in out.chunks_mut(rows * SIDE).enumerate() {
-            let each = &each;
-            scope.spawn(move || {
-                for (at, value) in out.iter_mut().enumerate() {
-                    *value = each(place(at % SIDE), place(part * rows + at / SIDE));
-                }
-            });
-        }
-    });
-    out
+    let rows: Vec<usize> = (0..SIDE).collect();
+    let row = |&y: &usize| -> Vec<f32> {
+        let y = place(y);
+        (0..SIDE).map(|x| each(place(x), y)).collect()
+    };
+    together(&rows, row).concat()
 }
 
 /// What a height looks like lit from the upper left.
@@ -188,8 +231,9 @@ fn ground() -> Vec<u8> {
         .map(|(up, lit)| lit + (up - 0.3) * 0.42)
         .collect();
     let (large, little) = (Stones::new(46, 23), Stones::new(105, 29));
+    let bends = Hills::new(60, 5);
     let pebbles = places(|x, y| {
-        let bend = (hills(x, y, 60, 5) - 0.5) * 0.006;
+        let bend = (bends.at(x, y) - 0.5) * 0.006;
         let (first, second, which) = large.near(x + bend, y - bend);
         let (f2, s2, w2) = little.near(x, y + bend);
         let there = smooth(0.35, 0.6, part(which, 31));
@@ -205,22 +249,23 @@ fn ground() -> Vec<u8> {
         .map(|(up, lit)| lit + (up - 0.3) * 0.5)
         .collect();
     let (plates, splits) = (Stones::new(6, 43), Stones::new(17, 47));
+    let warps = [51, 61].map(|seed| Clouds::new(8, 4, seed));
+    let (theres, fines) = (Clouds::new(5, 3, 71), Clouds::new(4, 3, 79));
+    let thins = Hills::new(40, 73);
     let cracks = places(|x, y| {
-        let warp = |cells, seed| (clouds(x, y, cells, 4, seed) - 0.5) * 0.09;
-        let (wx, wy) = (x + warp(8, 51), y + warp(8, 61));
+        let [wx, wy] = warps.each_ref().map(|warp| (warp.at(x, y) - 0.5) * 0.09);
+        let (wx, wy) = (x + wx, y + wy);
         let (first, second, _) = plates.near(wx, wy);
         let (f2, s2, _) = splits.near(wx, wy);
         // A crack is thin, comes and goes, and a few have finer ones beside them.
-        let there = smooth(0.42, 0.62, clouds(x, y, 5, 3, 71));
-        let thin = 0.010 + 0.012 * hills(x, y, 40, 73);
+        let there = smooth(0.42, 0.62, theres.at(x, y));
+        let thin = 0.010 + 0.012 * thins.at(x, y);
         let main = smooth(thin, thin * 0.25, second - first) * there;
-        let fine = smooth(0.030, 0.006, s2 - f2) * smooth(0.6, 0.72, clouds(x, y, 4, 3, 79));
+        let fine = smooth(0.030, 0.006, s2 - f2) * smooth(0.6, 0.72, fines.at(x, y));
         1.0 - main.max(fine * 0.7)
     });
-    let clouds = places(|x, y| {
-        let at = clouds(x, y, 4, 7, 83);
-        0.5 + (at - 0.5) * 1.9
-    });
+    let clouds = Clouds::new(4, 7, 83);
+    let clouds = places(|x, y| 0.5 + (clouds.at(x, y) - 0.5) * 1.9);
     packed([stones, gravel, cracks, clouds], [true, true, false, true])
 }
 
@@ -247,15 +292,17 @@ fn other() -> Vec<u8> {
             }
         }
     }
+    // Long down and narrow across: streaks that start anywhere.
+    let narrow = Hills::stretched(120, 9, 203);
+    let wide = Hills::stretched(34, 5, 211);
+    let (bends, broken) = (Hills::new(9, 201), Clouds::new(12, 4, 217));
     let runs = places(|x, y| {
-        // Long down and narrow across: streaks that start anywhere.
-        let bend = (hills(x, y, 9, 201) - 0.5) * 0.012;
-        let narrow = stretched(x + bend, y, 120, 9, 203);
-        let wide = stretched(x + bend, y, 34, 5, 211);
-        let broken = clouds(x, y, 12, 4, 217);
-        narrow * 0.30 + wide * 0.38 + broken * 0.32
+        let bend = (bends.at(x, y) - 0.5) * 0.012;
+        let streaks = narrow.at(x + bend, y) * 0.30 + wide.at(x + bend, y) * 0.38;
+        streaks + broken.at(x, y) * 0.32
     });
-    let water = places(|x, y| clouds(x, y, 14, 4, 301));
+    let water = Clouds::new(14, 4, 301);
+    let water = places(|x, y| water.at(x, y));
     let at = |x: usize, y: usize| water[(y % SIDE) * SIDE + x % SIDE];
     let slope = |dx: usize, dy: usize| -> Vec<f32> {
         (0..SIDE * SIDE)
@@ -266,19 +313,6 @@ fn other() -> Vec<u8> {
             .collect()
     };
     packed([grass, runs, slope(1, 0), slope(0, 1)], [true; 4])
-}
-
-fn stretched(x: f32, y: f32, across: usize, down: usize, seed: u32) -> f32 {
-    let (fx, fy) = (x * across as f32, y * down as f32);
-    let (cx, cy) = (fx.floor(), fy.floor());
-    let of = |i: f32, j: f32| {
-        let column = ((cx + i) as i32).rem_euclid(across as i32) as u32;
-        let row = ((cy + j) as i32).rem_euclid(down as i32) as u32;
-        part(row * 4096 + column, seed)
-    };
-    let (tx, ty) = (smooth(0.0, 1.0, fx - cx), smooth(0.0, 1.0, fy - cy));
-    let row = |j: f32| of(0.0, j) + (of(1.0, j) - of(0.0, j)) * tx;
-    row(0.0) + (row(1.0) - row(0.0)) * ty
 }
 
 #[cfg(test)]

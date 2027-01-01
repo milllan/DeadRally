@@ -69,6 +69,16 @@ impl Target {
         }
     }
 
+    /// One with an empty frame behind it, for a thread of its own: what it is made of is some 60 MB, which
+    /// the system only gets together as they are first used, and that takes as long as a frame.
+    pub fn used(chip: &Chip, gather: &Gather, size: [u32; 2]) -> Result<Target, Error> {
+        let mut target = Target::new(chip, gather, size);
+        let commands = chip.device.create_command_encoder(&Default::default());
+        target.draw((chip, gather), commands, ([0.0; 3], 0), |_| (), |_| ());
+        target.drawn = false;
+        chip.settle().map(|()| target)
+    }
+
     /// Draws a frame after what the `commands` have already, all of colour `far` before `draw` draws into it from column `left` on.
     /// First come the `shapes` of some of it, in a pass of their own that has no colours: in one with
     /// them, drivers of Intel's lose all that is drawn after something that has none.

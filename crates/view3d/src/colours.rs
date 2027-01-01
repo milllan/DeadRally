@@ -46,12 +46,6 @@ pub fn light(colour: [u8; 3]) -> [f32; 3] {
     colour.map(|byte| TABLES.light[usize::from(byte)])
 }
 
-fn colour(light: [f32; 3]) -> Rgba {
-    let byte = |part: f32| TABLES.byte[((part * (STEPS - 1) as f32 + 0.5) as usize).min(STEPS - 1)];
-    let [r, g, b] = light.map(byte);
-    [r, g, b, 255]
-}
-
 /// The bytes of a tile and its copies laid out for the chip ([`with_copies`]): rows of so many, as a copy
 /// from a buffer wants them.
 pub const ROW: usize = 256;
@@ -95,10 +89,7 @@ pub fn with_copies(tile: &[Rgba], to: &mut Vec<u8>) -> Rgba {
                     (four[0][k] + four[1][k] + four[2][k] + four[3][k]) / 4
                 });
                 last[y * side + x] = mean;
-                let step = |part: u32| (part as usize * (STEPS - 1) + 524_280) / 1_048_560;
-                let [r, g, b, own] = mean;
-                let [r, g, b] = [r, g, b].map(|part| tables.byte[step(part)]);
-                pixel = [r, g, b, ((own + 2048) >> 12) as u8];
+                pixel = bytes_of(mean);
                 to[first + y * ROW + x * 4..][..4].copy_from_slice(&pixel);
             }
         }
@@ -109,50 +100,58 @@ pub fn with_copies(tile: &[Rgba], to: &mut Vec<u8>) -> Rgba {
 /// A picture with clear parts as the chip mixes it, each colour less by as much as is clear, and its
 /// smaller copies down to one pixel: else what is clear would show at a sign's edges as black.
 pub fn see_through(picture: &Picture) -> Vec<Picture> {
-    let part = |pixel: &Rgba| {
-        let there = f32::from(pixel[3]) / 255.0;
-        let [r, g, b] = light([pixel[0], pixel[1], pixel[2]]);
-        [r * there, g * there, b * there, there]
+    let whole = &TABLES.whole;
+    let part = |&[r, g, b, there]: &Rgba| {
+        let less = |part: u8| (whole[usize::from(part)] * u32::from(there) + 127) / 255;
+        [less(r), less(g), less(b), u32::from(there) << 12]
     };
     copies(picture, part)
 }
 
 /// A picture whose fourth part is no more than one of its numbers, and its smaller copies.
 pub fn copies_of(picture: &Picture) -> Vec<Picture> {
-    let part = |pixel: &Rgba| {
-        let [r, g, b] = light([pixel[0], pixel[1], pixel[2]]);
-        [r, g, b, f32::from(pixel[3]) / 255.0]
+    let whole = &TABLES.whole;
+    let part = |&[r, g, b, own]: &Rgba| {
+        let [r, g, b] = [r, g, b].map(|part| whole[usize::from(part)]);
+        [r, g, b, u32::from(own) << 12]
     };
     copies(picture, part)
 }
 
-fn copies(picture: &Picture, part: impl Fn(&Rgba) -> [f32; 4]) -> Vec<Picture> {
-    let mut last: Vec<[f32; 4]> = picture.pixels.iter().map(part).collect();
+/// The bytes of light given as parts of [`WHOLE`], and of a number 4096 times as large.
+fn bytes_of([r, g, b, own]: [u32; 4]) -> Rgba {
+    let step = |part: u32| (part as usize * (STEPS - 1) + 524_280) / 1_048_560;
+    let [r, g, b] = [r, g, b].map(|part| TABLES.byte[step(part)]);
+    [r, g, b, ((own + 2048) >> 12) as u8]
+}
+
+fn copies(picture: &Picture, part: impl Fn(&Rgba) -> [u32; 4]) -> Vec<Picture> {
+    let mut last: Vec<[u32; 4]> = picture.pixels.iter().map(part).collect();
     let (mut width, mut height) = (picture.width, picture.height);
     let mut all = Vec::new();
     loop {
-        let pixel = |&[r, g, b, there]: &[f32; 4]| {
-            let [r, g, b, _] = colour([r, g, b]);
-            [r, g, b, (there * 255.0 + 0.5) as u8]
-        };
         all.push(Picture {
             width,
             height,
-            pixels: last.iter().map(pixel).collect(),
+            pixels: last.iter().map(|&pixel| bytes_of(pixel)).collect(),
         });
         if width <= 1 && height <= 1 {
             return all;
         }
         let half = [width, height].map(|side| (side / 2).max(1));
-        let mean = |at: usize| {
-            let (x, y) = (at % half[0] * 2, at / half[0] * 2);
-            let four = [(0, 0), (1, 0), (0, 1), (1, 1)].map(|(across, down)| {
-                let place = ((x + across).min(width - 1), (y + down).min(height - 1));
-                last[place.1 * width + place.0]
-            });
-            std::array::from_fn(|k| four.iter().map(|pixel| pixel[k]).sum::<f32>() / 4.0)
-        };
-        last = (0..half[0] * half[1]).map(mean).collect();
+        let mut next = Vec::with_capacity(half[0] * half[1]);
+        for y in 0..half[1] {
+            let row = |down: usize| &last[(y * 2 + down).min(height - 1) * width..][..width];
+            let rows = [row(0), row(1)];
+            for x in 0..half[0] {
+                let columns = [x * 2, (x * 2 + 1).min(width - 1)];
+                let [a, b] = rows.map(|row| columns.map(|column| row[column]));
+                next.push(std::array::from_fn(|k| {
+                    (a[0][k] + a[1][k] + b[0][k] + b[1][k] + 2) / 4
+                }));
+            }
+        }
+        last = next;
         [width, height] = half;
     }
 }

@@ -6,7 +6,7 @@ use std::sync::Arc;
 use deadrally_core::world::{
     Births, Car, Face, Picture, Rgba, SCALE, Sign, Sky, TILE, Tile, Track3d, View, Weather, World,
 };
-use deadrally_view3d::{Adapters, Error, Models, Shape, Tiles, View3d};
+use deadrally_view3d::{Adapters, Error, Shape, Tiles, View3d};
 
 const SIZE: [u32; 2] = [640, 400];
 /// The track's tiles across and down.
@@ -115,7 +115,14 @@ fn world(faces: Vec<Face>) -> World {
 }
 
 fn view() -> View3d {
-    View3d::new(Adapters::Any, &Models::default()).unwrap_or_else(|error| panic!("{error}"))
+    View3d::new(Adapters::Any, None).unwrap_or_else(|error| panic!("{error}"))
+}
+
+/// Some more of the race for the `view`; whether that has all of it.
+fn take(view: &mut View3d, world: &World, ground: &dyn Tiles) -> bool {
+    let cars = view.take_cars(&[world.cars[0].kind], SIZE);
+    let whole = cars.and_then(|()| view.take_ground(&world.track, ground));
+    whole.expect("taken")
 }
 
 /// The frame's pixels, red, green and blue.
@@ -149,7 +156,7 @@ fn what_is_painted_for_a_frame_shows_in_that_alone() {
     let mut view = view();
     let mut ground = Plain([90, 60, 40, 255], vec![1; ACROSS * DOWN]);
     let mut world = world(Vec::new());
-    while !view.take_ground(&world.track, &ground).expect("taken") {}
+    while !take(&mut view, &world, &ground) {}
     let greens = |frame: &[[u8; 3]]| frame.iter().filter(|&&pixel| is_green(pixel)).count();
     let before = drawn(&mut view, &world, &ground);
     // At the picture's foot, left of the car.
@@ -185,7 +192,7 @@ fn a_view_that_comes_late_shows_the_same() {
     let ready = |view: &mut View3d, world: &World, ground: &mut Marked, changes: bool| {
         // Its looks are made on a thread meanwhile.
         for _ in 0..2000 {
-            if view.take_ground(&world.track, ground).expect("taken") {
+            if take(view, world, ground) {
                 return;
             }
             if changes {
@@ -231,7 +238,7 @@ fn the_ground_lies_as_it_does_on_a_track_of_whole_tiles() {
         let mut world = world(Vec::new());
         let track = Arc::get_mut(&mut world.track).expect("nobody else has it");
         track.size = [ACROSS, DOWN].map(|tiles| tiles * TILE - less);
-        while !view.take_ground(&world.track, &ground).expect("taken") {}
+        while !take(&mut view, &world, &ground) {}
         world.painted.push(Tile {
             which: (DOWN / 2 - 2) * ACROSS + ACROSS / 2,
             pixels: vec![[0, 255, 0, 255]; TILE * TILE],
@@ -274,7 +281,7 @@ fn a_wall_in_the_way_is_see_through() {
     let mut view = view();
     let ground = Plain([120, 30, 30, 255], vec![1; ACROSS * DOWN]);
     let world = world(vec![face([0, 1, 2]), face([0, 2, 3])]);
-    while !view.take_ground(&world.track, &ground).expect("taken") {}
+    while !take(&mut view, &world, &ground) {}
     let frame = drawn(&mut view, &world, &ground);
     let blue = |[r, g, b]: [u8; 3]| b > 110 && b > r && b > g;
     assert!(
@@ -316,7 +323,7 @@ fn signs_and_shadows_go_when_they_are_off() {
     }];
     let mut view = view();
     let ground = Plain([120, 30, 30, 255], vec![1; ACROSS * DOWN]);
-    while !view.take_ground(&world.track, &ground).expect("taken") {}
+    while !take(&mut view, &world, &ground) {}
     let mut seen = |shadows: bool, signs: bool| {
         (world.shadows, world.signs) = (shadows, signs);
         let frame = drawn(&mut view, &world, &ground);
@@ -369,7 +376,7 @@ fn another_car_is_seen_through_a_house() {
     world.cars.push(other);
     let mut view = view();
     let ground = Plain([60, 50, 40, 255], vec![1; ACROSS * DOWN]);
-    while !view.take_ground(&world.track, &ground).expect("taken") {}
+    while !take(&mut view, &world, &ground) {}
     let mut reds = |shows: bool| {
         world.cars[1].shows = shows;
         let frame = drawn(&mut view, &world, &ground);
@@ -388,7 +395,7 @@ fn windows_go_with_the_pictures() {
     world.weather.sky = Sky::Night;
     let mut view = view();
     let ground = Plain([60, 50, 40, 255], vec![1; ACROSS * DOWN]);
-    while !view.take_ground(&world.track, &ground).expect("taken") {}
+    while !take(&mut view, &world, &ground) {}
     let mut with = |signs: bool| {
         world.signs = signs;
         drawn(&mut view, &world, &ground)
@@ -407,7 +414,7 @@ fn windows_go_with_the_pictures() {
 fn a_software_adapter_is_no_chip() {
     let any = view();
     let is_software = any.name().contains("llvmpipe");
-    match View3d::new(Adapters::Chips, &Models::default()) {
+    match View3d::new(Adapters::Chips, None) {
         Ok(chip) => assert!(!is_software, "{}", chip.name()),
         Err(error) => assert!(is_software && matches!(error, Error::NoChip(_)), "{error}"),
     }

@@ -529,6 +529,16 @@ impl Game {
         }
     }
 
+    /// Which car each driver of the HD race that loads or is under way has, for a frontend to get them
+    /// ready.
+    #[must_use]
+    pub fn world_cars(&self) -> Vec<usize> {
+        match &self.scene {
+            Scene::Menu(menu) => menu.world_cars(),
+            _ => Vec::new(),
+        }
+    }
+
     /// The track of the HD race under way and its ground as it is now, once that is ready
     /// ([`Game::prepare_world`]): for a frontend to take it over bit by bit while the picture from
     /// above still shows. Another race has another track.
