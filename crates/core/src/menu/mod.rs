@@ -690,6 +690,16 @@ impl Menu {
         format!("{:?}\n{books:?}\n{config:?}", self.campaign)
     }
 
+    /// Which screen it is ([`crate::Game::screen_trace`]).
+    pub(crate) fn screen_trace(&self) -> String {
+        if let State::QuickRace(step) = self.state {
+            let quick = &self.quick_race;
+            let set = (quick.car, quick.rules, quick.sky, self.cup.shows);
+            return format!("QuickRace({step:?}) {set:?}");
+        }
+        format!("{:?}", self.state)
+    }
+
     /// Shows the menus larger and sharp from now on, with `pictures`.
     pub(crate) fn sharpen(&mut self, pictures: &Arc<MenuPictures>) {
         for canvas in [
