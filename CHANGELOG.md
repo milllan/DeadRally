@@ -103,6 +103,7 @@
 - The view from the car looks past the flames of your own wreck: they stood round the eye and filled the picture, white and flickering. Every flame fades within three metres of the camera.
 - V past a wall: the camera no longer shakes to and fro by a metre or two on its way to another view, but comes nearer to your car once and goes back once.
 - A clean road in the 3D view: the dots the original mixes its asphalt, sand and lawns from, which lay there as blots as large as plates, are gone, near and far. Lines and kerbs have smooth sides, and pebbles, slabs, skid marks and craters stay.
+- Tire marks in the 3D view are dark rubber on the road, with soft sides, and no longer squares in blue, green and brown.
 - The people beside the road are people in the 3D view also without models of your own: in the original's colours, swaying with their arms out as there. They were its pictures from above, stood up, which from behind a car were a blot.
 - What stands beside the road in the 3D view holds from near: trees with round crowns of leaves instead of a few dark facets, Suburbia's garden lamps with post, glass and lid where a cone stood under a lid that hung in the air, and walls with ridges, screws, dents and rust. In the bonnet view a spin no longer shows a part of the car's mirror in the air.
 - What a race says as it starts, its rules, a wet road or smart opponents, is never under the start lights. On a 4:3 screen they covered the end of most lines, and on a 16:10 one that of the longest; the flag at a race's end did the same.
