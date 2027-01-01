@@ -1,6 +1,6 @@
 //! What is on the track besides the cars: people, power-ups and mines. As the player's own models where
-//! there are any; else people and power-ups are the original's pictures turned to the camera, and a
-//! mine a simple body. All of it matters to who drives, so nothing hides it for the camera's sake.
+//! there are any; else people and mines are simple bodies, and power-ups the original's pictures turned to
+//! the camera. All of it matters to who drives, so nothing hides it for the camera's sake.
 
 use deadrally_core::world::{Person, Pickup, World};
 
@@ -9,8 +9,8 @@ use crate::camera::Seen;
 use crate::chip::Chip;
 use crate::flat::{self, How, Stands};
 use crate::maths::{Mat4, Vec3};
-use crate::model::Models;
-use crate::simple;
+use crate::model::{Model, Models};
+use crate::{people, simple};
 
 /// A power-up goes up and down by so much, in metres. What looks the same from all sides turns round, so
 /// many degrees a tick; the others would be a bar from the side, so they swing, so many degrees each way
@@ -69,7 +69,12 @@ impl Things {
         let pickups = bodies.add(chip, &models.pickups.each_ref().map(Option::as_ref));
         let pickups = std::array::from_fn(|kind| pickups[kind]);
         let mine = bodies.add_one(chip, models.mine.as_ref().unwrap_or(&simple::mine()));
-        let people = bodies.add(chip, &models.people.each_ref().map(Option::as_ref));
+        let given = models.people.each_ref().map(Option::as_ref);
+        // Made only for those that are not given.
+        let simple: [Option<Model>; 3] =
+            std::array::from_fn(|kind| given[kind].is_none().then(|| people::person(kind)));
+        let given: [_; 3] = std::array::from_fn(|kind| given[kind].or(simple[kind].as_ref()));
+        let people = bodies.add(chip, &given);
         let people: [Option<usize>; 3] = std::array::from_fn(|kind| people[kind]);
         Things {
             people: people.map(|model| model.and_then(|model| Someone::new(bodies, model))),
