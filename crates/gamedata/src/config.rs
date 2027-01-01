@@ -86,7 +86,7 @@ pub const LOOK_AHEAD_MOST: u8 = 3;
 /// The rows that the 3D view's frames may have, the largest first; they have as many columns as the
 /// screen's shape asks for. And how many they have on a computer that is not known yet: a first race that
 /// is smooth is worth more than one that is sharp, and a fast computer goes up after it.
-pub const VIEW_ROWS: [u32; 3] = [960, 800, 640];
+pub const VIEW_ROWS: [u32; 4] = [1200, 960, 800, 640];
 pub const VIEW_ROWS_USUAL: u32 = 800;
 
 /// The status bar at the left of HD races, and the small board that stands in for it.
@@ -480,7 +480,7 @@ pub fn load_config(path: &Path) -> Result<Option<Config>, ConfigError> {
                 config.view_rows = rows.filter(|rows| VIEW_ROWS.contains(rows));
                 if config.view_rows.is_none() {
                     config.warnings.push(format!(
-                        "`view_rows` in {} must be 960, 800 or 640 (ignored)",
+                        "`view_rows` in {} must be 1200, 960, 800 or 640 (ignored)",
                         path.display()
                     ));
                 }

@@ -55,6 +55,8 @@ pub struct Screen {
     /// What is on it, as far as the race's shape goes, and the boards there.
     pixels: Vec<u8>,
     size: [u32; 2],
+    /// That shape, as the game gives it.
+    aspect: (u32, u32),
     boards: BoardsPicture,
     pub watch: Watch,
     sight: Option<Sight>,
@@ -94,6 +96,7 @@ impl Screen {
             shown: ShownFrame::default(),
             pixels: vec![0; (USUAL[0] * USUAL[1] * 4) as usize],
             size: USUAL,
+            aspect: (16, 10),
             boards: BoardsPicture::default(),
             watch: Watch::default(),
             sight: (common.closely > 0).then(|| Sight::new(adapters, models)),
@@ -117,7 +120,7 @@ impl Screen {
     }
 
     fn prepare(&mut self, game: &mut Game, wanted: bool) -> Result<(), Fault> {
-        let problem = self.race3d.prepare(game, wanted);
+        let problem = self.race3d.prepare(game, wanted, VIEW_ROWS[0]);
         problem.map_or(Ok(()), |lines| Err(failed(lines)))
     }
 
@@ -151,7 +154,8 @@ impl Screen {
         }
         let changed = self.shown.change(&game.frame()) | self.race3d.changes();
         let shows = self.race3d.shows();
-        let (across, down) = game.frame().aspect;
+        self.aspect = game.frame().aspect;
+        let (across, down) = self.aspect;
         let size = [(ROWS * across / down.max(1)).clamp(1, MOST_COLUMNS), ROWS];
         if size != self.size {
             (self.size, self.told.size) = (size, size);
@@ -178,7 +182,9 @@ impl Screen {
             self.look_from_above(game, look, changed);
             return Ok(false);
         }
-        self.race3d.weigh(self.work);
+        // How long this computer waits for the chip has no part in it.
+        self.race3d.took.waited = 0.0;
+        self.race3d.weigh((self.work, 0.0), 1.0 / 60.0);
         self.look(game, look)?;
         Ok(true)
     }
@@ -306,19 +312,25 @@ impl Screen {
     fn judge_photo(&mut self, photo: &deadrally::race3d::Photo, tick: u32) {
         self.asked = false;
         self.told.count("pictures saved");
-        if photo.size != (self.size[0], self.size[1]) {
+        // It is as large as the frame, if that is larger than this screen.
+        let rows = self.race3d.rows().max(ROWS);
+        let (across, down) = self.aspect;
+        if photo.size != (rows * across / down, rows) {
             let text = format!("{:?}", photo.size);
             self.told
                 .odd("a saved picture of another size", (tick, &text), None);
             return;
         }
-        let pairs = photo
-            .rgba
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .zip(self.pixels.as_chunks::<4>().0);
-        let pairs = pairs.step_by(7);
+        let (saved, seen) = (
+            photo.rgba.as_chunks::<4>().0,
+            self.pixels.as_chunks::<4>().0,
+        );
+        let of = [photo.size.0, photo.size.1].map(|side| side as usize);
+        let [width, height] = self.size.map(|side| side as usize);
+        let pairs = seen.iter().enumerate().step_by(7).map(|(at, pixel)| {
+            let (x, y) = (at % width * of[0] / width, at / width * of[1] / height);
+            (&saved[y * of[0] + x], pixel)
+        });
         let all = pairs.len();
         let off = pairs
             .filter(|(a, b)| (0..3).any(|k| a[k].abs_diff(b[k]) > 48))

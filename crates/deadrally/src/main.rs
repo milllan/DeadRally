@@ -409,17 +409,20 @@ fn sleep_until(start: Instant, until: u64) {
     }
 }
 
-/// How many times a second the screen the window is on is refreshed; 0 when it does not tell.
-fn refresh_rate(window: &Window) -> f64 {
+/// How many times a second the screen the window is on is refreshed, and how many rows of pixels it has,
+/// also where the desktop is enlarged and the window has fewer; 0 when it does not tell.
+fn screen(window: &Window) -> (f64, u32) {
     let mode = window.get_display().and_then(|display| display.get_mode());
-    mode.map_or(0.0, |mode| {
+    mode.map_or((0.0, 0), |mode| {
+        let rows = (mode.h as f32 * mode.pixel_density).round() as u32;
         // The rate itself is rounded to hundredths: off by that, the beat would run through the
         // screen's every few minutes.
-        if mode.refresh_rate_numerator > 0 && mode.refresh_rate_denominator > 0 {
+        let rate = if mode.refresh_rate_numerator > 0 && mode.refresh_rate_denominator > 0 {
             f64::from(mode.refresh_rate_numerator) / f64::from(mode.refresh_rate_denominator)
         } else {
             f64::from(mode.refresh_rate)
-        }
+        };
+        (rate, rows)
     })
 }
 
@@ -678,7 +681,8 @@ fn run() -> Result<(), Box<dyn Error>> {
     let mut gate = AudioGate::new();
     let mut focus = Focus::default();
     let mut stats = RunStats::new();
-    let mut clock = FrameClock::new(refresh_rate(canvas.window()));
+    let (rate, mut rows) = screen(canvas.window());
+    let mut clock = FrameClock::new(rate);
     let mut shown = ShownFrame::default();
     let mut shown_as = None;
     let mut redraw = true;
@@ -686,14 +690,20 @@ fn run() -> Result<(), Box<dyn Error>> {
     let mut last = 0;
     let mut last_report = start;
 
+    // When the last pass had its frame shown, or had none that is another.
+    let mut shown_at = start;
+
     let mut events = sdl.event_pump()?;
     'running: loop {
         // The moment this pass's frame stands for.
+        let mut waited = Duration::ZERO;
         let moment = if options.vsync {
             clock.vsynced(nanos(start.elapsed()))
         } else {
             let due = clock.due(nanos(start.elapsed()));
+            let wait_start = Instant::now();
             sleep_until(start, clock.wake(due));
+            waited = wait_start.elapsed();
             due
         };
         for event in events.poll_iter() {
@@ -904,7 +914,9 @@ fn run() -> Result<(), Box<dyn Error>> {
                     }
                     // It may have been uncovered, or be on another screen.
                     redraw = true;
-                    clock.set_refresh(refresh_rate(canvas.window()));
+                    let rate;
+                    (rate, rows) = screen(canvas.window());
+                    clock.set_refresh(rate);
                 }
                 Event::RenderTargetsReset { .. } | Event::RenderDeviceReset { .. } => {
                     redraw = true;
@@ -1031,7 +1043,7 @@ fn run() -> Result<(), Box<dyn Error>> {
         let camera = switches.picture.camera;
         let wants_3d = race3d.wants(camera) && options.hd_races() && !switches.original;
         let part_start = Instant::now();
-        let mut problem = race3d.prepare(&mut game, wants_3d);
+        let mut problem = race3d.prepare(&mut game, wants_3d, rows);
         game.draw_between(pacer.fraction());
         frame_took.painted = part_start.elapsed().as_secs_f64();
         problem = race3d
@@ -1124,20 +1136,28 @@ fn run() -> Result<(), Box<dyn Error>> {
             clock.ready(moment, nanos(start.elapsed()));
         }
         if changed {
+            let wait_start = Instant::now();
             if !options.vsync {
                 sleep_until(start, moment);
             }
             let present_start = Instant::now();
             canvas.present();
-            took += present_start.elapsed();
-            frame_took.presented = present_start.elapsed().as_secs_f64();
-            race3d.weigh(frame_took.work());
+            let presented = Instant::now();
+            took += presented - present_start;
+            frame_took.presented = (presented - present_start).as_secs_f64();
+            waited += presented - wait_start;
+            let since = presented - std::mem::replace(&mut shown_at, presented);
+            let of_frame = (since.as_secs_f64(), waited.as_secs_f64());
+            race3d.weigh(of_frame, clock.refresh());
             if let Some(bench) = &mut bench {
                 bench.add(frame_took, race3d.shows().then(|| race3d.rows()));
             }
             stats.add_present(u32::try_from(took.as_micros()).unwrap_or(u32::MAX));
-        } else if options.vsync {
-            sleep_until(start, clock.next());
+        } else {
+            if options.vsync {
+                sleep_until(start, clock.next());
+            }
+            shown_at = Instant::now();
         }
 
         let now = Instant::now();

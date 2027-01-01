@@ -15,7 +15,7 @@ use std::time::Instant;
 
 use deadrally_core::world::{Area, BoardsPicture, Rgba, Track3d};
 use deadrally_core::{Game, TrackView};
-use deadrally_gamedata::{Camera, VIEW_ROWS};
+use deadrally_gamedata::Camera;
 use deadrally_view3d::{Adapters, Pixels, Shape, View, View3d};
 use sdl3::keyboard::Scancode;
 use sdl3::pixels::PixelFormat;
@@ -23,7 +23,7 @@ use sdl3::rect::Rect;
 use sdl3::render::{BlendMode, FRect, ScaleMode, Texture, TextureCreator, WindowCanvas};
 use sdl3::video::WindowContext;
 
-use crate::pace::Pace;
+use crate::pace::{self, Pace};
 
 enum Chip {
     /// Not wanted so far, or to be tried again.
@@ -51,6 +51,8 @@ pub struct Race3d<'a> {
     /// The race's track, which is another one in each race; and how large its frames are.
     track: Weak<Track3d>,
     pace: Pace,
+    /// Whether the last frame shown was weighed, so that the next comes right after it.
+    weighed: bool,
     /// Which painting of the world is in the frame and from where it is seen, and the moment of the
     /// last frame.
     drawn: Weak<()>,
@@ -110,6 +112,7 @@ impl<'a> Race3d<'a> {
             kept: BoardsPicture::default(),
             track: Weak::new(),
             pace: Pace::new(rows),
+            weighed: false,
             drawn: Weak::new(),
             from: View::Above,
             at: 0,
@@ -186,8 +189,14 @@ impl<'a> Race3d<'a> {
     }
 
     /// Before each frame is painted: gets the race and the chip ready while it is `wanted`, and has the
-    /// race give its world once they are. What to tell the player if that is not to be.
-    pub fn prepare(&mut self, game: &mut Game, wanted: bool) -> Option<[&'static str; 2]> {
+    /// race give its world once they are. The screen has so many `rows`. What to tell the player if that is
+    /// not to be.
+    pub fn prepare(
+        &mut self,
+        game: &mut Game,
+        wanted: bool,
+        rows: u32,
+    ) -> Option<[&'static str; 2]> {
         let ready = game.world_ready();
         self.pass(ready.is_some());
         let wanted = wanted && !self.failed && !self.is_out();
@@ -202,7 +211,7 @@ impl<'a> Race3d<'a> {
         }
         game.prepare_world(wanted);
         if let Some((track, _)) = game.world_ground() {
-            self.race_on(track);
+            self.race_on(track, rows);
         }
         let size = self.size(game.frame().aspect);
         let whole = match &mut self.chip {
@@ -230,21 +239,33 @@ impl<'a> Race3d<'a> {
         self.in_race = in_race;
     }
 
-    /// The race is the one on this `track`. Within it the picture's size does not change.
-    fn race_on(&mut self, track: &Arc<Track3d>) {
+    /// The race is the one on this `track`, on a screen of so many `rows`. Within it the picture's size does not
+    /// change.
+    fn race_on(&mut self, track: &Arc<Track3d>, rows: u32) {
         if !std::ptr::eq(self.track.as_ptr(), Arc::as_ptr(track)) {
             self.track = Arc::downgrade(track);
-            self.pace.begin_race();
+            self.pace.begin_race(rows);
         }
     }
 
-    /// The frame drawn last took so many seconds of work in all.
-    pub fn weigh(&mut self, work: f64) {
+    /// A frame has been shown, so many seconds `since` the last one, of which the game has `waited` some for
+    /// the screen; that has a `refresh` of so many.
+    pub fn weigh(&mut self, (since, waited): (f64, f64), refresh: f64) {
         // One of a pause says nothing, and one that is saved as a picture takes longer than the race does.
         let of_race = self.took.back > 0.0 && !self.took.stands && !self.took.saved;
-        if self.shows() && of_race {
-            self.pace.add(work);
+        let of_race = self.shows() && of_race;
+        if of_race && self.weighed {
+            let pixels = self.took.waited + self.took.back;
+            let took = pace::Took {
+                since,
+                waited,
+                pixels,
+            };
+            self.pace.add(took, refresh);
+        } else {
+            self.pace.pause();
         }
+        self.weighed = of_race;
     }
 
     /// The columns and rows of the race's frames on a screen of this shape.
@@ -514,12 +535,18 @@ fn put_boards<'a>(
     Ok(())
 }
 
-/// The frame, with so much of its `light`, and the boards on it, as SDL lays them: as wide as the boards
-/// are, or a small one would take their sharpness too, and as high as the largest frame, whose pixels are
-/// as wide as high. Those of the boards are higher.
+/// The rows of a frame whose pixels are as wide as the boards' are; those of the boards are higher.
+const AS_WIDE: u32 = 960;
+
+/// The frame, with so much of its `light`, and the boards on it, as SDL lays them: as large as the frame is,
+/// but at least as wide as the boards, or a small one would take their sharpness too.
 fn with_boards((frame, light): (&Pixels, u8), boards: &BoardsPicture) -> Photo {
     let [columns, rows] = frame.size.map(|side| side as usize);
-    let [width, height] = [boards.width, VIEW_ROWS[0] as usize];
+    let [width, height] = if frame.size[1] > AS_WIDE {
+        [columns, rows]
+    } else {
+        [boards.width, AS_WIDE as usize]
+    };
     let left = frame.left as usize;
     // What is left of the frame is under the status bar.
     let of_frame = |row: usize, column: usize| -> &[u8] {
@@ -608,6 +635,7 @@ pub fn models_dir(config: Option<&Path>, hd: bool) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use deadrally_gamedata::VIEW_ROWS;
 
     fn track() -> Arc<Track3d> {
         Arc::new(Track3d {
@@ -623,6 +651,14 @@ mod tests {
         })
     }
 
+    /// A frame of a race that took so many seconds without a wait for the screen.
+    fn took(since: f64) -> pace::Took {
+        pace::Took {
+            since,
+            ..pace::Took::default()
+        }
+    }
+
     /// Each race has the size that the last one left, whether the game goes back to a menu between them or
     /// begins one again; within it the size stays.
     #[test]
@@ -630,20 +666,20 @@ mod tests {
         let mut race3d = Race3d::new(None, 800);
         let first = track();
         race3d.pass(true);
-        race3d.race_on(&first);
-        (0..400).for_each(|_| race3d.pace.add(0.020));
-        race3d.race_on(&first);
+        race3d.race_on(&first, 1600);
+        (0..400).for_each(|_| race3d.pace.add(took(0.020), 1.0 / 60.0));
+        race3d.race_on(&first, 1600);
         assert_eq!((race3d.rows(), race3d.next_rows()), (800, 640));
         let again = track();
-        race3d.race_on(&again);
-        (0..400).for_each(|_| race3d.pace.add(0.001));
+        race3d.race_on(&again, 1600);
         assert_eq!((race3d.rows(), race3d.next_rows()), (640, 640));
         race3d.pass(false);
-        assert_eq!((race3d.rows(), race3d.next_rows()), (640, 800));
+        assert_eq!((race3d.rows(), race3d.next_rows()), (640, 640));
     }
 
     /// A picture saved of a small frame has the boards as sharp as the screen has them: all of a letter's
-    /// edge, and not what a third fewer pixels leave of it. And each has the same shape, whatever its frame.
+    /// edge, and not what a third fewer pixels leave of it. One of a large frame is as large, and each has
+    /// the same shape, whatever its frame.
     #[test]
     fn a_saved_picture_has_its_shape_and_sharp_boards_at_every_size() {
         // The widest race's, whose rows are a fifth higher than its columns are wide.
@@ -667,6 +703,15 @@ mod tests {
             // painted so.
             for (light, under) in [(255, 100), (51, 20)] {
                 let photo = with_boards((&frame, light), &boards);
+                if rows > 960 {
+                    assert_eq!(photo.size, (size[0], size[1]));
+                    // Here a board's column is wider than the picture's: in its middle it is all there.
+                    let row = &photo.rgba.as_chunks::<4>().0[2120 * 300..][..2120];
+                    for shade in [under, 255] {
+                        assert!(row.contains(&[shade, shade, shade, 255]), "{shade}");
+                    }
+                    continue;
+                }
                 assert_eq!(photo.size, (1696, 960), "{rows}");
                 assert_eq!(
                     photo.rgba[1696 * 4 * 300 + 1600 * 4..][..8],
@@ -695,19 +740,19 @@ mod tests {
     }
 
     /// A picture that the player saves takes long, and the camera's flight in a pause has no race to work
-    /// on: neither says anything of it.
+    /// on: neither says anything of it, nor does the frame after one, which has its time in it.
     #[test]
     fn only_a_race_s_own_frames_are_weighed() {
         let (mut race3d, painting) = (Race3d::new(None, 800), Arc::new(()));
         race3d.drawn = Arc::downgrade(&painting);
         race3d.took.back = 0.001;
-        for (saved, stands) in [(true, false), (false, true), (false, false)] {
+        for (saved, stands) in [(false, true), (false, false), (true, false), (false, false)] {
             (race3d.took.saved, race3d.took.stands) = (saved, stands);
-            race3d.weigh(0.024);
+            race3d.weigh((0.024, 0.0), 1.0 / 60.0);
         }
-        let mut one = Pace::new(800);
-        one.add(0.024);
-        assert_eq!(race3d.pace, one);
+        assert_eq!(race3d.pace, Pace::new(800));
+        race3d.weigh((0.024, 0.0), 1.0 / 60.0);
+        assert_ne!(race3d.pace, Pace::new(800));
     }
 
     /// With the view in 3D kept from the last start, a chip that fails would else be started again with
@@ -717,7 +762,7 @@ mod tests {
         let mut race3d = Race3d::new(None, 800);
         race3d.pass(true);
         race3d.fail(&"a test");
-        assert_eq!(race3d.prepare(&mut Game::test_scene(), true), None);
+        assert_eq!(race3d.prepare(&mut Game::test_scene(), true, 1600), None);
         assert!(matches!(race3d.chip, Chip::Unknown) && !race3d.is_coming());
         for in_race in [false, false] {
             race3d.pass(in_race);

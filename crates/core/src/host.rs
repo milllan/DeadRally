@@ -124,6 +124,12 @@ impl FrameClock {
         self.period = (NANOS_PER_SECOND as f64 / hz) as u64;
     }
 
+    /// The time from one of the screen's refreshes to the next, in seconds.
+    #[must_use]
+    pub fn refresh(&self) -> f64 {
+        self.period as f64 / NANOS_PER_SECOND as f64
+    }
+
     /// Without vsync, `now`: when the next frame is due, which is also the moment it stands for.
     /// It is a refresh after the last; after a stall the ones missed whole are left out and the
     /// beat goes on.
