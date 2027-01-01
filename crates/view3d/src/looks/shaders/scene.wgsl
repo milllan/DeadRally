@@ -12,7 +12,8 @@ struct Given {
 }
 
 struct Corner {
-    @builtin(position) at: vec4f,
+    // To the last bit the same for a shape and for its colours, which are drawn where that is.
+    @builtin(position) @invariant at: vec4f,
     @location(0) place: vec3f,
     @location(1) wall: vec2f,
     @location(2) normal: vec3f,
@@ -229,14 +230,11 @@ fn all_round(at: vec3f, normal: vec3f, scale: f32, layer: i32) -> vec4f {
     return textureSampleLevel(grain, again, p * scale, layer, max(log2(size) + 0.3, 0.0));
 }
 
-var<private> ragged: bool;
-
 fn look(in: Corner, front: bool) -> vec3f {
     let kind = in.about.x;
     var normal = normalize(in.normal);
     let to_eye = normalize(frame.eye.xyz - in.place);
     let soft = max(fwidth(in.wall), vec2f(1e-4));
-    let far = distance(frame.eye.xyz, in.place);
     var c = lifted(in.colour, 1.0);
     var shines = vec3f(0.0);
     let grime = all_round(in.place, normal, 0.11, 0);
@@ -267,9 +265,6 @@ fn look(in: Corner, front: bool) -> vec3f {
         let clump = all_round(in.place, normal, 0.19, 0);
         let blades = all_round(in.place, normal, 0.41, 1);
         let thick = clump.a * 0.6 + clump.g * 0.4;
-        // A ragged outline.
-        let rim = abs(dot(to_eye, normal));
-        ragged = rim < 0.30 * thick && far < 90.0;
         c *= 0.45 + 0.95 * thick + (blades.r - 0.5) * 1.9 + (clump.g - 0.5) * 0.4;
         c *= 0.70 + 0.45 * clamp(normal.y + 0.4, 0.0, 1.3);
         c = max(c, vec3f(0.0));
@@ -315,24 +310,24 @@ fn look(in: Corner, front: bool) -> vec3f {
     return out + shines;
 }
 
-struct Pixel {
-    @location(0) colour: vec4f,
-    @builtin(sample_mask) samples: u32,
-}
-
-// What may be in the way of seeing the player's car, and leaves.
 @fragment
-fn pixel(in: Corner, @builtin(front_facing) front: bool) -> Pixel {
-    ragged = false;
-    let c = look(in, front);
-    var out: Pixel;
-    out.colour = vec4f(unbanded(through_air(c, in.place), in.at.xy), 1.0);
-    out.samples = select(samples(out_of_the_way(in.place), in.at), 0u, ragged);
-    return out;
-}
-
-// The same for what is whole: the chip then leaves out what is behind it before it is worked out.
-@fragment
-fn whole_pixel(in: Corner, @builtin(front_facing) front: bool) -> @location(0) vec4f {
+fn pixel(in: Corner, @builtin(front_facing) front: bool) -> @location(0) vec4f {
     return vec4f(unbanded(through_air(look(in, front), in.place), in.at.xy), 1.0);
+}
+
+// The shape of what may be in the way of seeing the player's car, and of leaves: which of a pixel's
+// samples it covers.
+@fragment
+fn shape(in: Corner) -> @builtin(sample_mask) u32 {
+    let to_eye = frame.eye.xyz - in.place;
+    if in.about.x == LEAVES && length(to_eye) < 90.0 {
+        // A ragged outline.
+        let normal = normalize(in.normal);
+        let clump = all_round(in.place, normal, 0.19, 0);
+        let thick = clump.a * 0.6 + clump.g * 0.4;
+        if abs(dot(normalize(to_eye), normal)) < 0.30 * thick {
+            return 0u;
+        }
+    }
+    return samples(out_of_the_way(in.place), in.at);
 }
