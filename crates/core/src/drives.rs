@@ -23,6 +23,7 @@ const FRAME: u64 = 16_666_667;
 const LATE: [(u64, u64); 3] = [(61, 2), (397, 5), (1_499, 30)];
 /// Further than this in a tick a car has not driven.
 const PUT: f64 = 40.0;
+
 /// A race to drive.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Drive {
@@ -36,7 +37,8 @@ pub struct Drive {
     pub seed: u32,
     /// Whether the player presses keys on the way.
     pub keys: bool,
-    /// It is left after so many ticks, if it is not over.
+    /// A practice is left after so many ticks; so is a race, and then it has not been driven whole
+    /// ([`Driven::whole`]).
     pub ticks: u32,
 }
 
@@ -107,6 +109,8 @@ pub type Course = Vec<u64>;
 pub struct Driven {
     pub ticks: u32,
     pub frames: u32,
+    /// Whether the race was over by itself, the box at its end closed, before the ticks ran out.
+    pub whole: bool,
     /// The lap the player's car was in at last, and whether it came home or was a wreck.
     pub lap: i32,
     pub home: bool,
@@ -184,6 +188,7 @@ impl Drive {
                     return Err(driven.fault("another race than without the picture".to_owned()));
                 }
                 let Some(player) = trace.as_deref().and_then(Player::of) else {
+                    driven.whole = true;
                     return Ok(driven);
                 };
                 (driven.lap, driven.home, driven.wrecked) =

@@ -470,7 +470,8 @@ pub(crate) fn in_parallel<T: Sync, R: Send + Clone + Default>(
         .ok()
         .and_then(|n| n.parse().ok());
     let threads: usize = threads
-        .unwrap_or_else(|| std::thread::available_parallelism().map_or(1, std::num::NonZero::get));
+        .unwrap_or_else(|| std::thread::available_parallelism().map_or(1, std::num::NonZero::get))
+        .max(1);
     let mut results = vec![R::default(); items.len()];
     let work = || {
         let mut done = Vec::new();

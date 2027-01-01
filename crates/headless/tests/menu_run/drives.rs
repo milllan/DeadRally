@@ -88,6 +88,7 @@ fn a_race_is_the_same_and_shows_whatever_is_pressed() {
             scope.spawn(move || {
                 let (driven, screen) = driven(&drive);
                 assert_eq!(driven.ticks, drive.ticks, "{driven:?}");
+                assert!(!driven.whole, "left on the way: {driven:?}");
                 assert!(screen.with_car > 1_200, "{} frames", screen.with_car);
                 assert!(
                     screen.original > 50,

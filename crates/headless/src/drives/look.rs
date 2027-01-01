@@ -43,6 +43,15 @@ impl Took {
     }
 }
 
+/// How many frames the player's car was looked for in, and those it was not: of the original's picture,
+/// and while the race stood, in its start, a box, the help or its end.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Looks {
+    pub car: u32,
+    pub original: u32,
+    pub still: u32,
+}
+
 /// Shows a drive as the app does and looks at each frame.
 #[derive(Default)]
 pub struct Look {
@@ -58,6 +67,7 @@ pub struct Look {
     /// most none of them was to be seen where it is: in a tunnel, or under a bridge.
     ramp: u8,
     pub hidden: (u32, u32),
+    pub looks: Looks,
     /// The tick whose frame is kept, and where.
     shot: Option<(u32, PathBuf)>,
 }
@@ -154,7 +164,12 @@ impl Viewer for Look {
             return Err(format!("a frame of {:?}, not {wanted:?}", self.size));
         }
         if let Some(car) = moment.car_in_hd(game) {
+            self.looks.car += 1;
             self.see_car(game, car, moment.wrecked)?;
+        } else if moment.original {
+            self.looks.original += 1;
+        } else {
+            self.looks.still += 1;
         }
         Ok(Shown {
             size: self.size,

@@ -45,6 +45,7 @@ impl<'a> Way<'a> {
         game.set_wide_race(Some(COLUMNS));
         game.set_hd_race(true);
         game.set_free_races(true);
+        game.set_hd_help(true);
         if drive.rules.is_some() {
             game.set_smart_opponents(true);
         }
@@ -119,6 +120,7 @@ impl<'a> Way<'a> {
                 Act::Key(key, held) => self.hold(key, at, held),
                 // Escape leaves a practice.
                 Act::InRace(key, held) if !practice => self.hold(key, at, held),
+                Act::InHd(key, held) if hd => self.hold(key, at, held),
                 Act::Look(look) if hd && at == self.ticks => {
                     if look == Look::Original {
                         self.original = !self.original;

@@ -17,7 +17,7 @@ use deadrally_gamedata::assets::Assets;
 use deadrally_gamedata::car_pictures::CarPictures;
 use deadrally_gamedata::dr_cfg::ARENA;
 
-use self::look::{Look, Took};
+use self::look::{Look, Looks, Took};
 use crate::bench::{millis, percentiles};
 use crate::races::in_parallel;
 
@@ -30,9 +30,11 @@ const RACES: [Option<Rules>; 5] = [
     Some(Rules::LastStanding),
     None,
 ];
-/// Longer than a race of six laps, and than the keys of a practice take.
-const TICKS: u32 = 9_000;
+/// Longer than any race takes with its pauses: one that is not over by then is a fault. And longer
+/// than the keys of a practice take, which has no end.
+const TICKS: u32 = 20_000;
 const PRACTICE_TICKS: u32 = 5_000;
+
 /// What is asked of the command.
 struct Asked {
     data: Option<PathBuf>,
@@ -195,6 +197,7 @@ struct Outcome {
     moving: Vec<Took>,
     standing: Took,
     hidden: u32,
+    looks: Looks,
 }
 
 fn run(asked: &Asked, drive: &Drive, load: &(impl Fn() -> Assets + Sync)) -> Outcome {
@@ -233,7 +236,12 @@ fn run(asked: &Asked, drive: &Drive, load: &(impl Fn() -> Assets + Sync)) -> Out
             moving: look.moving,
             standing: look.standing,
             hidden: look.hidden.1,
+            looks: look.looks,
         };
+        let cut = drive.rules.is_some() && !outcome.driven.whole;
+        if cut && asked.ticks.is_none() && outcome.fault.is_none() {
+            outcome.fault = Some(format!("not over after {} ticks", drive.ticks));
+        }
         if outcome.fault.is_some() {
             break;
         }
@@ -280,8 +288,36 @@ pub fn main(args: &[OsString]) -> Result<ExitCode, String> {
         "    all  {}",
         times(&drives.iter().zip(&outcomes).collect::<Vec<_>>())
     );
+    println!("{}", told_of(&drives, &outcomes));
     println!("{faults} of {} drives with a fault", drives.len());
     Ok(ExitCode::from(u8::from(faults > 0)))
+}
+
+/// How many of the drives went to the end, and how closely their frames were looked at.
+fn told_of(drives: &[Drive], outcomes: &[Outcome]) -> String {
+    let of = || drives.iter().zip(outcomes);
+    let races = of().filter(|(drive, _)| drive.rules.is_some());
+    let whole = races.clone().filter(|(_, outcome)| outcome.driven.whole);
+    let (races, whole) = (races.count(), whole.count());
+    let sum = |part: fn(&Looks) -> u32| -> u64 {
+        outcomes
+            .iter()
+            .map(|outcome| u64::from(part(&outcome.looks)))
+            .sum()
+    };
+    let (car, original, still) = (
+        sum(|looks| looks.car),
+        sum(|looks| looks.original),
+        sum(|looks| looks.still),
+    );
+    format!(
+        "{whole} of {races} races driven to their end, {} practices for their ticks\n\
+         {} frames: in {car} the player's car was looked for; {} had only their size and something \
+         on them checked, {original} of the original's picture and {still} while the race stood",
+        drives.len() - races,
+        car + original + still,
+        original + still,
+    )
 }
 
 /// The times of the frames of these drives while the race moves, the longest of them in its parts,

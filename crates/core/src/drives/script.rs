@@ -33,6 +33,8 @@ pub(super) enum Act {
     /// Held for so many ticks; and one only in a race, not in a practice.
     Key(Key, u32),
     InRace(Key, u32),
+    /// And one for the page of the help that only an HD race has.
+    InHd(Key, u32),
     Look(Look),
 }
 
@@ -78,12 +80,13 @@ pub(super) const SCRIPT: &[(u32, Act)] = &[
     // The box that asks whether to leave: no.
     (1_900, Act::InRace(Key::Escape, 5)),
     (2_050, Act::InRace(Key::Enter, 5)),
-    // The help, its two pages, and on.
+    // The help, its three pages, and on.
     (2_250, Act::Key(Key::F1, 5)),
-    (2_450, Act::Key(Key::Enter, 5)),
-    (2_500, Act::Look(Look::Slick)),
-    (2_520, Act::Look(Look::Slick)),
-    (2_650, Act::Key(Key::Enter, 5)),
+    (2_420, Act::InHd(Key::Enter, 5)),
+    (2_450, Act::Look(Look::Slick)),
+    (2_470, Act::Look(Look::Slick)),
+    (2_590, Act::Key(Key::Enter, 5)),
+    (2_760, Act::Key(Key::Enter, 5)),
     // A practice starts again, and once more as soon as it has.
     (2_900, Act::Key(Key::Backspace, 5)),
     (2_960, Act::Key(Key::Backspace, 5)),
