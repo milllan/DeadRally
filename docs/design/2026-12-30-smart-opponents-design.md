@@ -11,7 +11,7 @@ Who knows the game well beats the original's opponents by driving alone. With th
 ## 2. What it is
 
 1. **The choice:** a row of the Start Racing menu, "Opponents: Original" or "Opponents: Smart", with HD and without. Enter, Left and Right change it. It counts from the next race; one under way stays as it is. `smart_opponents` in `config.toml` keeps it, `-smartopponents` and `-nosmartopponents` choose for one start.
-2. **The race says so:** "SMART OPPONENTS" at the top of the view while the lights count down.
+2. **The race says so:** "SMART OPPONENTS" at the top of the view while the lights count down. A Quick Race with other rules or on a wet road says those there instead; its page has named the opponents before.
 3. **Off, everything is the original's,** tick by tick with `rand()`: the driving in `race/ai.rs` is not changed, and nothing else draws a random number.
 4. **The Adversary** drives as ever, and the practice has no opponents.
 

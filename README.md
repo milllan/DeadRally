@@ -181,13 +181,13 @@ On [the page "HD Picture" in Configure](#the-pages-in-configure), in `config.tom
 | The list of keys as a race begins | `keys = false` | |
 | The lap times | `lap_times = false` | |
 | The jolts of the view | `shake = false` | |
-| The map | `map = false`, or M in a race: it is not on the page | |
+| The map | `map = false`, or M in a race | |
 
 #### The map
 
 At the bottom right of the track is a small see-through map of the circuit: the course as a thin line in its true shape, a stroke across it at the finish line, and a dot for each car in its own colour. Yours is larger, with a white ring. A wreck is a cross. In a [practice](#practice) the ghost has a dot too. It is there in every race, a [Quick Race](#quick-race) and the Arena included.
 
-**M** in a race hides it and brings it back, and what you set is kept for the next start. If you have put one of your controls on M, it stays that control, and `map` in `config.toml` sets the map. The original's picture (F11) has no map, nor has a game without `-hd`.
+**M** in a race hides it and brings it back, and what you set is kept for the next start. If you have put one of your controls on M, it stays that control, and the page in Configure or `map` in `config.toml` sets the map. The original's picture (F11) has no map, nor has a game without `-hd`.
 
 #### Lap times
 
@@ -353,7 +353,7 @@ In a long burst you hear at most six hits a second, the first the loudest. The o
 
 ### Smart opponents
 
-"Start Racing" in the main menu has a row "Opponents": Original, as the game always was, or Smart. Enter, Left or Right changes it at any time, and it counts from the next race; what you set is kept for the next start. A race with smart opponents says so while the lights count down.
+"Start Racing" in the main menu has a row "Opponents": Original, as the game always was, or Smart. Enter, Left or Right changes it at any time, and it counts from the next race; what you set is kept for the next start. A race with smart opponents says so while the lights count down, unless it has a wet road or other rules to tell; a Quick Race's page says it then.
 
 - **They drive better:** a line through the bends and braking for them, the turbo on straights with some kept back, round cars, mines and wrecks in time, and quickly off a wall or a car that pushes them. They shoot only when it hits, drop a mine for who is close behind, and fetch a repair or ammunition when they need it.
 - **They do not cheat:** the same cars, engines, armour, turbo, ammunition and mines, and nobody's engine changes in a race. The original slows down who leads you and speeds up who is behind you; here nobody is.
