@@ -250,7 +250,7 @@ impl Air {
                 light: [0.13, 0.185, 0.34],
                 drops: [0.08, 0.10, 0.16],
                 lamps: 1.0,
-                as_painted: [0.6, 0.0],
+                as_painted: [0.85, 0.0],
                 ..day
             },
             Sky::Rain => Air {
@@ -292,7 +292,7 @@ impl Air {
                 drops: [0.10, 0.13, 0.20],
                 rain: 1.5,
                 lamps: 1.0,
-                as_painted: [0.7, 0.0],
+                as_painted: [1.0, 0.0],
                 ..day
             },
         }

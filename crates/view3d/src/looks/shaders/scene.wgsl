@@ -149,7 +149,7 @@ fn house(in: Corner, c: vec3f, soft: vec2f) -> Surface {
             let screw = 1.0 - smoothstep(0.011, 0.017, length(vec2f((wave - 0.37) * 0.24, over - 0.10)));
             colour *= mix(1.0, fold * (1.0 - 0.45 * seam) * (1.0 - 0.45 * screw), fine);
             // Bare metal has some of the sky's light in it, where the rain has left it bare.
-            shines = frame.far.rgb * (0.025 + 0.05 * up + 0.13 * rises) * (1.0 - 0.8 * smoothstep(0.35, 0.65, runs)) * some;
+            shines = (1.0 - 0.7 * frame.air.w) * frame.far.rgb * (0.025 + 0.05 * up + 0.13 * rises) * (1.0 - 0.8 * smoothstep(0.35, 0.65, runs)) * some;
         }
     }
     colour *= 0.74 + 0.52 * grime.a + ((grit.b - 0.5) * 1.3 + (grit.a - 0.5) * 0.35) * fine;
@@ -266,7 +266,8 @@ fn house(in: Corner, c: vec3f, soft: vec2f) -> Surface {
     // Rust and soot that the rain has washed down, most under sills and from the top.
     let washed = smoothstep(0.50, 0.78, runs + 0.24 * dirt + 0.08 * exp(-from_top * 0.7));
     let rust = mix(vec3f(0.085, 0.030, 0.010), c * 0.35, step(0.55, fract(own * 11.0)));
-    colour = mix(colour, rust * (0.45 + 0.9 * grit.a), washed * 0.50 * some);
+    // As dark as the paint is under it.
+    colour = mix(colour, rust * (0.45 + 0.9 * grit.a) * (1.0 - 0.7 * frame.air.w), washed * 0.50 * some);
     return Surface(colour, shines);
 }
 

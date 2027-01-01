@@ -28,6 +28,8 @@ The first player to drive in 3D, half an hour long, went back to the picture fro
 6. **An eye far off counts as near by** (`Seen::nearer`) in all that thins out with distance: the air, the lamps' streaks, smoke, ripples. On a flight that follows the eye's own way, so that nothing ever seems to be behind it. What a power-up gave is written as large as from above. What of a track is beside the picture is not drawn.
 7. **The rain under it** is another than the one round an eye near by: in a box 102 m wide, for the widest picture there is, with larger drops, or they would be thinner than a pixel. A drop's place comes of its box's size, so neither box ever changes: on a flight one rain comes as the other goes (`rain.wgsl`). Its streaks lean by how the car goes, not by how fast the eye flies off.
 
+8. **Its colours are those of the picture from above**, the blacks, the white lines and the painted pools of light, where the other views lift the dark: [the view's design, § 3.6](2026-12-31-3d-view-design.md).
+
 ## 3. What the other cameras do
 
 1. **It looks where the road goes, not where the car does.** The core gives the middle of the road round the track (`Track3d::road`), the one the map is made of. A camera turns to the place on it that the car reaches in 0.7 to 1.4 seconds, with a critically damped spring and a limit on how fast it turns. So a bend is in the picture before the car is in it, and a spin turns the car and not the view. A car that goes the wrong way round is believed after a moment. In the car the camera looks over the nose while that stands, and to the road as it gets faster.

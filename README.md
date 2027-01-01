@@ -236,7 +236,7 @@ A frame takes up to 1.4 times as long to draw as without it.
 
 **V** in an HD race turns it into 3D: the same track, its buildings, lamps and rocks with their sides. Each V goes on to the next view, and the camera flies there:
 
-- **Tilted**: the picture from above, leaned back a little. It never turns, so left and right stay what they are from above; your car is where it was on the screen, and you see at least as far to every side.
+- **Tilted**: the picture from above, leaned back a little. It never turns, so left and right stay what they are from above; your car is where it was on the screen, and you see at least as far to every side. By day it has the same dark and light too, where the other views lift the shadows.
 - **High**: from behind your car and high over it, with much of the road ahead in sight.
 - **Chase**: from close behind your car.
 - **Bonnet**: from in your car, over its bonnet.
