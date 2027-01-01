@@ -313,7 +313,7 @@ impl View3d {
         kit.flats.take(
             (chip, &self.blank),
             &shadows,
-            (stands, seen.eye),
+            (stands, &seen),
             (world, picture),
         );
         let target = self.target.take().filter(|known| known.size == shape.size);
@@ -388,7 +388,7 @@ impl View3d {
                 }
                 kit.looks.draw_lamps(pass, &track, &air);
                 kit.effects.draw(pass);
-                kit.looks.draw_rain(pass, &air);
+                kit.looks.draw_rain(pass, &air, seen.is_far_off());
                 pass.set_pipeline(&kit.flat);
                 kit.flats.draw_written(pass);
             },

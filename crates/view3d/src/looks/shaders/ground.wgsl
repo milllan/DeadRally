@@ -131,7 +131,7 @@ fn grain_at(p: vec2f, scale: f32, layer: i32, size: f32) -> vec4f {
 // there, and `there` 0 past the track's sides.
 fn wet_look(c: vec3f, lit: vec3f, at: vec3f, cloudy: vec2f, there: f32) -> vec3f {
     let far = distance(frame.eye.xyz, at);
-    let seems = far - frame.before.w;
+    let seems = seems_far(at);
     let to = (at - frame.eye.xyz) / far;
     // A puddle's shore is uneven, as the road is.
     let rough = cloudy.x * 0.45 + cloudy.y * 0.55;

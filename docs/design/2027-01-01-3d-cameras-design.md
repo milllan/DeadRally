@@ -23,9 +23,10 @@ The first player to drive in 3D, half an hour long, went back to the picture fro
    | The same driving right | 3.8 % | 4.0 % | 4.5 % | 7.6 % | 10.2 % |
 
    (The eye at 120 m, but for the first two rows at 20 degrees, which are of the 160 m it has; the two differ by less than 0.1. The last row is of a run some 15 % longer.) At 15 one hardly sees that it leans, and from 25 on the houses south of a road lie over it. In the picture, before houses hide any, 33 to 36 m of the road ahead are in sight, and 32 driving down, where from above it is 28 to 33 and 28.
-4. **See-through** is what stands before the car and before the road up to 9 m ahead of it. That road goes across this picture as often as up it, so it is one strip from the car on and not two holes (`between_them` in `common.wgsl`).
+4. **See-through** is what stands before the car and before the road up to 9 m ahead of it. That road goes across this picture as often as up it, so it is one strip from the car on and not two holes (`between_them` in `common.wgsl`). Where the car is believed to go round the other way the strip goes over there in some three tenths of a second. That is all the view keeps from one frame to the next, and the camera knows nothing of it.
 5. **V from above** leans the camera back in 0.6 seconds with the car where it is. From there to High the picture's scale goes evenly from one to the other: with distance and lens going evenly the car would be small on the way.
-6. **An eye far off counts as near by** (`Seen::nearer`) in all that thins out with distance: the air, the lamps' streaks, smoke, ripples. The rain's box is as large as the picture and its drops larger, or they would be thinner than a pixel; and what of a track is beside the picture is not drawn.
+6. **An eye far off counts as near by** (`Seen::nearer`) in all that thins out with distance: the air, the lamps' streaks, smoke, ripples. On a flight that follows the eye's own way, so that nothing ever seems to be behind it. What a power-up gave is written as large as from above. What of a track is beside the picture is not drawn.
+7. **The rain under it** is another than the one round an eye near by: in a box 102 m wide, for the widest picture there is, with larger drops, or they would be thinner than a pixel. A drop's place comes of its box's size, so neither box ever changes: on a flight one rain comes as the other goes (`rain.wgsl`). Its streaks lean by how the car goes, not by how fast the eye flies off.
 
 ## 3. What the other cameras do
 

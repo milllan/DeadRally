@@ -43,7 +43,7 @@ fn thinned(p: vec3f, half: f32) -> f32 {
     let off = distance(start, to_car * clamp(gone, 0.0, 1.0));
     let before = smoothstep(KEEPS * 0.35, KEEPS * 1.5 + half * 0.5, off);
     // As much before the car as if the eye were as near by as it counts.
-    let share = 1.0 - frame.before.w / max(length(to_car), 1e-3);
+    let share = max(seems_far(frame.car.xyz) / max(length(to_car), 1e-3), 0.05);
     let is_before = 1.0 - smoothstep(0.92, 1.04, 1.0 - (1.0 - gone) / share);
     let near = smoothstep(half + 1.2, half * 1.5 + 5.5, length(start));
     return near * mix(1.0, mix(0.4, 1.0, before), is_before);

@@ -36,6 +36,8 @@ pub use self::noise::grain;
 /// The drops and the splashes of rain that is 1 heavy.
 const DROPS: f32 = 3400.0;
 const SPLASHES: f32 = 900.0;
+/// So many times those there are under an eye far off (`shaders/rain.wgsl`).
+const FAR_RAIN: f32 = 2.0;
 
 pub struct Looks {
     pipelines: Pipelines,
@@ -153,13 +155,19 @@ impl Looks {
         }
     }
 
-    /// The rain and its splashes, over all there is.
-    pub fn draw_rain(&self, pass: &mut RenderPass, air: &Air) {
+    /// The rain and its splashes, over all there is, for an eye that is so much `far_off` ([`Seen::is_far_off`]).
+    pub fn draw_rain(&self, pass: &mut RenderPass, air: &Air, far_off: f32) {
         if air.rain > 0.0 {
+            // That under an eye far off has twice as many, and on the way there every other one is of it.
+            let many = match far_off {
+                0.0 => 1.0,
+                1.0 => FAR_RAIN,
+                _ => 2.0 * FAR_RAIN,
+            };
             pass.set_pipeline(&self.pipelines.splashes);
-            pass.draw(0..6, 0..(SPLASHES * air.rain) as u32);
+            pass.draw(0..6, 0..(SPLASHES * air.rain * many) as u32);
             pass.set_pipeline(&self.pipelines.drops);
-            pass.draw(0..6, 0..(DROPS * air.rain) as u32);
+            pass.draw(0..6, 0..(DROPS * air.rain * many) as u32);
         }
     }
 }

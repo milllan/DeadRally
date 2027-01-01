@@ -169,3 +169,72 @@ fn from_tilted_to_the_others_the_car_does_not_shrink() {
         }
     }
 }
+
+/// What counts for nothing of the way from the eye is never more than that way: fog, puddles and smoke would be
+/// behind the eye. On every flight, and with another V at any moment of it, from there to all views; also past
+/// a tower that has the eye nearer to the car.
+#[test]
+fn on_every_flight_things_are_before_the_eye() {
+    let tower = tests::house([-17.0, -12.0], [-9.0, 12.0], 14.0);
+    let cameras = cameras(vec![tower]);
+    let views = [
+        View::Above,
+        View::Tilted,
+        View::High,
+        View::Chase,
+        View::Bonnet,
+    ];
+    for (from, to) in views.into_iter().flat_map(|a| views.map(|b| (a, b))) {
+        for across in [4.0 / 3.0, 1.6, 21.0 / 9.0] {
+            for (next, again) in views
+                .into_iter()
+                .flat_map(|c| [3, 11, 20, 31].map(|i| (c, i)))
+            {
+                let mut camera = Camera::new(from);
+                for i in 0..90 {
+                    match i {
+                        2 => camera.show(to),
+                        _ if i == 2 + again => camera.show(next),
+                        _ => {}
+                    }
+                    let car = on_road(&cameras, 195.0 + 20.0 * FRAME * i as f32, 20.0);
+                    let moment = Moment {
+                        across,
+                        ..moment(&car, FRAME)
+                    };
+                    let shot = camera.follow(&moment, &cameras);
+                    let far = far3(shot.eye, [car.at[0], car.at[1], MIDDLE]);
+                    let told = format!("{from:?} {to:?} {next:?} {again} {across} {i}");
+                    assert!(shot.nearer >= 0.0, "{told}: {}", shot.nearer);
+                    // No larger a part of the way than Tilted itself has taken off.
+                    let seems = far - shot.nearer;
+                    assert!(shot.nearer < far * 0.85, "{told}: {} of {far}", shot.nearer);
+                    assert!(seems < 42.0, "{told}: {} of {far}", shot.nearer);
+                }
+            }
+        }
+    }
+}
+
+/// A car that is believed to go round the other way has the road before it behind it at once: what is seen
+/// through goes over there, and does not leap. The camera knows nothing of it.
+#[test]
+fn what_is_seen_through_goes_over_to_the_other_way() {
+    let cameras = cameras(Vec::new());
+    let mut camera = Camera::new(View::Tilted);
+    let (mut last, mut most, mut ways) = (None::<[f32; 2]>, 0.0f32, [0.0f32; 2]);
+    for i in 0..200 {
+        // Forwards, and from then on back to where it came from.
+        let gone = if i < 100 { i } else { 200 - i } as f32;
+        let mut car = on_road(&cameras, 20.0 + 15.0 * FRAME * gone, 15.0);
+        car.heading += if i < 100 { 0.0 } else { PI };
+        let shot = camera.follow(&moment(&car, FRAME), &cameras);
+        let strip = [0, 1].map(|k| shot.past[1][k] - shot.past[0][k]);
+        if let Some(last) = last.replace(strip) {
+            most = most.max(road::far(last, strip));
+        }
+        ways = [ways[0].max(strip[1]), ways[1].min(strip[1])];
+    }
+    assert!(most < 3.2, "{most} m in a frame");
+    assert!(ways[0] > 8.5 && ways[1] < -8.5, "{ways:?}");
+}

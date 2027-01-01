@@ -28,8 +28,9 @@ const NEAR: [f32; 2] = [0.25, 0.5];
 /// may it turn, before that is odd; the eye besides what the car itself jumped.
 const LEAPS: f32 = 0.45;
 const WHIRLS: f32 = 3.0;
-/// An eye further off than this, as Tilted's is, steps so much further for the same change of the picture.
-const NEAR_BY: f32 = 30.0;
+/// An eye further off than this, as Tilted's is, has a lens so narrow that what it goes along its way is hardly
+/// to be seen: on the way there that is metres in a frame.
+const FAR_OFF: f32 = 60.0;
 /// On a flight, which is there in 0.6 seconds from wherever it began, it may be so many times that.
 const FLIES: f32 = 4.0;
 /// No car drives so many metres in a frame.
@@ -119,6 +120,16 @@ pub fn project(stand: &Stand, (left, size): (f32, [u32; 2]), [x, y, z]: Place) -
 /// The first column of the screen that the status bar leaves free.
 pub fn left_of(world: &World, boards: &BoardsPicture, columns: u32) -> f32 {
     world.view.left.max(0) as f32 / boards.width.max(1) as f32 * columns as f32
+}
+
+/// How much is seen of what an eye so `far` from the car went, which looks that `way`: all of it from near by,
+/// and from far off what it went across the picture, where a metre is as large as from near by.
+fn leap(went: Place, way: Place, far: f32) -> f32 {
+    if far < FAR_OFF {
+        return length(went);
+    }
+    let along = dot(went, way);
+    length(less(went, way.map(|part| part * along)))
 }
 
 impl Watch {
@@ -297,14 +308,15 @@ impl Watch {
         // What it did besides going on as it did, and what the car did.
         let odd = |of: fn(&Kept) -> Place| {
             let steps = [less(of(&last), of(&before)), less(of(kept), of(&last))];
-            length(less(steps[1], steps[0]))
+            less(steps[1], steps[0])
         };
         // A frame that is late, or the first after a pause, has another step.
         let steps = [last.ticks - before.ticks, kept.ticks - last.ticks];
         if (steps[0] - steps[1]).abs() > 0.1 {
             return;
         }
-        let (eye, car) = (odd(|kept| kept.eye), odd(|kept| kept.car));
+        let (eye, car) = (odd(|kept| kept.eye), length(odd(|kept| kept.car)));
+        let eye = leap(eye, kept.way, length(less(kept.eye, kept.car)));
         let turn = [(&before, &last), (&last, kept)]
             .map(|(a, b)| dot(a.way, b.way).clamp(-1.0, 1.0).acos().to_degrees());
         let whirls = (turn[1] - turn[0]).abs();
@@ -315,16 +327,7 @@ impl Watch {
         told.most(&format!("the eye's leap{flies}"), eye);
         told.most(&format!("the view's turn{flies}"), whirls);
         let flew = kept.changing || last.changing;
-        // From far off a step is so much smaller in the picture.
-        let far = [&before, &last, kept].map(|kept| length(less(kept.eye, kept.car)));
-        let far = far.into_iter().fold(0.0, f32::max);
-        let eye = eye * (NEAR_BY / far).min(1.0);
-        // It has a long way from there to one near the car.
-        let times = match flew {
-            true if far > 2.0 * NEAR_BY => 2.0 * FLIES,
-            true => FLIES,
-            false => 1.0,
-        };
+        let times = if flew { FLIES } else { 1.0 };
         if eye > LEAPS * times + 1.2 * car {
             let text = at(&format!("{eye:.2} m and the car {car:.2} m"));
             told.odd(
@@ -491,4 +494,25 @@ fn pixels(now: &Now, told: &mut Told) -> Result<(), Fault> {
         told.odd("a dark or empty frame", (now.tick, &text), Some(now.screen));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Tilted that leaps to the side by a metre shows that as the other views do, and its way back from the
+    /// track as it comes from above does not.
+    #[test]
+    fn a_leap_aside_counts_from_far_off_too() {
+        let way = unit([0.0, -0.94, -0.34]);
+        let back = way.map(|part| part * -3.0);
+        for far in [24.0, 160.0] {
+            assert!(
+                (leap([1.0, 0.0, 0.0], way, far) - 1.0).abs() < 1e-4,
+                "{far}"
+            );
+        }
+        assert!(leap(back, way, 24.0) > 2.9);
+        assert!(leap(back, way, 160.0) < 1e-3);
+    }
 }

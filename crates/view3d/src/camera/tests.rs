@@ -27,7 +27,7 @@ fn road() -> Vec<[f32; 2]> {
 }
 
 /// A house without a floor, its walls and roof facing outwards.
-fn house([x0, y0]: [f32; 2], [x1, y1]: [f32; 2], high: f32) -> Vec<solid::Triangle> {
+pub(super) fn house([x0, y0]: [f32; 2], [x1, y1]: [f32; 2], high: f32) -> Vec<solid::Triangle> {
     let c = |x, y, z| [x, y, z];
     let quads = [
         [

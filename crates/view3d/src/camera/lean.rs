@@ -5,7 +5,7 @@
 //! picture from above has it on the screen, and nowhere is a metre of the road larger than there. So whatever
 //! way the car drives, no less of the road before it is to be seen, and the look ahead, the shake and the
 //! track's sides, where that picture stands still and the car goes on, are as from above without being known
-//! here. Nothing is kept from one frame to the next.
+//! here. Nothing is kept from one frame to the next but where it is seen through houses.
 
 use super::going::Going;
 use super::rig::Pose;
@@ -26,6 +26,11 @@ const FAR: f32 = 160.0;
 /// metres.
 const SEE_THROUGH: f32 = 4.0;
 const BEFORE: f32 = 9.0;
+
+/// From the car to the road before it that is to be seen.
+pub(super) fn ahead(going: &Going, road: &Road) -> [f32; 2] {
+    facing(going.aim(road, BEFORE, going.heading)).map(|ahead| ahead * BEFORE)
+}
 
 pub(super) struct Lean {
     /// How much of the way from above to Tilted.
@@ -60,16 +65,16 @@ impl Lean {
         [across, y - up * self.far / (cos - up * sin)]
     }
 
-    pub(super) fn pose(&self, moment: &Moment, going: &Going, road: &Road) -> Pose {
+    /// Seeing through what hides the way `before` the car, in metres from that.
+    pub(super) fn pose(&self, moment: &Moment, before: [f32; 2]) -> Pose {
         let ([x, y], (sin, cos)) = (self.middle(moment), self.lean.sin_cos());
-        let ahead = facing(going.aim(road, BEFORE, going.heading));
         Pose {
             eye: [x, y - self.far * sin, self.far * cos],
             yaw: 0.0,
             down: std::f32::consts::FRAC_PI_2 - self.lean,
             lens: 2.0 * (self.half() * moment.across).atan(),
             see_through: SEE_THROUGH * self.part,
-            before: ahead.map(|ahead| ahead * BEFORE * self.part),
+            before: before.map(|before| before * self.part),
             shakes: 0.0,
             nearer: self.far - ABOVE,
         }
