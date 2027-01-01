@@ -5,7 +5,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use deadrally_core::world::{
-    Births, Car, Face, Picture, Rgba, SCALE, Sign, Sky, TILE, Tile, Track3d, View, Weather, World,
+    Births, Car, Face, Ghost, Picture, Rgba, SCALE, Sign, Sky, TILE, Tile, Track3d, View, Weather,
+    World,
 };
 use deadrally_view3d::{Adapters, Error, Shape, Tiles, View3d};
 
@@ -698,7 +699,46 @@ fn a_wreck_s_flames_do_not_fill_the_view_from_it() {
     assert!(behind.iter().all(|&part| part > 0.005), "{behind:?}");
 }
 
-/// Who has the signs off (F5) has none, and who has the shadows off (F4) a car as light in one as beside
+/// As a lap begins the ghost is where the player's car is, which lies over it as from above: whose car it is
+/// was told by a mixture of both colours, from behind it and from its seat.
+#[test]
+#[ignore = "needs a graphics chip or lavapipe"]
+fn a_ghost_in_the_car_s_place_takes_nothing_of_its_paint() {
+    let mut world = world(Vec::new());
+    let mut view = view();
+    let ground = Plain(ROAD, vec![1; ACROSS * DOWN]);
+    get_ready(&mut view, &world, &ground);
+    let car = world.cars[0];
+    let ghost = |aside: f64, turned: f64| Ghost {
+        kind: car.kind,
+        at: [car.at[0] + aside, car.at[1] - aside],
+        angle: (car.angle + turned).rem_euclid(360.0),
+        shows: 1.0,
+        paint: [230, 30, 20],
+    };
+    for from in [
+        deadrally_view3d::View::Chase,
+        deadrally_view3d::View::Bonnet,
+    ] {
+        let mut seen = |ghost: Option<Ghost>| {
+            world.ghost = ghost;
+            drawn_as(&mut view, &world, &ground, from)
+        };
+        // Until the camera has got there.
+        let alone = (0..90).map(|_| seen(None)).last().expect("frames");
+        // A drive is kept to a sixteenth of a pixel and a 1024th of a turn, the nearest.
+        let [off, turned] = [1.0 / 32.0, 180.0 / 1024.0];
+        for (off, turned) in [(0.0, 0.0), (off, turned), (-off, -turned)] {
+            assert!(seen(Some(ghost(off, turned))) == alone, "{from:?}, {off}");
+        }
+        assert!(
+            seen(Some(ghost(25.0, 0.0))) != alone,
+            "{from:?}: none at all"
+        );
+    }
+}
+
+/// Who has the signs off (F4) has none, and who has the shadows off (F5) a car as light in one as beside
 /// it.
 #[test]
 #[ignore = "needs a graphics chip or lavapipe"]
@@ -787,7 +827,7 @@ fn another_car_is_seen_through_a_house() {
     assert!(there > away + 80, "{there} {away}");
 }
 
-/// A house has windows, by night lit ones, and without the pictures (F5) bare walls.
+/// A house has windows, by night lit ones, and without the pictures (F4) bare walls.
 #[test]
 #[ignore = "needs a graphics chip or lavapipe"]
 fn windows_go_with_the_pictures() {

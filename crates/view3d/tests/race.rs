@@ -66,7 +66,7 @@ fn suburbia_is_drawn_from_start_to_finish() {
             keep(&mut game, look, &name, (&drawn.picture, &boards));
         }
         assert!(drawn.light > 15, "frame {frames} is dark: {}", drawn.light);
-        // As a lap begins the ghost is in the same place and takes a part of the paint.
+        // Just after a lap begins the ghost is nearly in the same place and takes a part of the paint.
         // On its way into the car the eye goes through the roof.
         hidden = if drawn.has_car(150) { 0 } else { hidden + 1 };
         assert!(hidden < 7, "no car before frame {frames}");
