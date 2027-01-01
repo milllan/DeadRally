@@ -15,6 +15,7 @@ use crate::air::Land;
 use crate::chip::{COLOUR, Chip, PLAIN};
 use crate::ground::Metres;
 use crate::place::Place;
+use crate::signs;
 
 /// The cells of the houses' walls are in rows of so many.
 const CELLS: u32 = 1024;
@@ -55,6 +56,9 @@ impl TrackLooks {
             let walls = Walls::new(faces, place);
             (maps.join().expect("nothing in it can fail"), walls)
         });
+        if signs::over_embers(track) {
+            maps.leave_out();
+        }
         // The lamps of the Arena and the jungle are the tips of great hooks.
         let hooks = matches!(number, 0 | 9);
         let lamps = lamps::find(faces, &mut walls.corners, &maps.lamps, hooks);

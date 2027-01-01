@@ -374,16 +374,17 @@ impl View3d {
                 kit.bodies.draw(pass);
                 kit.looks.draw_colours(pass, &track, &shown);
                 if world.signs {
-                    pass.set_pipeline(&kit.signs);
-                    course.signs.draw(pass, true);
+                    course.signs.draw(pass, &kit.signs, signs::Part::InPits);
                 }
                 kit.looks.draw_ground(pass, &track, &shown);
+                if world.signs {
+                    course.signs.draw(pass, &kit.embers, signs::Part::Embers);
+                }
                 pass.set_pipeline(&kit.flat);
                 course.signs.bind(pass);
                 kit.flats.draw(pass);
                 if world.signs {
-                    pass.set_pipeline(&kit.signs);
-                    course.signs.draw(pass, false);
+                    course.signs.draw(pass, &kit.signs, signs::Part::Above);
                 }
                 kit.looks.draw_lamps(pass, &track, &air);
                 kit.effects.draw(pass);

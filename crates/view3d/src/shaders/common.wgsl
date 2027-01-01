@@ -8,7 +8,7 @@
 // how much of it has changed since the start.
 @group(0) @binding(3) var ground_picture: texture_2d<f32>;
 // Of the ground as it was at the start: the sides of its lines, the light of its painted lamps, and its
-// colour without light (`looks/maps.rs`).
+// colour without light, with an alpha of 0 where there is no ground (`looks/maps.rs`).
 @group(0) @binding(4) var ground_edges: texture_2d<f32>;
 @group(0) @binding(5) var ground_lamps: texture_2d<f32>;
 @group(0) @binding(6) var ground_land: texture_2d<f32>;

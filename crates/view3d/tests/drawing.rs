@@ -546,6 +546,13 @@ fn a_wall_in_the_way_is_see_through() {
     );
 }
 
+/// So many metres ahead of the car and aside, and so high.
+fn at(ahead: f32, aside: f32, up: f32) -> [f32; 3] {
+    let middle = [ACROSS, DOWN].map(|tiles| (tiles * TILE / SCALE / 2) as f32);
+    let down = middle[1] - ahead * 6.75 / 1.2;
+    [middle[0] + aside * 6.75, down, up * 6.75 / 200.0]
+}
+
 /// Leaves that hang over a road went through a driver's eye as the car went under them, and hid more than
 /// half of the picture: so near they give way, and are there again further off. A hedge, as green and as
 /// near, is a wall and stays.
@@ -553,12 +560,6 @@ fn a_wall_in_the_way_is_see_through() {
 #[ignore = "needs a graphics chip or lavapipe"]
 fn leaves_over_the_road_give_way_to_the_eye() {
     use deadrally_view3d::View;
-    let middle = [ACROSS, DOWN].map(|tiles| (tiles * TILE / SCALE / 2) as f32);
-    // So many metres ahead of the car and aside, and so high.
-    let at = |ahead: f32, aside: f32, up: f32| {
-        let down = middle[1] - ahead * 6.75 / 1.2;
-        [middle[0] + aside * 6.75, down, up * 6.75 / 200.0]
-    };
     let face = |corners| Face {
         corners,
         colours: [[0, 200, 0]; 3],
@@ -598,6 +599,38 @@ fn leaves_over_the_road_give_way_to_the_eye() {
     assert!(stands > 0.3, "{stands}");
 }
 
+/// The colour of what lies below the ground.
+const BELOW: Rgba = [220, 0, 220, 255];
+
+/// How much of a frame has it, in whatever light.
+fn below(frame: &[[u8; 3]]) -> f32 {
+    let of_it = frame.iter().filter(|[r, g, b]| r / 2 > *g && b / 2 > *g);
+    of_it.count() as f32 / frame.len() as f32
+}
+
+/// A pit from 6 to 18 m ahead of the car with a river at its bottom and so many of its four walls.
+fn pit(sides: usize) -> Vec<Face> {
+    let corner = |k: usize, by: f32, up: f32| {
+        let (ahead, aside) = [(-by, -by), (-by, by), (by, by), (by, -by)][k % 4];
+        at(12.0 + ahead, aside, up)
+    };
+    let face = |corners, [r, g, b, _]: Rgba| Face {
+        corners,
+        colours: [[r, g, b]; 3],
+        object: 0,
+    };
+    let (rim, foot) = (|k| corner(k, 6.0, 0.0), |k| corner(k, 3.0, -4.0));
+    let river = [[foot(0), foot(1), foot(2)], [foot(0), foot(2), foot(3)]];
+    // The one on its far side is the last.
+    let walls = [0, 1, 3, 2].into_iter().take(sides).flat_map(|k| {
+        let [a, b] = [k, k + 1];
+        [[rim(a), foot(a), foot(b)], [rim(a), foot(b), rim(b)]]
+    });
+    let walls = walls.map(|corners| face(corners, [60, 40, 30, 255]));
+    let river = river.map(|corners| face(corners, BELOW));
+    river.into_iter().chain(walls).collect()
+}
+
 /// A canyon beside the road, a river at its bottom, was a dark spot on the ground, which lay over it: the
 /// ground is open there, and only there. One that is open at its far end, as where it goes on past the
 /// track's side, does not show the sky in the ground.
@@ -605,36 +638,6 @@ fn leaves_over_the_road_give_way_to_the_eye() {
 #[ignore = "needs a graphics chip or lavapipe"]
 fn the_ground_is_open_over_a_pit() {
     use deadrally_view3d::View;
-    let middle = [ACROSS, DOWN].map(|tiles| (tiles * TILE / SCALE / 2) as f32);
-    // So many metres ahead of the car and aside, and so high.
-    let at = |ahead: f32, aside: f32, up: f32| {
-        let down = middle[1] - ahead * 6.75 / 1.2;
-        [middle[0] + aside * 6.75, down, up * 6.75 / 200.0]
-    };
-    let pit = |sides: usize| -> Vec<Face> {
-        let corner = |k: usize, by: f32, up: f32| {
-            let (ahead, aside) = [(-by, -by), (-by, by), (by, by), (by, -by)][k % 4];
-            at(12.0 + ahead, aside, up)
-        };
-        let face = |corners, colour| Face {
-            corners,
-            colours: [colour; 3],
-            object: 0,
-        };
-        let (rim, foot) = (|k| corner(k, 6.0, 0.0), |k| corner(k, 3.0, -4.0));
-        let river = [[foot(0), foot(1), foot(2)], [foot(0), foot(2), foot(3)]];
-        // The one on its far side is the last.
-        let walls = [0, 1, 3, 2].into_iter().take(sides).flat_map(|k| {
-            let [a, b] = [k, k + 1];
-            [[rim(a), foot(a), foot(b)], [rim(a), foot(b), rim(b)]]
-        });
-        let walls = walls.map(|corners| face(corners, [60, 40, 30]));
-        river
-            .map(|corners| face(corners, [220, 0, 220]))
-            .into_iter()
-            .chain(walls)
-            .collect()
-    };
     let ground = Plain([30, 120, 30, 255], vec![1; ACROSS * DOWN]);
     let seen = |faces: Vec<Face>| {
         let (world, mut view) = (world(faces), view());
@@ -645,22 +648,109 @@ fn the_ground_is_open_over_a_pit() {
     let count = |frame: &[[u8; 3]], of: fn([u8; 3]) -> bool| {
         frame.iter().filter(|&&pixel| of(pixel)).count() as f32 / frame.len() as f32
     };
-    let river = |[r, g, b]: [u8; 3]| r / 2 > g && b / 2 > g;
     let grass = |[r, g, b]: [u8; 3]| g > r && g > b;
     // How much of a picture is lighter than the ground is there, but for the river.
     let light = |[r, g, b]: [u8; 3]| u32::from(r) + u32::from(g) + u32::from(b);
     let lighter = |frame: &[[u8; 3]]| {
         let both = frame.iter().zip(&flat);
-        let both = both.filter(|&(&pixel, &flat)| !river(pixel) && light(pixel) > light(flat) + 40);
+        let both = both
+            .filter(|&(&pixel, &flat)| below(&[pixel]) == 0.0 && light(pixel) > light(flat) + 40);
         both.count() as f32 / frame.len() as f32
     };
-    assert!(count(&flat, river) < 0.001);
+    assert!(below(&flat) < 0.001);
     for frame in [&closed, &open] {
-        let (river, grass) = (count(frame, river), count(frame, grass));
+        let (river, grass) = (below(frame), count(frame, grass));
         assert!(river > 0.004, "{river} of it is the river");
         assert!(grass > 0.8, "{grass} of it is still ground");
         assert!(lighter(frame) < 0.002, "{} is the sky", lighter(frame));
     }
+}
+
+/// A mine laid at a pit's very edge stood over the hole with nothing under it: where the race has painted
+/// one into the ground, or its crater, there is ground. Here each tile has one, on a quarter of it.
+#[test]
+#[ignore = "needs a graphics chip or lavapipe"]
+fn there_is_ground_under_a_mine_at_a_pit_s_edge() {
+    let river = |crater: Option<Rgba>| {
+        let (world, mut view) = (world(pit(4)), view());
+        let ground = Dots::new(None, crater);
+        get_ready(&mut view, &world, &ground);
+        below(&drawn(&mut view, &world, &ground))
+    };
+    let (open, mined) = (river(None), river(Some([8, 24, 4, 255])));
+    let part = mined / open;
+    assert!((0.5..0.85).contains(&part), "{mined} of {open}");
+}
+
+/// A road four tiles wide down the track's middle, and nothing but black beside it. Or whole ground.
+struct Bridge(bool, Vec<u32>);
+
+impl Tiles for Bridge {
+    fn revisions(&self) -> (usize, &[u32]) {
+        (ACROSS, &self.1)
+    }
+
+    fn tile(&self, which: usize) -> Vec<Rgba> {
+        let is_road = self.0 || (ACROSS / 2 - 2..ACROSS / 2 + 2).contains(&(which % ACROSS));
+        let colour = if is_road { ROAD } else { [16, 0, 0, 255] };
+        vec![colour; TILE * TILE]
+    }
+
+    fn clean(&self, _: usize) -> Option<Vec<Rgba>> {
+        None
+    }
+
+    fn pictured(&self, _: usize) -> Option<Vec<Rgba>> {
+        None
+    }
+}
+
+/// The Arena's road lies over a field of embers, and beside it there was black ground. They show there, as
+/// from above; and not through the road, nor where there is ground.
+#[test]
+#[ignore = "needs a graphics chip or lavapipe"]
+fn embers_glow_beside_a_road_that_lies_over_them() {
+    let seen = |whole: bool, embers: bool| {
+        // What they lie on does not reach the ground anywhere, so that is not open.
+        let corners = [
+            at(50.0, 0.0, -4.7),
+            at(51.0, 0.0, -4.7),
+            at(50.0, 1.0, -4.7),
+        ];
+        let floor = Face {
+            corners,
+            colours: [[30, 10, 0]; 3],
+            object: 0,
+        };
+        let mut world = world(vec![floor]);
+        let track = Arc::get_mut(&mut world.track).expect("nobody else has it");
+        track.signs = vec![Sign {
+            corner: [0.0, 0.0, -4.6 * 6.75 / 200.0],
+            size: [ACROSS, DOWN].map(|tiles| (tiles * TILE / SCALE) as f32),
+            object: 0,
+            picture: Arc::new(Picture {
+                width: 1,
+                height: 1,
+                pixels: vec![BELOW],
+            }),
+        }];
+        world.signs = embers;
+        let (ground, mut view) = (Bridge(whole, vec![1; ACROSS * DOWN]), view());
+        get_ready(&mut view, &world, &ground);
+        drawn(&mut view, &world, &ground)
+    };
+    // In the lower half: far off, black ground is as brown in the haze.
+    let road = |frame: &[[u8; 3]]| {
+        let near = frame[frame.len() / 2..].iter();
+        near.filter(|[r, g, b]| *r > 60 && r > g && g > b).count() as f32
+    };
+    let (without, with) = (seen(false, false), seen(false, true));
+    assert!(below(&without) < 0.001, "{}", below(&without));
+    assert!(below(&with) > 0.2, "{}", below(&with));
+    let kept = road(&with) / road(&without);
+    assert!((0.97..1.03).contains(&kept), "{kept} of the road");
+    let whole = below(&seen(true, true));
+    assert!(whole < 0.001, "{whole} of it on whole ground");
 }
 
 /// Who looks over the bonnet of their own wreck sees the race go on: its flames stood all round the eye, and
