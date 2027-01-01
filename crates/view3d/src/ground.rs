@@ -21,8 +21,9 @@ const LEVELS: u32 = TILE.ilog2() + 1;
 /// 60 m.
 const NEAR: u32 = 24;
 const NEAREST: usize = 6;
-/// A pixel one of whose colours is so far off the track's own, of 255, is all the race's.
-const CHANGED: u32 = 24;
+/// A pixel one of whose colours is so far off the track's own, of 255, is all the race's: two steps of the
+/// palette, for on a dark road a tire's mark is no more.
+const CHANGED: u32 = 8;
 /// So many tiles go to the chip in one go.
 const AT_ONCE: usize = 64;
 
@@ -315,7 +316,7 @@ mod tests {
         assert_eq!(own(&blood, &road), 0);
         assert_eq!(own(&road, &road), 255);
         // The soft side of a mark is the race's in part.
-        assert!((100..200).contains(&own(&[66, 40, 32, 255], &road)));
+        assert!((100..200).contains(&own(&[60, 40, 32, 255], &road)));
     }
 
     /// In the rain hundreds of tiles change behind the cars with every frame: each of them gets its turn,

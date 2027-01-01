@@ -224,6 +224,66 @@ fn a_view_that_comes_late_shows_the_same() {
     assert!(drawn(&mut late, &world, &ground) == clean, "the next race");
 }
 
+/// A road mixed from dots of two browns, with a band down each tile that the race has turned into these.
+struct Dots(Option<[Rgba; 2]>, Vec<u32>);
+
+impl Dots {
+    fn tile_of(&self, band: Option<[Rgba; 2]>) -> Vec<Rgba> {
+        let pixel = |at: usize| {
+            let (x, y) = (at % TILE, at / TILE);
+            let dot = (x / SCALE * 5 + y / SCALE * 7) % 3 % 2;
+            let road = [[84, 40, 16, 255], [44, 20, 8, 255]][dot];
+            band.filter(|_| (24..40).contains(&x))
+                .map_or(road, |band| band[dot])
+        };
+        (0..TILE * TILE).map(pixel).collect()
+    }
+}
+
+impl Tiles for Dots {
+    fn revisions(&self) -> (usize, &[u32]) {
+        (ACROSS, &self.1)
+    }
+
+    fn tile(&self, _: usize) -> Vec<Rgba> {
+        self.tile_of(self.0)
+    }
+
+    fn clean(&self, _: usize) -> Option<Vec<Rgba>> {
+        self.0.map(|_| self.tile_of(None))
+    }
+}
+
+/// A tire turns the road's dots into darker entries of the palette, blue beside brown: from behind a car
+/// that was a cloth of coloured squares. It is darker road, and blood as bright as
+/// it was.
+#[test]
+#[ignore = "needs a graphics chip or lavapipe"]
+fn a_tire_s_mark_is_dark_road_and_blood_is_not() {
+    let world = world(Vec::new());
+    let shown = |band: Option<[Rgba; 2]>| {
+        let (mut view, ground) = (view(), Dots(band, vec![1; ACROSS * DOWN]));
+        while !view.take_ground(&world.track, &ground).expect("taken") {}
+        drawn(&mut view, &world, &ground)
+    };
+    // The sky is as blue in all of them.
+    let blue = |frame: &[[u8; 3]]| frame.iter().filter(|[r, _, b]| b > r).count();
+    let light = |frame: &[[u8; 3]]| {
+        frame
+            .iter()
+            .flatten()
+            .map(|&part| u32::from(part))
+            .sum::<u32>()
+    };
+    let clean = shown(None);
+    let tires = shown(Some([[36, 36, 44, 255], [28, 12, 4, 255]]));
+    let blood = shown(Some([[132, 20, 0, 255]; 2]));
+    assert!(light(&tires) < light(&clean) / 100 * 98);
+    assert!(light(&blood) > light(&clean) / 100 * 104);
+    let most = blue(&clean) + 500;
+    assert!(blue(&tires) < most, "{} of {most}", blue(&tires));
+}
+
 /// The ground lies where the cars, the walls and the mines have it, whatever the track's size: on one
 /// that is not made of whole tiles it was up to two metres off.
 #[test]
