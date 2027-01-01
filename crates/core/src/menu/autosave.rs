@@ -90,7 +90,7 @@ impl Menu {
     pub(crate) fn save_itself(&mut self, file: Option<Vec<u8>>) {
         self.saves_itself = !self.campaign.windows_version;
         self.slot_files[AUTOSAVE_SLOT] = file.filter(|file| {
-            self.saves_itself && left_out(file).is_some() && playable(&SaveGame::decode(file))
+            self.saves_itself && left_out(file).is_some() && playable(file).is_some()
         });
         self.fit_main_menu();
         // The highlight starts there.

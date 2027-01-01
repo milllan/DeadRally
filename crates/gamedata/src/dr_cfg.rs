@@ -2,11 +2,12 @@
 //! settings, the records and the Hall of Fame at the offsets `saveConfiguration` (0x4264E0)
 //! writes them. DeadRally keeps every byte it does not use as it was.
 
-use std::io;
+use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 
 use crate::exe::Exe;
 use crate::machine::{Machine, MachineError};
+use crate::whole_file;
 
 /// DeadRally's own `dr.cfg`, next to its `config.toml` (spec M2b decision 2).
 pub fn own_path() -> Option<PathBuf> {
@@ -32,16 +33,32 @@ pub fn load(own: Option<&Path>, game_dir: &Path, defaults: &DrCfg) -> io::Result
     Ok(defaults.clone())
 }
 
-/// Writes `bytes` to DeadRally's own `dr.cfg` at `own`, never into the game folder.
+/// Writes `bytes` to DeadRally's own `dr.cfg` at `own`, never into the game folder: beside it first
+/// and then renamed over it, as it holds all the player's records. A link to a file kept elsewhere
+/// stays one. Where there is no second file to be had beside it, it is written in its place.
 ///
 /// # Errors
 ///
 /// An [`io::Error`] when the directory or the file cannot be written.
 pub fn save(own: &Path, bytes: &[u8]) -> io::Result<()> {
-    if let Some(dir) = own.parent() {
-        std::fs::create_dir_all(dir)?;
+    let place = match own.canonicalize() {
+        Ok(place) => place,
+        // A link to a file that is not there yet makes it.
+        Err(_) if own.is_symlink() => return std::fs::write(own, bytes),
+        Err(_) => own.to_path_buf(),
+    };
+    match whole_file::write(&place, bytes) {
+        // On a full disk the old file is all there is.
+        Err(error)
+            if !matches!(
+                error.kind(),
+                ErrorKind::StorageFull | ErrorKind::QuotaExceeded
+            ) =>
+        {
+            std::fs::write(&place, bytes)
+        }
+        written => written,
     }
-    std::fs::write(own, bytes)
 }
 
 /// Three bytes, a 32-bit value and a byte `rand()` wrote, which nothing reads.
@@ -532,6 +549,46 @@ mod tests {
             arena: vec![0; ARENA_BYTES],
             races: vec![0; RACE_RECORDS_BYTES],
             fame: Vec::new(),
+        }
+    }
+
+    /// The file holds every record and the Hall of Fame: it is replaced whole, and nothing is left
+    /// beside it. The original's stays as it is, a link the player made stays one, and a folder that
+    /// takes no second file still gets the settings.
+    #[test]
+    fn the_own_file_is_replaced_whole() {
+        let root = tempfile::tempdir().unwrap();
+        let (dir, game) = (root.path().join("own"), root.path().join("game"));
+        let own = dir.join("dr.cfg");
+        std::fs::create_dir_all(&game).unwrap();
+        std::fs::write(game.join("DR.CFG"), b"the original's").unwrap();
+        save(&own, b"first").unwrap();
+        // Another name of the old file: it is not the one written to.
+        let old = root.path().join("old");
+        std::fs::hard_link(&own, &old).unwrap();
+        save(&own, b"second").unwrap();
+        assert_eq!(std::fs::read(&own).unwrap(), b"second");
+        assert_eq!(std::fs::read(&old).unwrap(), b"first");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        assert_eq!(
+            std::fs::read(game.join("DR.CFG")).unwrap(),
+            b"the original's"
+        );
+        assert_eq!(std::fs::read_dir(&game).unwrap().count(), 1);
+
+        std::fs::create_dir(dir.join("dr.cfg.partial")).unwrap();
+        save(&own, b"third").unwrap();
+        assert_eq!(std::fs::read(&own).unwrap(), b"third");
+
+        #[cfg(unix)]
+        {
+            let (link, kept) = (root.path().join("dr.cfg"), root.path().join("kept.cfg"));
+            std::os::unix::fs::symlink(&kept, &link).unwrap();
+            for bytes in [b"made", b"next"] {
+                save(&link, bytes).unwrap();
+                assert!(link.is_symlink());
+                assert_eq!(std::fs::read(&kept).unwrap(), bytes);
+            }
         }
     }
 

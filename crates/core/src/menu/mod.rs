@@ -690,6 +690,18 @@ impl Menu {
         format!("{:?}\n{books:?}\n{config:?}", self.campaign)
     }
 
+    /// Which screen it is ([`crate::Game::screen_trace`]).
+    pub(crate) fn screen_trace(&self) -> String {
+        let over = self.race.as_ref().is_some_and(crate::race::Race::is_over);
+        let over = if over { " over" } else { "" };
+        if let State::QuickRace(step) = self.state {
+            let quick = &self.quick_race;
+            let set = (quick.car, quick.rules, quick.sky, self.cup.shows);
+            return format!("QuickRace({step:?}) {set:?}{over}");
+        }
+        format!("{:?}{over}", self.state)
+    }
+
     /// Shows the menus larger and sharp from now on, with `pictures`.
     pub(crate) fn sharpen(&mut self, pictures: &Arc<MenuPictures>) {
         for canvas in [
@@ -729,9 +741,13 @@ impl Menu {
     }
 
     pub(crate) fn race_trace(&self) -> Option<String> {
-        self.race
-            .as_ref()
-            .map(|race| race.trace(&self.campaign.rand))
+        let own = match self.state {
+            State::Practice(_) => Some(&self.practice.rand),
+            State::QuickRace(_) => self.quick_race.rand.as_ref(),
+            _ => None,
+        };
+        let race = self.race.as_ref()?;
+        Some(race.trace(&self.campaign.rand, own))
     }
 
     /// Shows the original's pictures or the HD ones ([`crate::Game::show_original`]).

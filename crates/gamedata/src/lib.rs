@@ -34,6 +34,7 @@ pub mod text;
 pub mod today;
 pub mod track;
 mod validate;
+mod whole_file;
 pub mod xm;
 
 pub use config::{

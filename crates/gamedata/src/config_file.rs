@@ -6,7 +6,7 @@ use std::path::Path;
 
 use toml::de::{DeTable, DeValue};
 
-use crate::ConfigError;
+use crate::{ConfigError, whole_file};
 
 /// Keeps `settings`, each a key and its value as TOML has it, in the config file at `path`,
 /// creating the file and its folder if need be. Everything else in the file stays as it is, and it
@@ -36,7 +36,7 @@ pub fn save_settings(path: &Path, settings: &[(&str, String)]) -> Result<(), Con
     if changed == text {
         return Ok(());
     }
-    write_whole(&place, &changed).map_err(|source| ConfigError::Write {
+    whole_file::write(&place, changed.as_bytes()).map_err(|source| ConfigError::Write {
         path: path.to_path_buf(),
         source,
     })
@@ -50,15 +50,6 @@ pub fn save_settings(path: &Path, settings: &[(&str, String)]) -> Result<(), Con
 pub fn save_data_path(path: &Path, dir: &Path) -> Result<(), ConfigError> {
     let dir = toml::Value::String(dir.to_string_lossy().into_owned());
     save_settings(path, &[("data_path", dir.to_string())])
-}
-
-fn write_whole(path: &Path, text: &str) -> io::Result<()> {
-    if let Some(folder) = path.parent() {
-        std::fs::create_dir_all(folder)?;
-    }
-    let partial = path.with_extension("toml.partial");
-    std::fs::write(&partial, text)?;
-    std::fs::rename(&partial, path)
 }
 
 /// `text` with each of `settings`: its value in the place of the one it has, or a line of its own.
