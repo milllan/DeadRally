@@ -226,6 +226,7 @@ impl Chip {
                 picture,
                 Chip::SOFT,
                 Chip::SOFT,
+                picture,
             ],
         );
         let of_thing = layout(&device, &[picture, picture, Chip::SOFT]);
