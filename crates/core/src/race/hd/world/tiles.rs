@@ -10,6 +10,7 @@ use super::super::field::MARGIN;
 use super::super::moment::Paint;
 use super::super::picture::Picture;
 use crate::Frame;
+use crate::share::Helping;
 use crate::world::{Rgba, TILE, Tile};
 
 /// A place's top left on the ground, and the width and height from there.
@@ -101,7 +102,8 @@ impl Tiles {
     /// Tile `which` of the ground.
     fn taken(&self, ground: &Picture, which: usize) -> Picture {
         let mut tile = Picture::new(TILE, TILE);
-        tile.show_track(ground, self.place(which), 0);
+        // Too little for helpers to be worth their while.
+        tile.show_track(ground, (self.place(which), 0), &Helping::default());
         tile
     }
 }

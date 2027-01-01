@@ -96,6 +96,16 @@ impl Buffer {
         self.data.get_mut(at)
     }
 
+    /// The `count` bytes from `offset` on, as many of them as are inside its allocation, and how
+    /// many before those are not.
+    pub(super) fn run(&mut self, offset: i64, count: usize) -> (usize, &mut [u8]) {
+        let first = offset + self.layout.stride as i64;
+        let before = usize::try_from(-first).unwrap_or(0).min(count);
+        let first = usize::try_from(first).unwrap_or(0).min(self.data.len());
+        let count = (count - before).min(self.data.len() - first);
+        (before, &mut self.data[first..first + count])
+    }
+
     /// The shown pixel at (`x`, `y`).
     pub(crate) fn pixel(&self, x: usize, y: usize) -> u8 {
         self.data[(y + 1) * self.layout.stride + LEFT + x]
@@ -108,9 +118,24 @@ impl Buffer {
 
     /// The shown picture's columns from `first` up to `end`, row after row.
     pub(crate) fn columns(&self, first: usize, end: usize) -> Vec<u8> {
-        (0..HEIGHT)
-            .flat_map(|y| (first..end).map(move |x| self.pixel(x, y)))
-            .collect()
+        let mut columns = Vec::with_capacity((end - first) * HEIGHT);
+        for row in self.rows() {
+            columns.extend_from_slice(&row[first..end]);
+        }
+        columns
+    }
+
+    /// The shown picture's rows.
+    fn rows(&self) -> impl Iterator<Item = &[u8]> {
+        let rows = self.data.chunks(self.layout.stride).skip(1).take(HEIGHT);
+        rows.map(|row| &row[LEFT..LEFT + self.layout.width])
+    }
+
+    /// The shown picture copied onto a `screen` of its size.
+    pub(super) fn show_on(&self, screen: &mut [u8]) {
+        for (to, row) in screen.chunks_mut(self.layout.width).zip(self.rows()) {
+            to.copy_from_slice(row);
+        }
     }
 
     /// The `width` x `height` pixels with their top left at column `x` of the shown picture's first
@@ -126,11 +151,8 @@ impl Buffer {
 
     /// `copyBuffer2Screen` (0x43B0D0): `bytes` copied to `offset`.
     pub(crate) fn copy(&mut self, offset: i64, bytes: &[u8]) {
-        for (index, &byte) in bytes.iter().enumerate() {
-            if let Some(slot) = self.slot(offset + index as i64) {
-                *slot = byte;
-            }
-        }
+        let (before, run) = self.run(offset, bytes.len());
+        run.copy_from_slice(&bytes[before..before + run.len()]);
     }
 
     /// `drawInRaceImageToBuffer_43B160`: a `width` x `height` picture copied whole.
@@ -144,14 +166,12 @@ impl Buffer {
     /// `drawImageInRace_43B240`: a `width` x `height` picture, its 0 bytes left out.
     pub(crate) fn draw(&mut self, image: &[u8], width: usize, height: usize, offset: i64) {
         for row in 0..height {
-            for column in 0..width {
-                let byte = image.get(row * width + column).copied().unwrap_or(0);
-                if byte != 0
-                    && let Some(slot) =
-                        self.slot(offset + (row * self.layout.stride + column) as i64)
-                {
-                    *slot = byte;
-                }
+            // What the picture has no bytes for is left out too.
+            let line = image.get(row * width..).unwrap_or(&[]);
+            let line = &line[..width.min(line.len())];
+            let (before, run) = self.run(offset + (row * self.layout.stride) as i64, line.len());
+            for (slot, &byte) in run.iter_mut().zip(&line[before..]) {
+                *slot = if byte == 0 { *slot } else { byte };
             }
         }
     }
@@ -161,12 +181,9 @@ impl Buffer {
     pub(crate) fn paint_lit(&mut self, offset: i64, width: i64, height: i64, colour: u8) {
         let stride = self.layout.stride as i64;
         for row in 0..height.max(0) {
-            for column in 0..width.max(0) {
-                if let Some(slot) = self.slot(offset + row * stride + column)
-                    && *slot >= 0x40
-                {
-                    *slot = colour;
-                }
+            let (_, run) = self.run(offset + row * stride, width.max(0) as usize);
+            for slot in run {
+                *slot = if *slot >= 0x40 { colour } else { *slot };
             }
         }
     }
@@ -185,22 +202,12 @@ impl Buffer {
         }
     }
 
-    /// `sub_43D530`'s inner loop: the byte at `offset` turned through `table`.
-    pub(crate) fn turn(&mut self, offset: i64, table: &[u8; 256]) {
-        if let Some(slot) = self.slot(offset) {
-            *slot = table[usize::from(*slot)];
-        }
-    }
-
     /// `drawWeaponsBar_43BEF0`: a `width` x `height` box filled with `colour`.
     pub(crate) fn fill(&mut self, offset: i64, width: i64, height: i64, colour: u8) {
         let stride = self.layout.stride as i64;
         for row in 0..height.max(0) {
-            for column in 0..width.max(0) {
-                if let Some(slot) = self.slot(offset + row * stride + column) {
-                    *slot = colour;
-                }
-            }
+            let (_, run) = self.run(offset + row * stride, width.max(0) as usize);
+            run.fill(colour);
         }
     }
 
@@ -248,6 +255,37 @@ mod tests {
         for (x, y) in [(0, 0), (4, 7), (63, 199)] {
             let original = Layout::ORIGINAL.at(x, y);
             assert_eq!(wide.original(original), wide.at(x, y), "({x}, {y})");
+        }
+    }
+
+    /// What reaches out of the buffer at its start or at its end is left out byte by byte: a sprite
+    /// at a corner of the track would else lose rows it has inside, or stop the race.
+    #[test]
+    fn what_reaches_out_of_the_buffer_is_cut_at_its_ends() {
+        let stride = STRIDE as i64;
+        let end = (ROWS as i64 - 1) * stride;
+        for (offset, places) in [
+            (-stride - 3, 0..5),
+            (end - 5, ROWS * STRIDE - 5..ROWS * STRIDE),
+        ] {
+            let paints: [fn(&mut Buffer, i64); 4] = [
+                |buffer, at| buffer.copy(at, &[7; 8]),
+                |buffer, at| buffer.draw(&[7; 8], 8, 1, at),
+                |buffer, at| buffer.draw_opaque(&[7; 8], 8, 1, at),
+                |buffer, at| buffer.fill(at, 8, 1, 7),
+            ];
+            for paint in paints {
+                let mut buffer = Buffer::default();
+                paint(&mut buffer, offset);
+                let painted = buffer
+                    .data
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, byte)| **byte == 7);
+                assert!(painted.map(|(at, _)| at).eq(places.clone()), "{offset}");
+                paint(&mut buffer, offset - 2 * stride * ROWS as i64);
+                paint(&mut buffer, offset + 2 * stride * ROWS as i64);
+            }
         }
     }
 

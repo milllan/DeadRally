@@ -68,6 +68,7 @@ use crate::campaign::{Campaign, NAME_BYTES};
 use crate::canvas::{Canvas, HEIGHT, WIDTH, at};
 use crate::keys::{self, Keys};
 use crate::large::MenuPictures;
+use crate::share::Helping;
 use crate::world::{self, Boards, Ground, Shown3d, Small, Track3d};
 use crate::{AUDIO_FRAMES_PER_TICK, Frame, TrackView};
 
@@ -514,6 +515,8 @@ pub(crate) struct Menu {
     prepares_world: bool,
     /// The player's own car pictures for those (see [`crate::Game::set_car_pictures`]).
     pub(crate) car_pictures: CarPictures,
+    /// Who helps to load and to paint them (see [`crate::Game::set_helpers`]).
+    pub(crate) helpers: Helping,
     /// Whether the menu comes after a quick startup (see [`crate::Game::quick_start`]), until it is
     /// there.
     quick: bool,
@@ -633,6 +636,7 @@ impl Menu {
             original: false,
             prepares_world: false,
             car_pictures: CarPictures::default(),
+            helpers: Helping::default(),
             quick: false,
             quick_screens: false,
             stakes: false,
