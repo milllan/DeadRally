@@ -66,7 +66,8 @@ fn an_opponent_comes_free_of_a_car_that_pushes_it() {
     for start in [(10, 2, 4), (12, 5, 5)] {
         for drive in race(start) {
             assert!(drive.longest_held_up < 357, "{start:?}: {drive:?}");
-            assert!(drive.raced < 15_000, "{start:?}: {drive:?}");
+            let home = drive.damage < 100 && drive.raced < 15_000;
+            assert!(home, "{start:?}: {drive:?}");
         }
     }
 }

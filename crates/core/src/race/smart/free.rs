@@ -11,12 +11,14 @@ const HELD_UP: i32 = 10;
 const BACK: i32 = 22;
 /// Cars whose middles are nearer than this lean on each other. As long as they touch neither can
 /// steer ([`Car::drive`]), so one that faces the wrong way stays there with its wheels turning, and
-/// by its speed nothing holds it up. After so many ticks, or twice as many of a wreck, which it mostly
-/// gets past by itself, it goes back until it is clear of the other, or for so many ticks; and then
-/// [`BACK`] more, for the room to turn.
+/// by its speed nothing holds it up. After so many ticks in which they kept touching, or twice as
+/// many of a wreck, which it mostly gets past by itself, it goes back until it is clear of the other,
+/// or for so many ticks; and then [`BACK`] more, for the room to turn.
 const NEAR: f64 = 36.0;
 const LEANING: i32 = 130;
 const UNTIL_CLEAR: i32 = 90;
+/// They do not touch in each tick, but again within so many.
+const TOUCHED: i32 = 45;
 
 /// How an opponent is held up now.
 #[derive(Clone, Copy, Debug, Default)]
@@ -27,6 +29,8 @@ pub(super) struct Free {
     /// and those it may still go back to be clear of it.
     leaning: i32,
     until_clear: i32,
+    /// The ticks that a touch still counts.
+    touched: i32,
     /// The ticks it still goes back.
     back: i32,
 }
@@ -47,6 +51,10 @@ impl Free {
     /// After a tick: held up, `at_wall` or by a car, or `astray` where it leans on another as much as
     /// [`Smart::leans`] has it, it goes back for a while, and round to its line again.
     pub(super) fn pass(&mut self, car: &Car, at_wall: bool, (astray, leans): (bool, i32)) {
+        if car.finished || car.handling.damage <= 0 {
+            *self = Free::default();
+            return;
+        }
         if self.held_up < 0 {
             // It has just been back: time to get going.
             self.held_up += i32::from(self.back == 0);
@@ -55,9 +63,14 @@ impl Free {
         } else {
             self.held_up += if at_wall { 5 } else { 1 };
         }
+        self.touched = if car.knocks == [0, 0] {
+            (self.touched - 1).max(0)
+        } else {
+            TOUCHED
+        };
         if self.until_clear > 0 {
             self.until_clear = if leans > 0 { self.until_clear - 1 } else { 0 };
-        } else if astray && leans > 0 {
+        } else if astray && leans > 0 && self.touched > 0 {
             self.leaning += leans;
             if self.leaning > 2 * LEANING {
                 (self.leaning, self.until_clear) = (0, UNTIL_CLEAR);
