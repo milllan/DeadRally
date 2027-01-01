@@ -11,7 +11,7 @@ use deadrally_core::host::Pacer;
 use deadrally_core::world::{BoardsPicture, Sky};
 use deadrally_core::{Game, InputEvent, Key};
 
-use self::common::{FRAME, frame, game, is_painted, keep, press, run, view};
+use self::common::{FRAME, frame, game, keep, press, run, view};
 
 /// The pages of the practice: the nine circuits both ways and the Arena.
 const PAGES: usize = 19;
@@ -105,12 +105,8 @@ fn every_circuit_is_drawn_and_every_sky() {
                 keep(&mut game, look, &name, (&drawn.picture, &boards));
             }
             assert!(drawn.light > 9, "{page}, {sky}: {}", drawn.light);
-            let pixels = drawn.picture.as_chunks::<4>().0.iter().step_by(3);
-            let painted = pixels
-                .filter(|&&[r, g, b, _]| is_painted([r, g, b], drawn.paint))
-                .count();
             // By night the light takes most of a paint's colour.
-            hidden = if sky != 0 || painted > 300 {
+            hidden = if sky != 0 || drawn.has_car(300) {
                 0
             } else {
                 hidden + 1

@@ -1,0 +1,356 @@
+//! Between the race's world and the cameras: these count metres with y up the track's picture and z
+//! up from the ground, the view's world with z down the picture and y up.
+
+use deadrally_core::world::{SCALE, Track3d, World};
+
+use super::shot::Shot;
+use super::{Camera, Cameras, Car, Circuit, MIDDLE, Moment, View};
+use crate::maths::{Mat4, Vec3};
+
+/// The race's ticks, in seconds.
+const TICK: f64 = 0.014;
+/// The rows of the picture from above, and half of them in metres.
+const ROWS: usize = 200 * SCALE;
+const ABOVE_SEES: f32 = 100.0 * 1.2 / 6.75;
+/// After so many seconds in which something else showed, the camera begins anew.
+const LEFT_ALONE: f32 = 0.5;
+/// A car further off its last place than this, in metres and in metres a second, has been put there.
+const PUT: f32 = 3.0;
+const PUT_FAST: f32 = 120.0;
+/// The longest a frame counts for, in seconds.
+const LONGEST: f32 = 0.1;
+/// What is nearer or further is not seen.
+const NEAR: f32 = 0.5;
+const NEAR_IN_CAR: f32 = 0.25;
+const FAR: f32 = 700.0;
+
+/// So many other cars and mines are seen through what is in the way of them, as far from the player's
+/// car as the picture from above shows them. They go out over the last so many metres of that, and over
+/// so many before the first that has no place among them; and what is less than so many before the camera
+/// counts as further off, as far as all of that where it is beside it.
+const OTHERS: usize = 4;
+const AROUND: f32 = 30.0;
+const LAST: f32 = 5.0;
+const CHANGES: f32 = 3.0;
+const BESIDE: f32 = 8.0;
+/// How near to the line to one something is in its way, and to the player's own: where that is
+/// [`Seen::see_through`] of it, the others have as much of theirs.
+const CAR_WAY: f32 = 2.2;
+const MINE_WAY: f32 = 1.2;
+const OWN_WAY: f32 = 2.8;
+
+/// A frame as the camera has it.
+#[derive(Clone, Copy, Debug)]
+pub struct Seen {
+    pub projection: Mat4,
+    pub eye: Vec3,
+    /// What it looks at.
+    pub to: Vec3,
+    /// The middle of the player's car, and the road before it: what is nearer to the lines there from
+    /// the eye than `see_through` metres is in the way.
+    pub car: Vec3,
+    pub before: Vec3,
+    pub see_through: f32,
+    /// The same of the others near by: where one is, and its metres, none for nothing.
+    pub others: [(Vec3, f32); OTHERS],
+    /// Whether the eye is in the player's car, which must not be drawn then.
+    pub hides_car: bool,
+}
+
+impl Seen {
+    /// Whether anything of what is within `reach` metres of a place can be in the picture.
+    pub fn shows(&self, at: Vec3, reach: f32) -> bool {
+        let row = |k: usize| {
+            let row = self.projection.0.map(|column| column[k]);
+            let way = Vec3([row[0], row[1], row[2]]);
+            (way.dot(at) + row[3], way.length() * reach)
+        };
+        let ((x, wide), (y, high), (away, near)) = (row(0), row(1), row(3));
+        let side = away + near;
+        side > 0.0 && x.abs() < side + wide && y.abs() < side + high
+    }
+
+    /// Where the player's car is to be drawn if only its bonnet shows.
+    pub fn bonnet(&self) -> Option<Vec3> {
+        let Vec3([x, _, z]) = self.car;
+        self.hides_car.then_some(Vec3([x, 0.0, z]))
+    }
+}
+
+fn to_camera(at: Vec3) -> [f32; 3] {
+    let [x, y, z] = at.0;
+    [x, -z, y]
+}
+
+fn to_world([x, y, z]: [f32; 3]) -> Vec3 {
+    Vec3([x, z, -y])
+}
+
+/// The cameras of a race on `track`: worked out once, which takes up to a tenth of a second.
+pub fn cameras(track: &Track3d) -> Cameras {
+    let count = track.faces.iter().map(|face| face.object + 1).max();
+    let mut objects = vec![Vec::new(); count.unwrap_or(0)];
+    for face in &track.faces {
+        let corners = face.corners.map(|at| to_camera(Vec3::in_scene(at)));
+        objects[face.object].push(corners);
+    }
+    let road = track.road.iter().map(|at| {
+        let [x, y, _] = to_camera(Vec3::on_track(at.map(f64::from)));
+        [x, y]
+    });
+    Cameras::new(Circuit::new(objects, road.collect()))
+}
+
+/// The camera of a race, and where it saw the car last, and when, in the race's ticks.
+pub struct Follower {
+    camera: Camera,
+    last: Option<([f32; 2], f64)>,
+}
+
+impl Follower {
+    pub fn new(view: View) -> Follower {
+        Follower {
+            camera: Camera::new(view),
+            last: None,
+        }
+    }
+
+    /// Whether it is on its way to another view.
+    pub fn is_changing(&self) -> bool {
+        self.camera.is_changing()
+    }
+
+    /// The race in this `view`, `elapsed` seconds after the last frame, the player's eye in their car
+    /// at `seat` ([`Moment::seat`]), on a picture `across` times as wide as high, of which the part
+    /// from `left` on, from 0 to 1, is free: its middle is the view's.
+    pub fn follow(
+        &mut self,
+        (world, cameras): (&World, &Cameras),
+        (view, elapsed): (View, f32),
+        seat: impl FnOnce(usize) -> [f32; 2],
+        (across, left): (f32, f32),
+    ) -> Option<Seen> {
+        let car = world.cars.get(world.view.player)?;
+        let [x, y, _] = to_camera(Vec3::on_track(car.at));
+        let race = |then: f64| ((world.ticks - then) * TICK) as f32;
+        let since = self.last.map(|(at, then)| (at, race(then)));
+        let since = since.filter(|&([a, b], race)| {
+            (0.0..LEFT_ALONE).contains(&race) && (x - a).hypot(y - b) < PUT + PUT_FAST * race
+        });
+        self.last = Some(([x, y], world.ticks));
+        // The race's speed is in its pixels a tick.
+        let step = Vec3::on_track([f64::from(car.speed), 0.0]).0[0];
+        let moment = Moment {
+            car: Car {
+                at: [x, y],
+                heading: car.angle.to_radians() as f32,
+                speed: step / TICK as f32,
+                put: since.is_none(),
+            },
+            race: since.map_or(0.0, |(_, race)| race),
+            time: elapsed.clamp(0.0, LONGEST),
+            above: above(world, across),
+            seat: seat(car.kind),
+            across,
+            bar: left,
+        };
+        self.camera.show(view);
+        let shot = self.camera.follow(&moment, cameras);
+        let seen = seen(&shot, world.view.shake, (across, left));
+        Some(Seen {
+            others: nearest(others(world), &seen),
+            ..seen
+        })
+    }
+}
+
+/// The cars but the player's, and the mines: where each is, and how near to the line there something is
+/// in its way.
+fn others(world: &World) -> impl Iterator<Item = (Vec3, f32)> {
+    let cars = world.cars.iter().enumerate();
+    let cars = cars.filter(|(slot, car)| *slot != world.view.player && car.shows);
+    let cars = cars.map(|(_, car)| (Vec3::on_track(car.at) + Vec3::UP * MIDDLE, CAR_WAY));
+    let mines = world.mines.iter();
+    let mines = mines.map(|at| (Vec3::on_track(at.map(f64::from)), MINE_WAY));
+    cars.chain(mines)
+}
+
+/// Those of them that are [`Seen::others`]: the nearest to the player's car. Each goes out by and by as it
+/// gets too far off, behind the camera or as far as the first that has no place here, so that no hole in
+/// a wall is there or gone at once.
+fn nearest(others: impl Iterator<Item = (Vec3, f32)>, seen: &Seen) -> [(Vec3, f32); OTHERS] {
+    let part = (seen.see_through / OWN_WAY).min(1.0);
+    let ahead = (seen.to - seen.eye).unit();
+    // What is beside the camera counts as further off, and what is behind it as too far.
+    let far = |at: Vec3| {
+        let beside = (BESIDE - (at - seen.eye).dot(ahead)).max(0.0);
+        (at - seen.car).length() + beside * AROUND / BESIDE
+    };
+    let mut all: Vec<_> = others.map(|(at, way)| (far(at), at, way)).collect();
+    all.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let next = all.get(OTHERS).map_or(f32::MAX, |other| other.0);
+    std::array::from_fn(|k| {
+        let Some(&(far, at, way)) = all.get(k) else {
+            return Default::default();
+        };
+        let left = ((AROUND - far) / LAST).min((next - far) / CHANGES);
+        (at, way * part * left.clamp(0.0, 1.0))
+    })
+}
+
+/// The middle of the picture from above on the ground: of the part the status bar leaves free.
+fn above(world: &World, across: f32) -> [f32; 2] {
+    // The ground's pixels are as wide as the picture's, whose rows are a fifth higher than wide.
+    let wide = f64::from(across) * ROWS as f64 * 1.2;
+    let free = [wide - f64::from(world.view.left), ROWS as f64];
+    let [x, y] = [0, 1].map(|k| (f64::from(world.view.corner[k]) + free[k] / 2.0) / SCALE as f64);
+    let [x, y, _] = to_camera(Vec3::on_track([x, y]));
+    [x, y]
+}
+
+/// `shot`, jolted by `shake` so that everything in it moves as far as in the picture from above, and
+/// in the car itself, where that is all there is to see, half as far; less where it has some already
+/// ([`Shot::shakes`]).
+fn seen(shot: &Shot, shake: [f64; 2], (across, left): (f32, f32)) -> Seen {
+    let (eye, target) = (to_world(shot.eye), to_world(shot.target));
+    let wide = 1.0 / (shot.lens / 2.0).tan();
+    let free = (1.0 - left).max(0.1);
+    let near = if shot.hides_car { NEAR_IN_CAR } else { NEAR };
+    let mut projection = Mat4::project([wide / free, wide * across], near, FAR);
+    // Its way on the track is one in the picture, up being ahead.
+    let ([x, y, _], up) = (to_camera(Vec3::on_track(shake)), shot.up);
+    let into = [target.0[0] - eye.0[0], eye.0[2] - target.0[2]];
+    let ahead = [0, 1].map(|k| into[k] + up[k] * 10.0);
+    let long = ahead[0].hypot(ahead[1]).max(1e-3);
+    let [sin, cos] = ahead.map(|part| part / long);
+    let much = shot.shakes * if shot.hides_car { 0.5 } else { 1.0 } / ABOVE_SEES;
+    let off = [(x * cos - y * sin) / across, x * sin + y * cos].map(|off| off * much);
+    projection.0[2][0] += off[0] / free;
+    projection.0[2][1] += off[1];
+    Seen {
+        projection: projection * Mat4::look(eye, target, to_world(shot.up)),
+        eye,
+        to: target,
+        car: to_world(shot.past[0]),
+        before: to_world(shot.past[1]),
+        see_through: shot.see_through,
+        others: Default::default(),
+        hides_car: shot.hides_car,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Straight down on the ground at `at`, as the picture from above is.
+    fn down(at: [f32; 2], shakes: f32, shake: [f64; 2]) -> Seen {
+        let high = 200.0 / 6.75;
+        let shot = Shot {
+            eye: [at[0], at[1], high],
+            target: [at[0], at[1], high - 10.0],
+            up: [0.0, 1.0, 0.0],
+            lens: 2.0 * (ABOVE_SEES / high).atan(),
+            shift: 0.0,
+            see_through: 0.0,
+            shakes,
+            past: [[at[0], at[1], 0.0]; 2],
+            hides_car: false,
+        };
+        seen(&shot, shake, (1.0, 0.0))
+    }
+
+    /// Where the ground that is so far from `at`, in halves of the picture, shows in it.
+    fn shows(seen: &Seen, at: [f32; 2], [x, y]: [f32; 2]) -> [f32; 2] {
+        let on_ground = [at[0] + x * ABOVE_SEES, at[1] + y * ABOVE_SEES, 0.0];
+        let [a, b, _, far] = seen.projection.apply(to_world(on_ground));
+        [a / far, b / far]
+    }
+
+    /// The camera's flight begins and ends with the picture from above, looking straight down: the
+    /// ground is to be where that has it, and not nowhere. That picture's place has the shake in it,
+    /// which a 3D view adds by itself: as much, the same way, and never both.
+    #[test]
+    fn from_above_the_ground_is_where_the_picture_has_it() {
+        let (at, shake) = ([40.0, -25.0], [6.0, -4.0]);
+        let [x, y, _] = to_camera(Vec3::on_track(shake));
+        let jolted = [at[0] + x, at[1] + y];
+        let (own, added) = (down(jolted, 0.0, shake), down(at, 1.0, shake));
+        for place in [[0.0, 0.0], [0.5, 0.0], [0.0, 0.5], [-0.9, 0.9]] {
+            for (from, seen, to) in [(jolted, &own, place), (at, &added, shows(&own, at, place))] {
+                let [a, b] = shows(seen, from, place);
+                let off = (a - to[0]).hypot(b - to[1]);
+                assert!(off < 1e-3, "{place:?}: {a}, {b} and not {to:?}");
+            }
+        }
+    }
+
+    /// A mine before the car matters more than a car far off, and one behind the camera hides nothing. And
+    /// as they drive past each other, none of the holes in the walls comes or goes at once.
+    #[test]
+    fn the_nearest_others_are_seen_through_walls_and_change_gently() {
+        let mut seen = down([0.0, 0.0], 0.0, [0.0; 2]);
+        (seen.eye, seen.to) = (Vec3::new(0.0, 3.0, 9.0), Vec3::new(0.0, 1.0, 0.0));
+        (seen.car, seen.see_through) = (Vec3::default(), OWN_WAY);
+        let at = |x: f32, z: f32| Vec3::new(x, 0.0, z);
+        let cars = [at(0.0, -20.0), at(3.0, -22.0), at(-3.0, -24.0)].map(|at| (at, CAR_WAY));
+        let mines = [at(0.0, -6.0), at(4.0, -8.0), at(0.0, 14.0)].map(|at| (at, MINE_WAY));
+        let all = cars.into_iter().chain(mines);
+        let found = nearest(all, &seen).map(|(at, _)| at.0[2]);
+        assert_eq!(found, [-6.0, -8.0, -20.0, -22.0]);
+
+        // One comes by from far behind the camera to far ahead, past five that stand there.
+        let stand = [-4.0, -9.0, -12.0, -15.0, -21.0].map(|z| (at(2.0, z), CAR_WAY));
+        let ways = |z: f32| {
+            let all = stand.into_iter().chain([(at(-2.0, z), CAR_WAY)]);
+            let near = nearest(all, &seen);
+            let of = |which: Vec3| near.iter().filter(move |other| other.0 == which);
+            let all = stand.map(|(at, _)| at).into_iter().chain([at(-2.0, z)]);
+            all.map(|which| of(which).map(|other| other.1).sum())
+                .collect()
+        };
+        let mut last: Vec<f32> = ways(20.0);
+        for step in 1..=1200 {
+            let now = ways(20.0 - step as f32 * 0.05);
+            let most = now.iter().zip(&last).map(|(a, b)| (a - b).abs());
+            assert!(most.fold(0.0, f32::max) < 0.25, "{step}: {last:?} {now:?}");
+            last = now;
+        }
+    }
+
+    /// What is left out must not be missed: a car half in at the picture's side is still drawn, and one
+    /// behind the camera is not.
+    #[test]
+    fn only_what_cannot_be_seen_is_left_out() {
+        let (eye, to) = (Vec3::new(0.0, 15.0, 13.0), Vec3::new(0.0, 0.0, -5.0));
+        let projection = Mat4::project([1.6, 2.5], NEAR, FAR) * Mat4::look(eye, to, Vec3::UP);
+        let seen = Seen {
+            projection,
+            eye,
+            to,
+            car: Vec3::default(),
+            before: Vec3::default(),
+            see_through: 0.0,
+            others: Default::default(),
+            hides_car: false,
+        };
+        let within = |at: Vec3| {
+            let [x, y, _, away] = seen.projection.apply(at);
+            away > 0.0 && x.abs() <= away && y.abs() <= away
+        };
+        let mut left_out = 0;
+        for at in (0..60 * 60).map(|at| [at % 60, at / 60].map(|at| at as f32 * 3.0 - 90.0)) {
+            let at = Vec3::new(at[0], 0.0, at[1]);
+            let shows = seen.shows(at, 3.0);
+            left_out += usize::from(!shows);
+            for off in [[3.0, 0.0], [-3.0, 0.0], [0.0, 3.0], [0.0, -3.0]] {
+                assert!(
+                    shows || !within(at + Vec3::new(off[0], 0.0, off[1])),
+                    "{at:?}"
+                );
+            }
+        }
+        assert!(left_out > 1200, "{left_out}");
+        assert!(!seen.shows(Vec3::new(0.0, 0.0, 40.0), 3.0));
+    }
+}

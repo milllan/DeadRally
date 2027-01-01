@@ -121,10 +121,10 @@ impl Mat4 {
         Mat4::placed([ahead, Vec3::UP, ahead.cross(Vec3::UP)], at)
     }
 
-    /// The world as seen from `eye`, looking towards `to`.
-    pub fn look(eye: Vec3, to: Vec3) -> Mat4 {
+    /// The world as seen from `eye`, looking towards `to`, with `up` up in the picture: also straight down.
+    pub fn look(eye: Vec3, to: Vec3, up: Vec3) -> Mat4 {
         let ahead = (to - eye).unit();
-        let right = ahead.cross(Vec3::UP).unit();
+        let right = ahead.cross(up).unit();
         let up = right.cross(ahead);
         let row = |k: usize| [right.0[k], up.0[k], -ahead.0[k], 0.0];
         let at = [-right.dot(eye), -up.dot(eye), ahead.dot(eye), 1.0];
@@ -186,7 +186,7 @@ mod tests {
     #[test]
     fn what_is_looked_at_is_in_the_middle() {
         let (eye, to) = (Vec3::new(3.0, 15.0, 20.0), Vec3::new(8.0, 0.0, 2.0));
-        let seen = Mat4::project([1.6, 2.5], 0.5, 600.0) * Mat4::look(eye, to);
+        let seen = Mat4::project([1.6, 2.5], 0.5, 600.0) * Mat4::look(eye, to, Vec3::UP);
         let [x, y, depth, far] = seen.apply(to);
         assert!((x / far).abs() < 1e-5 && (y / far).abs() < 1e-5);
         assert!((far - (to - eye).length()).abs() < 1e-3);

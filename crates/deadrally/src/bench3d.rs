@@ -1,8 +1,8 @@
 //! `--bench3d`: how long the frames of a race take from above and in 3D, in the game's own loop, on
 //! this computer as it is now. The practice on the first circuit by day, or, with `--bench3d-on 2 rain`, on
 //! the circuit of its page 2 under that sky, the computer at the wheel; a
-//! while to warm up, then two laps from above, two tilted, and so on in turns, since what else the
-//! computer does changes by the minute. `--bench3d=race` measures a Quick Race against three armed
+//! while to warm up, then two laps from above, two in 3D by the `camera` of the config file (tilted if
+//! that is from above), and so on in turns, since what else the computer does changes by the minute. `--bench3d=race` measures a Quick Race against three armed
 //! opponents instead, race after race, in turns of so many ticks. Nothing is kept in the config file. Then the numbers go to
 //! stdout and the game ends. With `-novsync` as well it is said how long presenting takes by itself.
 
@@ -80,6 +80,8 @@ pub struct Bench {
     /// The practice's page, from 1 up, and the sky over it.
     page: usize,
     sky: Sky,
+    /// The view in 3D.
+    camera: Camera,
     /// Warming up, or in which turn, and the lap it began in.
     turn: Option<(usize, i32)>,
     racing: bool,
@@ -192,10 +194,15 @@ fn lap(game: &Game) -> Option<i32> {
 }
 
 impl Bench {
-    pub fn new(fight: bool, (page, sky): (usize, Sky)) -> Bench {
+    pub fn new(fight: bool, (page, sky): (usize, Sky), camera: Camera) -> Bench {
         Bench {
             page,
             sky,
+            camera: if camera.is_3d() {
+                camera
+            } else {
+                Camera::Tilted
+            },
             turn: None,
             racing: false,
             fight,
@@ -229,11 +236,11 @@ impl Bench {
                 }
                 (self.racing, self.ticks) = (true, 0);
             }
-            return Some(Camera::Tilted);
+            return Some(self.camera);
         }
         if self.ticks < WARM_UP {
             // The chip gets ready meanwhile.
-            return Some(Camera::Tilted);
+            return Some(self.camera);
         }
         if self.fight && !drives(game) {
             next_fight(game);
@@ -264,14 +271,14 @@ impl Bench {
             game.set_hd_picture(picture);
         }
         let (turn, _) = self.turn?;
-        Some([Camera::Above, Camera::Tilted][Self::view(turn)])
+        Some([Camera::Above, self.camera][Self::view(turn)])
     }
 
     fn end_turn(&mut self, turn: usize) {
         let mut line = format!(
             "turn {} {:7}",
             turn + 1,
-            ["above", "tilted"][Self::view(turn)]
+            ["above", self.camera.name()][Self::view(turn)]
         );
         let work = &mut self.of_turn;
         work.sort_by(f64::total_cmp);
@@ -343,7 +350,10 @@ impl Bench {
 
     pub fn report(&mut self) -> String {
         let mut report = String::new();
-        for (name, numbers) in ["from above", "tilted"].iter().zip(&mut self.numbers) {
+        for (name, numbers) in ["from above", self.camera.name()]
+            .iter()
+            .zip(&mut self.numbers)
+        {
             let frames = numbers[0].len();
             let _ = writeln!(report, "\n{name}: {frames} frames, in ms");
             let _ = writeln!(report, "{:12}    p50    p95    p99    longest", "");

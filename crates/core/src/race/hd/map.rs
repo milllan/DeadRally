@@ -242,6 +242,7 @@ impl Hd {
     /// finish line.
     pub(in crate::race) fn set_course(&mut self, course: &[[f64; 2]], finish: Option<usize>) {
         self.track_map = Some(TrackMap::new(course, finish));
+        self.course = course.iter().map(|at| at.map(|at| at as f32)).collect();
     }
 
     /// Whether the map shows; none where the race has none.

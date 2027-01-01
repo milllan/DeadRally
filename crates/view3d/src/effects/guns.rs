@@ -21,6 +21,8 @@ const SPARK: f32 = 30.0;
 /// How long a flash shows, in ticks, after the half of one before its own: over one in all, or some frames
 /// would have none.
 const FLASHES_FOR: f32 = 0.85;
+/// From nearer than so many metres it is drawn smaller.
+const CLOSE: f32 = 6.0;
 /// Every trace has got to its end after so many.
 const SHOT: f32 = 6.0;
 /// How fast a bullet's trace goes, in metres a tick, and how long it is at most.
@@ -76,11 +78,13 @@ impl Frame<'_> {
     }
 
     fn flash(&mut self, at: Vec3, way: Vec3, seed: u32) {
-        let long = 1.1 + 0.6 * part(seed, 4);
+        // From the seat of its own car one is so near that it would hide what is shot at.
+        let near = (length(sub(at, self.eye)) / CLOSE).clamp(0.4, 1.0);
+        let long = (1.1 + 0.6 * part(seed, 4)) * near;
         let picture = FLASHES.0 + seed % FLASHES.1;
         let sprite = Sprite::new(picture, Lies::Along, Of::Heat(ROW_FIRE))
             .at(on(at, way, -0.16))
-            .along(way, long, 0.36 + 0.12 * part(seed, 5))
+            .along(way, long, (0.36 + 0.12 * part(seed, 5)) * near)
             .heat(1.15, 0.0)
             .hides(0.5)
             .with(if seed & 32 == 0 { MIRRORED } else { 0 });
@@ -88,7 +92,7 @@ impl Frame<'_> {
         // Seen from behind or ahead it is a star.
         let star = Sprite::new(BALLS.0 + seed % BALLS.1, Lies::Facing, Of::Heat(ROW_FIRE))
             .at(on(at, way, 0.1))
-            .sized(0.22 + 0.1 * part(seed, 6), part(seed, 7) * 6.0)
+            .sized((0.22 + 0.1 * part(seed, 6)) * near, part(seed, 7) * 6.0)
             .heat(1.5, 0.05)
             .hides(0.4);
         self.sprites.push(star);

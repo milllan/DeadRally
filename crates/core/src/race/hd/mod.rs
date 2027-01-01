@@ -320,6 +320,8 @@ pub(crate) struct Hd {
     pause_box: Picture,
     /// Which car each driver has, and what a view in 3D is given, once there is one.
     kinds: Vec<(usize, bool)>,
+    /// The way round the track, in the original's pixels.
+    course: Vec<[f32; 2]>,
     three_d: Option<Box<ThreeD>>,
     /// What was born in the last ticks, for that view.
     births: Births,
@@ -399,6 +401,7 @@ impl Hd {
             tiles: Vec::new(),
             pause_box: Picture::new(1, 0),
             kinds: Vec::new(),
+            course: Vec::new(),
             three_d: None,
             births: Births::default(),
             to_paint_in_bands: ToPaint::default(),

@@ -67,6 +67,7 @@ fn world(faces: Vec<Face>) -> World {
             faces,
             signs: Vec::new(),
             shadows: Vec::new(),
+            road: Vec::new(),
         }),
         painting: Arc::new(()),
         ticks: 0.0,
@@ -123,6 +124,7 @@ fn drawn(view: &mut View3d, world: &World, ground: &dyn Tiles) -> Vec<[u8; 3]> {
         size: SIZE,
         left: 0.0,
         elapsed: 0.016,
+        view: deadrally_view3d::View::Tilted,
     };
     view.draw(world, ground, &|_| None, shape).expect("drawn");
     let pixels = view.read(|pixels| {
@@ -329,20 +331,13 @@ fn signs_and_shadows_go_when_they_are_off() {
     assert!(light > dark * 21 / 20, "{light} {dark}");
 }
 
-/// A house has windows, by night lit ones, and without the pictures (F5) bare walls.
-#[test]
-#[ignore = "needs a graphics chip or lavapipe"]
-fn windows_go_with_the_pictures() {
+/// A house ahead of the car, some 12 m wide and 9 m high, from and to so many of the original's pixels up
+/// the track.
+fn house([far, near]: [f32; 2]) -> Vec<Face> {
     let middle = [ACROSS, DOWN].map(|tiles| (tiles * TILE / SCALE / 2) as f32);
-    // Ahead of the car, some 14 m wide, 9 m high and 10 m deep.
     let corner = |k: usize, height: f32| {
-        let (x, y) = [
-            (-40.0, -160.0),
-            (40.0, -160.0),
-            (40.0, -100.0),
-            (-40.0, -100.0),
-        ][k % 4];
-        [middle[0] + x, middle[1] + y, height]
+        let (x, y) = [(-40.0, far), (40.0, far), (40.0, near), (-40.0, near)][k % 4];
+        [middle[0] + x, middle[1] - y, height]
     };
     let face = |corners| Face {
         corners,
@@ -359,7 +354,37 @@ fn windows_go_with_the_pictures() {
             face([foot[0], top[0], top[1]]),
         ]
     };
-    let mut world = world((0..4).flat_map(wall).collect());
+    (0..4).flat_map(wall).collect()
+}
+
+/// Another car near by is seen through the house that hides it, as it is from above; and the house stands
+/// there whole without one.
+#[test]
+#[ignore = "needs a graphics chip or lavapipe"]
+fn another_car_is_seen_through_a_house() {
+    let mut world = world(house([115.0, 90.0]));
+    let mut other = world.cars[0];
+    other.at[1] -= 130.0;
+    other.paint = [230, 30, 20];
+    world.cars.push(other);
+    let mut view = view();
+    let ground = Plain([60, 50, 40, 255], vec![1; ACROSS * DOWN]);
+    while !view.take_ground(&world.track, &ground).expect("taken") {}
+    let mut reds = |shows: bool| {
+        world.cars[1].shows = shows;
+        let frame = drawn(&mut view, &world, &ground);
+        let red = |pixel: &&[u8; 3]| pixel[0] > 90 && pixel[0] / 2 > pixel[1].max(pixel[2]);
+        frame.iter().filter(red).count()
+    };
+    let (there, away) = (reds(true), reds(false));
+    assert!(there > away + 80, "{there} {away}");
+}
+
+/// A house has windows, by night lit ones, and without the pictures (F5) bare walls.
+#[test]
+#[ignore = "needs a graphics chip or lavapipe"]
+fn windows_go_with_the_pictures() {
+    let mut world = world(house([160.0, 100.0]));
     world.weather.sky = Sky::Night;
     let mut view = view();
     let ground = Plain([60, 50, 40, 255], vec![1; ACROSS * DOWN]);

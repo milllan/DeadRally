@@ -2,7 +2,7 @@
 //! each key that does something in the race under way, written as the original writes its own.
 
 use super::super::practice::{GHOST_KEY, RETRY_KEY};
-use super::super::{LIST_KEY, MAP_KEY, Race, SKY_KEY};
+use super::super::{LIST_KEY, MAP_KEY, Race, SKY_KEY, VIEW_KEY};
 use super::{GLOBAL_ROWS, LINE, Lines};
 
 const HEADING: &str = "HD KEY-DEFINITIONS";
@@ -44,6 +44,11 @@ impl Race {
                 self.sky().is_some() && !self.own(SKY_KEY),
                 "N",
                 "ANOTHER SKY",
+            ),
+            (
+                self.world_ready().is_some() && !self.own(VIEW_KEY),
+                "V",
+                "TILTED/CHASE/BONNET",
             ),
             (self.stereo_key(stereo).is_some(), "T", "STEREO ON/OFF"),
             (true, "F7", "SLICK LOOK ON/OFF"),

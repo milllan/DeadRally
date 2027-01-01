@@ -41,6 +41,9 @@ pub struct Track3d {
     /// Where the ground's painted shadows are, triangles on the track: they darken what drives
     /// through them.
     pub shadows: Vec<[[f32; 2]; 3]>,
+    /// The way round the track in the middle of its road: places some pixels apart from the grid on,
+    /// the last before the first. None where the opponents' guide leads nowhere.
+    pub road: Vec<[f32; 2]>,
     /// What each of the original's pixels is of ([`Track3d::is_wall`], [`Track3d::is_road`]), row by
     /// row.
     pub kinds: Vec<u8>,

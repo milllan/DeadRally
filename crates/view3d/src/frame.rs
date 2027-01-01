@@ -15,9 +15,7 @@ use crate::place::Place;
 
 /// The side of the picture of the lamps' and the fires' light, in pixels and in metres.
 pub const LIT: (u32, f32) = (256, 96.0);
-const NUMBERS: usize = 16 + 21 * 4;
-/// How far from the line between the camera and the player's car something is in the way.
-const WAY: f32 = 1.5;
+const NUMBERS: usize = 16 + 26 * 4;
 /// The weather's clock is kept so short, in seconds, that the shaders' numbers stay fine.
 const CLOCK: f64 = 4096.0;
 const TICK: f64 = 0.014;
@@ -182,7 +180,8 @@ impl Frame<'_> {
         let clock = (self.ticks * TICK).rem_euclid(CLOCK) as f32;
         let view = [
             with(self.seen.eye, clock),
-            with(self.seen.car, WAY),
+            with(self.seen.car, self.seen.see_through),
+            with(self.seen.before, 1.0),
             with(right.unit(), wide),
             with(up.unit(), high),
             with(ahead, 2.0 * wide / self.width.max(1.0)),
@@ -196,6 +195,7 @@ impl Frame<'_> {
         ];
         let mut numbers = self.seen.projection.0.as_flattened().to_vec();
         numbers.extend(view.as_flattened());
+        numbers.extend(self.seen.others.iter().flat_map(|&(at, way)| with(at, way)));
         numbers.extend(self.air.rows(number, land).as_flattened());
         numbers.extend([x, z, 1.0 / LIT.1, f32::from(u8::from(self.pictures))]);
         debug_assert_eq!(numbers.len(), NUMBERS);
@@ -223,7 +223,7 @@ mod tests {
     #[test]
     fn the_ways_to_the_sides_are_the_projection_s() {
         let (eye, to) = (Vec3::new(3.0, 15.0, 20.0), Vec3::new(8.0, 0.0, 2.0));
-        let projection = Mat4::project([1.6, 2.5], 0.5, 700.0) * Mat4::look(eye, to);
+        let projection = Mat4::project([1.6, 2.5], 0.5, 700.0) * Mat4::look(eye, to, Vec3::UP);
         let [right, up, ahead] = sides(&projection);
         for (across, high) in [(0.0, 0.0), (1.0, 0.0), (-1.0, 1.0), (0.3, -0.7)] {
             let way = ahead + right * across + up * high;

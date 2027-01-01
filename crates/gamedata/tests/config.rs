@@ -3,8 +3,8 @@
 use std::fs;
 
 use deadrally_gamedata::{
-    Camera, ConfigError, HdPicture, RacePanel, Sky, config_path, load_config, save_data_path,
-    save_settings,
+    Camera, ConfigError, HdPicture, RacePanel, Sky, VIEW_ROWS, config_path, load_config,
+    save_data_path, save_settings,
 };
 use tempfile::tempdir;
 
@@ -239,6 +239,23 @@ fn how_far_races_look_ahead_is_kept_in_the_file() {
         fs::write(&path, format!("look_ahead = {wrong}\n")).unwrap();
         let config = load_config(&path).unwrap().unwrap();
         assert_eq!((config.look_ahead, config.warnings.len()), (None, 1));
+    }
+}
+
+#[test]
+fn how_large_the_3d_view_is_is_kept_in_the_file() {
+    // The game writes it; one that somebody has written and that there is not counts as none.
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("config.toml");
+    for rows in VIEW_ROWS {
+        save_settings(&path, &[("view_rows", rows.to_string())]).unwrap();
+        let config = load_config(&path).unwrap().unwrap();
+        assert_eq!((config.view_rows, config.warnings.len()), (Some(rows), 0));
+    }
+    for wrong in ["720", "-800", "\"800\"", "true"] {
+        fs::write(&path, format!("view_rows = {wrong}\n")).unwrap();
+        let config = load_config(&path).unwrap().unwrap();
+        assert_eq!((config.view_rows, config.warnings.len()), (None, 1));
     }
 }
 

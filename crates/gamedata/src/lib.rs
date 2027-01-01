@@ -39,7 +39,7 @@ pub mod xm;
 
 pub use config::{
     Camera, Config, ConfigError, HdPicture, LOOK_AHEAD_MOST, LOOK_AHEAD_USUAL, RacePanel, Sky,
-    config_path, load_config,
+    VIEW_ROWS, VIEW_ROWS_USUAL, config_path, load_config,
 };
 pub use config_file::{save_data_path, save_settings};
 pub use game_settings::GameSettings;

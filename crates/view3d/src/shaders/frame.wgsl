@@ -6,6 +6,8 @@ struct Frame {
     eye: vec4f,
     // The middle of the player's car, and how far round the line to it nothing is in the way.
     car: vec4f,
+    // The road before it, which nothing is to be in the way of either.
+    before: vec4f,
     // The camera's right, up and ahead. The first two of length 1, each with how far the picture goes
     // that way at a distance of 1; the third with how large a pixel is there.
     right: vec4f,
@@ -15,6 +17,9 @@ struct Frame {
     goes: vec4f,
     // The track's size in metres; what kind of place it is (`Place` in `place.rs`), and its number.
     track: vec4f,
+    // Other cars and mines near the player's car, each with how far round the line to it nothing is in the
+    // way; 0 for none.
+    others: array<vec4f, 4>,
     // How much its ground has of stones, pebbles, cracks, and of its picture's own speckles.
     grains: vec4f,
     // The sky overhead; how much of a night it is.

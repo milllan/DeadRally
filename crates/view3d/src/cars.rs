@@ -5,6 +5,7 @@ use deadrally_core::world::{Car, Ghost, World};
 
 use crate::air::SUN;
 use crate::bodies::{Bodies, Lamps, Part, State};
+use crate::bonnet::with_bonnet;
 use crate::camera::Seen;
 use crate::chip::Chip;
 use crate::colours::light;
@@ -56,6 +57,8 @@ pub struct Cars {
     simple: usize,
     simple_spikes: usize,
     models: [Option<usize>; FILES.len()],
+    /// Where the player's eye is in each of those, and in the simple one.
+    seats: ([[f32; 2]; FILES.len()], [f32; 2]),
     wrecks: [Option<usize>; FILES.len()],
     spikes: [Option<usize>; FILES.len()],
     sharp: Sharp,
@@ -75,15 +78,25 @@ struct Shown {
 
 impl Cars {
     pub fn new(chip: &Chip, bodies: &mut Bodies, models: &Models) -> Cars {
-        let all = models.cars.iter().chain(&models.wrecks);
+        let (simple, seat) = with_bonnet(&simple::car());
+        let mut seats = [seat; FILES.len()];
+        let cars: [Option<Model>; FILES.len()] = std::array::from_fn(|kind| {
+            let (car, seat) = with_bonnet(models.cars[kind].as_ref()?);
+            seats[kind] = seat;
+            Some(car)
+        });
+        let burnt = |wreck: &Option<Model>| Some(with_bonnet(wreck.as_ref()?).0);
+        let wrecks = models.wrecks.each_ref().map(burnt);
+        let all = cars.iter().chain(&wrecks);
         let all: Vec<Option<&Model>> = all.chain(&models.spikes).map(Option::as_ref).collect();
         let all = bodies.add(chip, &all);
         let of = |first: usize| std::array::from_fn(|kind| all[first * FILES.len() + kind]);
         Cars {
             models: of(0),
+            seats: (seats, seat),
             wrecks: of(1),
             spikes: of(2),
-            simple: bodies.add_one(chip, &simple::car()),
+            simple: bodies.add_one(chip, &simple),
             simple_spikes: bodies.add_one(chip, &simple::spikes()),
             sharp: Sharp::new(models.dir.clone()),
             rolled: Vec::new(),
@@ -105,11 +118,20 @@ impl Cars {
         self.sharp.follow(chip, bodies, player.and_then(of));
     }
 
-    /// The cars of `world` among the frame's `bodies`, and the shadow under each.
+    /// Where the player's eye is in the car of this number: so far before its middle, and so high.
+    pub fn seat(&self, kind: usize) -> [f32; 2] {
+        self.seats.0.get(kind).copied().unwrap_or(self.seats.1)
+    }
+
+    /// The cars of `world` among the frame's `bodies`, and the shadow under each. Of the player's there
+    /// is only the bonnet where the camera is in it.
     pub fn take(&mut self, bodies: &mut Bodies, (world, seen): (&World, &Seen)) -> Vec<Vec<f32>> {
         self.rolled.resize(world.cars.len(), Rolled::default());
         let cars = world.cars.iter().zip(&mut self.rolled);
         let cars = cars.filter(|(car, _)| car.shows);
+        let own = world.cars.get(world.view.player);
+        let bonnet = seen.bonnet();
+        let own = own.zip(bonnet).map(|(car, _)| Vec3::on_track(car.at));
         let mut shown: Vec<Shown> = cars
             .map(|(car, rolled)| car_shown(car, rolled, world))
             .collect();
@@ -119,22 +141,30 @@ impl Cars {
         shown.extend(world.ghost.as_ref().map(ghost_shown));
         for car in &shown {
             let of = |models: &[Option<usize>]| models.get(car.kind).copied().flatten();
-            let body = Mat4::model(car.ahead, car.at);
-            if car.state.damage == WRECK
-                && let Some(wreck) = of(&self.wrecks)
-            {
-                let burnt = State {
-                    damage: 0,
-                    ..car.state
-                };
-                bodies.put_whole(wreck, body, &burnt);
+            let is_own = own == Some(car.at);
+            let body = Mat4::model(car.ahead, bonnet.filter(|_| is_own).unwrap_or(car.at));
+            let wreck = of(&self.wrecks).filter(|_| car.state.damage == WRECK);
+            let model = wreck.unwrap_or_else(|| self.model(car.kind));
+            let state = State {
+                // A wreck's own model is burnt as it is.
+                damage: wreck.map_or(car.state.damage, |_| 0),
+                ..car.state
+            };
+            let nose = bodies.parts(model).len() - 1;
+            if is_own {
+                bodies.put((model, nose), body, &state);
                 continue;
             }
-            let model = self.model(car.kind);
-            for part in 0..bodies.parts(model).len() {
+            // The bonnet is the last.
+            for part in 0..nose {
                 let Part { at, wheel, .. } = bodies.parts(model)[part];
+                // One that is burnt out slides.
+                let wheel = wheel.filter(|_| wreck.is_none());
                 let own = wheel.map_or(Mat4::model(X, at), |wheel| turned(wheel, at, car));
-                bodies.put((model, part), body * own, &car.state);
+                bodies.put((model, part), body * own, &state);
+            }
+            if wreck.is_some() {
+                continue;
             }
             // The Adversary's always has some, and a model of it has them in its body.
             let has_spikes = if car.kind == SPECIAL {

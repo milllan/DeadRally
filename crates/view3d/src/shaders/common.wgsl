@@ -123,15 +123,35 @@ fn water_at(at: vec3f) -> vec2f {
 // How much is left of what is in the way of seeing the player's car: one of a pixel's four samples.
 const LEFT: f32 = 0.25;
 
-// How much shows of what is at `at`: less where it hides that car.
-fn out_of_the_way(at: vec3f) -> f32 {
-    let line = frame.car.xyz - frame.eye.xyz;
+// How far `at` is from the line between the camera and `to`; far past its end.
+fn beside(at: vec3f, to: vec3f) -> f32 {
+    let line = to - frame.eye.xyz;
     let along = dot(at - frame.eye.xyz, line) / dot(line, line);
-    let beside = distance(at, frame.eye.xyz + line * along);
-    if along > 0.95 {
+    return select(distance(at, frame.eye.xyz + line * max(along, 0.0)), 1000.0, along > 0.95);
+}
+
+// How much shows of what is at `at`, from 0 to 1, where nothing is to be within `way` metres of the line
+// to `to`.
+fn beside_way(at: vec3f, to: vec3f, way: f32) -> f32 {
+    return smoothstep(way * 0.35, way * 1.1, beside(at, to));
+}
+
+// How much shows of what is at `at`: less where it hides the player's car, the road before it, or
+// another car or a mine near by.
+fn out_of_the_way(at: vec3f) -> f32 {
+    let way = frame.car.w;
+    if way <= 0.0 {
         return 1.0;
     }
-    return mix(LEFT, 1.0, smoothstep(frame.car.w - 0.2, frame.car.w + 0.2, beside));
+    var shows = min(beside_way(at, frame.car.xyz, way), beside_way(at, frame.before.xyz, way));
+    for (var k = 0; k < 4; k++) {
+        let other = frame.others[k];
+        if other.w <= 0.0 {
+            break;
+        }
+        shows = min(shows, beside_way(at, other.xyz, other.w));
+    }
+    return mix(LEFT, 1.0, shows);
 }
 
 // The samples of a pixel that are covered by what shows so much. Two walls one behind the other cover
