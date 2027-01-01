@@ -141,7 +141,8 @@ fn drop_there(in: Drop) -> @location(0) vec4f {
     } else if in.ring > 2.0 {
         // A little heap of water, thin at its top.
         let up = in.uv.y * 0.5 + 0.5;
-        much = max(1.0 - pow(in.uv.x / (1.05 - 0.6 * up), 2.0), 0.0) * (1.0 - up);
+        let aside = in.uv.x / (1.05 - 0.6 * up);
+        much = max(1.0 - aside * aside, 0.0) * (1.0 - up);
     } else {
         let off = (length(in.uv) - 1.0 + in.ring) / in.ring;
         much = max(1.0 - off * off, 0.0);

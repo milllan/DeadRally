@@ -112,13 +112,16 @@ fn wet_look(c: vec3f, lit: vec3f, at: vec3f, cloudy: vec2f, there: f32) -> vec3f
     let mirrored = reflect(to, normalize(vec3f(slope.x, 1.0, slope.y)));
     // Straight overhead the sky is nearly black, and a puddle there would be a hole in the road: what
     // the clouds have of light is in it too.
-    let clouds = grain_at(at.xz + mirrored.xz * 16.0, 0.021, 0, size).a;
+    let clouds = grain_at(at.xz + mirrored.xz * 16.0, 0.065, 0, size).a;
     let sky = sky_at(normalize(vec3f(mirrored.x, abs(mirrored.y) + 0.02, mirrored.z)))
-        + frame.drops.rgb * mix(0.10, 0.75, smoothstep(0.35, 0.65, clouds));
+        + frame.drops.rgb * vec3f(0.80, 0.97, 1.18) * mix(0.10, 0.52, smoothstep(0.28, 0.74, clouds));
     // And light on it from beside is a glint.
-    let glint = lamps_at(vec3f(at.x + slope.x * 5.0, 0.0, at.z + slope.y * 5.0)) * 0.05;
+    let shines = vec3f(at.x + slope.x * 5.0, 0.0, at.z + slope.y * 5.0);
+    let glint = lamps_at(shines) * 0.14 + painted_lamps(shines) * frame.zenith.w * 0.10;
     // Water gives back more than it has to: who looks down on it has to see it.
-    let water = mix(c * lit * 0.42, sky + glint, 0.30 + 0.66 * glance);
+    // At its shore it is too shallow for that, and only dark.
+    let inside = smoothstep(0.50, 0.66, deep);
+    let water = mix(c * lit * mix(0.36, 0.26, inside), sky + glint, mix(0.06, 0.34, inside) + 0.62 * glance);
     return mix(road, water, smoothstep(0.49, 0.525, deep));
 }
 

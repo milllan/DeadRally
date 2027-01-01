@@ -18,7 +18,7 @@ use super::moment::{At, Between, Moment, Paint, Piece};
 use super::picture::Picture;
 use super::screens::Screen;
 use super::slick::{Now, Slick};
-use super::world::area;
+use super::world::{area, whole_tiles};
 use super::{Arm, CAR, HEIGHT, Hd, SCALE, Sheet, Still, TIMES, Waves, quarters};
 
 impl Still {
@@ -60,10 +60,11 @@ impl Hd {
             }
             if let Some(making) = &mut self.making {
                 let from = |at: i32| usize::try_from(at).unwrap_or(0);
-                let ((x, y), size) = area;
+                let ((x, y), size) = whole_tiles(area);
                 let part = ((from(x), from(y)), size);
                 making.make_track(&mut self.ground, part, &self.helpers);
             }
+            self.clean.keep(&self.ground, area);
             if let Paint::Mark { step, stain, .. } = &what {
                 let table = still.stain(*stain);
                 self.stain_ground(step.area(), |ground| ground.stain(step, (0, 0), table));

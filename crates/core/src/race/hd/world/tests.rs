@@ -213,6 +213,44 @@ fn the_picture_from_above_comes_back_whole() {
     }
 }
 
+/// Who asks for the world late in a race is told the track as it was before all the marks, on the dry
+/// road and where the rain has washed some out, though it was not all made as the first of them came:
+/// else the view would take skid marks for the road itself.
+#[test]
+fn the_track_under_the_marks_is_as_it_was() {
+    let mut new = on_track((640, 480), 320, true);
+    let all = |entry: u8| Image {
+        width: 640,
+        height: 480,
+        pixels: vec![entry; 640 * 480],
+    };
+    new.set_ground((&all(60), &all(5), &grey()), Vec::new(), None);
+    let mut raced = new.clone();
+    for tick in 0..120u8 {
+        if tick == 60 {
+            raced.set_sky(deadrally_gamedata::Sky::Rain);
+        }
+        for _ in 0..5 {
+            raced.weather_goes_on();
+        }
+        raced.show(None);
+        skid(&mut raced, (20.0 + 3.0 * f32::from(tick), 150.0));
+    }
+    for hd in [&mut new, &mut raced] {
+        hd.make_all();
+        hd.prepare_world(true, &grey(), (1, false, &[]));
+    }
+    let [new, raced] = [&new, &raced].map(|hd| hd.world_ground().expect("all is made").1);
+    let mut marked = 0;
+    for which in 0..new.revisions().1.len() {
+        assert!(new.clean(which).is_none());
+        let (now, clean) = (raced.tile(which), raced.clean(which));
+        marked += usize::from(clean.as_ref().is_some_and(|clean| *clean != now));
+        assert!(clean.unwrap_or(now) == new.tile(which), "tile {which}");
+    }
+    assert!(marked > 20, "{marked}");
+}
+
 /// The boards over the world are those of the picture from above: opaque where there is a board, and
 /// clear where the track shows. Only what changes is told, and what goes is clear again.
 #[test]

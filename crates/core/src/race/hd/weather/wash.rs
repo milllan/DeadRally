@@ -2,7 +2,7 @@
 //! that they thin before they are gone. What was there before the rain stays, and what is left as
 //! it stops.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use super::super::picture::Picture;
 use super::super::slick::mixed;
@@ -20,9 +20,10 @@ struct Stained {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct Wash {
-    /// By their place in the track's picture, and those in the order they go.
+    /// By their place in the track's picture, and those that go at a tick. One that got another mark
+    /// since is there as well, and goes at that one's.
     pixels: BTreeMap<usize, Stained>,
-    order: BTreeSet<(u32, usize)>,
+    going: BTreeMap<u32, Vec<usize>>,
 }
 
 impl Wash {
@@ -66,28 +67,33 @@ impl Wash {
             let pixel = self.pixels.entry(at).or_insert(new);
             if pixel.now == before {
                 // A mark on a mark: under both is the road.
-                self.order.remove(&(pixel.goes, at));
                 (pixel.now, pixel.goes) = (now, goes);
             } else {
                 *pixel = new;
             }
-            self.order.insert((goes, at));
+            self.going.entry(goes).or_default().push(at);
         }
     }
 
     /// What goes by `tick` is as clean again, but for what something else is painted on since;
     /// `washed` gets each place that is.
     pub(super) fn wash(&mut self, ground: &mut Picture, tick: u32, mut washed: impl FnMut(usize)) {
-        while let Some(&(goes, at)) = self.order.first().filter(|(goes, _)| *goes <= tick) {
-            self.order.remove(&(goes, at));
-            let Some(pixel) = self.pixels.get(&at).filter(|pixel| pixel.goes == goes) else {
-                continue;
-            };
-            if ground.pixels[at] == pixel.now {
-                ground.pixels[at] = pixel.clean;
-                washed(at);
+        while let Some(first) = self
+            .going
+            .first_entry()
+            .filter(|first| *first.key() <= tick)
+        {
+            let (goes, places) = first.remove_entry();
+            for at in places {
+                let Some(pixel) = self.pixels.get(&at).filter(|pixel| pixel.goes == goes) else {
+                    continue;
+                };
+                if ground.pixels[at] == pixel.now {
+                    ground.pixels[at] = pixel.clean;
+                    washed(at);
+                }
+                self.pixels.remove(&at);
             }
-            self.pixels.remove(&at);
         }
     }
 }

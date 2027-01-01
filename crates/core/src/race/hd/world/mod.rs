@@ -31,7 +31,7 @@ use crate::world::{self, Pickup, Picture, Ready, Shown3d, Small, Track3d, Word, 
 pub use self::boards::Boards;
 pub use self::tiles::Ground;
 use self::tiles::Tiles;
-pub(super) use self::tiles::area;
+pub(super) use self::tiles::{Clean, area, whole_tiles};
 
 /// Which of its ten entries a car's paint is: the driver's colour as it was chosen.
 const OWN: usize = 5;
@@ -170,7 +170,10 @@ impl Hd {
     pub(in crate::race) fn world_ground(&self) -> Option<(&Arc<Track3d>, Ground<'_>)> {
         let own = self.three_d.as_ref()?;
         let (track, tiles) = own.ground.as_ref()?;
-        Some((track, Ground::new(&self.ground, &own.palette, tiles)))
+        Some((
+            track,
+            Ground::new((&self.ground, &self.clean), &own.palette, tiles),
+        ))
     }
 
     /// Whether the ground is ready for the world to show.

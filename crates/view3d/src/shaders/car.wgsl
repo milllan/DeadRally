@@ -106,7 +106,7 @@ fn pixel(in: Corner, @builtin(front_facing) front: bool) -> Pixel {
     let light = around * mix(0.75, 1.0, in.state.x) + sun * in.state.x;
     let shine = mix(220.0, 6.0, sqrt(rough));
     let spark = pow(max(dot(way, half_way), 0.0), shine) * (1.0 - rough) * 1.6 * in.state.x;
-    let edge = pow(1.0 - max(dot(way, to_eye), 0.0), 5.0);
+    let edge = pow(1.0 - clamp(dot(way, to_eye), 0.0, 1.0), 5.0);
     let gives_back = mix(vec3f(0.04 + 0.5 * edge) * (1.0 - rough), base, metal);
     let around_it = mirrored(reflect(-to_eye, way)) * mix(0.6, 1.0, in.state.x);
 
