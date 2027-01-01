@@ -11,7 +11,7 @@ use super::space::{
 };
 use crate::place::Place;
 
-/// Nothing stands nearer than this to the track's picture: the tilted camera is 13 m behind its car.
+/// Nothing stands nearer than this to the track's picture: the high camera is 18 m behind its car.
 const FREE: f32 = 16.0;
 
 /// It for a track of so many metres, in the colours of the scene's own `faces`.

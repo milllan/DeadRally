@@ -5,7 +5,7 @@ use std::f32::consts::{FRAC_PI_2, PI};
 use super::road::{far, heading};
 use super::*;
 
-const FRAME: f32 = 1.0 / 60.0;
+pub(super) const FRAME: f32 = 1.0 / 60.0;
 /// The straights lie this far to either side of the middle and are twice this long.
 const BEND: f32 = 20.0;
 const LONG: f32 = 50.0;
@@ -67,11 +67,11 @@ fn house([x0, y0]: [f32; 2], [x1, y1]: [f32; 2], high: f32) -> Vec<solid::Triang
         .collect()
 }
 
-fn cameras(objects: Vec<Vec<solid::Triangle>>) -> Cameras {
+pub(super) fn cameras(objects: Vec<Vec<solid::Triangle>>) -> Cameras {
     Cameras::new(Circuit::new(objects, road()))
 }
 
-fn on_road(cameras: &Cameras, metres: f32, speed: f32) -> Car {
+pub(super) fn on_road(cameras: &Cameras, metres: f32, speed: f32) -> Car {
     let road = &cameras.circuit.road;
     let along = metres / road.step;
     Car {
@@ -101,7 +101,7 @@ fn shows(shot: &Shot, at: [f32; 3]) -> bool {
 const ACROSS: f32 = 1.6;
 
 /// The race and the player's time gone by for so long.
-fn moment(car: &Car, time: f32) -> Moment {
+pub(super) fn moment(car: &Car, time: f32) -> Moment {
     Moment {
         car: *car,
         race: time,
@@ -113,7 +113,7 @@ fn moment(car: &Car, time: f32) -> Moment {
     }
 }
 
-const VIEWS: [View; 3] = [View::Tilted, View::Chase, View::Bonnet];
+const VIEWS: [View; 3] = [View::High, View::Chase, View::Bonnet];
 
 /// The car whirls round at a full turn a second while it slides on up the straight.
 #[test]
@@ -258,7 +258,7 @@ fn a_car_that_goes_the_other_way_round_is_believed_soon() {
 #[test]
 fn a_car_stuck_across_the_road_is_not_seen_from_its_side() {
     let cameras = cameras(Vec::new());
-    for view in [View::Tilted, View::Chase] {
+    for view in [View::High, View::Chase] {
         for (across, is_out) in [
             (1.0, false),
             (1.7, false),
@@ -433,7 +433,7 @@ fn from_above_and_back_there_is_no_jump() {
 #[test]
 fn a_change_in_the_middle_of_another_does_not_jump() {
     let cameras = cameras(Vec::new());
-    let mut camera = Camera::new(View::Tilted);
+    let mut camera = Camera::new(View::High);
     let car = |i: usize| on_road(&cameras, 25.0 * FRAME * i as f32, 25.0);
     let mut last = camera.follow(&moment(&car(0), FRAME), &cameras);
     for i in 1..120 {
@@ -452,7 +452,7 @@ fn a_change_in_the_middle_of_another_does_not_jump() {
 #[test]
 fn in_a_pause_only_a_change_goes_on() {
     let cameras = cameras(Vec::new());
-    let mut camera = Camera::new(View::Tilted);
+    let mut camera = Camera::new(View::High);
     // In a bend, where it would still turn.
     let car = |i: usize| on_road(&cameras, 60.0 + 25.0 * FRAME * i as f32, 25.0);
     for i in 0..100 {
@@ -548,7 +548,7 @@ fn a_tower_that_stays_in_the_way_is_passed_without_a_leap() {
                 if i == 40 {
                     camera.show(View::Above);
                 } else if Some(i) == again {
-                    camera.show(View::Tilted);
+                    camera.show(View::High);
                 }
                 let shot = camera.follow(&moment, &cameras);
                 let hides = !solid.is_clear(at, shot.eye) && camera.is_changing();

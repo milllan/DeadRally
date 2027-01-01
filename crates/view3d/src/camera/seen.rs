@@ -21,6 +21,8 @@ const LONGEST: f32 = 0.1;
 const NEAR: f32 = 0.5;
 const NEAR_IN_CAR: f32 = 0.25;
 const FAR: f32 = 700.0;
+/// From so many metres more than others have on an eye is far off ([`Seen::nearer`]).
+const FAR_OFF: f32 = 40.0;
 
 /// So many other cars and mines are seen through what is in the way of them, as far from the player's
 /// car as the picture from above shows them. They go out over the last so many metres of that, and over
@@ -55,6 +57,8 @@ pub struct Seen {
     pub hides_car: bool,
     /// The way that is up in the picture, in degrees as a car's angle: 0 up the track's picture.
     pub turned: f32,
+    /// So many metres before the eye count for nothing in what is less to be seen the further off it is.
+    pub nearer: f32,
 }
 
 impl Seen {
@@ -68,6 +72,34 @@ impl Seen {
         let ((x, wide), (y, high), (away, near)) = (row(0), row(1), row(3));
         let side = away + near;
         side > 0.0 && x.abs() < side + wide && y.abs() < side + high
+    }
+
+    /// What is drawn round the place the camera looks at, as the rain and the lamps' light are, is round this:
+    /// `usual`, or for an eye far off, which looks down on it, the ground in the picture's middle.
+    pub fn round(&self, usual: Vec3) -> Vec3 {
+        usual + (self.middle() - usual) * self.is_far_off()
+    }
+
+    fn is_far_off(&self) -> f32 {
+        (self.nearer / FAR_OFF).clamp(0.0, 1.0)
+    }
+
+    /// The ground in the picture's middle.
+    fn middle(&self) -> Vec3 {
+        let way = (self.to - self.eye).unit();
+        self.eye + way * (self.eye.0[1] / (-way.0[1]).max(0.1))
+    }
+
+    /// Where its eye and the ground in its middle are, for [`Seen::went`] in the next frame.
+    pub fn stands(&self) -> [Vec3; 2] {
+        [self.eye, self.middle()]
+    }
+
+    /// How far the camera went from where it `stood`. An eye far off goes as the ground does before it: on its
+    /// way there it goes far and the picture hardly changes, and the rain is not to lie down for that.
+    pub fn went(&self, stood: [Vec3; 2]) -> Vec3 {
+        let [eye, ground] = [0, 1].map(|k| self.stands()[k] - stood[k]);
+        eye + (ground - eye) * self.is_far_off()
     }
 
     /// Where the player's car is to be drawn if only its bonnet shows.
@@ -218,6 +250,8 @@ fn seen(shot: &Shot, shake: [f64; 2], (across, left): (f32, f32)) -> Seen {
     let wide = 1.0 / (shot.lens / 2.0).tan();
     let free = (1.0 - left).max(0.1);
     let near = if shot.hides_car { NEAR_IN_CAR } else { NEAR };
+    // Nothing is so near to an eye far off, not the words written over the race either, and depths are finer so.
+    let near = near + (shot.nearer - FAR_OFF).max(0.0) / 8.0;
     let mut projection = Mat4::project([wide / free, wide * across], near, FAR);
     // Its way on the track is one in the picture, up being ahead.
     let ([x, y, _], up) = (to_camera(Vec3::on_track(shake)), shot.up);
@@ -239,6 +273,7 @@ fn seen(shot: &Shot, shake: [f64; 2], (across, left): (f32, f32)) -> Seen {
         others: Default::default(),
         hides_car: shot.hides_car,
         turned: (-sin).atan2(cos).to_degrees(),
+        nearer: shot.nearer,
     }
 }
 
@@ -257,6 +292,7 @@ mod tests {
             shift: 0.0,
             see_through: 0.0,
             shakes,
+            nearer: 0.0,
             past: [[at[0], at[1], 0.0]; 2],
             hides_car: false,
         };
@@ -304,6 +340,7 @@ mod tests {
                 shift: 0.0,
                 see_through: 0.0,
                 shakes: 1.0,
+                nearer: 0.0,
                 past: [[0.0; 3]; 2],
                 hides_car: false,
             };
@@ -364,6 +401,7 @@ mod tests {
             others: Default::default(),
             hides_car: false,
             turned: 0.0,
+            nearer: 0.0,
         };
         let within = |at: Vec3| {
             let [x, y, _, away] = seen.projection.apply(at);

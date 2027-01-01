@@ -1,5 +1,5 @@
 //! A model with fewer triangles for where it is small in the picture: a car has some 20,000, which the
-//! tilted camera shows on a few ten thousand pixels, and four of them cost a small chip more than all the
+//! high camera shows on a few ten thousand pixels, and four of them cost a small chip more than all the
 //! rest of the world. One corner after the other is drawn into a neighbour, first those that are missed
 //! least: by the planes of the triangles round it (Garland and Heckbert's quadrics). Where pieces of the
 //! model's picture meet there are several corners in one place; those go on along the pieces' sides

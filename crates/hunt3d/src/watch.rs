@@ -28,6 +28,8 @@ const NEAR: [f32; 2] = [0.25, 0.5];
 /// may it turn, before that is odd; the eye besides what the car itself jumped.
 const LEAPS: f32 = 0.45;
 const WHIRLS: f32 = 3.0;
+/// An eye further off than this, as Tilted's is, steps so much further for the same change of the picture.
+const NEAR_BY: f32 = 30.0;
 /// On a flight, which is there in 0.6 seconds from wherever it began, it may be so many times that.
 const FLIES: f32 = 4.0;
 /// No car drives so many metres in a frame.
@@ -312,7 +314,11 @@ impl Watch {
         }
         told.most(&format!("the eye's leap{flies}"), eye);
         told.most(&format!("the view's turn{flies}"), whirls);
-        let times = if kept.changing { FLIES } else { 1.0 };
+        let flew = kept.changing || last.changing;
+        let times = if flew { FLIES } else { 1.0 };
+        // From far off a step is so much smaller in the picture.
+        let far = [&before, &last, kept].map(|kept| length(less(kept.eye, kept.car)));
+        let eye = eye * (NEAR_BY / far.into_iter().fold(0.0, f32::max)).min(1.0);
         if eye > LEAPS * times + 1.2 * car {
             let text = at(&format!("{eye:.2} m and the car {car:.2} m"));
             told.odd(

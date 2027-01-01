@@ -156,8 +156,10 @@ impl Shared {
         let step = LIT.1 / LIT.0 as f32;
         let way = (seen.to - seen.eye).0;
         let far = way[0].hypot(way[2]).max(0.01);
+        let usual = [0, 2].map(|k| seen.eye.0[k] + way[k] / far * LIT.1 * 0.36);
+        let middle = seen.round(Vec3([usual[0], 0.0, usual[1]])).0;
         [0, 2].map(|k| {
-            let middle = seen.eye.0[k] + way[k] / far * LIT.1 * 0.36;
+            let middle = middle[k];
             ((middle - LIT.1 / 2.0) / step).floor() * step
         })
     }
@@ -187,7 +189,7 @@ impl Frame<'_> {
         let view = [
             with(self.seen.eye, clock),
             with(self.seen.car, self.seen.see_through),
-            with(self.seen.before, 1.0),
+            with(self.seen.before, self.seen.nearer),
             with(right.unit(), wide),
             with(up.unit(), high),
             with(ahead, 2.0 * wide / self.width.max(1.0)),

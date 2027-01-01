@@ -13,20 +13,27 @@ use deadrally_gamedata::{DATA_ENV_VAR, HdPicture, RacePanel, Sky, locate};
 use deadrally_view3d::{Adapters, Shape, View, View3d};
 
 /// The views, and how many frames each shows for before the next.
-const VIEWS: [View; 4] = [View::Tilted, View::Chase, View::Bonnet, View::Above];
+const VIEWS: [View; 5] = [
+    View::Tilted,
+    View::High,
+    View::Chase,
+    View::Bonnet,
+    View::Above,
+];
 const FOR: u32 = 200;
 pub const SIZE: [u32; 2] = [1536, 960];
 pub const FRAME: Duration = Duration::from_nanos(16_666_667);
 /// What a view takes at most until it has all of a race, on a busy server.
 pub const MINUTE: Duration = Duration::from_secs(60);
 
-/// From where the next frame is seen, by `DEADRALLY_VIEW`: `tilted`, `chase`, `bonnet` or `above`, or else
+/// From where the next frame is seen, by `DEADRALLY_VIEW`: `tilted`, `high`, `chase`, `bonnet` or `above`, or else
 /// each for a while, and in between from one to the next, as V has it.
 fn seen_from() -> View {
     static FRAMES: AtomicU32 = AtomicU32::new(0);
     let frame = FRAMES.fetch_add(1, Ordering::Relaxed);
     match std::env::var("DEADRALLY_VIEW").as_deref() {
         Ok("tilted") => View::Tilted,
+        Ok("high") => View::High,
         Ok("chase") => View::Chase,
         Ok("bonnet") => View::Bonnet,
         Ok("above") => View::Above,
@@ -97,7 +104,7 @@ impl Drawn {
     pub fn has_car(&self, least: usize) -> bool {
         let pixels = self.picture.as_chunks::<4>().0.iter().step_by(3);
         let painted = pixels.filter(|&&[r, g, b, _]| is_painted([r, g, b], self.paint));
-        let least = if self.view == View::Above {
+        let least = if matches!(self.view, View::Above | View::Tilted) {
             least / 5
         } else {
             least

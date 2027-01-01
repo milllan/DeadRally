@@ -39,7 +39,7 @@ fn glow_corner(@builtin(vertex_index) n: u32, lamp: Lamp) -> Corner {
     // behind, also where that is beside the eye.
     let before = (frame.seen * vec4f(middle, 1.0)).w;
     let near = smoothstep(0.5, 2.0, far / lamp.at.w) * smoothstep(0.5, 4.0, before);
-    out.colour = lamp.colour.rgb * on * near * exp(-far * frame.sun.w * 0.8);
+    out.colour = lamp.colour.rgb * on * near * exp(-(far - frame.before.w) * frame.sun.w * 0.8);
     return out;
 }
 
@@ -59,7 +59,9 @@ fn streak_corner(@builtin(vertex_index) n: u32, lamp: Lamp) -> Corner {
     let far = max(length(to), 0.1);
     let way = to / far;
     let there = far * frame.eye.y / (frame.eye.y + lamp.at.y);
-    let long = min(1.2 + far * 0.13, there * 0.75);
+    // As far off as it seems.
+    let seems = far * (1.0 - frame.before.w / distance(lamp.at.xyz, frame.eye.xyz));
+    let long = min(1.2 + seems * 0.13, there * 0.75);
     let wide = 0.35 + lamp.at.y * 0.07;
     let p = frame.eye.xz + way * (there + off.y * long) + vec2f(-way.y, way.x) * off.x * wide;
     var out: Corner;
@@ -68,7 +70,7 @@ fn streak_corner(@builtin(vertex_index) n: u32, lamp: Lamp) -> Corner {
     out.off = off;
     out.lamp = lamp.at.xyz;
     let on = max(frame.zenith.w, 0.45);
-    out.colour = lamp.colour.rgb * on * frame.far.w * exp(-far * frame.sun.w) * step(there, 120.0);
+    out.colour = lamp.colour.rgb * on * frame.far.w * exp(-seems * frame.sun.w) * step(there, 120.0);
     return out;
 }
 

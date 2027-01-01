@@ -33,9 +33,14 @@ impl Switches {
         matches!(key, F6 | F7 | F8 | F9 | F10 | F11)
     }
 
-    /// Whether `key` changes only the picture from above, and nothing of a view in 3D.
-    pub fn is_for_above(key: Scancode) -> bool {
-        matches!(key, Scancode::F7 | Scancode::F10)
+    /// Whether `key` changes only the picture from above, and nothing of the view in 3D the race has: Tilted
+    /// frames what that picture does, and so looks ahead with it.
+    pub fn is_for_above(&self, key: Scancode) -> bool {
+        match key {
+            Scancode::F7 => true,
+            Scancode::F10 => self.picture.camera != Camera::Tilted,
+            _ => false,
+        }
     }
 
     /// `key` pressed, while the race shows `in_3d` or not: what it changes in `game`, and the lines that
@@ -71,7 +76,7 @@ impl Switches {
         game.set_hd_picture(self.picture);
         if key == Scancode::F6 {
             vec![line]
-        } else if in_3d && Switches::is_for_above(key) {
+        } else if in_3d && self.is_for_above(key) {
             vec![line, "SHOWS FROM ABOVE".to_owned()]
         } else {
             self.shows_in_hd(line)
@@ -174,7 +179,7 @@ impl Switches {
             };
             list.push((Some(Scancode::V), format!("V 3D {in_3d}")));
         }
-        list.retain(|(key, _)| !(in_3d && key.is_some_and(Switches::is_for_above)));
+        list.retain(|(key, _)| !(in_3d && key.is_some_and(|key| self.is_for_above(key))));
         list.push((Some(Scancode::F11), format!("F11 {}", self.picture())));
         if let Some(smooth) = smooth {
             list.push((Some(Scancode::F12), format!("F12 SMOOTH {}", on(smooth))));
@@ -262,7 +267,14 @@ mod tests {
     /// would take the keys for broken. So they are not on its list, and say where they show.
     #[test]
     fn what_is_for_the_picture_from_above_says_so_in_3d() {
-        let (mut game, mut now) = (Game::test_scene(), START);
+        let seen_from = |camera| Switches {
+            picture: HdPicture {
+                camera,
+                ..START.picture
+            },
+            ..START
+        };
+        let (mut game, mut now) = (Game::test_scene(), seen_from(Camera::High));
         let mut press = |key, lines: &[&str]| {
             assert_eq!(now.press(key, &mut game, true), lines, "{key:?}");
         };
@@ -271,6 +283,14 @@ mod tests {
         press(Scancode::F8, &["PANEL: NEW"]);
         press(Scancode::F6, &["LIST OF KEYS OFF"]);
         press(Scancode::F11, &["ORIGINAL PICTURE"]);
+        // Tilted looks ahead as that picture does.
+        let mut tilted = seen_from(Camera::Tilted);
+        let mut press = |key, lines: &[&str]| {
+            assert_eq!(tilted.press(key, &mut game, true), lines, "{key:?}");
+        };
+        press(Scancode::F7, &["SLICK LOOK OFF", "SHOWS FROM ABOVE"]);
+        press(Scancode::F10, &["LOOK AHEAD 3 OF 3"]);
+        press(Scancode::F10, &["LOOK AHEAD OFF"]);
         let track = TrackView {
             left: 256,
             columns: 1536,
@@ -284,11 +304,16 @@ mod tests {
             stereo: Some(true),
             world: Some(Ready::Now),
         };
-        for (in_3d, of_above) in [(false, 2), (true, 0)] {
-            let list = START.list((track, in_3d), None, None);
+        for (camera, in_3d, of_above) in [
+            (Camera::Above, false, &["F7 ", "F10 "][..]),
+            (Camera::Tilted, true, &["F10 "]),
+            (Camera::High, true, &[]),
+            (Camera::Bonnet, true, &[]),
+        ] {
+            let list = seen_from(camera).list((track, in_3d), None, None);
             let has = |key: &str| list.iter().any(|(text, _)| text.starts_with(key));
             let there = ["F7 ", "F10 "].into_iter().filter(|key| has(key));
-            assert_eq!(there.count(), of_above);
+            assert_eq!(there.collect::<Vec<_>>(), of_above, "{camera:?}");
             assert!(has("F8 ") && has("V ") && has("M "));
         }
     }
@@ -323,7 +348,7 @@ mod tests {
             assert_eq!(lines[0], "TILTED VIEW");
             assert_eq!(lines.get(1).map(String::as_str), second);
             assert_eq!(game.hd_picture().camera, Camera::Tilted);
-            for next in ["CHASE VIEW", "BONNET VIEW", "VIEW FROM ABOVE"] {
+            for next in ["HIGH VIEW", "CHASE VIEW", "BONNET VIEW", "VIEW FROM ABOVE"] {
                 assert_eq!(now.step_view(&mut game, track(world), ready)[0], next);
             }
             assert_eq!(game.hd_picture().camera, Camera::Above);

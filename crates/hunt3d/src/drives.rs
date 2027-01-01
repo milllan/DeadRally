@@ -208,7 +208,11 @@ impl<'s> Seen<'s> {
         above: Option<Receiver<Vec<u8>>>,
     ) -> Seen<'s> {
         let mut camera = view.unwrap_or_default();
-        for _ in 0..if view.is_some() { 0 } else { seed % 4 } {
+        for _ in 0..if view.is_some() {
+            0
+        } else {
+            seed % Camera::ALL.len() as u32
+        } {
             camera = camera.next();
         }
         Seen {

@@ -12,10 +12,6 @@ const STEP: f32 = 0.004;
 /// The views' lenses are for a picture so many times as wide as high; a wider one shows more to the
 /// sides.
 const ACROSS: f32 = 1.6;
-/// The eye of the original's picture is 200 of its pixels over the ground, and sees 200 rows, each 1.2
-/// pixels high; so many are a metre.
-const ABOVE: f32 = 200.0 / 6.75;
-const ABOVE_SEES: f32 = 0.6;
 /// The fastest the arm goes from the usual to the steep one or back, in ways a second.
 const FASTEST_LIFT: f32 = 1.6;
 /// From this speed on, in metres a second, the view from the car is of the road and not of its nose.
@@ -41,26 +37,14 @@ pub(super) struct Pose {
     pub(super) down: f32,
     pub(super) lens: f32,
     pub(super) see_through: f32,
-    pub(super) before: f32,
-    /// [`Shot::shakes`].
+    /// From the car to the road before it that is to be seen too.
+    pub(super) before: [f32; 2],
+    /// [`Shot::shakes`], [`Shot::nearer`].
     pub(super) shakes: f32,
+    pub(super) nearer: f32,
 }
 
 impl Pose {
-    /// As the original's picture has it.
-    pub(super) fn above(moment: &Moment) -> Pose {
-        let [x, y] = moment.above;
-        Pose {
-            eye: [x, y, ABOVE],
-            yaw: 0.0,
-            down: std::f32::consts::FRAC_PI_2,
-            lens: 2.0 * (ABOVE_SEES * moment.across).atan(),
-            see_through: 0.0,
-            before: 0.0,
-            shakes: 0.0,
-        }
-    }
-
     /// The way it looks, of length 1.
     pub(super) fn way(&self) -> [f32; 3] {
         let (f, (sin, cos)) = (facing(self.yaw), self.down.sin_cos());
@@ -70,7 +54,7 @@ impl Pose {
     pub(super) fn shot(&self, going: &Going, moment: &Moment) -> Shot {
         let (f, at) = (facing(self.yaw), going.place());
         let (into, (sin, cos)) = (self.way(), self.down.sin_cos());
-        let before = [0, 1].map(|k| at[k] + self.before * f[k]);
+        let before = [0, 1].map(|k| at[k] + self.before[k]);
         // Its body where the camera has it after a knock, and where it is. From just beside it or over its
         // roof all of it is seen.
         let (ahead, high) = (facing(going.heading), moment.seat[1] + OVER_SEAT);
@@ -88,6 +72,7 @@ impl Pose {
             shift: moment.bar,
             see_through: self.see_through,
             shakes: self.shakes,
+            nearer: self.nearer,
             past: [[at[0], at[1], MIDDLE], [before[0], before[1], 0.0]],
             hides_car: in_car(at) || in_car(going.at),
         }
@@ -192,8 +177,9 @@ impl Rig {
             down: mix(tuning.row),
             lens: 2.0 * (high * moment.across).atan(),
             see_through: tuning.see_through,
-            before: mix(tuning.before),
+            before: facing(yaw).map(|f| f * mix(tuning.before)),
             shakes: 1.0,
+            nearer: 0.0,
         };
         if tuning.has_arm() {
             let arm = self.arm(going, tuning, circuit, time);

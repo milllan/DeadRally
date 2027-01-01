@@ -6,7 +6,8 @@ struct Frame {
     eye: vec4f,
     // The middle of the player's car, and how far round the line to it nothing is in the way.
     car: vec4f,
-    // The road before it, which nothing is to be in the way of either.
+    // The road before it, which nothing is to be in the way of either; and so many metres before the eye that
+    // count for nothing in what is less to be seen the further off it is.
     before: vec4f,
     // The camera's right, up and ahead. The first two of length 1, each with how far the picture goes
     // that way at a distance of 1; the third with how large a pixel is there.

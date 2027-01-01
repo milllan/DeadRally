@@ -93,6 +93,11 @@ impl Lump {
 
     /// Whether any of it can be before the camera, which looks `ahead`.
     pub fn shows(&self, seen: &Seen, ahead: Vec3) -> bool {
+        // From far off most of a track is beside the picture, and from near by what is there is not worth a draw
+        // less of what follows it.
+        if seen.nearer > 0.0 && !seen.shows(self.middle(), self.far()) {
+            return false;
+        }
         (self.middle() - seen.eye).dot(ahead) > -self.far()
     }
 
@@ -125,7 +130,8 @@ impl Lump {
         // As far as the shaders have it in the way (`out_of_the_way`).
         let hides =
             |to: Vec3, way: f32| way > 0.0 && self.is_near(seen.eye, to - seen.eye, way * 1.1);
-        let own = [seen.car, seen.before].map(|to| (to, seen.see_through));
+        let between = (seen.car + seen.before) * 0.5;
+        let own = [seen.car, seen.before, between].map(|to| (to, seen.see_through));
         let mut all = own.iter().chain(&seen.others);
         let gives = self.hangs && self.is_near(seen.eye, Vec3::default(), GIVES);
         let ragged = self.leaves && self.away(seen.eye) < RAGGED;

@@ -46,10 +46,15 @@ fn wrapped(at: vec3f, middle: vec3f, size: vec3f) -> vec3f {
     return start + fract((at - start) / size) * size;
 }
 
+// From far off all of the picture is as far away, and the boxes are as large as that.
+const WIDER = vec2f(1.0, 0.35);
+
 // Where the view looks, on the ground: the boxes are round it.
 fn looks_at(far: f32) -> vec3f {
     let way = normalize(cross(frame.up.xyz, frame.right.xyz));
-    return vec3f(frame.eye.x + way.x * far, 0.0, frame.eye.z + way.z * far);
+    let usual = vec3f(frame.eye.x + way.x * far, 0.0, frame.eye.z + way.z * far);
+    let ground = frame.eye.xyz + way * (frame.eye.y / max(-way.y, 0.1));
+    return mix(usual, vec3f(ground.x, 0.0, ground.z), is_far_off());
 }
 
 @vertex
@@ -58,11 +63,14 @@ fn drop_corner(@builtin(vertex_index) index: u32, @builtin(instance_index) which
     let own = hash3(which);
     // Not by a number that is in its place too: at some time all would be in one row.
     let fall = FALL * (0.85 + 0.3 * hash1(which + 90001u));
-    let middle = looks_at(15.0) + vec3f(0.0, BOX.y * 0.5, 0.0);
-    let p = wrapped(own * BOX * 7.0 + fall * frame.eye.w, middle, BOX);
+    let wider = 1.0 + WIDER * is_far_off();
+    let box = BOX * vec3f(wider.x, 1.0, wider.y);
+    let middle = looks_at(15.0) + vec3f(0.0, box.y * 0.5, 0.0);
+    let p = wrapped(own * BOX * 7.0 + fall * frame.eye.w, middle, box);
     // As long as it falls while a frame is seen, past an eye that moves.
     let past = fall - frame.goes.xyz * 0.45;
-    let tail = p - past * 0.026;
+    // Seen from above it falls away from the eye: longer, and wide enough to be seen from so far off.
+    let tail = p - past * (0.026 + 0.05 * is_far_off());
     let a = frame.seen * vec4f(p, 1.0);
     let b = frame.seen * vec4f(tail, 1.0);
     var out: Drop;
@@ -75,13 +83,13 @@ fn drop_corner(@builtin(vertex_index) index: u32, @builtin(instance_index) which
     }
     // Never thinner than a pixel, but fainter instead.
     let pixel = frame.ahead.w * a.w;
-    let real = 0.0065;
+    let real = 0.0065 * (1.0 + 2.5 * is_far_off());
     let wide = max(real, pixel * 0.62);
     let side = normalize(cross(past, frame.eye.xyz - p));
     let place = select(p, tail, corner.y < 0.0) + side * corner.x * wide;
     out.at = frame.seen * vec4f(place, 1.0);
-    let ends = falls(BOX.y * 0.8, BOX.y, p.y);
-    let start = abs(p.xz - middle.xz) / (BOX.xz * 0.5);
+    let ends = falls(box.y * 0.8, box.y, p.y);
+    let start = abs(p.xz - middle.xz) / (box.xz * 0.5);
     let edge = falls(0.75, 1.0, max(start.x, start.y));
     let near = smoothstep(1.0, 6.0, far);
     let much = min(real / wide, 1.0) * 0.75 * ends * edge * near * (0.5 + 0.5 * own.x);
@@ -100,7 +108,8 @@ fn splash_corner(@builtin(vertex_index) index: u32, @builtin(instance_index) whi
     let age = time - round;
     let own = hash3(which * 131u + u32(round) * 7919u);
     let middle = looks_at(17.0);
-    let at = wrapped(vec3f(own.x * GROUND.x * 5.0, 0.0, own.y * GROUND.y * 5.0), middle, vec3f(GROUND.x, 1.0, GROUND.y));
+    let ground = GROUND * (1.0 + (WIDER * 1.3 - 0.3) * is_far_off());
+    let at = wrapped(vec3f(own.x * GROUND.x * 5.0, 0.0, own.y * GROUND.y * 5.0), middle, vec3f(ground.x, 1.0, ground.y));
     let p = vec3f(at.x, 0.025, at.z);
     let water = water_at(p);
     let is_puddle = water.x > 0.52;
@@ -122,9 +131,9 @@ fn splash_corner(@builtin(vertex_index) index: u32, @builtin(instance_index) whi
         out.ring = clamp(frame.ahead.w * far / size * 1.3, 0.16, 1.0);
     }
     out.at = frame.seen * vec4f(place, 1.0);
-    let edge = falls(0.7, 1.0, max(abs(p.x - middle.x) / GROUND.x, abs(p.z - middle.z) / GROUND.y) * 2.0);
+    let edge = falls(0.7, 1.0, max(abs(p.x - middle.x) / ground.x, abs(p.z - middle.z) / ground.y) * 2.0);
     let light = frame.drops.rgb + lamps_on(p);
-    let much = left * left * select(0.34, 0.4, is_puddle) * edge * falls(14.0, 34.0, far);
+    let much = left * left * select(0.34, 0.4, is_puddle) * edge * falls(14.0, 34.0, far - frame.before.w);
     out.colour = vec4f(light, much * (1.0 - air_before(p)));
     if water.y > 0.3 || much < 0.01 {
         out.at = vec4f(0.0, 0.0, -1.0, 1.0);

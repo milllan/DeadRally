@@ -27,6 +27,11 @@
 // ground's pixels to a side.
 @group(0) @binding(13) var ground_pictured: texture_2d<f32>;
 
+// How much the eye is one that looks down from far off (`Seen::round`).
+fn is_far_off() -> f32 {
+    return clamp(frame.before.w / 40.0, 0.0, 1.0);
+}
+
 fn bright(c: vec3f) -> f32 {
     return dot(c, vec3f(0.2126, 0.7152, 0.0722));
 }
@@ -53,7 +58,7 @@ fn sky_at(to: vec3f) -> vec3f {
 // How much of what is seen at a place is the air before it.
 fn air_before(at: vec3f) -> f32 {
     // Near by it is clear: from above the track has the original's own depth of colour.
-    let far = distance(at, frame.eye.xyz) - 14.0;
+    let far = distance(at, frame.eye.xyz) - frame.before.w - 14.0;
     if far <= 0.0 {
         return 0.0;
     }
@@ -66,7 +71,7 @@ fn air_before(at: vec3f) -> f32 {
 // `colour` as it is seen through that.
 fn through_air(colour: vec3f, at: vec3f) -> vec3f {
     let much = air_before(at);
-    // So little is not seen, and that is most of a picture from a tilted camera.
+    // So little is not seen, and that is most of a picture from a high camera.
     if much < 0.006 {
         return colour;
     }
@@ -135,9 +140,23 @@ const LEFT: f32 = 0.25;
 // squared; far past its end.
 fn beside(off: vec3f, to: vec4f) -> f32 {
     let line = to.xyz - frame.eye.xyz;
-    let along = dot(off, line) / dot(line, line);
+    let long = dot(line, line);
+    let along = dot(off, line) / long;
     let aside = off - line * max(along, 0.0);
-    return select(dot(aside, aside) / (to.w * to.w), 1e6, along > 0.95);
+    // As near to its end as if the eye were as near by as it counts.
+    let end = 1.0 - 0.05 * (1.0 - frame.before.w / sqrt(long));
+    return select(dot(aside, aside) / (to.w * to.w), 1e6, along > end);
+}
+
+// The place between the player's car and the road before it whose line from the eye is the nearest to a place
+// `off` that: from far off the road goes across the picture, and not up it, and all of it there is to be seen.
+fn between_them(off: vec3f) -> vec3f {
+    let line = frame.car.xyz - frame.eye.xyz;
+    let part = dot(off, line) / dot(line, line);
+    let whole = frame.before.xyz - frame.car.xyz;
+    let goes = (whole - line * (dot(whole, line) / dot(line, line))) * part;
+    let along = dot(off - line * part, goes) / max(dot(goes, goes), 1e-6);
+    return frame.car.xyz + whole * clamp(along, 0.0, 1.0);
 }
 
 // How much shows of what is at `at`: less where it hides the player's car, the road before it, or
@@ -149,6 +168,9 @@ fn out_of_the_way(at: vec3f) -> f32 {
     }
     let off = at - frame.eye.xyz;
     var nearest = min(beside(off, frame.car), beside(off, vec4f(frame.before.xyz, way)));
+    if is_far_off() > 0.0 {
+        nearest = min(nearest, beside(off, vec4f(between_them(off), way * is_far_off())));
+    }
     for (var k = 0; k < 4; k++) {
         let other = frame.others[k];
         if other.w <= 0.0 {
