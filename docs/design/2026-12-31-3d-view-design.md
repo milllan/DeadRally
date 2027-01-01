@@ -32,7 +32,15 @@ All of the world is made by code from the original's own data (`crates/view3d/sr
 
 ## 4. The measurement
 
-`deadrally -hd --bench3d` plays a practice on the first circuit in the game's own loop with the computer at the wheel, and takes turns: two laps from above, two tilted, three times each. The gate: 95 % of the frames within 12 ms of work, the wait for the screen left out, and with vsync at most 5 % of them later than 17.5 ms after the last. What came out stands in the pull request of this step.
+`deadrally -hd --bench3d` plays a practice on the first circuit in the game's own loop with the computer at the wheel, and takes turns: two laps from above, two tilted, three times each. The gate: 95 % of the frames within 12 ms of work, the wait for the screen left out, and with vsync at most 5 % of them later than 17.5 ms after the last. It holds. On a laptop with an Intel Iris Xe (Core i7-1260P), hot and held down to 1.1 to 1.5 GHz, with other work beside it, three runs with vsync:
+
+| work, in ms | median | 95 % | 99 % | later than 17.5 ms |
+|---|---|---|---|---|
+| from above | 4.3 to 4.9 | 6.3 to 8.0 | 8.3 to 11.3 | 0.4 to 0.9 % |
+| tilted | 7.3 to 7.7 | 10.3 to 11.5 | 13.1 to 14.5 | 0.7 to 1.2 % |
+| tilted, four cars, without vsync | 7.4 | 10.6 | 12.8 | 2.0 % |
+
+So a frame in 3D takes some 1.6 times as long as one from above, and a slower computer than this one will need a smaller size (step E). Most of it is the wait for the chip and the boards, 2 ms each, and the boards are painted while the chip draws.
 
 ## 5. Not yet
 
