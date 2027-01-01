@@ -123,6 +123,23 @@ const RACE: [Key; 24] = [
     Key::G,
     Key::Backspace,
 ];
+/// What a player with the 3D view on may press in a race at any moment, as much as all else.
+const WITH_VIEW: [Key; 14] = [
+    Key::P,
+    Key::F1,
+    Key::F4,
+    Key::F5,
+    Key::F11,
+    Key::N,
+    Key::M,
+    Key::Tab,
+    Key::Backspace,
+    Key::Escape,
+    Key::Enter,
+    Key::Space,
+    Key::G,
+    Key::F7,
+];
 /// The windows it plays in, some of no use to anybody.
 const WINDOWS: [(u32, u32); 12] = [
     (2560, 1600),
@@ -163,10 +180,12 @@ pub struct Hand {
     /// What is left of a word being typed.
     word: &'static [Key],
     race: Option<(Wheel, u32)>,
+    /// Whether V shows something.
+    views: bool,
 }
 
 impl Hand {
-    pub fn new(seed: u32) -> Hand {
+    pub fn new(seed: u32, views: bool) -> Hand {
         Hand {
             chance: Chance::new(u64::from(seed) << 8 | 1),
             calm: super::is_calm(seed),
@@ -175,6 +194,7 @@ impl Hand {
             pace: 12,
             word: &[],
             race: None,
+            views,
         }
     }
 
@@ -193,6 +213,9 @@ impl Hand {
         });
         if host.home.is_none() {
             if host.game.is_racing() {
+                if self.views {
+                    self.view(tick, &mut acts);
+                }
                 self.drive(host, &mut acts);
             } else {
                 self.race = None;
@@ -320,8 +343,27 @@ impl Hand {
         }
     }
 
-    /// Whatever there is, at any moment. V is left out but in a word: its 3D view is drawn by the
-    /// graphics chip, which there is none of here.
+    /// V, at any moment and again while the camera flies, films of what comes after it and after the keys
+    /// that stop a race or turn its look, and of a race's start.
+    fn view(&mut self, tick: u32, acts: &mut Vec<Act>) {
+        if self.race.is_none() {
+            let film = if self.one(3) { 700 } else { 60 };
+            acts.push(Act::Film(film));
+        }
+        if self.one(300) {
+            for _ in 0..1 + self.chance.below(3) / 2 {
+                self.press(Key::V, tick, 3, acts);
+            }
+            acts.push(Act::Film(20 + self.chance.below(200)));
+        }
+        if self.one(500) {
+            let key = WITH_VIEW[self.chance.below(WITH_VIEW.len() as u32) as usize];
+            self.press(key, tick, 3, acts);
+            acts.push(Act::Film(20 + self.chance.below(200)));
+        }
+    }
+
+    /// Whatever there is, at any moment. V is left out but in a word, as [`Hand::view`] has it.
     fn anything(&mut self, tick: u32, acts: &mut Vec<Act>) {
         if self.calm && !self.one(12) {
             return;

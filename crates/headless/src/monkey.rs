@@ -5,6 +5,7 @@
 
 mod act;
 mod campaigns;
+mod eye;
 mod hand;
 mod host;
 mod rules;
@@ -24,8 +25,10 @@ use deadrally_gamedata::assets::Assets;
 use deadrally_gamedata::car_pictures::CarPictures;
 
 use self::act::{Act, Timed};
+pub use self::eye::{Eye, Look, Opens};
 use self::hand::Hand;
-use self::host::{Host, Tally, Way, World};
+pub use self::host::Tally;
+use self::host::{Host, Way, World};
 
 /// How long each run is by itself: a quarter of an hour of the game's time.
 const TICKS: u32 = 60_000;
@@ -75,17 +78,23 @@ impl Chance {
 
 /// A rule broken, or the place of a panic, by which two are the same fault; and what it said.
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct Fault {
+pub struct Fault {
     rule: String,
     told: String,
 }
 
 impl Fault {
-    fn new(rule: impl Into<String>, told: &str) -> Fault {
+    pub fn new(rule: impl Into<String>, told: &str) -> Fault {
         Fault {
             rule: rule.into(),
             told: told.to_owned(),
         }
+    }
+}
+
+impl std::fmt::Display for Fault {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}: {}", self.rule, self.told)
     }
 }
 
@@ -120,6 +129,14 @@ fn catch_panics() {
     }));
 }
 
+/// The game's own picture in a frame: the how many-th frame of the run it is, its tick and its sum.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Picture {
+    frame: u32,
+    tick: u32,
+    sum: u64,
+}
+
 /// A run from its start to its last tick, or to its fault and the tick of that.
 #[derive(Default)]
 struct Run {
@@ -127,7 +144,7 @@ struct Run {
     fault: Option<(u32, Fault)>,
     began: Vec<u32>,
     trail: Vec<u64>,
-    pictures: Vec<(u32, u64)>,
+    pictures: Vec<Picture>,
     /// The race and the campaign after its last tick.
     last: [String; 2],
     screens: Vec<(u32, String)>,
@@ -148,7 +165,7 @@ fn play(
     let kept = &mut played;
     let run = catch_unwind(AssertUnwindSafe(|| {
         let mut host = Host::new(world, seed, way);
-        let mut hand = Hand::new(seed);
+        let mut hand = Hand::new(seed, world.eyes.is_some());
         let mut next = acts.unwrap_or_default().iter().peekable();
         let mut fault = None;
         while fault.is_none() && host.tick < ticks {
@@ -169,6 +186,7 @@ fn play(
             }
             fault = result.and_then(|()| host.tick()).err();
         }
+        host.keep_tally();
         Run {
             fault: fault.map(|fault| (host.tick, fault)),
             last: [host.game.race_trace(), host.game.campaign_trace()]
@@ -196,15 +214,29 @@ fn another_way(world: &World, seed: u32, run: &Run, beats: &AtomicU64) -> Option
         (Way::WithoutHd(run.began.clone()), "another race without HD")
     } else if is_alone(seed) {
         (Way::Alone, "another picture without help")
+    } else if world.eyes.is_some() {
+        (Way::FromAbove, "another game without the 3D view")
     } else {
         return None;
     };
     let run_to = |ticks: u32, way: Way| play(world, seed, Some(&run.acts), (ticks, way), beats);
     let ticks = run.trail.len();
     let other = run_to(ticks as u32, way.clone());
-    let mut pictures = run.pictures.iter().zip(&other.pictures);
-    if let Some((&(tick, _), _)) = pictures.find(|(one, other)| one != other) {
-        return Some((tick, Fault::new(rule, "")));
+    // The other has one in every frame, this one not in those in 3D.
+    let mut others = other.pictures.iter();
+    // Without HD all of them are others.
+    let compared = if matches!(way, Way::WithoutHd(_)) {
+        &[][..]
+    } else {
+        &run.pictures
+    };
+    let another = compared.iter().find(|one| {
+        let other = others.find(|other| other.frame == one.frame);
+        other != Some(one)
+    });
+    if let Some(one) = another {
+        let rule = format!("{rule}: its picture from above");
+        return Some((one.tick, Fault::new(rule, "")));
     }
     let mut both = run.trail.iter().zip(&other.trail);
     let parts = both.position(|(one, other)| one != other);
@@ -462,7 +494,12 @@ impl Work<'_> {
     }
 }
 
-pub fn main(args: &[OsString]) -> Result<ExitCode, String> {
+/// The command. With `eyes` the races are shown by those too, and V steps through their views.
+///
+/// # Errors
+///
+/// What is wrong with `args`, or with the game's data.
+pub fn main(args: &[OsString], eyes: Option<Opens>) -> Result<ExitCode, String> {
     let monkey = parse(args)?;
     let validation = crate::locate_data(monkey.data.as_deref())?.validation;
     Assets::load(&validation).map_err(|error| error.to_string())?;
@@ -474,6 +511,7 @@ pub fn main(args: &[OsString]) -> Result<ExitCode, String> {
     let world = World {
         validation,
         pictures,
+        eyes,
     };
     catch_panics();
     if let Some(path) = &monkey.keys {

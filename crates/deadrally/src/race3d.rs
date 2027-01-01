@@ -37,6 +37,7 @@ enum Chip {
 pub struct Race3d<'a> {
     /// The folder of the player's own car models.
     models: Option<PathBuf>,
+    adapters: Adapters,
     chip: Chip,
     /// Whether there is a race that can show it, and whether something went wrong in that.
     in_race: bool,
@@ -95,6 +96,7 @@ impl<'a> Race3d<'a> {
     pub fn new(models: Option<PathBuf>, rows: u32) -> Race3d<'a> {
         Race3d {
             models,
+            adapters: Adapters::Chips,
             chip: Chip::Unknown,
             in_race: false,
             failed: false,
@@ -115,6 +117,24 @@ impl<'a> Race3d<'a> {
             taken: None,
             took: Took::default(),
         }
+    }
+
+    /// For tools, which draw on a program that pretends to be a chip too.
+    pub fn take_any_adapter(&mut self) {
+        self.adapters = Adapters::Any;
+    }
+
+    /// The view itself, once there is one: for tools that look at what it has drawn.
+    pub fn view(&mut self) -> Option<&mut View3d> {
+        match &mut self.chip {
+            Chip::Ready(view) => Some(view),
+            _ => None,
+        }
+    }
+
+    /// From where the frame drawn last is seen.
+    pub fn seen_from(&self) -> View {
+        self.from
     }
 
     /// Whether `key` steps the view in the race that shows on `track`.
@@ -231,14 +251,14 @@ impl<'a> Race3d<'a> {
     fn start(&mut self) -> Option<[&'static str; 2]> {
         if let Chip::Unknown = self.chip {
             let (tell, told) = channel();
-            let models = self.models.clone();
+            let (models, adapters) = (self.models.clone(), self.adapters);
             std::thread::spawn(move || {
                 let (models, warnings) = models.as_deref().map(Models::load).unwrap_or_default();
                 for warning in warnings {
                     eprintln!("warning: {warning}");
                 }
                 // Nobody listens once the game has ended.
-                let _ = tell.send(View3d::new(Adapters::Chips, &models));
+                let _ = tell.send(View3d::new(adapters, &models));
             });
             self.chip = Chip::Starting(told);
         }

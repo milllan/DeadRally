@@ -273,6 +273,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "deadrally-hunt3d"
+version = "1.0.0"
+dependencies = [
+ "deadrally",
+ "deadrally-core",
+ "deadrally-gamedata",
+ "deadrally-headless",
+ "deadrally-view3d",
+ "png",
+ "sdl3",
+]
+
+[[package]]
 name = "deadrally-view3d"
 version = "1.0.0"
 dependencies = [

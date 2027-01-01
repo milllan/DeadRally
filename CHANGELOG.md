@@ -8,6 +8,7 @@
 - `-novsync` presents at the screen's refresh rate instead of as often as it can. A picture that has not changed is no longer presented again, with vsync or without.
 - `deadrally-headless motion` measures how evenly an HD race's track moves, and `bench --hz N` what drawing between ticks costs.
 - `deadrally-headless drives` drives whole races with the HD picture on, on all 19 circuits, and checks every frame: for developers.
+- `hunt3d` drives races and presses keys with the 3D view on and looks at every frame: for developers.
 - Your own car pictures in HD races: PNG files in a folder `hd` beside `config.toml` show in place of the original's enlarged ones. `deadrally-headless render`, `trace` and `bench` take them with `--hd-pictures DIR`. DeadRally comes with none.
 - See-through shadows under your own cars in HD races: palette index 255 in a car picture is its shadow, which darkens the ground and still shows it. Pictures without it look as before.
 - Brake lights in HD races, for all four cars: palette index 254 in a car picture is the tail lamps, which light up with a soft glow while the car brakes. Pictures without it look as before.

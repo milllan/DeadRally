@@ -103,6 +103,11 @@ impl Cars {
         }
     }
 
+    /// The wheels have rolled as far as those of `other`.
+    pub fn roll_as(&mut self, other: &Cars) {
+        self.rolled.clone_from(&other.rolled);
+    }
+
     fn model(&self, kind: usize) -> usize {
         self.models
             .get(kind)
