@@ -99,6 +99,8 @@
 - The view from the car stays in it after a hard knock. Where one moved the car two metres or more, the eye was beside the car for some frames and the bonnet gone. And where a wall has the camera of Chase close to your car, all of that is drawn, where it was now whole and now a bonnet alone.
 - No flash as the camera goes by under a street lamp in 3D, by night or in the rain: its glow lay over all of the picture for some frames and was gone at once. It fades as the camera comes into it.
 - V past a house: on its way from one 3D view to another, or to the one from above, the camera sees your car through what stands between them, where the whole picture could be a dark wall for some frames, and goes round and past a building gently where it leapt by several metres.
+- What the race says at the top shows in 3D whenever it is said. The time of a lap was missing there while "$500" stood in its place in the picture from above, which one does not see then.
+- F7 and F10 in 3D say that they show from above. They change nothing in 3D and looked broken, so the list of keys leaves them out there.
 - The first V of a game has its view in about two seconds, where it took five, and a race that begins in 3D loses no time while it loads. It lost about a third of a second of the race before.
 - The view from the car looks past the flames of your own wreck: they stood round the eye and filled the picture, white and flickering. Every flame fades within three metres of the camera.
 - V past a wall: the camera no longer shakes to and fro by a metre or two on its way to another view, but comes nearer to your car once and goes back once.

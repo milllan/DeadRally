@@ -359,7 +359,41 @@ fn the_boards_are_those_of_the_picture_from_above() {
     assert_eq!(left.count(), 0);
 }
 
-/// F4 takes the shadows off what drives through them and F5 the pictures off the buildings, in 3D as
+/// What a power-up gave is written on the track, which a view in 3D has elsewhere than the picture from
+/// above: a lap's time went missing there for a note that was nowhere near it.
+#[test]
+fn no_note_on_the_track_is_in_the_way_of_what_the_player_is_told() {
+    let mut hd = smooth_or_not(384, true);
+    hd.make_all();
+    hd.prepare_world(true, &grey(), (1, false, &[]));
+    hd.show_world(true);
+    let mut told = |noted: bool| {
+        for _ in 0..2 {
+            hd.move_view((&[car((200.0, 150.0), 0.0)], 0), [0.0; 2], 0, 64);
+            if noted {
+                // In the middle of the view from above, where the time is.
+                let (x, y) = hd.camera;
+                hd.note(b"$500".to_vec(), (x + 150 * TIMES, y + 10 * TIMES), 100);
+            }
+            hd.tell(Told::Lap(LapEnd {
+                time: [0, 24, 31],
+                gap: Some(37),
+                medal: None,
+            }));
+            hd.show(None);
+            hd.draw_between(0.0);
+        }
+        let mut kept = BoardsPicture::default();
+        let boards = hd.world_boards(&grey()).expect("its boards");
+        boards.write(&mut kept);
+        kept.pixels
+    };
+    let alone = told(false);
+    assert!(alone.iter().filter(|pixel| pixel[3] == 255).count() > 3_000);
+    assert!(told(true) == alone);
+}
+
+/// F4 takes the pictures off the buildings and F5 the shadows off what drives through them, in 3D as
 /// from above.
 #[test]
 fn the_world_has_the_shadows_and_the_signs_the_player_has() {
