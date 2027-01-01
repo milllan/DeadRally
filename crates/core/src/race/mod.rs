@@ -1422,16 +1422,25 @@ impl Race {
 
     /// The side a sound at a place on the track comes from (DeadRally's, [`Sound::trigger_from`]): how
     /// far left or right of the player's car that is as the race is seen.
-    fn side(&self, [x, y]: [i32; 2]) -> i64 {
+    fn side(&self, at: [i32; 2]) -> i64 {
+        side_when_turned(self.off(at), self.view_turned)
+    }
+
+    /// How far across and down the track a place is from the player's car.
+    fn off(&self, [x, y]: [i32; 2]) -> [i32; 2] {
         let player = &self.cars[self.player];
-        let off = [x - ftol(f64::from(player.x)), y - ftol(f64::from(player.y))];
-        side_when_turned(off, self.view_turned)
+        [x - ftol(f64::from(player.x)), y - ftol(f64::from(player.y))]
+    }
+
+    /// Where the car in place `slot` is on the track.
+    fn place_of(&self, slot: usize) -> [i32; 2] {
+        let car = &self.cars[slot];
+        [car.x, car.y].map(|at| ftol(f64::from(at)))
     }
 
     /// The side the car in place `slot` is heard from: the middle for the player's own.
     fn side_of(&self, slot: usize) -> i64 {
-        let car = &self.cars[slot];
-        self.side([car.x, car.y].map(|at| ftol(f64::from(at))))
+        self.side(self.place_of(slot))
     }
 
     /// The race is seen turned so many degrees from now on, as a car's angle
@@ -2881,12 +2890,19 @@ impl Race {
         if self.water.is_none() || !matches!(self.stage, Stage::Loop { .. }) {
             return;
         }
+        // Without stereo both ears' water is mixed into one, which is not to change as the camera turns.
+        let turned = if sound.stereo == Some(true) {
+            self.view_turned
+        } else {
+            0.0
+        };
         let mut ears = [0.0f32; 2];
         let player = &self.cars[self.player];
         for (slot, car) in self.cars.iter().enumerate() {
             let near = 1.0 - player.distance(car) as f32 / PUDDLE_HEARD;
             let loud = car.splashes() * near.max(0.0);
-            let side = self.side_of(slot) as f32 / UNITY as f32;
+            let side = side_when_turned(self.off(self.place_of(slot)), turned);
+            let side = side as f32 / UNITY as f32;
             ears[0] += loud * (1.0 - side.max(0.0));
             ears[1] += loud * (1.0 + side.min(0.0));
         }

@@ -22,12 +22,12 @@ struct Heard {
 
 /// Plays it with the music off, the stereo on or off if the host says so, and these keys `held`.
 fn heard(stereo: Option<bool>, held: &[Held], config: impl FnOnce(&mut DrCfg)) -> Heard {
-    heard_turned(0.0, stereo, held, config)
+    heard_as(|_| {}, stereo, held, config)
 }
 
-/// The same seen turned by so many degrees.
-fn heard_turned(
-    turned: f64,
+/// The same as `seen` has it shown before each tick.
+fn heard_as(
+    seen: impl Fn(&mut Game),
     stereo: Option<bool>,
     held: &[Held],
     config: impl FnOnce(&mut DrCfg),
@@ -46,7 +46,7 @@ fn heard_turned(
     let (mut sound, mut states) = (Vec::new(), Vec::new());
     for done in 0..TICKS {
         press(&mut game, (&RACE_START_KEYS, held), done);
-        game.set_view_turned(turned);
+        seen(&mut game);
         game.tick();
         let mut samples = Vec::new();
         game.take_audio(&mut samples);
@@ -102,8 +102,24 @@ fn the_others_are_heard_from_their_side_and_the_race_is_the_same() {
     let original = heard(None, &[], |_| {});
     from_their_side(&original, &heard(Some(true), &[], |_| {}), 1.0);
     // As a view in 3D has it that goes down the track's picture.
-    let turned = heard_turned(180.0, Some(true), &[], |_| {});
+    let turned = heard_as(|game| game.set_view_turned(180.0), Some(true), &[], |_| {});
     from_their_side(&original, &turned, -1.0);
+}
+
+/// F11 in a view in 3D: what begins in the tick after it is heard from where the original's picture has it,
+/// though no frame of that has been shown yet.
+#[test]
+#[ignore = "needs game data (DEADRALLY_DATA)"]
+fn the_original_s_picture_is_not_turned() {
+    let back = |game: &mut Game| {
+        game.set_view_turned(180.0);
+        game.show_original(true);
+    };
+    let [above, back] = [
+        heard(Some(true), &[], |_| {}),
+        heard_as(back, Some(true), &[], |_| {}),
+    ];
+    assert!(above.sound == back.sound);
 }
 
 /// Whether the race in `stereo` is so against the `original`; `facing` is 1 where the track's right side

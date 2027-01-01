@@ -759,6 +759,10 @@ impl Menu {
             race.tell_wet_road();
             race.present(self.shown.pixels_mut(), original);
         }
+        if original {
+            // That is from above, from the very next tick on.
+            self.set_view_turned(0.0);
+        }
     }
 
     /// The HD race's picture for a moment between ticks ([`crate::Game::draw_between`]), if it
