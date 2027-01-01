@@ -8,6 +8,7 @@ use std::sync::Arc;
 use deadrally_core::world::{Ground, Rgba, SCALE, TILE, Tile, Track3d, World};
 use wgpu::{Buffer, BufferUsages, CommandEncoder, Texture, TextureFormat, TextureView};
 
+use crate::camera::Seen;
 use crate::chip::{COLOUR, Chip};
 use crate::colours::{BLOCK, ROW, light, place_of, with_copies};
 use crate::looks;
@@ -16,11 +17,17 @@ use crate::maths::Vec3;
 /// The levels of the texture: a tile's own, and its copies down to one pixel. There are none beyond
 /// that, for which tiles would have to be mixed.
 const LEVELS: u32 = TILE.ilog2() + 1;
-/// Of the tiles that have changed a frame takes over so many of those near the player's car, where its
-/// marks are new, one more of those, and one of the others. Near is less than so many tiles away, some
-/// 60 m.
-const NEAR: u32 = 24;
+/// Of the tiles that have changed a frame takes over so many of those near the player's car, one more of
+/// those, and one of the others. Near is less than so many metres away.
+const NEAR: u32 = 60;
 const NEAREST: usize = 6;
+/// Those with a part less than so many metres away from it come with the very frame: a mark begins at its
+/// wheels.
+const UNDER: u32 = 5;
+/// The view comes back if the last frame is so many of the race's ticks ago, a quarter of a second: all that
+/// has changed meanwhile and is in sight comes with the frame, and so many more tiles with each after it.
+const AWAY: f64 = 18.0;
+const BEHIND: usize = 32;
 /// A pixel one of whose colours is so far off the track's own, of 255, is all the race's: two steps of the
 /// palette, for on a dark road a tire's mark is no more.
 const CHANGED: u32 = 8;
@@ -40,6 +47,10 @@ pub trait Tiles {
     /// That with the pictures alone that the race has left there, its craters and mines; none if it has
     /// left none.
     fn pictured(&self, which: usize) -> Option<Vec<Rgba>>;
+    /// How many pictures those are.
+    fn pictures(&self, which: usize) -> u32 {
+        u32::from(self.pictured(which).is_some())
+    }
 }
 
 impl Tiles for Ground<'_> {
@@ -58,6 +69,10 @@ impl Tiles for Ground<'_> {
     fn pictured(&self, which: usize) -> Option<Vec<Rgba>> {
         Ground::pictured(self, which)
     }
+
+    fn pictures(&self, which: usize) -> u32 {
+        Ground::pictures(self, which)
+    }
 }
 
 pub struct GroundTexture {
@@ -72,6 +87,17 @@ pub struct GroundTexture {
     /// The number of each tile that is on the chip; 0 for one that is not there or holds something of
     /// a single frame.
     kept: Vec<u32>,
+    /// How many pictures there are in each of them.
+    with: Vec<u32>,
+    /// Those that hold something of the last frame alone.
+    over: Vec<usize>,
+    /// The race's clock in the last frame, and whether it has stood since the one before.
+    ticks: Option<f64>,
+    stands: bool,
+    /// What had changed out of sight as the view came back, the nearest last; and whether the last frame was
+    /// without something that has changed.
+    behind: Vec<usize>,
+    is_behind: bool,
     across: usize,
     /// Each tile's light all in all.
     means: Vec<[f32; 3]>,
@@ -87,6 +113,18 @@ pub struct GroundTexture {
     sent: Vec<usize>,
     bytes: Vec<u8>,
     way: Buffer,
+}
+
+/// From the middle of a tile to its corner.
+fn half() -> Vec3 {
+    Vec3::on_track([TILE as f64 / SCALE as f64 / 2.0; 2])
+}
+
+/// How far the nearest part of the tile with this `middle` is from there, in metres and squared.
+fn far(middle: Vec3, from: Vec3) -> u32 {
+    let (off, half) = (middle - from, half());
+    let gap = [0, 2].map(|axis| (off.0[axis].abs() - half.0[axis]).max(0.0));
+    (gap[0] * gap[0] + gap[1] * gap[1]) as u32
 }
 
 /// The one of these tiles whose turn it is after the `last`.
@@ -114,6 +152,12 @@ impl GroundTexture {
             pictured: pictures.create_view(&Default::default()),
             pictures,
             kept: vec![0; count],
+            with: vec![0; count],
+            over: Vec::new(),
+            ticks: None,
+            stands: false,
+            behind: Vec::new(),
+            is_behind: false,
             across: tiles[0],
             means: vec![[0.0; 3]; count],
             turns: [0; 2],
@@ -129,30 +173,48 @@ impl GroundTexture {
         }
     }
 
-    /// Takes over tiles that have never been here, `most` of them at once. What changes in the others
-    /// meanwhile comes with the frames ([`GroundTexture::take_frame`]): a race in the rain changes more than
-    /// could be taken over, and would never have all of them.
-    pub fn take(&mut self, chip: &Chip, tiles: &dyn Tiles, most: usize) {
-        let missing = (0..self.was.len()).filter(|&which| !self.was[which]);
-        let missing: Vec<usize> = missing.take(most).collect();
-        self.take_these(chip, tiles, missing.into_iter());
-        self.send_now(chip);
+    /// Takes over tiles before the race shows: those that have never been here, and then those that have
+    /// changed since, which is less for its first frame. At `most` so many; whether there were any. It does
+    /// not have to come to an end: a race in the rain changes more than could be taken over.
+    pub fn take(&mut self, chip: &Chip, tiles: &dyn Tiles, most: usize) -> bool {
+        let all = 0..self.was.len();
+        let mut these: Vec<usize> = all.filter(|&which| !self.was[which]).take(most).collect();
+        if these.is_empty() {
+            let (_, revisions) = tiles.revisions();
+            let all = 0..self.kept.len();
+            let changed = all.filter(|&at| revisions.get(at) != Some(&self.kept[at]));
+            // They take turns, or the first would keep the others waiting.
+            let last = self.turns[1];
+            let (after, before): (Vec<_>, Vec<_>) = changed.partition(|&which| which > last);
+            these = after.into_iter().chain(before).take(most).collect();
+            self.turns[1] = these.last().copied().unwrap_or(last);
+        }
+        let any = !these.is_empty();
+        if any {
+            self.take_these(chip, tiles, these.into_iter());
+            self.send_now(chip);
+        }
+        any
     }
 
-    /// The tiles that are newer than those it has, those nearest to `near` first: how far off each is, in
-    /// tiles and squared, and which.
-    fn changed(&self, tiles: &dyn Tiles, near: Vec3) -> Vec<(u32, usize)> {
+    /// The tiles that are newer than those it has, those nearest to the player's car first: how far off each
+    /// one's nearest part is, in metres and squared, and which.
+    fn changed(&self, tiles: &dyn Tiles, world: &World) -> Vec<(u32, usize)> {
+        let player = world.cars.get(world.view.player);
+        let car = player.map_or(Vec3::default(), |car| Vec3::on_track(car.at));
         let (_, revisions) = tiles.revisions();
         let changed = (0..self.kept.len()).filter(|&at| revisions.get(at) != Some(&self.kept[at]));
-        let middle = near.to_track().map(|at| at * SCALE as f32 / TILE as f32);
-        let far = |which: usize| {
-            let place = [which % self.across, which / self.across];
-            let off = [0, 1].map(|axis| place[axis] as f32 + 0.5 - middle[axis]);
-            (off[0] * off[0] + off[1] * off[1]) as u32
-        };
-        let mut changed: Vec<_> = changed.map(|which| (far(which), which)).collect();
+        let mut changed: Vec<_> = changed
+            .map(|which| (far(self.middle(which), car), which))
+            .collect();
         changed.sort_unstable();
         changed
+    }
+
+    /// The middle of a tile on the ground.
+    fn middle(&self, which: usize) -> Vec3 {
+        let middle = |at: usize| (at + TILE / 2) as f64 / SCALE as f64;
+        Vec3::on_track(self.place(which).map(middle))
     }
 
     fn take_these(&mut self, chip: &Chip, tiles: &dyn Tiles, which: impl Iterator<Item = usize>) {
@@ -164,45 +226,89 @@ impl GroundTexture {
             self.put_pictures(chip, which, (tiles.pictured(which), clean.as_deref()));
             self.put(chip, which, (tile, clean.as_deref()));
             self.kept[which] = tiles.revisions().1.get(which).copied().unwrap_or(0);
+            self.with[which] = tiles.pictures(which);
         }
     }
 
-    /// The ground for the frame of `world`, whose `commands` begin with it: what is new in it, and over
-    /// that what holds for this frame alone.
+    /// The ground for the frame of `world` as it is `seen`, whose `commands` begin with it: what is new
+    /// under the player's car and what has a new picture in it, a crater or a mine, and over that what
+    /// holds for this frame alone. If the view was away, all else that is in sight too.
     pub fn take_frame(
         &mut self,
         (chip, commands): (&Chip, &mut CommandEncoder),
         tiles: &dyn Tiles,
-        world: &World,
+        (world, seen): (&World, &Seen),
     ) {
-        let player = world.cars.get(world.view.player);
-        let near = player.map_or(Vec3::default(), |car| Vec3::on_track(car.at));
-        // Those would be put in twice.
-        let now = |which: usize| tiles.revisions().1.get(which).copied().unwrap_or(0);
-        for tile in &world.painted {
-            if let Some(kept) = self.kept.get_mut(tile.which) {
-                *kept = now(tile.which);
-            }
+        let since = self.ticks.replace(world.ticks);
+        let since = since.map_or(f64::MAX, |last| (world.ticks - last).abs());
+        self.stands = since <= 0.0;
+        let over = std::mem::take(&mut self.over);
+        let changed = self.changed(tiles, world).into_iter();
+        let (now, later): (Vec<_>, Vec<_>) = changed.partition(|&(far, which)| {
+            let is_new = far < UNDER * UNDER || tiles.pictures(which) != self.with[which];
+            // What the last frame alone had is off again too.
+            let is_new = is_new || over.contains(&which);
+            is_new || since > AWAY && seen.shows(self.middle(which), half().length())
+        });
+        if since > AWAY {
+            self.behind = later.into_iter().rev().map(|(_, which)| which).collect();
         }
-        let changed = self.changed(tiles, near);
-        let near = changed.partition_point(|(far, _)| *far < NEAR * NEAR);
-        let (near, far) = changed.split_at(near);
-        let (nearest, near) = near.split_at(near.len().min(NEAREST));
-        // In the rain the marks go out some seconds after the car, bit by bit all along the way behind it:
-        // the others take their turn, those that may be in sight among themselves.
-        let [of_near, of_far] = &mut self.turns;
-        let others = [next(near, of_near), next(far, of_far)];
-        let nearest = nearest.iter().map(|&(_, which)| which);
-        self.take_these(chip, tiles, nearest.chain(others.into_iter().flatten()));
+        // Those would be put in twice.
+        let painted = |which: usize| world.painted.iter().any(|tile| tile.which == which);
+        let now = now.into_iter().map(|(_, which)| which);
+        self.take_these(chip, tiles, now.filter(|&which| !painted(which)));
         for Tile { which, pixels } in &world.painted {
             if *which < self.kept.len() {
                 let clean = tiles.clean(*which).unwrap_or_else(|| tiles.tile(*which));
                 self.put_pictures(chip, *which, (tiles.pictured(*which), Some(&clean)));
                 self.put(chip, *which, (pixels.clone(), Some(&clean)));
                 self.kept[*which] = 0;
+                self.over.push(*which);
             }
         }
         self.send(chip, commands);
+    }
+
+    /// What else is new, for the next frame. To be called while the chip is at work on this one, when there
+    /// is nothing to do but to wait for it.
+    pub fn take_next(&mut self, chip: &Chip, tiles: &dyn Tiles, world: &World) {
+        let mut changed = self.changed(tiles, world);
+        changed.retain(|(_, which)| !self.over.contains(which));
+        self.is_behind = !changed.is_empty();
+        let near = changed.partition_point(|(far, _)| *far < NEAR * NEAR);
+        // While the race stands there is time for more.
+        let (near, most) = if self.stands {
+            (changed.len(), AT_ONCE)
+        } else {
+            (near, NEAREST)
+        };
+        let (near, far) = changed.split_at(near);
+        let (nearest, near) = near.split_at(near.len().min(most));
+        // In the rain the marks go out some seconds after the car, bit by bit all along the way behind it:
+        // the others take their turn, those that may be in sight among themselves.
+        let [of_near, of_far] = &mut self.turns;
+        let others = [next(near, of_near), next(far, of_far)];
+        let nearest = nearest.iter().map(|&(_, which)| which);
+        let mut these: Vec<usize> = nearest.chain(others.into_iter().flatten()).collect();
+        let behind = self
+            .behind
+            .split_off(self.behind.len().saturating_sub(BEHIND));
+        let is_left = |which: &usize| changed.iter().any(|(_, other)| other == which);
+        for which in behind.into_iter().filter(is_left) {
+            if !these.contains(&which) {
+                these.push(which);
+            }
+        }
+        if !these.is_empty() {
+            self.take_these(chip, tiles, these.into_iter());
+            self.send_now(chip);
+        }
+    }
+
+    /// Whether the last frame was without something that has changed: while the race stands another one has
+    /// to be drawn for it.
+    pub fn is_behind(&self) -> bool {
+        self.is_behind
     }
 
     /// The tiles put in go to the chip with these `commands`; only once with the same ones.
@@ -261,8 +367,11 @@ impl GroundTexture {
         which: usize,
         (mut pixels, clean): (Vec<Rgba>, Option<&[Rgba]>),
     ) {
-        for (at, pixel) in pixels.iter_mut().enumerate() {
-            pixel[3] = clean.map_or(255, |clean| own(pixel, &clean[at]));
+        // Most of a tile is as it was.
+        pixels.iter_mut().for_each(|pixel| pixel[3] = 255);
+        let both = pixels.iter_mut().zip(clean.into_iter().flatten());
+        for (pixel, clean) in both.filter(|(pixel, clean)| pixel[..3] != clean[..3]) {
+            pixel[3] = own(pixel, clean);
         }
         go_on(&mut pixels, self.place(which), self.track.size);
         if self.sent.len() == AT_ONCE {
@@ -368,6 +477,17 @@ mod tests {
         assert_eq!(own(&road, &road), 255);
         // The soft side of a mark is the race's in part.
         assert!((100..200).contains(&own(&[60, 40, 32, 255], &road)));
+    }
+
+    /// A mark goes over the sides of tiles: were one of them left out whose middle is farther off, it would
+    /// come in pieces.
+    #[test]
+    fn a_tile_is_as_near_as_its_nearest_part() {
+        let (car, half) = (Vec3::new(50.0, 0.0, 40.0), half());
+        let beside = |by: f32| car + Vec3::new(half.0[0] + by, 0.0, half.0[2] * 0.5);
+        assert!(far(beside(3.6), car) < UNDER * UNDER);
+        assert!(far(beside(5.1), car) >= UNDER * UNDER);
+        assert_eq!(far(beside(-0.5), car), 0);
     }
 
     /// In the rain hundreds of tiles change behind the cars with every frame: each of them gets its turn,
