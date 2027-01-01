@@ -10,7 +10,7 @@ use super::blocks::Blocks;
 use super::plane::Plane;
 use super::takes::Takes;
 use super::under::Under;
-use super::used::BLOCK;
+use super::used::{BLOCK, Used};
 use super::{Layer, ROWS, Strip};
 
 /// A square's side. Its rows are all in one strip.
@@ -69,72 +69,120 @@ fn columns_of(squares: &[Square]) -> Range<usize> {
     ends.map_or(0..0, |(first, last)| first.x..last.x + last.count)
 }
 
-/// Squares and the strips they are pulled from.
-struct Pulled<'a> {
-    squares: &'a [Square],
-    strips: &'a [Strip],
-    /// The number of the first of those.
-    first: usize,
+/// Where one of a layer's planes may have something, [`SIDE`] rows at once: a bit for each block.
+#[derive(Debug)]
+struct Somewhere {
+    bits: Vec<u64>,
+    /// How many of those some rows have.
+    words: usize,
 }
 
-impl<'a> Pulled<'a> {
-    fn new(squares: &'a [Square], from: &'a Layer) -> Pulled<'a> {
-        let rows = || squares.iter().map(|square| square.from.1);
-        let first = rows().min().unwrap_or(0) / ROWS;
-        let last = rows().max().map_or(0, |row| (row + SIDE - 1) / ROWS);
-        Pulled {
-            squares,
-            strips: &from.strips[first..=last],
-            first,
+impl Somewhere {
+    /// By what `of` tells of each strip; none if the plane has nothing at all.
+    fn new<'a>(from: &'a Layer, of: impl Fn(&'a Strip) -> Option<&'a Used>) -> Option<Somewhere> {
+        let words = from.strips.iter().find_map(&of)?.words();
+        // And none below the last, for a square that ends there.
+        let mut bits = vec![0; (from.height.div_ceil(SIDE) + 1) * words];
+        for (strip, bits) in from.strips.iter().zip(bits.chunks_mut(ROWS / SIDE * words)) {
+            for (y, row) in of(strip).into_iter().flat_map(Used::rows).enumerate() {
+                let bits = &mut bits[y / SIDE * words..][..words];
+                for (bits, row) in bits.iter_mut().zip(row) {
+                    *bits |= row;
+                }
+            }
         }
+        let has_some = bits.iter().any(|&bits| bits != 0);
+        has_some.then_some(Somewhere { bits, words })
     }
 
-    /// To row `y` and those below it of `to`, which are as usual where the squares go; `of` is the
-    /// plane of a strip.
-    fn plane(&self, to: &mut Plane, y: usize, of: impl Fn(&'a Strip) -> Option<&'a Plane>) {
-        let has_some = |strip| of(strip).is_some_and(|plane| !plane.is_empty());
-        if !self.strips.iter().any(has_some) {
-            return;
-        }
+    /// Whether there may be something where `square` is pulled from.
+    #[inline]
+    fn is_at(&self, square: &Square) -> bool {
+        let rows = &self.bits[square.from.1 / SIDE * self.words..][..2 * self.words];
+        let (above, below) = rows.split_at(self.words);
+        let has_some = |column: usize| {
+            let (word, bit) = (column / BLOCK / 64, column / BLOCK % 64);
+            (above[word] | below[word]) >> bit & 1 != 0
+        };
+        has_some(square.from.0) || has_some(square.from.0 + square.count - 1)
+    }
+}
+
+/// A plane in each of a layer's strips that has one, and where it has something.
+#[derive(Debug)]
+struct Planes<'a> {
+    of_strips: Vec<Option<&'a Plane>>,
+    somewhere: Somewhere,
+}
+
+/// A layer whose squares are pulled to another one: what it has of its parts, where there is any.
+#[derive(Debug)]
+pub(crate) struct Pulled<'a> {
+    strips: &'a [Strip],
+    blocks: Option<Somewhere>,
+    shade: Option<Planes<'a>>,
+    glows: [Option<Planes<'a>>; 2],
+    light: Option<Planes<'a>>,
+    rain: Option<Planes<'a>>,
+}
+
+impl<'a> Planes<'a> {
+    /// What `of` gives of each strip.
+    fn new(from: &'a Layer, of: impl Fn(&'a Strip) -> Option<&'a Plane>) -> Option<Planes<'a>> {
+        Some(Planes {
+            somewhere: Somewhere::new(from, |strip| Some(of(strip)?.used()))?,
+            of_strips: from.strips.iter().map(of).collect(),
+        })
+    }
+
+    /// The `squares` to row `y` and those below it of `to`, which are as usual where they go.
+    fn pull(&self, (to, y): (&mut Plane, usize), squares: &[Square]) {
         let width = to.width();
         // The blocks that are written to.
         let mut written = vec![false; width.div_ceil(BLOCK)];
         let below = to.rows_from_mut(y);
-        for square in self.squares {
-            let columns = square.from.0..square.from.0 + square.count;
-            for (strip, first, rows) in square.parts() {
-                let plane = of(&self.strips[strip - self.first]);
-                let in_rows = first..first + rows.len();
-                // To leave the others alone spares the memory, which is what this waits for.
-                let Some(plane) = plane.filter(|plane| plane.has_some_in(in_rows, &columns)) else {
-                    continue;
-                };
-                square.take(below, plane.rows_from(first), (width, rows));
-                written[square.x / BLOCK] = true;
-                written[(square.x + square.count - 1) / BLOCK] = true;
-            }
-        }
-        for (block, _) in written
+        for square in squares
             .iter()
-            .enumerate()
-            .filter(|(_, is_written)| **is_written)
+            .filter(|&square| self.somewhere.is_at(square))
         {
+            for (strip, first, rows) in square.parts() {
+                if let Some(plane) = self.of_strips[strip] {
+                    square.take(below, plane.rows_from(first), (width, rows));
+                }
+            }
+            written[square.x / BLOCK] = true;
+            written[(square.x + square.count - 1) / BLOCK] = true;
+        }
+        let blocks = written.iter().enumerate();
+        for (block, _) in blocks.filter(|(_, is_written)| **is_written) {
             to.look_over(y..y + SIDE, block);
         }
     }
+}
 
-    /// The same for what is in the strips' blocks.
-    fn blocks(&self, to: &mut Blocks, y: usize) {
-        if self.strips.iter().all(|strip| strip.blocks.is_empty()) {
-            return;
+impl<'a> Pulled<'a> {
+    pub(crate) fn new(from: &'a Layer) -> Pulled<'a> {
+        let glow =
+            |at: usize| Planes::new(from, move |strip| Some(&strip.under.as_ref()?.glows[at]));
+        Pulled {
+            strips: &from.strips,
+            blocks: Somewhere::new(from, |strip| Some(strip.blocks.used())),
+            shade: Planes::new(from, |strip| Some(&strip.under.as_ref()?.shade)),
+            glows: [glow(0), glow(1)],
+            light: Planes::new(from, |strip| Some(&strip.takes.as_ref()?.light)),
+            rain: Planes::new(from, |strip| Some(&strip.takes.as_ref()?.rain)),
         }
-        for square in self.squares {
+    }
+
+    /// The `squares` of what is in the strips' blocks.
+    fn blocks(&self, (to, y): (&mut Blocks, usize), squares: &[Square]) {
+        let Some(somewhere) = &self.blocks else {
+            return;
+        };
+        for square in squares.iter().filter(|square| somewhere.is_at(square)) {
             let columns = square.from.0..square.from.0 + square.count;
             for (strip, first, rows) in square.parts() {
-                let from = &self.strips[strip - self.first].blocks;
-                if !from.has_some_in(first..first + rows.len(), &columns) {
-                    continue;
-                }
+                let from = &self.strips[strip].blocks;
                 for (from_y, y) in (first..).zip(y + rows.start..y + rows.end) {
                     if !from.has_any(from_y, &columns) {
                         continue;
@@ -183,35 +231,29 @@ impl Strip {
     }
 
     /// The `squares` of `from`, from left to right, to row `y` and those below it, where nothing is.
-    pub(crate) fn pull(&mut self, y: usize, squares: &[Square], from: &Layer) {
-        if squares.is_empty() {
-            return;
+    pub(crate) fn pull(&mut self, y: usize, squares: &[Square], from: &Pulled) {
+        if from.shade.is_some() || from.glows.iter().any(Option::is_some) {
+            self.under().pull(y, squares, from);
         }
-        let pulled = Pulled::new(squares, from);
-        if pulled.strips.iter().any(|strip| strip.under.is_some()) {
-            self.under().pull(y, &pulled);
+        if from.light.is_some() || from.rain.is_some() {
+            self.takes().pull(y, squares, from);
         }
-        if pulled.strips.iter().any(|strip| strip.takes.is_some()) {
-            self.takes().pull(y, &pulled);
-        }
-        pulled.blocks(&mut self.blocks, y);
+        from.blocks((&mut self.blocks, y), squares);
     }
 }
 
 impl Under {
-    fn pull(&mut self, y: usize, pulled: &Pulled) {
-        pulled.plane(&mut self.shade, y, |strip| {
-            Some(&strip.under.as_ref()?.shade)
-        });
-        for at in 0..self.glows.len() {
-            pulled.plane(&mut self.glows[at], y, |strip| {
-                Some(&strip.under.as_ref()?.glows[at])
-            });
+    fn pull(&mut self, y: usize, squares: &[Square], from: &Pulled) {
+        if let Some(shade) = &from.shade {
+            shade.pull((&mut self.shade, y), squares);
         }
-        let columns = columns_of(pulled.squares);
-        for y in y..y + SIDE {
-            for at in 0..self.glows.len() {
-                let mut lit = self.glows[at].of(y, columns.clone());
+        for (at, glow) in from.glows.iter().enumerate() {
+            let Some(glow) = glow else {
+                continue;
+            };
+            glow.pull((&mut self.glows[at], y), squares);
+            for y in y..y + SIDE {
+                let mut lit = self.glows[at].of(y, columns_of(squares));
                 if let Some(first) = lit.next() {
                     let end = lit.last().map_or(first.end, |last| last.end);
                     self.widen(y, &(first.start..end));
@@ -222,13 +264,15 @@ impl Under {
 }
 
 impl Takes {
-    fn pull(&mut self, y: usize, pulled: &Pulled) {
-        pulled.plane(&mut self.light, y, |strip| {
-            Some(&strip.takes.as_ref()?.light)
-        });
-        pulled.plane(&mut self.rain, y, |strip| Some(&strip.takes.as_ref()?.rain));
-        for y in y..y + SIDE {
-            self.look_for_own(y, columns_of(pulled.squares));
+    fn pull(&mut self, y: usize, squares: &[Square], from: &Pulled) {
+        if let Some(light) = &from.light {
+            light.pull((&mut self.light, y), squares);
+            for y in y..y + SIDE {
+                self.look_for_own(y, columns_of(squares));
+            }
+        }
+        if let Some(rain) = &from.rain {
+            rain.pull((&mut self.rain, y), squares);
         }
     }
 }

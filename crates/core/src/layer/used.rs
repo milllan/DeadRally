@@ -59,6 +59,16 @@ impl Used {
         self.ends.clone_from(&from.ends);
     }
 
+    /// How many words a row has.
+    pub(super) fn words(&self) -> usize {
+        self.words
+    }
+
+    /// Its rows from the top, a bit for each block, the first in the lowest of the first word.
+    pub(super) fn rows(&self) -> impl Iterator<Item = &[u64]> {
+        self.bits.chunks_exact(self.words)
+    }
+
     /// Whether block `block` of row `y` may have something.
     #[inline]
     pub(super) fn has(&self, y: usize, block: usize) -> bool {
@@ -105,18 +115,6 @@ impl Used {
         }
         let mut all = of_columns.0.clone();
         all.any(|word| row[word] & within(word, &of_columns) != 0)
-    }
-
-    /// The same for these `rows` and `columns`, which are some.
-    #[inline]
-    pub(super) fn has_some_in(&self, rows: Range<usize>, columns: &Range<usize>) -> bool {
-        let of_columns = words(columns);
-        let rows = &self.bits[rows.start * self.words..rows.end * self.words];
-        let mut all = of_columns.0.clone();
-        all.any(|word| {
-            let of_rows = rows[word..].iter().step_by(self.words);
-            of_rows.fold(0, |all, bits| all | bits) & within(word, &of_columns) != 0
-        })
     }
 
     /// The blocks `columns` of row `y`, which are some, are in have something now.

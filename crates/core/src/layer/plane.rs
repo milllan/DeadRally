@@ -56,10 +56,8 @@ impl Plane {
         &mut self.values[y * self.width..]
     }
 
-    /// Whether there may be something in `columns` of these `rows`, which are some.
-    #[inline]
-    pub(super) fn has_some_in(&self, rows: Range<usize>, columns: &Range<usize>) -> bool {
-        self.used.has_some_in(rows, columns)
+    pub(super) fn used(&self) -> &Used {
+        &self.used
     }
 
     /// Finds out in which of these `rows` there is something in this `block`.

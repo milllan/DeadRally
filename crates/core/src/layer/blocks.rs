@@ -50,10 +50,8 @@ impl Blocks {
         self.used.has_any(y, columns)
     }
 
-    /// Whether there may be something in `columns` of these `rows`.
-    #[inline]
-    pub(super) fn has_some_in(&self, rows: Range<usize>, columns: &Range<usize>) -> bool {
-        self.used.has_some_in(rows, columns)
+    pub(super) fn used(&self) -> &Used {
+        &self.used
     }
 
     /// What is in `columns` of row `y`, block after block where there may be something: the column

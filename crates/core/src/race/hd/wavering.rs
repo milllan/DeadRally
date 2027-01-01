@@ -8,7 +8,7 @@ use super::bands::Band;
 use super::boards::BAR;
 use super::picture::Picture;
 use super::{HEIGHT, Hd, TIMES};
-use crate::layer::{SIDE, Square, pull};
+use crate::layer::{Pulled, SIDE, Square, pull};
 
 /// The effect power-up's waves for a frame, right of column `left` of the original's: each
 /// square of 2 of the original's pixels by its corner, in the original's pixels, and how far
@@ -36,6 +36,7 @@ impl Hd {
         let changed = self.changed_since_wavering.take().filter(|_| has_bar);
         let first = if changed.is_some() { BAR } else { 0 };
         let picture = &self.picture;
+        let layer = Pulled::new(&picture.layer);
         let inside = |(x, y): (i32, i32)| {
             let side = SIDE as i32;
             let across = x >= view.start && x + side <= view.end;
@@ -73,7 +74,7 @@ impl Hd {
                     }
                 }
                 band.stay(picture, y, done..picture.width);
-                band.pull(picture, y, &pulled);
+                band.pull((picture, &layer), y, &pulled);
             }
         });
         self.changed_since_wavering = has_bar.then(|| {
@@ -104,12 +105,12 @@ impl Band<'_> {
         }
     }
 
-    /// These `squares` of `picture`, from left to right.
-    fn pull(&mut self, picture: &Picture, y: usize, squares: &[Square]) {
+    /// These `squares` of `picture`, whose layer is `layer`, from left to right.
+    fn pull(&mut self, (picture, layer): (&Picture, &Pulled), y: usize, squares: &[Square]) {
         let y = y - self.top;
         let to = &mut self.pixels[y * self.width..];
         pull(to, &picture.pixels, self.width, squares);
-        self.layer.pull(y, squares, &picture.layer);
+        self.layer.pull(y, squares, layer);
     }
 }
 

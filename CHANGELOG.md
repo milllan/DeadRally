@@ -99,6 +99,7 @@
 - What a race says as it starts, its rules, a wet road or smart opponents, is never under the start lights. On a 4:3 screen they covered the end of most lines, and on a 16:10 one that of the longest; the flag at a race's end did the same.
 - After "Continue" the line on that saved game stays in the main menu. It stood at the foot of the shop, the market and the sign-up for the rest of the game, with a rank and points that were no longer true.
 - A game left open for hours keeps showing its frames in time. It went through a list of every frame so far once a second, which after four hours took longer than a frame.
+- HD races stay smooth while the mushroom makes the view waver. Seen from above, each frame took several times as long to draw as others for those eight seconds. Every picture is the same as before.
 
 ## 1.0.0 (2026-10-10)
 

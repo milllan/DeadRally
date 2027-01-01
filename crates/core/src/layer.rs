@@ -35,7 +35,7 @@ pub(crate) use self::dark::Dark;
 pub(crate) use self::drops::Raindrop;
 pub(crate) use self::lamps::{BEHIND, Light, Point, RAYS, SPREAD, TALL, smooth};
 pub(crate) use self::lights::Lights;
-pub(crate) use self::pulled::{SIDE, Square, pull};
+pub(crate) use self::pulled::{Pulled, SIDE, Square, pull};
 pub(crate) use self::sky::{Air, CELL, DAY, GROUND, OBJECT, PUDDLE};
 pub(crate) use self::strip::{ROWS, Strip, ends_of};
 pub(crate) use self::under::{Glow, Shading, look_up};
