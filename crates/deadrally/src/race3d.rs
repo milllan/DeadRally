@@ -13,7 +13,7 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::sync::{Arc, Weak};
 use std::time::Instant;
 
-use deadrally_core::world::{Area, BoardsPicture, Ready, Rgba};
+use deadrally_core::world::{Area, BoardsPicture, Ready, Rgba, Track3d};
 use deadrally_core::{Game, TrackView};
 use deadrally_view3d::{Adapters, Models, Pixels, Shape, View3d};
 use sdl3::keyboard::Scancode;
@@ -52,7 +52,9 @@ pub struct Race3d<'a> {
     frame: Option<(Texture<'a>, [u32; 2])>,
     boards: Option<Texture<'a>>,
     kept: BoardsPicture,
-    /// The rows of this race's frames, and how long those took.
+    /// The race's track, which is another one in each race; the rows of its frames, and how long those
+    /// took.
+    track: Weak<Track3d>,
     rows: u32,
     pace: Pace,
     /// Which painting of the world is in the frame, and the moment that was.
@@ -116,6 +118,7 @@ impl<'a> Race3d<'a> {
             frame: None,
             boards: None,
             kept: BoardsPicture::default(),
+            track: Weak::new(),
             rows: ROWS[0],
             pace: Pace::default(),
             drawn: Weak::new(),
@@ -151,6 +154,9 @@ impl<'a> Race3d<'a> {
             problem = self.start();
         }
         game.prepare_world(wanted);
+        if let Some((track, _)) = game.world_ground() {
+            self.race_on(track);
+        }
         let whole = match (&mut self.chip, game.world_ground()) {
             (Chip::Ready(view), Some((track, ground))) if wanted => {
                 view.take_ground(track, &ground)
@@ -170,10 +176,16 @@ impl<'a> Race3d<'a> {
     fn pass(&mut self, in_race: bool) {
         if in_race && !self.in_race {
             self.failed = false;
-            // Within a race the picture does not change.
-            self.rows = self.pace.rows();
         }
         self.in_race = in_race;
+    }
+
+    /// The race is the one on this `track`. Within it the picture's size does not change.
+    fn race_on(&mut self, track: &Arc<Track3d>) {
+        if !std::ptr::eq(self.track.as_ptr(), Arc::as_ptr(track)) {
+            self.track = Arc::downgrade(track);
+            self.rows = self.pace.rows();
+        }
     }
 
     /// The frame drawn last took so many seconds of work in all.
@@ -452,30 +464,38 @@ mod tests {
     /// moment alone does not count.
     #[test]
     fn a_slow_race_has_the_next_one_in_a_smaller_frame() {
+        let track = || {
+            Arc::new(Track3d {
+                number: 1,
+                reversed: false,
+                palette: [[0; 3]; 256],
+                kinds: Vec::new(),
+                size: [0; 2],
+                faces: Vec::new(),
+                signs: Vec::new(),
+                shadows: Vec::new(),
+            })
+        };
         let mut race3d = Race3d::new(None);
-        race3d.pass(true);
+        let first = track();
+        race3d.race_on(&first);
         for frame in 0..WEIGHED {
             race3d.pace.add(if frame < MAY { 1.0 } else { LIMIT });
         }
-        for in_race in [false, true] {
-            race3d.pass(in_race);
-        }
+        let second = track();
+        race3d.race_on(&second);
         assert_eq!(race3d.rows(), ROWS[0], "that was a moment");
 
         for _ in 0..WEIGHED {
             race3d.pace.add(LIMIT * 1.1);
         }
-        race3d.pass(true);
+        race3d.race_on(&second);
         assert_eq!(race3d.rows(), ROWS[0], "still the same race");
-        race3d.pass(false);
-        race3d.pass(true);
-        assert_eq!(race3d.rows(), ROWS[1]);
-        for _ in 0..WEIGHED {
-            race3d.pace.add(LIMIT / 2.0);
+        for work in [LIMIT / 2.0, LIMIT] {
+            race3d.race_on(&track());
+            assert_eq!(race3d.rows(), ROWS[1], "from here on");
+            (0..WEIGHED).for_each(|_| race3d.pace.add(work));
         }
-        race3d.pass(false);
-        race3d.pass(true);
-        assert_eq!(race3d.rows(), ROWS[1], "it stays");
     }
 
     /// With the view in 3D kept from the last start, a chip that fails would else be started again with

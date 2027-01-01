@@ -32,7 +32,7 @@ All of the world is made by code from the original's own data (`crates/view3d/sr
 
 ## 4. The measurement
 
-`deadrally -hd --bench3d` plays a practice on the first circuit in the game's own loop with the computer at the wheel, and takes turns: two laps from above, two tilted, three times each. The gate: 95 % of the frames within 12 ms of work, the wait for the screen left out, and with vsync at most 5 % of them later than 17.5 ms after the last. It holds. On a laptop with an Intel Iris Xe (Core i7-1260P), hot and held down to 1.1 to 1.5 GHz, with other work beside it, three runs with vsync:
+`deadrally -hd --bench3d` plays a practice on the first circuit in the game's own loop with the computer at the wheel, and takes turns: two laps from above, two tilted, three times each. The gate: 95 % of the frames within 12 ms of work, the wait for the screen left out, and with vsync at most 5 % of them later than 17.5 ms after the last. Before the world had its looks it held. On a laptop with an Intel Iris Xe (Core i7-1260P), hot and held down to 1.1 to 1.5 GHz, with other work beside it, three runs with vsync:
 
 | work, in ms | median | 95 % | 99 % | later than 17.5 ms |
 |---|---|---|---|---|
@@ -40,9 +40,17 @@ All of the world is made by code from the original's own data (`crates/view3d/sr
 | tilted | 7.3 to 7.7 | 10.3 to 11.5 | 13.1 to 14.5 | 0.7 to 1.2 % |
 | tilted, four cars, without vsync | 7.4 | 10.6 | 12.8 | 2.0 % |
 
-So a frame in 3D takes some 1.6 times as long as one from above, and a slower computer than this one will need a smaller size (step E). Most of it is the wait for the chip and the boards, 2 ms each, and the boards are painted while the chip draws.
+With the looks it does not hold at 1536x960 there, and it does at 1280x800, but for one of the two halves of Downtown's rain. Both sizes in turns of 150 frames within one run, without vsync, each given as two halves of the frames:
+
+| work, in ms | 1536x960: median | 95 % | 1280x800: median | 95 % |
+|---|---|---|---|---|
+| Downtown, day | 9.2, 9.4 | 13.2, 13.0 | 7.3, 7.4 | 10.8, 10.1 |
+| Downtown, rain | 11.1, 11.5 | 14.9, 15.3 | 9.0, 8.6 | 11.8, 12.3 |
+| Suburbia, storm | 10.9, 10.2 | 15.1, 14.3 | 8.4, 8.6 | 10.9, 10.9 |
+
+Most of it is the chip, which draws while the boards are painted. So a race begins at 1536x960, and if more than 15 of 300 frames took longer than 12 ms, the next race has 1280x800, until the game ends (`race3d.rs`, `Pace`). Within a race the size does not change.
 
 ## 5. Not yet
 
 - **B:** the camera behind the car, and buildings a low camera runs into. What such a camera sees, the sky, a skyline and the town past the track, is drawn already, but the tilted one hardly ever shows it.
-- **E:** other sizes than 1536x960 and their choice by a measurement; the row in Configure and the line in the race's help.
+- **E:** larger sizes than 1536x960, and a choice that outlasts the game; the row in Configure and the line in the race's help.
