@@ -364,7 +364,7 @@ fn lay_alone(
     stage.clear([0; 3]);
     let at = FRect::new(0.0, 0.0, on[0] as f32, on[1] as f32);
     stage.lay(&mut sheet, (at, true), Much { light, ..ALL })?;
-    Ok(stage.read(on)?)
+    stage.read(on)
 }
 
 fn failed(lines: [&str; 2]) -> Fault {
