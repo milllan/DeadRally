@@ -6,7 +6,7 @@
 
 ## 1. What the player gets
 
-V goes from above to Tilted, High, Chase, Bonnet and back to above. High had the name Tilted until the new one came, so `camera = "tilted"` in an older file shows that. Each change is a flight of 0.6 seconds, and up to half a second more where the camera has to turn round to or from Tilted or the picture from above, which always have the track's north up. Between those two nothing turns. A V in the middle of a flight goes on from where the camera is. `camera` in `config.toml` keeps the view: `above`, `tilted`, `high`, `chase`, `bonnet`. Like the other letters of a race V does nothing in a pause; a flight that is under way ends there.
+V goes from above to Tilted, High, Chase, Bonnet and back to above. High had the name Tilted until the new one came, so `camera = "tilted"` in an older file now shows the new Tilted, and `"high"` the view it meant. Each change is a flight of 0.6 seconds, and up to half a second more where the camera has to turn round to or from Tilted or the picture from above, which always have the track's north up. Between those two nothing turns. A V in the middle of a flight goes on from where the camera is. `camera` in `config.toml` keeps the view: `above`, `tilted`, `high`, `chase`, `bonnet`. Like the other letters of a race V does nothing in a pause; a flight that is under way ends there.
 
 ## 2. Tilted
 
