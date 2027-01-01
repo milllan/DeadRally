@@ -8,6 +8,7 @@
 //! its [`driver`]'s.
 
 mod driver;
+mod free;
 mod lane;
 mod line;
 mod weapons;
@@ -15,6 +16,7 @@ mod weapons;
 use crate::campaign::Rand;
 
 use self::driver::Driver;
+use self::free::Free;
 pub(super) use self::lane::Things;
 use self::lane::{LANE_CHANGE, SIGHT};
 pub(super) use self::line::Beside;
@@ -46,11 +48,6 @@ const USUAL: f64 = 0.78;
 const STRAIGHT: f64 = 150.0;
 /// A rocket hurts the car, so it is for healthy ones.
 const ROCKET_HEALTH: i32 = FULL_BAR / 2;
-/// No faster than this share of its engine it stands; and after so many ticks of that, or a fifth
-/// of them at a wall, it backs off for so many.
-const STANDING: f64 = 0.06;
-const HELD_UP: i32 = 10;
-const BACK: i32 = 22;
 /// Where there is no finish line to be first at, who has nobody on so much of the road ahead goes no
 /// faster than this share of its engine, for the others to catch up.
 const FAR: f64 = 400.0;
@@ -80,8 +77,8 @@ struct Under {
     turning: f64,
     /// Whether it had the turbo on in the last tick.
     turbo: bool,
-    held_up: i32,
-    back: i32,
+    /// How it comes free where it is held up.
+    free: Free,
     mine_wait: i32,
 }
 
@@ -103,8 +100,7 @@ impl Under {
             way,
             turning: 0.0,
             turbo: false,
-            held_up: 0,
-            back: 0,
+            free: Free::default(),
             mine_wait: 0,
         }
     }
@@ -230,6 +226,7 @@ impl Smart {
         self.opponents[slot].at = self.whereabouts(slot, at, ground);
         let wanted = self.lane(cars, slot, things);
         let waits = tactics.together && self.far_ahead(cars, slot);
+        let leans = self.leans(cars, slot, at);
         let me = &mut self.opponents[slot];
         let change = LANE_CHANGE.min(0.3 * speed.abs());
         me.lane += (wanted.lane - me.lane).clamp(-change, change);
@@ -260,7 +257,7 @@ impl Smart {
         };
         keys |= me.pedals(car, heading, fast, tactics.all_out);
         let at_wall = car.stuck > 0 && !clear(ground, at, facing(car.angle), NOSE, &WIDTH);
-        me.come_free(car, at_wall);
+        me.free.pass(car, at_wall, (heading.astray, leans));
 
         // The effect pick-up turns it as it does the original's.
         if wobbles(car.effect, 560, 60) {
@@ -304,7 +301,7 @@ impl Smart {
         let n = self.line.0.len();
         let me = &self.opponents[slot];
         let (near, far) = self.line.nearest(at, me.at + n - 6, 13);
-        if far <= LOST * LOST && me.back != BACK {
+        if far <= LOST * LOST && !me.free.turns_back() {
             return near;
         }
         // Off the road, or held up: perhaps it is not where it takes itself to be, but on the other
@@ -360,8 +357,7 @@ impl Under {
         let mistake = self.driver.mistake(car.lap, next);
         let allowed = self.fast[next].min(most) * mistake;
         let turbo = std::mem::take(&mut self.turbo);
-        if self.back > 0 {
-            self.back -= 1;
+        if self.free.goes_back() {
             return BRAKE;
         }
         if heading.astray && speed > 0.3 * engine {
@@ -392,21 +388,6 @@ impl Under {
             ACCELERATE
         } else {
             0
-        }
-    }
-
-    /// Held up at a wall or a car it goes back for a while, and round to its line again.
-    fn come_free(&mut self, car: &Car, at_wall: bool) {
-        if self.held_up < 0 {
-            // It has just been back: time to get going.
-            self.held_up += i32::from(self.back == 0);
-        } else if f64::from(car.speed).abs() > STANDING * f64::from(car.handling.engine) {
-            self.held_up = 0;
-        } else {
-            self.held_up += if at_wall { 5 } else { 1 };
-        }
-        if self.held_up > HELD_UP {
-            (self.held_up, self.back) = (-3 * HELD_UP, BACK);
         }
     }
 }

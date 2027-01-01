@@ -13,6 +13,7 @@
 
 mod audio_compare;
 mod bench;
+mod drives;
 mod dump;
 mod medals;
 mod monkey;
@@ -52,6 +53,7 @@ const USAGE: &str = "usage:
   deadrally-headless bench [--data PATH] --ticks N [--key-at T[:KEY[+N]]]... [--save SLOT:FILE]... [--cfg DR.CFG] [--wide WIDTHxHEIGHT] [--hd [--hd-pictures DIR] [--look-ahead N] [--slick] [--shake] [--map] [--sky day|night|rain|storm] [--stakes] [--panel original|sharp|new] [--hz N]] [--menus] [--smart-opponents] [--quick-race]
   deadrally-headless motion [--data PATH] [--tick FROM] --ticks N [--hz N] [--key-at T[:KEY[+N]]]... [--save SLOT:FILE]... [--cfg DR.CFG] [--wide WIDTHxHEIGHT] [--look-ahead N]
   deadrally-headless races [--data PATH] [--seeds N] [--circuit N] [--race N] [--rank N] [--difficulty N] [--player original|smart|good|simple] [--opponents original|smart] [--even] [--season ROUNDS | --quick [--rules laps|knockout|mines|last] [--sky day|night|rain|storm] [--car N] | --cup [--car N] | --seasons [--car N]] [--rows]
+  deadrally-headless drives [--data PATH] [--circuit N] [--car N] [--rules laps|knockout|mines|last|practice] [--sky day|night|rain|storm] [--look plain|slick] [--seeds N] [--times N] [--ticks N] [--no-keys] [--hd-pictures DIR] [--out DIR [--shot TICK]] [--rows]
   deadrally-headless monkey [--data PATH] [--hd-pictures DIR] [--seed N] [--seeds N | --minutes N] [--ticks N] [--jobs N] [--out DIR] [--keys FILE]
   deadrally-headless compare A.png B.png
   deadrally-headless find [--data PATH] [--key-at T[:KEY[+N]]]... [--sabotage-clock MS] [--no-ai] [--smooth] [--cfg DR.CFG] [--ticks N] SHOT.png...
@@ -188,6 +190,12 @@ fn main() -> ExitCode {
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
     if args.first().is_some_and(|command| command == "medals") {
         return medals::main(&args[1..]).unwrap_or_else(|message| {
+            eprintln!("error: {message}");
+            ExitCode::FAILURE
+        });
+    }
+    if args.first().is_some_and(|command| command == "drives") {
+        return drives::main(&args[1..]).unwrap_or_else(|message| {
             eprintln!("error: {message}");
             ExitCode::FAILURE
         });

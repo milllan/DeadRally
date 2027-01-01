@@ -9,6 +9,8 @@ mod away;
 mod common;
 #[path = "menu_run/cup.rs"]
 mod cup;
+#[path = "menu_run/drives.rs"]
+mod drives;
 #[path = "menu_run/fight.rs"]
 mod fight;
 #[path = "menu_run/foot.rs"]

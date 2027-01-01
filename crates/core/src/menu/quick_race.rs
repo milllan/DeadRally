@@ -20,7 +20,7 @@ use crate::rivals::Meeting;
 
 const ROW_TEXT: &[u8] = b"Quick Race";
 /// The rules a race can have, in the order R steps through them.
-const RULES: [Rules; 4] = [
+pub(crate) const RULES: [Rules; 4] = [
     Rules::Laps,
     Rules::Knockout,
     Rules::MineRun,

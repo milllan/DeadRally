@@ -51,6 +51,28 @@ fn the_smart_opponents_are_faster_and_race_the_same_race_each_time() {
     }
 }
 
+/// Pushed by a car that never lets go of its accelerator, against the edge of the track's picture or
+/// side by side with another opponent, one is free after some seconds. In the first of these races
+/// the two stood in the corner until the race was given up; now all four finish it. In the second
+/// the guns make wrecks of two cars, laps after they have come free.
+#[test]
+#[ignore = "needs game data (DEADRALLY_DATA)"]
+fn an_opponent_comes_free_of_a_car_that_pushes_it() {
+    let assets = Assets::load(&located().validation).unwrap_or_else(|error| panic!("{error}"));
+    let race = |(circuit, car, seed): (usize, usize, u32)| {
+        let pilots = (Pilot::Simple, Pilot::Smart);
+        let of = (circuit - 1, car - 1);
+        trials::quick(&assets, of, pilots, seed, (Rules::Laps, false))
+    };
+    for (start, all_finish) in [((10, 2, 4), true), ((12, 5, 5), false)] {
+        for drive in race(start) {
+            assert!(drive.longest_held_up < 357, "{start:?}: {drive:?}");
+            let finished = drive.laps.len() == 4 && drive.damage < 100;
+            assert!(finished || !all_finish, "{start:?}: {drive:?}");
+        }
+    }
+}
+
 #[test]
 #[ignore = "needs game data (DEADRALLY_DATA)"]
 fn with_the_original_s_chosen_the_race_is_the_original_s() {

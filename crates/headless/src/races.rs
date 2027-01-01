@@ -123,7 +123,7 @@ fn pilot(name: &str) -> Result<Pilot, String> {
     }
 }
 
-fn rules(name: &str) -> Result<Rules, String> {
+pub(crate) fn rules(name: &str) -> Result<Rules, String> {
     match name {
         "laps" => Ok(Rules::Laps),
         "knockout" => Ok(Rules::Knockout),
@@ -403,7 +403,7 @@ fn by_rules(
 
 /// A car's Quick Race: whether it is the player's, the car, the place, the laps and their mean time
 /// and the best in seconds, the damage in percent, and the ticks it raced, was at a wall, hardly
-/// moved, hardly moved at once at most, and had a wheel in a puddle.
+/// moved, took at most to get away from a place, and had a wheel in a puddle.
 fn quick_row(drive: &Drive) -> String {
     let laps = drive.laps.len();
     let lap = seconds(f64::from(drive.laps.iter().sum::<u32>()) / laps as f64);
@@ -470,7 +470,8 @@ pub(crate) fn in_parallel<T: Sync, R: Send + Clone + Default>(
         .ok()
         .and_then(|n| n.parse().ok());
     let threads: usize = threads
-        .unwrap_or_else(|| std::thread::available_parallelism().map_or(1, std::num::NonZero::get));
+        .unwrap_or_else(|| std::thread::available_parallelism().map_or(1, std::num::NonZero::get))
+        .max(1);
     let mut results = vec![R::default(); items.len()];
     let work = || {
         let mut done = Vec::new();
