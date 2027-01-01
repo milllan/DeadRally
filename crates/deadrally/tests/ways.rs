@@ -233,10 +233,11 @@ fn both_ways_show_the_same() {
             found.push(apart(&what, shown));
         }
     }
-    // Along the status bar's edge half a pixel of what is under it shines through: black by SDL, whose
-    // frame has nothing there, and the air's colour by the chip.
+    // One column may be another. In 3D that is the status bar's edge, through which half a pixel of what is
+    // under it shines: black by SDL, whose frame has nothing there, and the air's colour by the chip. Of a
+    // picture whose pixels are not mixed it is one that lies exactly between two of them.
     let same = |(most, far): &(u8, Option<[usize; 2]>)| {
-        *most <= 1 || (*most <= 16 && far.is_some_and(|[first, last]| first == last))
+        *most <= 1 || far.is_some_and(|[first, last]| first == last)
     };
     assert!(found.iter().all(same), "{found:?}");
 }
