@@ -22,7 +22,7 @@ A fault ends the run:
 
 1. No panic, and no error of the graphics chip: the view never fails.
 2. The race is the race it is without the picture, and without the 3D view, tick by tick: cars, pick-ups, the race's random numbers and the campaign's, and in the monkey the campaign itself and every file the game writes: laps with their ghosts, cups, saved games.
-3. A frame from above is to the pixel what it is without the 3D view. One thing is allowed for: the painter's light on a wall goes by blocks from where the wall's row begins, and after the status bar has been painted anew, for whatever reason, up to some dozen pixels are off by one or two of 255, and in the four columns beside the bar, one of the original's pixels, the edge of a roof may be off by more (three pixels by 36 in one frame, six by 19 in another). That is not the 3D view's: with the bar painted anew in the same frame, the race without the 3D view has the very same pixels.
+3. A frame from above is to the pixel what it is without the 3D view. One thing is allowed for: the painter's light on a wall goes by blocks from where the wall's row begins, and after the status bar has been painted anew, for whatever reason, up to some dozen pixels are off by one or two of 255, and in the four columns beside the bar, one of the original's pixels, the edge of a roof may be off by more (three pixels by 36 in one frame, six by 19 in another). That is not the 3D view's: with the bar painted anew in the same frame, the race without the 3D view has the very same pixels. And where the race stands, at its end or in a pause, the glow round a power-up may be a step further on, by 4 of 255.
 4. No number of the camera's or the world's is none, and no part of the screen has nothing on it.
 
 What may have a reason is odd. It is told with its numbers, and the first ones with a picture:
@@ -51,12 +51,21 @@ Each rule was tried on a fault put in on purpose, in the same practice of 20 sec
 | The sky of the first frame kept | 90 % of a frame is another afresh |
 | Tire marks not taken over | 60 % of a square of 24 pixels is another afresh |
 | No people, mines, power-ups, words and opponents; no player's car | a person, the player's car is not to be seen |
-| A saved game written with a byte more while the 3D view is on | another game without the 3D view |
+| A saved game written with a byte more, or into another slot, while the 3D view is on | another game without the 3D view |
+| The view's picture laid beside the status bar's place, with the bar hidden | a part of the screen has nothing |
 | A race's track never given back | the chip has 513 MB more after 8 races |
 
 ## 5. What it found
 
-On 1 January 2027, on the build server's AMD chip and on lavapipe, with the car models of the developer's own: RUNS
+On 1 January 2027, on the build server's AMD chip and on lavapipe, with the car models of the developer's own:
+
+| | Runs | Races | Frames in 3D | Of the game's time |
+|---|---|---|---|---|
+| `monkey` | 138 games | 764, 142 of them to their end | 373,000 | 14.6 hours |
+| `drives` | 50 | 50 | 102,000 | 0.7 hours |
+| `again` | 3 | 160 short ones | | |
+
+The view and the rules were mended meanwhile, so not every run had all of both. By the rules as they are now, and with a V in a flight that goes on with it: 52 of the games, 4.7 hours of the game's time, and 10 whole races.
 
 No race and no game was another with the 3D view than without, none failed, and no opponent, mine, power-up, person or word that the picture from above shows near the car was missing where nothing stood before it.
 
@@ -66,9 +75,12 @@ No race and no game was another with the 3D view than without, none failed, and 
 - **The car now whole and now a bonnet.** With the camera of Chase some two metres from a car at a wall the eye counted as in the car in one frame and not in the next. Mended ([#129](https://github.com/milllan/DeadRally/pull/129)).
 - **Flames in one's face.** In the view from the car one's own wreck filled the picture with flickering fire ([#130](https://github.com/milllan/DeadRally/issues/130)). Mended ([#135](https://github.com/milllan/DeadRally/pull/135)).
 - **The eye to and fro at a wall.** On its way from one view to another the camera looked ahead at four moments, and a wall is between two of them every few frames: the eye went nearer to the car and back by 1 to 5 m, up to nine times in one flight. Mended ([#137](https://github.com/milllan/DeadRally/pull/137)).
+- **Rain that leans for a frame.** Without smooth motion the rain of the picture from above leaned for one frame as N, F7, F8 or V changed that. Mended ([#146](https://github.com/milllan/DeadRally/pull/146)).
+- **Leaves in one's face.** On circuit 9 a plant's leaves went through the eye in the view from the car ([#145](https://github.com/milllan/DeadRally/issues/145)). Mended ([#148](https://github.com/milllan/DeadRally/pull/148)).
+- **A dark rock.** The golden top of a rock on circuit 4 is dark in 3D, which shows as a flight begins or ends there. Open ([#151](https://github.com/milllan/DeadRally/issues/151)).
 - **Memory** does not grow from race to race. Of 50 races on all circuits the chip's driver has 880 MB after the first, 924 after ten, 938 after 25 and 945 after the last, since it keeps what it has had once; with 60 short races on one circuit it is 870 and 873 from the tenth to the last. The computer's goes up and down between 870 and 1,110 MB.
 
-What is left and as it is meant to be: Chase comes nearer to the car at once where the car has run up against a wall, once and then slowly back, mostly by 1 to 2 m and five times by more, up to 5.5 m, and by 4.7 m once in a flight; the eye passes through fences and lamp posts, which are seen through; a lamp over the road hides the car as a flight from or to the picture from above begins or ends, as it does in that; and one's own mine lights up the whole picture of the view from the car for a moment.
+What is left and as it is meant to be: Chase comes nearer to the car at once where the car has run up against a wall, once and then slowly back, mostly by 1 to 2 m and five times by more, up to 5.5 m, and a few times in a flight, by 10.7 m at most, where V is pressed with the camera just over the edge of a wall; the eye passes through fences and lamp posts, which are seen through; a lamp over the road hides the car as a flight from or to the picture from above begins or ends, as it does in that; and one's own mine lights up the whole picture of the view from the car for a moment.
 
 ## 6. What it does not see
 
