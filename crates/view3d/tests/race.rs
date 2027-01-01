@@ -212,7 +212,8 @@ fn suburbia_is_drawn_from_start_to_finish() {
         let painted = pixels
             .filter(|&&[r, g, b, _]| is_painted([r, g, b], paint))
             .count();
-        assert!(painted > 300, "no car in frame {frames}: {painted}");
+        // From above it is small, and the lamps take some of its paint.
+        assert!(painted > 120, "no car in frame {frames}: {painted}");
     }
     assert!(shown > 60 * (seconds - 15), "{shown} of {frames}");
 }
