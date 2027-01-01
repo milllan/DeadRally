@@ -426,6 +426,35 @@ fn what_shows_the_race_otherwise_has_the_world_only_where_it_can() {
     assert!(hd.world().is_some(), "it moves again");
 }
 
+/// A race that begins in 3D has the world from its first frame after the intro on. That was the picture
+/// from above once more, after the world and the tilted picture had been painted for nothing.
+#[test]
+fn the_world_shows_as_soon_as_the_intro_is_over() {
+    let mut hd = smooth_or_not(384, true);
+    hd.make_all();
+    // What the app does between its ticks and its frame.
+    let wanted = |hd: &mut Hd| {
+        hd.prepare_world(true, &grey(), (1, false, &[]));
+        hd.show_world(true);
+    };
+    for tick in 0..3u8 {
+        hd.move_view(
+            (&[car((200.0 + f32::from(tick), 150.0), 0.0)], 0),
+            [0.0; 2],
+            0,
+            64,
+        );
+        hd.show(None);
+        if tick == 0 {
+            hd.stop();
+            hd.show_tilted(45.0, false);
+        }
+        wanted(&mut hd);
+        hd.draw_between(0.3);
+        assert_eq!(hd.world().is_some(), tick > 0, "tick {tick}");
+    }
+}
+
 /// V in a pause shows the tick it stands at, which was drawn while nobody wanted the world.
 #[test]
 fn the_people_are_there_for_who_looks_in_a_pause() {

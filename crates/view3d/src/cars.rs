@@ -211,7 +211,9 @@ impl Cars {
         // knock may have left behind the eye.
         shown.retain(|car| own == Some(car.at) || seen.shows(car.at, REACH));
         let shadows = shown.iter().map(shadow).collect();
-        shown.extend(world.ghost.as_ref().map(ghost_shown));
+        // The ghost is the first: as a lap begins it is in the very place of the player's car, which hides it
+        // there as from above.
+        shown.splice(..0, world.ghost.as_ref().map(ghost_shown));
         for car in &shown {
             let is_own = own == Some(car.at);
             let body = Mat4::model(car.ahead, bonnet.filter(|_| is_own).unwrap_or(car.at));

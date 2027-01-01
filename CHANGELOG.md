@@ -100,6 +100,7 @@
 - No flash as the camera goes by under a street lamp in 3D, by night or in the rain: its glow lay over all of the picture for some frames and was gone at once. It fades as the camera comes into it.
 - V past a house: on its way from one 3D view to another, or to the one from above, the camera sees your car through what stands between them, where the whole picture could be a dark wall for some frames, and goes round and past a building gently where it leapt by several metres.
 - The first V of a game has its view in about two seconds, where it took five, and a race that begins in 3D loses no time while it loads. It lost about a third of a second of the race before.
+- A practice's ghost lies under your car in 3D where both are in the same place, as at the start of a lap, and no longer takes a part of its colour; and a race that begins in 3D is there with its first frame after the intro.
 - The view from the car looks past the flames of your own wreck: they stood round the eye and filled the picture, white and flickering. Every flame fades within three metres of the camera.
 - V past a wall: the camera no longer shakes to and fro by a metre or two on its way to another view, but comes nearer to your car once and goes back once.
 - A clean road in the 3D view: the dots the original mixes its asphalt, sand and lawns from, which lay there as blots as large as plates, are gone, near and far. Lines and kerbs have smooth sides, and pebbles, slabs, skid marks and craters stay.
