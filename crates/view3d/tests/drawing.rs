@@ -32,6 +32,10 @@ impl Tiles for Plain {
         // As the core has it: each tile that has changed is there as it was before that.
         (self.1[which] > 1).then(|| vec![ROAD; TILE * TILE])
     }
+
+    fn pictured(&self, _: usize) -> Option<Vec<Rgba>> {
+        None
+    }
 }
 
 /// The same with a bright cross on each tile from its second number on.
@@ -55,6 +59,10 @@ impl Tiles for Marked {
 
     fn clean(&self, which: usize) -> Option<Vec<Rgba>> {
         (self.0.1[which] > 1).then(|| self.0.tile(which))
+    }
+
+    fn pictured(&self, _: usize) -> Option<Vec<Rgba>> {
+        None
     }
 }
 
@@ -231,6 +239,119 @@ fn a_view_that_comes_late_shows_the_same() {
     let mut ground = plain();
     ready(&mut late, &world, &mut ground, false);
     assert!(drawn(&mut late, &world, &ground) == clean, "the next race");
+}
+
+/// A road mixed from dots of two browns, with a band down each tile that the race has turned into other two,
+/// and over that a picture that it has painted into each, of one colour.
+struct Dots {
+    marks: Option<[Rgba; 2]>,
+    crater: Option<Rgba>,
+    revisions: Vec<u32>,
+}
+
+impl Dots {
+    fn new(marks: Option<[Rgba; 2]>, crater: Option<Rgba>) -> Dots {
+        Dots {
+            marks,
+            crater,
+            revisions: vec![1; ACROSS * DOWN],
+        }
+    }
+
+    fn tile_of(band: Option<[Rgba; 2]>, crater: Option<Rgba>) -> Vec<Rgba> {
+        let pixel = |at: usize| {
+            let (x, y) = (at % TILE, at / TILE);
+            let dot = (x / SCALE * 5 + y / SCALE * 7) % 3 % 2;
+            let road = [[84, 40, 16, 255], [44, 20, 8, 255]][dot];
+            let marked = band.filter(|_| (24..40).contains(&x));
+            crater
+                .filter(|_| x.abs_diff(32) + y.abs_diff(32) < 24)
+                .unwrap_or(marked.map_or(road, |band| band[dot]))
+        };
+        (0..TILE * TILE).map(pixel).collect()
+    }
+}
+
+impl Tiles for Dots {
+    fn revisions(&self) -> (usize, &[u32]) {
+        (ACROSS, &self.revisions)
+    }
+
+    fn tile(&self, _: usize) -> Vec<Rgba> {
+        Dots::tile_of(self.marks, self.crater)
+    }
+
+    fn clean(&self, _: usize) -> Option<Vec<Rgba>> {
+        let is_clean = self.marks.is_none() && self.crater.is_none();
+        (!is_clean).then(|| Dots::tile_of(None, None))
+    }
+
+    fn pictured(&self, _: usize) -> Option<Vec<Rgba>> {
+        self.crater.map(|_| Dots::tile_of(None, self.crater))
+    }
+}
+
+/// The marks of tires on that road, by the palette.
+const TIRES: [Rgba; 2] = [[36, 36, 44, 255], [28, 12, 4, 255]];
+
+/// How that looks from behind the car.
+fn road_with(marks: Option<[Rgba; 2]>, crater: Option<Rgba>) -> Vec<[u8; 3]> {
+    let (world, mut view) = (world(Vec::new()), view());
+    let ground = Dots::new(marks, crater);
+    while !view.take_ground(&world.track, &ground).expect("taken") {}
+    drawn(&mut view, &world, &ground)
+}
+
+/// A tire turns the road's dots into darker entries of the palette, blue beside brown: from behind a car
+/// that was a cloth of coloured squares. It is darker road, and blood as bright as
+/// it was.
+#[test]
+#[ignore = "needs a graphics chip or lavapipe"]
+fn a_tire_s_mark_is_dark_road_and_blood_is_not() {
+    // The sky is as blue in all of them.
+    let blue = |frame: &[[u8; 3]]| frame.iter().filter(|[r, _, b]| b > r).count();
+    let light = |frame: &[[u8; 3]]| {
+        frame
+            .iter()
+            .flatten()
+            .map(|&part| u32::from(part))
+            .sum::<u32>()
+    };
+    let clean = road_with(None, None);
+    let tires = road_with(Some(TIRES), None);
+    let blood = road_with(Some([[132, 20, 0, 255]; 2]), None);
+    assert!(light(&tires) < light(&clean) / 100 * 98);
+    assert!(light(&blood) > light(&clean) / 100 * 104);
+    let most = blue(&clean) + 500;
+    assert!(blue(&tires) < most, "{} of {most}", blue(&tires));
+}
+
+/// A mine's crater is as dark as a tire's mark and no redder than the road, and was taken for one: it lost
+/// its colour and its points. It keeps both, also on a road full of marks. None is green but this one,
+/// which so is told from all else that is dark.
+#[test]
+#[ignore = "needs a graphics chip or lavapipe"]
+fn a_crater_keeps_its_colour_and_its_edges() {
+    let crater = Some([8, 24, 4, 255]);
+    let clean = road_with(None, None);
+    let light = |[r, g, b]: [u8; 3]| u32::from(r) + u32::from(g) + u32::from(b);
+    let count = |frame: &[[u8; 3]]| {
+        let (mut green, mut shade) = (0, 0);
+        for (&[r, g, b], &before) in frame.iter().zip(&clean) {
+            if g > r && g > b {
+                green += 1;
+            } else if light([r, g, b]) * 10 < light(before) * 7 {
+                shade += 1;
+            }
+        }
+        (green, shade)
+    };
+    // As good as all of it is green: nothing dark lies round it but what a mark leaves.
+    for marks in [None, Some(TIRES)] {
+        let (green, shade) = count(&road_with(marks, crater));
+        assert!(green > 30_000, "{green} on {marks:?}");
+        assert!(shade < 1000, "{shade} on {marks:?}");
+    }
 }
 
 /// The ground lies where the cars, the walls and the mines have it, whatever the track's size: on one

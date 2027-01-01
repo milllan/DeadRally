@@ -73,7 +73,7 @@ impl Effects {
         );
         for (layer, levels) in (0..).zip(shapes::all()) {
             for (level, bytes) in (0..).zip(levels) {
-                chip.put_bytes((&shapes, level, layer), (&bytes, side >> level), 2);
+                chip.put_bytes((&shapes, level, [0, 0, layer]), (&bytes, side >> level), 2);
             }
         }
         let shapes = layered(&shapes);

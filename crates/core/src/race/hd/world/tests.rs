@@ -5,7 +5,7 @@ use deadrally_gamedata::image::Image;
 use super::super::super::intro::HUD;
 use super::super::super::marks::{Stain, Wheel};
 use super::super::tests::{alone, bar, car, on_track, shown, smooth_or_not};
-use super::super::{HEIGHT, SCALE};
+use super::super::{HEIGHT, SCALE, Sheet};
 use super::*;
 use crate::Frame;
 use crate::race::pause;
@@ -249,6 +249,51 @@ fn the_track_under_the_marks_is_as_it_was() {
         assert!(clean.unwrap_or(now) == new.tile(which), "tile {which}");
     }
     assert!(marked > 20, "{marked}");
+}
+
+/// Who asks for the world is told a mine's picture from the marks over it and beside it, in all the tiles
+/// it lies in: as it was put down on the track with nothing else there.
+#[test]
+fn the_pictures_in_the_ground_are_told_from_the_marks() {
+    let mut new = on_track((640, 480), 320, true);
+    let mut raced = new.clone();
+    // It lies over the corner of four tiles.
+    let side = (TILE / SCALE) as i32;
+    let corner = (side * 4 - 4, side * 6 - 4);
+    let marks = |hd: &mut Hd| {
+        for tick in 0..40u8 {
+            hd.show(None);
+            skid(hd, (20.0 + 3.0 * f32::from(tick), side as f32 * 6.0 - 3.0));
+        }
+        hd.show(None);
+    };
+    marks(&mut raced);
+    for hd in [&mut new, &mut raced] {
+        hd.paint_track(Sheet::Mine, &[8; 8 * 8], 0, corner);
+        // The race draws its next frame, and it is in the ground for good.
+        hd.move_view((&[car((200.0, 150.0), 90.0)], 0), [0.0; 2], 0, 0);
+        hd.show(None);
+    }
+    marks(&mut raced);
+    for hd in [&mut new, &mut raced] {
+        hd.make_all();
+        hd.prepare_world(true, &grey(), (1, false, &[]));
+    }
+    let [new, raced] = [&new, &raced].map(|hd| hd.world_ground().expect("all is made").1);
+    let (mut pictured, mut marked) = (0, 0);
+    for which in 0..new.revisions().1.len() {
+        let picture = raced.pictured(which);
+        assert!(picture == new.pictured(which), "tile {which}");
+        let clean = raced.clean(which);
+        if let Some(picture) = picture {
+            assert!(picture == new.tile(which), "tile {which}");
+            pictured += usize::from(Some(picture) != clean);
+        } else {
+            marked += usize::from(clean.is_some());
+        }
+    }
+    assert_eq!(pictured, 4);
+    assert!(marked > 4, "{marked}");
 }
 
 /// The boards over the world are those of the picture from above: opaque where there is a board, and
