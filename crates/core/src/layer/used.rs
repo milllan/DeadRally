@@ -59,6 +59,16 @@ impl Used {
         self.ends.clone_from(&from.ends);
     }
 
+    /// How many words a row has.
+    pub(super) fn words(&self) -> usize {
+        self.words
+    }
+
+    /// Its rows from the top, a bit for each block, the first in the lowest of the first word.
+    pub(super) fn rows(&self) -> impl Iterator<Item = &[u64]> {
+        self.bits.chunks_exact(self.words)
+    }
+
     /// Whether block `block` of row `y` may have something.
     #[inline]
     pub(super) fn has(&self, y: usize, block: usize) -> bool {
