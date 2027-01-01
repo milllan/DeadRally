@@ -32,7 +32,18 @@ It prints how long the frames of each circuit take, the ticks in them included, 
 
 ## 5. What it found
 
-TODO
+On 1 January 2027, all 182 drives, 866,595 frames: every race is the race it is without the picture, no frame is blank or of another size, and the player's car is always in the view.
+
+**Times,** on the build server while it did other things too, the least of four runs of each frame, in ms, a race in the first car on each circuit, the keys pressed on the way in the storm but not by day:
+
+| | median | 95 % | 99 % | longest |
+|---|---|---|---|---|
+| slick, in a storm, all 18 circuits | 6.7 | 11.6 | 15.4 | 29.9 |
+| its slowest circuits | 9.9 (15) | 24.8 (17), 15.6 (15) | 26.7 (17), 17.9 (15) | 29.9 (16), 29.8 (17) |
+| plain, by day, all 18 circuits | 2.3 | 3.6 | 4.5 | 9.4 |
+| its slowest circuits | 3.1 (4) | 4.8 (6) | 5.7 (6) | 9.4 (2), 9.3 (6) |
+
+Circuit 17 is not slow: in that race the player drove over the mushroom, and for the 8 seconds its view wavers painting a frame takes ten times as long. Any circuit has that, by day too ([issue #118](https://github.com/milllan/DeadRally/issues/118)). Apart from it no place on any circuit stands out. A pause, the help and the way into a race have single frames of 30 to 90 ms as they come up.
 
 ## 6. Not in it
 
