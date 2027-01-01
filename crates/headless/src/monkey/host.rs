@@ -21,8 +21,9 @@ use deadrally_gamedata::{GameSettings, HdPicture, LOOK_AHEAD_MOST, Validation};
 use super::act::{Act, CONFIG, CUPS, Harm, PRACTICE, TODAY};
 use super::campaigns::{self, Stage};
 use super::eye::{Eye, Look, Opens};
+use super::picture::{Closeness, Picture};
 use super::rules::{self, Standing, fields};
-use super::{Chance, Fault, Picture};
+use super::{Chance, Fault};
 
 /// A race driven to its end by the computer takes less, the time under a box not counted.
 const LONGEST_RACE: u32 = 30_000;
@@ -505,7 +506,13 @@ impl<'a> Host<'a> {
                 _ => self.since_eye <= 2,
             };
             let at = (self.frames, self.tick);
-            let picture = Picture::new(at, &self.rgba, width as usize, roughly);
+            let closeness = if roughly {
+                let stands = self.game.track_view().is_none();
+                Closeness::Roughly { stands }
+            } else {
+                Closeness::Exactly
+            };
+            let picture = Picture::new(at, &self.rgba, width as usize, closeness);
             self.pictures.push(picture);
         }
         // What the app lays over it.
