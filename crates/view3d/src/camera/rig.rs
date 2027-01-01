@@ -68,6 +68,8 @@ impl Pose {
         let (f, at) = (facing(self.yaw), going.place());
         let (into, (sin, cos)) = (self.way(), self.down.sin_cos());
         let before = [0, 1].map(|k| at[k] + self.before * f[k]);
+        // Where the camera has it after a knock, and where it is.
+        let in_car = |[x, y]: [f32; 2]| far3(self.eye, [x, y, MIDDLE]) < IN_CAR;
         Shot {
             eye: self.eye,
             target: [0, 1, 2].map(|k| self.eye[k] + 10.0 * into[k]),
@@ -77,7 +79,7 @@ impl Pose {
             see_through: self.see_through,
             shakes: self.shakes,
             past: [[at[0], at[1], MIDDLE], [before[0], before[1], 0.0]],
-            hides_car: far3(self.eye, [going.at[0], going.at[1], MIDDLE]) < IN_CAR,
+            hides_car: in_car(at) || in_car(going.at),
         }
     }
 }
