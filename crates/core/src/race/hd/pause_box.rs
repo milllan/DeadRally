@@ -1,6 +1,8 @@
 //! The pause's box in an HD race: DeadRally's own frame, chequers and "DEATH RALLY", with the
 //! box's lines where the original writes them.
 
+use std::sync::OnceLock;
+
 use super::super::pause::{BOX_HEIGHT, BOX_WIDTH};
 use super::SCALE;
 use super::letters::{BLACK, Ink, LOGO, Letters, SMALL, at};
@@ -12,8 +14,15 @@ use crate::trig::sin;
 const FIRST: (i32, i32) = (6, 6);
 const LINE: i32 = 8;
 
-/// The box without its lines.
-pub(super) fn empty(letters: &mut Letters) -> Picture {
+/// The box without its lines, the same in every race: it takes as long as a few ticks, so it is
+/// drawn once for all, and best before the first ([`super::ahead_of_races`]).
+pub(super) fn empty() -> &'static Picture {
+    static EMPTY: OnceLock<Picture> = OnceLock::new();
+    EMPTY.get_or_init(draw_empty)
+}
+
+fn draw_empty() -> Picture {
+    let letters = &mut Letters::default();
     let mut picture = Picture::new(BOX_WIDTH * SCALE, BOX_HEIGHT * SCALE);
     let (width, height) = (BOX_WIDTH as f32, BOX_HEIGHT as f32);
     let all = [0.0, 0.0, width, height];

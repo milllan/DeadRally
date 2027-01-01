@@ -30,9 +30,25 @@ pub(super) fn nearest(value: f64) -> i32 {
     }
 }
 
+/// `value` rounded down, as [`ftol`] has it. Not by `floor`, a call into a library on most builds,
+/// nor by a cast, which looks for what does not fit: two a row make either slow.
+fn down(value: f64) -> i32 {
+    /// Added to a number nearer to 0 than [`FAR`], it leaves the nearest whole one in the lowest
+    /// bits.
+    const WHOLE: f64 = 6_755_399_441_055_744.0;
+    const FAR: f64 = 1_073_741_824.0;
+    if value.abs() < FAR {
+        let sum = value + WHOLE;
+        let is_above = sum - WHOLE > value;
+        (sum.to_bits() as i32).wrapping_sub(i32::from(is_above))
+    } else {
+        ftol(value.floor())
+    }
+}
+
 /// A row's span from its edges: from the left + 0.4 to the right + 0.6, rounded down.
 fn span(left: f32, right: f32) -> (i32, i32) {
-    let round = |edge: f32, by: f32| ftol((f64::from(edge) + f64::from(by)).floor());
+    let round = |edge: f32, by: f32| down(f64::from(edge) + f64::from(by));
     (round(left, 0.4), round(right, 0.6))
 }
 
@@ -99,9 +115,9 @@ fn walk(corners: [(i32, i32, i32); 3], mut row: impl FnMut(i32, (f32, f32), (f32
     }
 }
 
-/// Fills a triangle's rows (the two fills that share `sub_43D530`'s shape), `plot` at each
-/// pixel's buffer offset.
-fn fill(buffer: &mut Buffer, points: [(i32, i32); 3], mut plot: impl FnMut(&mut Buffer, i64)) {
+/// Fills a triangle's rows (the two fills that share `sub_43D530`'s shape), `paint` with each
+/// row's pixels in the buffer.
+fn fill(buffer: &mut Buffer, points: [(i32, i32); 3], mut paint: impl FnMut(&mut [u8])) {
     let layout = buffer.layout();
     walk(points.map(|(x, y)| (x, y, 0)), |y, (a, _), (b, _)| {
         if y <= 0 || y >= ROWS {
@@ -109,20 +125,25 @@ fn fill(buffer: &mut Buffer, points: [(i32, i32); 3], mut plot: impl FnMut(&mut 
         }
         let (left, right) = if a > b { (b, a) } else { (a, b) };
         let (left, right) = span(left, right);
-        for x in left.max(0)..right.min(layout.stride as i32) {
-            plot(buffer, layout.at(x, y));
+        let (left, right) = (left.max(0), right.min(layout.stride as i32));
+        if left < right {
+            paint(buffer.run(layout.at(left, y), (right - left) as usize).1);
         }
     });
 }
 
 /// `sub_43D530`: the triangle lit or shaded, every pixel turned through `table`.
 pub(crate) fn light_triangle(buffer: &mut Buffer, points: [(i32, i32); 3], table: &[u8; 256]) {
-    fill(buffer, points, |buffer, at| buffer.turn(at, table));
+    fill(buffer, points, |pixels| {
+        for pixel in pixels {
+            *pixel = table[usize::from(*pixel)];
+        }
+    });
 }
 
 /// `setTriangleValue` (0x43CD50): the triangle in `colour`.
 pub(crate) fn flat_triangle(buffer: &mut Buffer, points: [(i32, i32); 3], colour: u8) {
-    fill(buffer, points, |buffer, at| buffer.put(at, colour));
+    fill(buffer, points, |pixels| pixels.fill(colour));
 }
 
 /// `sub_43D050`: the triangle shaded from a colour at each corner (`x`, `y`, colour). Rows
@@ -140,9 +161,12 @@ pub(crate) fn shaded_triangle(buffer: &mut Buffer, corners: [(i32, i32, i32); 3]
             / f64::from(right.wrapping_sub(left))) as f32;
         // The original starts a cut row from its left edge's colour less the step times 0.
         let mut colour = f64::from(left_colour) - f64::from(step) * 0.0;
-        for x in left.max(0)..right.min(layout.stride as i32) {
-            buffer.put(layout.at(x, y), ftol(colour) as u8);
-            colour += f64::from(step);
+        let (left, right) = (left.max(0), right.min(layout.stride as i32));
+        if left < right {
+            for pixel in buffer.run(layout.at(left, y), (right - left) as usize).1 {
+                *pixel = ftol(colour) as u8;
+                colour += f64::from(step);
+            }
         }
     });
 }
@@ -150,6 +174,33 @@ pub(crate) fn shaded_triangle(buffer: &mut Buffer, corners: [(i32, i32, i32); 3]
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The edges are rounded down as the library's `floor` does it: a row whose edge is left of the
+    /// screen, or a triangle that reaches out of all numbers, would else be a pixel off.
+    #[test]
+    fn down_is_floor_and_then_ftol() {
+        const FAR: f64 = 2_147_483_648.0;
+        let odd = [
+            0.0,
+            -0.0,
+            f64::NAN,
+            f64::INFINITY,
+            -f64::INFINITY,
+            FAR,
+            -FAR,
+            1e300,
+        ];
+        let near = (-40..40).map(|step| f64::from(step) * 0.1);
+        let ends = [FAR, -FAR, FAR / 2.0, -FAR / 2.0];
+        let ends = ends.map(|end| [-1.5, -1.0, -0.5, -1e-6, 1e-6, 0.5, 1.0].map(|by| end + by));
+        for value in odd
+            .into_iter()
+            .chain(near)
+            .chain(ends.into_iter().flatten())
+        {
+            assert_eq!(down(value), ftol(value.floor()), "{value}");
+        }
+    }
 
     fn lit_rows(points: [(i32, i32); 3]) -> Vec<(i32, Vec<i32>)> {
         let mut buffer = Buffer::default();

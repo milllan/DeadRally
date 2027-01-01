@@ -92,35 +92,43 @@ impl Hd {
     /// of the view from further down it and narrowed towards the middle; `from_below` as the
     /// race's end tilts it, about its bottom.
     pub(in crate::race) fn show_tilted(&mut self, factor: f64, from_below: bool) {
+        let screen = Screen::Tilted(factor, from_below);
+        if self.stands && self.screen == screen {
+            // As it holds, and as only its colours change.
+            return;
+        }
         self.paints();
-        self.screen = Screen::Tilted(factor, from_below);
+        (self.screen, self.stands) = (screen, true);
         let bar = HUD * SCALE;
         let bar_shown = ((factor * intro::HUD_PER_DEGREE) as usize * SCALE).min(bar);
         let (row_step, narrowing) = intro::tilt(factor);
         let across = self.width - bar;
         self.as_painted = false;
         self.picture.layer.settle();
-        self.shown.clear();
-        let part = (&self.picture, (bar - bar_shown, 0), (bar_shown, HEIGHT));
-        self.shown.paint_part(part, (0, 0));
-        let mut columns = Vec::new();
-        for y in 0..HEIGHT {
-            let down = if from_below { HEIGHT - 1 - y } else { y };
-            let from = (down * row_step.max(0) as usize) >> 8;
-            if from >= HEIGHT {
-                continue;
+        self.shown.layer.begin_as(&self.picture.layer);
+        let picture = &self.picture;
+        self.helpers.each(self.shown.bands(), |band| {
+            let mut columns = Vec::new();
+            for y in band.its_rows() {
+                band.blacken(y);
+                band.take_row((0, y), picture, y, bar - bar_shown..bar);
+                let down = if from_below { HEIGHT - 1 - y } else { y };
+                let from = (down * row_step.max(0) as usize) >> 8;
+                if from >= HEIGHT {
+                    continue;
+                }
+                // Of a row of 256, `narrowing` 256ths of a pixel for each of the original's
+                // rows down.
+                let narrow =
+                    from * narrowing.max(0) as usize * across / (SCALE * intro::VIEW * 256);
+                let shown = across - narrow.min(across - 1);
+                let from = if from_below { HEIGHT - 1 - from } else { from };
+                // 16 bits of fraction: a row is at most 2240 wide.
+                let step = ((across << 16) / shown) as u32;
+                spread(&mut columns, shown, (bar as u32, step));
+                band.take((bar + narrow / 2, y), picture, from, &columns);
             }
-            // Of a row of 256, `narrowing` 256ths of a pixel for each of the original's
-            // rows down.
-            let narrow = from * narrowing.max(0) as usize * across / (SCALE * intro::VIEW * 256);
-            let shown = across - narrow.min(across - 1);
-            let from = if from_below { HEIGHT - 1 - from } else { from };
-            // 16 bits of fraction: a row is at most 2240 wide.
-            let step = ((across << 16) / shown) as u32;
-            spread(&mut columns, shown, (bar as u32, step));
-            let to = (bar + narrow / 2, y);
-            self.shown.take(to, &self.picture, from, &columns);
-        }
+        });
         self.light_shown(bar, |x, y| {
             let (x, y) = (x as usize, y as usize);
             let down = if from_below {
@@ -149,26 +157,31 @@ impl Hd {
         self.screen = Screen::Turned((cos, sin));
         self.as_painted = false;
         self.picture.layer.settle();
-        self.shown.clear();
+        self.shown.layer.begin_as(&self.picture.layer);
         let (width, height) = (self.width as i32, HEIGHT as i32);
         let shaded = !self.picture.layer.is_empty();
-        let rows = self.shown.pixels.chunks_mut(self.width);
-        for (down, row) in rows.enumerate() {
-            let (mut from_x, mut from_y) = (-sin * down as i32, cos * down as i32);
-            for (across, pixel) in row.iter_mut().enumerate() {
-                let (x, y) = (from_x >> 10, from_y >> 10);
-                if x >= TIMES && x < width - TIMES && y >= TIMES && y < height - TIMES {
-                    *pixel = self.picture.pixels[(y * width + x) as usize];
-                    if shaded {
-                        let from = (x as usize, y as usize);
-                        let layer = &mut self.shown.layer;
-                        layer.take((across, down), &self.picture.layer, from);
+        let picture = &self.picture;
+        self.helpers.each(self.shown.bands(), |band| {
+            for down in band.its_rows() {
+                band.blacken(down);
+                let y_in_band = down - band.top;
+                let row = &mut band.pixels[y_in_band * width as usize..][..width as usize];
+                let (mut from_x, mut from_y) = (-sin * down as i32, cos * down as i32);
+                for (across, pixel) in row.iter_mut().enumerate() {
+                    let (x, y) = (from_x >> 10, from_y >> 10);
+                    if x >= TIMES && x < width - TIMES && y >= TIMES && y < height - TIMES {
+                        *pixel = picture.pixels[(y * width + x) as usize];
+                        if shaded {
+                            let from = (x as usize, y as usize);
+                            let to = (across, y_in_band);
+                            band.layer.take(to, &picture.layer, from);
+                        }
                     }
+                    from_x += cos;
+                    from_y += sin;
                 }
-                from_x += cos;
-                from_y += sin;
             }
-        }
+        });
         self.light_shown(0, |x, y| {
             let place = ((x * cos - y * sin) >> 10, (x * sin + y * cos) >> 10);
             Some(place)
@@ -177,7 +190,8 @@ impl Hd {
 
     /// The pause's box with `lines` in it.
     pub(in crate::race) fn open_box(&mut self, lines: &[Vec<u8>]) {
-        self.pause_box = self.empty_box.clone();
+        self.stands = false;
+        self.pause_box = pause_box::empty().clone();
         pause_box::write(&mut self.pause_box, &mut self.letters, lines);
     }
 
@@ -185,8 +199,12 @@ impl Hd {
     /// column and row in the box, and its place on the screen (16.16).
     pub(in crate::race) fn show_box(&mut self, tiles: &[pause::Shown]) {
         const SIDE: usize = pause::TILE * SCALE;
+        if self.stands && self.screen == Screen::Box && self.tiles == tiles {
+            // Once all of it has landed.
+            return;
+        }
         self.paints();
-        self.screen = Screen::Box;
+        (self.screen, self.stands) = (Screen::Box, true);
         self.tiles.clear();
         self.tiles.extend_from_slice(tiles);
         self.as_painted = false;
@@ -266,6 +284,8 @@ impl Hd {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use super::super::picture::Picture;
     use super::super::tests::{all_of, car, frame, hd, smooth_or_not};
     use super::*;
@@ -310,6 +330,27 @@ mod tests {
         );
         hd.show_tilted(45.0, true);
         assert_eq!((width(&hd, 799), width(&hd, 100)), (1024, 0));
+    }
+
+    /// While the view stands, tilted or under the box, it is not made again; once the race behind it
+    /// is painted anew it is, or a look turned on in a pause would only show after it.
+    #[test]
+    fn a_view_that_stands_is_made_once() {
+        let mut hd = hd(320);
+        frame(&mut hd, car((200.0, 150.0), 0.0), |_| {});
+        hd.stop();
+        hd.open_box(&[]);
+        let tilt = |hd: &mut Hd| hd.show_tilted(60.0, false);
+        let cover = |hd: &mut Hd| hd.show_box(&[]);
+        for show in [tilt, cover] {
+            show(&mut hd);
+            let first = Arc::clone(hd.painting());
+            show(&mut hd);
+            assert!(Arc::ptr_eq(&first, hd.painting()), "as it was");
+            hd.paint_between(1.0);
+            show(&mut hd);
+            assert!(!Arc::ptr_eq(&first, hd.painting()), "made anew");
+        }
     }
 
     /// The box in its place shows whole: rounded down, tiles a hair short of their places would

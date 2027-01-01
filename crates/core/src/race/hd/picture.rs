@@ -2,9 +2,11 @@
 //! opaque goes into the indices and covers the colours that were there, so what is painted
 //! later lies over a shadow painted before it.
 
+use std::ops::Range;
+
 use deadrally_gamedata::car_pictures::{LAMP, SHADOW};
 
-use crate::layer::{Layer, Pixel};
+use crate::layer::{Layer, Pixel, ends_of};
 
 /// How much of the ground a car's shadow hides, of 255. By eye: the lines on a light track still
 /// show through it, and it still shows on a dark one.
@@ -165,6 +167,11 @@ impl Picture {
         for (y, left, line) in
             rows(picture, at, (self.left, self.width)).take_while(|(y, ..)| *y < height)
         {
+            // Beside the car there is nothing.
+            let Some(there) = ends_of(line, |pixel| pixel != 0) else {
+                continue;
+            };
+            let (left, line) = (left + there.start, &line[there]);
             let row = &mut self.pixels[y * self.width + left..][..line.len()];
             for (pixel, &new) in row.iter_mut().zip(line) {
                 *pixel = if new == 0 || new == SHADOW {
@@ -183,7 +190,9 @@ impl Picture {
     /// them.
     pub(super) fn light_lamps(&mut self, (picture, width): (&[u8], usize), at: (i32, i32)) {
         for (y, row) in (at.1..).zip(picture.chunks(width)) {
-            let mut x = 0;
+            let Some(Range { start: mut x, .. }) = ends_of(row, |pixel| pixel == LAMP) else {
+                continue;
+            };
             while let Some(gap) = row[x..].iter().position(|&pixel| pixel == LAMP) {
                 x += gap;
                 let count = row[x..].iter().take_while(|&&pixel| pixel == LAMP).count();

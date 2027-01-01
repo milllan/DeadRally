@@ -15,6 +15,7 @@ use super::blank::{CAR, ramp};
 use super::damage::{BLACK, noise};
 use super::picture::Picture;
 use super::shapes::mixed;
+use crate::share::Helping;
 
 /// The board's row the car's picture starts at.
 const TOP: usize = 50;
@@ -157,6 +158,7 @@ pub(super) fn states(
     own: &[u8],
     car: usize,
     (original, slot): (&[u8], usize),
+    helpers: &Helping,
 ) -> Option<Vec<Picture>> {
     let (width, height) = MENU_PICTURE;
     let seen = own.iter().enumerate().filter(|&(_, &entry)| entry > BLACK);
@@ -173,7 +175,7 @@ pub(super) fn states(
     let times = long.max(high);
     let middle = ((from + to) / 2.0, (left + right + 1) as f32 / 2.0);
     let whole = softened(&original[..CAR.0 * CAR.1]);
-    let mut states: Vec<_> = original
+    let states: Vec<_> = original
         .chunks(CAR.0 * CAR.1)
         .take(STATES)
         .enumerate()
@@ -181,15 +183,17 @@ pub(super) fn states(
             let lamps = state < LAMPS_OUT;
             let shades: [Shade; 256] =
                 std::array::from_fn(|entry| shade(entry as u8, ramp(slot), lamps));
-            let mut picture = Picture::new(CAR.0 * SCALE, CAR.1 * SCALE);
-            picture.pixels.fill(BLACK);
-            (picture, shades, lost(&whole, original))
+            (shades, lost(&whole, original))
         })
         .collect();
-    let places = ROWS.flat_map(|y| COLUMNS.map(move |x| (x, y)));
-    for (x, y) in places.filter(|&(x, y)| is_car(x, y)) {
-        for (right, down) in (0..SCALE * SCALE).map(|at| (at % SCALE, at / SCALE)) {
-            let at = (x * SCALE + right, y * SCALE + down);
+    // A row of the original's at a time, each for itself: where in it, in which state, and what.
+    let mut rows: Vec<(usize, Vec<_>)> = ROWS.map(|y| (y, Vec::new())).collect();
+    helpers.each(rows.iter_mut(), |(y, pixels)| {
+        let y = *y;
+        let places = COLUMNS.filter(|&x| is_car(x, y));
+        let places = places.flat_map(|x| (0..SCALE * SCALE).map(move |at| (x, at)));
+        for (x, at) in places {
+            let at = (x * SCALE + at % SCALE, y * SCALE + at / SCALE);
             let here = |at: usize| (at as f32 + 0.5) / SCALE as f32;
             let (x, y) = (here(at.0), here(at.1));
             let bend = [noise(x, y, 4.5) - 0.5, noise(x + 20.0, y + 9.0, 3.5) - 0.5];
@@ -200,7 +204,7 @@ pub(super) fn states(
                 bend[1] * nose * ((GROUND - y) / 6.0).clamp(0.0, 1.0),
             ];
             let uneven = 0.6 * noise(x, y, 2.2) + 0.4 * noise(x + 7.0, y + 3.0, 1.0);
-            for (state, (picture, shades, lost)) in states.iter_mut().enumerate() {
+            for (state, (shades, lost)) in states.iter().enumerate() {
                 let bent = [x + bend[0] * BENT[state], y + bend[1] * BENT[state]];
                 let place = (
                     (bent[0] - middle.0) * times + middle.1,
@@ -221,11 +225,17 @@ pub(super) fn states(
                     let there = lost * LOST[state] + SCORCHED[state] + 0.05 - uneven * 0.95;
                     (there * 3.2).clamp(0.0, 1.0) * SOOT[state]
                 };
-                picture.set((at.0 as u16, at.1 as u16), pixel(shade, soot));
+                pixels.push((state, (at.0 as u16, at.1 as u16), pixel(shade, soot)));
             }
         }
+    });
+    let mut picture = Picture::new(CAR.0 * SCALE, CAR.1 * SCALE);
+    picture.pixels.fill(BLACK);
+    let mut pictures = vec![picture; states.len()];
+    for (state, at, pixel) in rows.into_iter().flat_map(|(_, pixels)| pixels) {
+        pictures[state].set(at, pixel);
     }
-    Some(states.into_iter().map(|(picture, ..)| picture).collect())
+    Some(pictures)
 }
 
 /// The pixel that shows `shade` with `soot` over it. Of the driver's colour and the lamps' red it has
@@ -381,7 +391,7 @@ pub(super) mod tests {
             _ => 0,
         };
         let own: Vec<u8> = (0..width * height).map(entry).collect();
-        states(&own, 0, (&originals(slot as u8), slot)).expect("a car")
+        states(&own, 0, (&originals(slot as u8), slot), &Helping::default()).expect("a car")
     }
 
     fn pixels(picture: &Picture) -> impl Iterator<Item = (u8, [u8; 3])> {
@@ -457,6 +467,6 @@ pub(super) mod tests {
     #[test]
     fn an_empty_picture_is_no_car() {
         let empty = vec![0; MENU_PICTURE.0 * MENU_PICTURE.1];
-        assert!(states(&empty, 0, (&originals(0), 0)).is_none());
+        assert!(states(&empty, 0, (&originals(0), 0), &Helping::default()).is_none());
     }
 }

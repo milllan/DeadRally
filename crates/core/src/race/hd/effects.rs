@@ -79,6 +79,17 @@ impl Sheet {
         ) || self.has_areas()
     }
 
+    /// Picture `which` of a sheet whose pictures have soft edges, enlarged.
+    fn enlarged(self, source: Source, which: usize) -> Effect {
+        if self == Sheet::Smoke {
+            Effect::smoke(source, which)
+        } else if self.has_areas() {
+            Effect::of_areas(source)
+        } else {
+            Effect::of(source)
+        }
+    }
+
     /// Whether its pictures have several colours side by side.
     pub(super) fn has_areas(self) -> bool {
         matches!(
@@ -93,22 +104,21 @@ impl Hd {
     /// long enough to be missed in a tick.
     pub(in crate::race) fn enlarge_all(&mut self, sheet: Sheet, pictures: &[u8]) {
         let (width, height) = sheet.size();
-        for which in 0..pictures.len() / (width * height) {
-            self.enlarge_soft(sheet, pictures, which);
-        }
+        let effects = &mut self.effects[sheet.index()];
+        let count = pictures.len() / (width * height);
+        effects.resize(count.max(effects.len()), Effect::default());
+        let new = effects[..count].iter_mut().enumerate();
+        let new = new.filter(|(_, effect)| effect.entries.is_empty());
+        self.helpers.each(new, |(which, effect)| {
+            **effect = sheet.enlarged(sheet.source(pictures, *which), *which);
+        });
     }
 
     /// Picture `which` of the `pictures` of a sheet with soft edges, enlarged the first time it
     /// shows.
     pub(super) fn enlarge_soft(&mut self, sheet: Sheet, pictures: &[u8], which: usize) {
         self.enlarge_effect(sheet, pictures, which, |source| {
-            if sheet == Sheet::Smoke {
-                Effect::smoke(source, which)
-            } else if sheet.has_areas() {
-                Effect::of_areas(source)
-            } else {
-                Effect::of(source)
-            }
+            sheet.enlarged(source, which)
         });
     }
 
