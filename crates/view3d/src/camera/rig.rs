@@ -5,9 +5,7 @@ use super::going::{Going, Nose};
 use super::shot::Shot;
 use super::solid::between;
 use super::tuning::{FAST, Tuning};
-use super::{
-    Cameras, Circuit, IN_CAR, MIDDLE, Moment, ROOF, View, eased, eye, facing, far3, level, turned,
-};
+use super::{Cameras, Circuit, MIDDLE, Moment, ROOF, View, eased, eye, facing, level, turned};
 
 /// The steps the turning is worked out in, whatever the frames' rate.
 const STEP: f32 = 0.004;
@@ -28,6 +26,11 @@ const HIGHER: f32 = 0.2;
 const SOON: [f32; 8] = [0.0, 0.05, 0.1, 0.16, 0.22, 0.29, 0.36, 0.44];
 /// So fast it comes nearer to the car for one it sees coming, in arms a second.
 const GLIDES: f32 = 1.6;
+
+/// Half a car's length and width with a little to spare, in metres, and how far its roof is over its seat:
+/// an eye within those is in the car.
+const BODY: [f32; 2] = [2.2, 1.1];
+const OVER_SEAT: f32 = 0.25;
 
 /// Where a camera is and looks.
 #[derive(Clone, Copy, Debug)]
@@ -64,20 +67,29 @@ impl Pose {
         [f[0] * cos, f[1] * cos, -sin]
     }
 
-    pub(super) fn shot(&self, going: &Going, bar: f32) -> Shot {
+    pub(super) fn shot(&self, going: &Going, moment: &Moment) -> Shot {
         let (f, at) = (facing(self.yaw), going.place());
         let (into, (sin, cos)) = (self.way(), self.down.sin_cos());
         let before = [0, 1].map(|k| at[k] + self.before * f[k]);
+        // Its body where the camera has it after a knock, and where it is. From just beside it or over its
+        // roof all of it is seen.
+        let (ahead, high) = (facing(going.heading), moment.seat[1] + OVER_SEAT);
+        let in_car = |at: [f32; 2]| {
+            let off = [0, 1].map(|k| self.eye[k] - at[k]);
+            let along = off[0] * ahead[0] + off[1] * ahead[1];
+            let aside = off[0] * ahead[1] - off[1] * ahead[0];
+            along.abs() < BODY[0] && aside.abs() < BODY[1] && self.eye[2] < high
+        };
         Shot {
             eye: self.eye,
             target: [0, 1, 2].map(|k| self.eye[k] + 10.0 * into[k]),
             up: [f[0] * sin, f[1] * sin, cos],
             lens: self.lens,
-            shift: bar,
+            shift: moment.bar,
             see_through: self.see_through,
             shakes: self.shakes,
             past: [[at[0], at[1], MIDDLE], [before[0], before[1], 0.0]],
-            hides_car: far3(self.eye, [going.at[0], going.at[1], MIDDLE]) < IN_CAR,
+            hides_car: in_car(at) || in_car(going.at),
         }
     }
 }
