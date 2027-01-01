@@ -43,7 +43,8 @@ struct Frame {
     // The ground's colour past its picture; how much brighter than painted the road is, so that it is as
     // bright on every track.
     beyond: vec4f,
-    // The light on what hangs in the air: smoke, dust. And what a drop of water looks like.
+    // The light on what hangs in the air: smoke, dust; and how much the picture has the original's own dark and
+    // light, as the one from above. What a drop of water looks like; and how much the ground has those.
     air: vec4f,
     drops: vec4f,
     // The picture of the lamps' and the fires' light (`lamps`): its first corner on the ground, and one

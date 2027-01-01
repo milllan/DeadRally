@@ -39,9 +39,10 @@ pub(super) struct Pose {
     pub(super) see_through: f32,
     /// From the car to the road before it that is to be seen too.
     pub(super) before: [f32; 2],
-    /// [`Shot::shakes`], [`Shot::nearer`].
+    /// [`Shot::shakes`], [`Shot::nearer`], [`Shot::as_above`].
     pub(super) shakes: f32,
     pub(super) nearer: f32,
+    pub(super) as_above: f32,
 }
 
 impl Pose {
@@ -73,6 +74,7 @@ impl Pose {
             see_through: self.see_through,
             shakes: self.shakes,
             nearer: self.nearer,
+            as_above: self.as_above,
             past: [[at[0], at[1], MIDDLE], [before[0], before[1], 0.0]],
             hides_car: in_car(at) || in_car(going.at),
         }
@@ -180,6 +182,7 @@ impl Rig {
             before: facing(yaw).map(|f| f * mix(tuning.before)),
             shakes: 1.0,
             nearer: 0.0,
+            as_above: 0.0,
         };
         if tuning.has_arm() {
             let arm = self.arm(going, tuning, circuit, time);

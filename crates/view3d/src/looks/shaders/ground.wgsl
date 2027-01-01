@@ -75,8 +75,8 @@ fn painted(at: vec2f, dx: vec2f, dy: vec2f, softer: f32, near: f32, rough: f32) 
     let under = textureSampleLevel(ground_clean, held, at, level - 1.0).rgb;
     let marked = max(1.0 - there.a, 0.15);
     let mark = max(under + (there.rgb - under) / marked, vec3f(0.0));
-    // Dark paint is lifted most after this, and a mark with it: so it is the darker here.
-    let darker = clamp(pow((bright(mark) + 0.0001) / (bright(under) + 0.0001), 1.6), 0.01, 1.0);
+    // Dark paint is lifted most after this, and a mark with it: so it is the darker here, as far as it is.
+    let darker = clamp(pow((bright(mark) + 0.0001) / (bright(under) + 0.0001), mix(1.6, 1.0, frame.drops.w)), 0.01, 1.0);
     // Blood is redder than the road, and a crater has a picture of its own, some of it as dark as a tire's
     // mark: these stay as they are, and so does what is no darker.
     let red = (mark.r - max(mark.g, mark.b)) - (under.r - max(under.g, under.b));
@@ -196,14 +196,21 @@ fn ground_look(at: vec3f) -> vec3f {
     let land_at = clamp(place, vec2f(0.004), vec2f(0.996)) * share;
     let land = textureSampleLevel(ground_land, held, land_at, clamp(out * 0.25, 0.0, 6.0));
     // Nothing is to be read where there is no ground.
+    let own = c;
     c = mix(c, lifted_ground(c, land.rgb, 1.0), land.a);
+    // Seen as from above it is as dark in the sky's light as it is painted. What a fire or a lamp throws on it
+    // shows on a black road too, as it does there.
+    let as_painted = frame.drops.w;
+    var depth = mix(vec3f(1.0), own / max(c, vec3f(1e-6)), as_painted);
 
     // Past the picture: its last pixels run out into plain land.
     if out > 0.0 {
         let plain = mix(land.rgb, frame.beyond.rgb, smoothstep(6.0, 40.0, out)) * frame.beyond.w * (0.32 + 0.45 * broad);
         // What shines on it stays with the track.
         c *= min(1.0, 0.05 / max(bright(c), 1e-4));
-        c = mix(c, plain, smoothstep(-0.5, 5.0, out + (broad - 0.5) * 5.0));
+        let gone = smoothstep(-0.5, 5.0, out + (broad - 0.5) * 5.0);
+        c = mix(c, plain, gone);
+        depth = mix(depth, vec3f(mix(1.0, 1.0 / frame.beyond.w, as_painted)), gone);
     }
 
     // Its own grain: stones in the tar, pebbles in dirt, blades in the grass.
@@ -249,7 +256,7 @@ fn ground_look(at: vec3f) -> vec3f {
     c = mix(c, vec3f(bright(c)), pale);
 
     // By night the painted pools of light are lit by their lamps, and the rest by the sky alone.
-    let lit = frame.ground.rgb + light * night * 1.5 + cars;
+    let lit = frame.ground.rgb * depth + light * night * 1.5 + cars;
     if frame.far.w > 0.0 {
         return wet_look(c, lit, at, vec2f(other.a, fine.a), step(out, 0.0));
     }

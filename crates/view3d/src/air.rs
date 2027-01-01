@@ -137,6 +137,10 @@ pub struct Air {
     pub rain: f32,
     /// How much a car's lamp or a fire shows, from 0 on a dry day to 1 by night.
     pub lamps: f32,
+    /// How much of the original's own dark and light a picture from above has: its ground, and all else. By day
+    /// that is all; by night and in a storm the HD picture lifts the ground a little, and in the rain as much as
+    /// the view does.
+    as_painted: [f32; 2],
 }
 
 fn mix(a: Rgb, b: Rgb, by: f32) -> Rgb {
@@ -223,6 +227,7 @@ impl Air {
             drops: [0.40, 0.42, 0.46],
             rain: 0.0,
             lamps: 0.0,
+            as_painted: [1.0; 2],
         };
         let moon = [-0.72, 0.42, -0.62];
         let far = |by: Rgb| std::array::from_fn(|k| grey(horizon, 0.5)[k] * by[k]);
@@ -245,6 +250,7 @@ impl Air {
                 light: [0.13, 0.185, 0.34],
                 drops: [0.08, 0.10, 0.16],
                 lamps: 1.0,
+                as_painted: [0.6, 0.0],
                 ..day
             },
             Sky::Rain => Air {
@@ -266,6 +272,7 @@ impl Air {
                 light: [0.66, 0.74, 0.82],
                 rain: 1.0,
                 lamps: 0.35,
+                as_painted: [0.0; 2],
                 ..day
             },
             Sky::Storm => Air {
@@ -285,6 +292,7 @@ impl Air {
                 drops: [0.10, 0.13, 0.20],
                 rain: 1.5,
                 lamps: 1.0,
+                as_painted: [0.7, 0.0],
                 ..day
             },
         }
@@ -295,26 +303,30 @@ impl Air {
         self.wet > 0.0
     }
 
-    /// Its part of the shaders' numbers, on track `number` with this `land` (`shaders/frame.wgsl`).
-    pub fn rows(&self, number: usize, land: Land) -> [[f32; 4]; 13] {
+    /// Its part of the shaders' numbers, on track `number` with this `land` (`shaders/frame.wgsl`), in a picture
+    /// that is so much one from above ([`crate::camera::Seen::as_above`]).
+    pub fn rows(&self, number: usize, land: Land, as_above: f32) -> [[f32; 4]; 13] {
         let with = |[r, g, b]: Rgb, fourth: f32| [r, g, b, fourth];
         let narrow = if self.night > 0.5 { 60.0 } else { 6.0 };
         let whole = (0.034 / land.usual.max(1e-5)).powf(0.62).clamp(0.85, 3.4);
         let way = |to: Rgb| crate::maths::Vec3(to).unit().0;
+        let [own_ground, own] = self.as_painted.map(|much| much * as_above);
+        // What has the original's colours has its light's hue in them already.
+        let hueless = |c: Rgb| grey(c, 0.8 * own);
         [
             with(GRAINS[number.min(GRAINS.len() - 1)], 0.0),
             with(self.zenith, self.night),
             with(self.far, self.wet),
             with(self.glow, narrow),
             with(way(self.towards), self.flash),
-            with(self.above, self.painted),
-            with(self.below, self.clouds),
-            with(self.key, self.stars),
+            with(hueless(self.above), self.painted),
+            with(hueless(self.below), self.clouds),
+            with(hueless(self.key), self.stars),
             with(way(SUN), self.fog),
-            with(self.ground, land.usual),
+            with(mix(self.ground, [1.0; 3], own), land.usual),
             with(land.beyond, whole),
-            with(self.light, 0.0),
-            with(self.drops, 0.0),
+            with(self.light, own),
+            with(self.drops, own_ground),
         ]
     }
 }

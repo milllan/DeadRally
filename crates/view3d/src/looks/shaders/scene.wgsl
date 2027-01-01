@@ -33,7 +33,7 @@ fn corner(corner: Given) -> Corner {
     out.normal = corner.normal.xyz;
     let c = corner.colour.rgb;
     let light = mix(c / 12.92, pow((c + 0.055) / 1.055, vec3f(2.4)), step(vec3f(0.04045), c));
-    out.colour = lifted(light, 1.0);
+    out.colour = lifted(light, 1.0 - frame.air.w);
     out.size = corner.size;
     out.grid = corner.grid;
     out.about = corner.about;
@@ -352,6 +352,7 @@ fn look(in: Corner, front: bool) -> vec3f {
     // The lamps light a wall's foot, as they do in the original seen from above.
     let before = in.place + normal * 0.5;
     light += painted_lamps(in.place + vec3f(normal.x, 0.0, normal.z) * 1.6) * 1.7 + lamps_on(before);
+    if kind != LEAVES { light = light_as_painted(light); }
     var out = c * light;
     if frame.far.w > 0.0 && kind != LEAVES {
         // Wet: darker, and what lies flat shines.

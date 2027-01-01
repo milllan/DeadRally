@@ -75,7 +75,8 @@ fn air_before(at: vec3f) -> f32 {
 
 // `colour` as it is seen through that.
 fn through_air(colour: vec3f, at: vec3f) -> vec3f {
-    let much = air_before(at);
+    // None in what is as from above: a fiftieth of it is seen on a black road.
+    let much = air_before(at) * (1.0 - frame.air.w);
     // So little is not seen, and that is most of a picture from a high camera.
     if much < 0.006 {
         return colour;
@@ -114,6 +115,12 @@ fn lamps_on(at: vec3f) -> vec3f {
 fn light_on(normal: vec3f) -> vec3f {
     let sky = mix(frame.below.rgb, frame.above.rgb, normal.y * 0.5 + 0.5);
     return sky + frame.key.rgb * max(dot(normal, frame.sun.xyz), 0.0);
+}
+
+// `light` on what has the original's own colours, by how much the picture has those: they have the original's
+// light in them already, so what faces away from this one is darker by only half as much.
+fn light_as_painted(light: vec3f) -> vec3f {
+    return mix(light, light * 0.5 + bright(frame.above.rgb + frame.key.rgb * 0.5), frame.air.w);
 }
 
 // All the light on a thing at a place that looks this way.
@@ -201,8 +208,10 @@ fn samples(shows: f32, at: vec4f) -> u32 {
 fn unbanded(light: vec3f, pixel: vec2f) -> vec3f {
     let most = max(light.r, max(light.g, light.b));
     var c = light;
-    if most > 0.42 {
-        c *= (1.0 - 0.58 * exp((0.42 - most) / 0.95)) / most;
+    // From here on it gets brighter by less and less; the white lines seen from above stay white.
+    let bends = mix(0.42, 0.85, frame.air.w);
+    if most > bends {
+        c *= (1.0 - (1.0 - bends) * exp((bends - most) / (0.95 / 0.58 * (1.0 - bends)))) / most;
     }
     let n = fract(52.9829189 * fract(dot(pixel, vec2f(0.06711056, 0.00583715)))) - 0.5;
     return max(c + n * (sqrt(c) * 0.0075 + 0.0002), vec3f(0.0));

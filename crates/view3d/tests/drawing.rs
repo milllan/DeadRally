@@ -443,6 +443,85 @@ fn a_crater_keeps_its_colour_and_its_edges() {
     }
 }
 
+/// A road in bands four tiles wide: one as dark as a painted shadow, one as the road mostly is, and one as bright
+/// as a line in the light of a lamp.
+struct Bands(Vec<u32>);
+
+const BANDS: [Rgba; 3] = [[18, 9, 3, 255], [84, 50, 28, 255], [232, 204, 160, 255]];
+
+impl Tiles for Bands {
+    fn revisions(&self) -> (usize, &[u32]) {
+        (ACROSS, &self.0)
+    }
+
+    fn tile(&self, which: usize) -> Vec<Rgba> {
+        vec![BANDS[which % ACROSS / 4 % 3]; TILE * TILE]
+    }
+
+    fn clean(&self, _: usize) -> Option<Vec<Rgba>> {
+        None
+    }
+
+    fn pictured(&self, _: usize) -> Option<Vec<Rgba>> {
+        None
+    }
+}
+
+/// V from above to Tilted leans the picture and does not wash it out: what is dark, what is in between and what
+/// is light on the road is by day as bright as the picture from above has it, which is as it is painted. The
+/// blacks were brown there and the white lines grey. High, which looks into the distance and into the shadows
+/// from near by, has the dark road lifted.
+#[test]
+#[ignore = "needs a graphics chip or lavapipe"]
+fn tilted_has_the_dark_and_the_light_of_the_road_as_painted() {
+    let (mut view, world) = (view(), world(Vec::new()));
+    let ground = Bands(vec![1; ACROSS * DOWN]);
+    get_ready(&mut view, &world, &ground);
+    let mut shown = |from| {
+        let frame = drawn_as(&mut view, &world, &ground, from);
+        let projection = view.stand().expect("drawn").projection;
+        let (mut sums, mut counts) = ([0.0; 3], [0.0; 3]);
+        // The middles of the bands on either side of the car, over and under it.
+        for (column, row) in (0..ACROSS / 4).flat_map(|band| [-4.5, 4.5].map(|row| (band, row))) {
+            let metres = TILE as f32 / SCALE as f32 / 6.75;
+            let at = [
+                (column * 4 + 2) as f32 * metres,
+                (DOWN as f32 / 2.0 + row) * metres * 1.2,
+            ];
+            let [x, y, _, far]: [f32; 4] = std::array::from_fn(|k| {
+                projection[0][k] * at[0] + projection[2][k] * at[1] + projection[3][k]
+            });
+            let [x, y] = [
+                (x / far + 1.0) / 2.0 * SIZE[0] as f32,
+                (1.0 - y / far) / 2.0 * SIZE[1] as f32,
+            ];
+            let inside = |at: f32, side: u32| at > 8.0 && at < side as f32 - 8.0;
+            if far <= 0.0 || !inside(x, SIZE[0]) || !inside(y, SIZE[1]) {
+                continue;
+            }
+            // The road has a grain of its own.
+            for (dx, dy) in (0..121).map(|at| (at % 11, at / 11)) {
+                let pixel = frame[(y as usize + dy - 5) * SIZE[0] as usize + x as usize + dx - 5];
+                sums[column % 3] += pixel.map(f32::from).iter().sum::<f32>() / 3.0;
+                counts[column % 3] += 1.0;
+            }
+        }
+        [0, 1, 2].map(|band| sums[band] / counts[band])
+    };
+    let painted = BANDS.map(|[r, g, b, _]| (f32::from(r) + f32::from(g) + f32::from(b)) / 3.0);
+    let [tilted, high] = [deadrally_view3d::View::Tilted, deadrally_view3d::View::High].map(|from| {
+        // V takes its time.
+        (0..200).for_each(|_| drop(shown(from)));
+        shown(from)
+    });
+    println!("painted {painted:?}, tilted {tilted:?}, high {high:?}");
+    for band in 0..3 {
+        let off = (tilted[band] - painted[band]).abs();
+        assert!(off < 9.0, "band {band}: {tilted:?} of {painted:?}");
+    }
+    assert!(high[0] > painted[0] + 12.0, "{high:?} of {painted:?}");
+}
+
 /// The ground lies where the cars, the walls and the mines have it, whatever the track's size: on one
 /// that is not made of whole tiles it was up to two metres off.
 #[test]

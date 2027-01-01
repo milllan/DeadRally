@@ -487,6 +487,7 @@ impl Round {
                 before: [0, 1].map(|k| mix(a.before[k], b.before[k])),
                 shakes: mix(a.shakes, b.shakes),
                 nearer: (far - mix(self.far - a.nearer, to.far - b.nearer)).max(0.0),
+                as_above: mix(a.as_above, b.as_above),
                 ..*b
             },
         }
