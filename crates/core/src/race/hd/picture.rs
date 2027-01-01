@@ -119,12 +119,6 @@ impl Picture {
         self.layer.clear();
     }
 
-    /// `count` pixels from column `x` of row `y` black.
-    pub(super) fn blacken(&mut self, (x, y): (usize, usize), count: usize) {
-        self.pixels[y * self.width + x..][..count].fill(0);
-        self.layer.cover(y, x..x + count);
-    }
-
     pub(super) fn height(&self) -> usize {
         self.pixels.len() / self.width
     }
