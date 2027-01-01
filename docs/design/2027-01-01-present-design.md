@@ -1,14 +1,13 @@
 # The chip shows the game by itself: the plan
 
-- **Date:** 1 January 2027
-- **Status:** a plan for others to read before the rest is built, and a proof behind `--chip-shows`, which is off. Issue #144.
+- **Status:** 1 January 2027, for others to read before the rest is built; a proof behind `--chip-shows`, which is off. Issue #144.
 - **Why:** a frame in 3D is drawn on the graphics chip, read back into memory and given to SDL, which sends it to the chip again. The game's thread waits for all of that ([speed](2027-01-01-3d-speed-design.md), § 4).
 
 ## 1. The ways, and the one to take
 
-- **a. The chip shows everything, or SDL does, chosen once at the start.** Nothing changes hands while one plays. Menus, films and notes need a second way, but that is small: all of them are pictures laid over each other.
+- **a. The chip shows everything, or SDL does, chosen once at the start.** Nothing changes hands while one plays. Menus, films and notes need a second way, a small one: all are pictures laid over each other.
 - **b. The chip shows 3D races only, SDL all else, in one window.** It hangs on the owner's own desktop: in Hyprland 0.57 SDL never shows a frame again once the window comes back to it, two times of two. In sway and on X11 (Xwayland) eleven hand-overs in a row went well, with gaps of up to 52 ms and none black. SDL keeps its own surface on the window all the while, and Wayland ends a program of which two parts ask to time the same window.
-- **c. SDL and the chip share a frame.** That is another way for each system (dma-buf, shared handles, IOSurface), each with `unsafe` on both sides; neither SDL's renderer nor wgpu offers it. Not tried.
+- **c. SDL and the chip share a frame.** Another way for each system (dma-buf, shared handles, IOSurface), each with `unsafe`. Not tried.
 
 **Taken: a,** and nobody gets it who has no use for it:
 
@@ -18,10 +17,10 @@
 
 ## 2. How it is made
 
-1. **One seam** (`crates/deadrally/src/stage.rs`): a picture is made, filled, laid on a part of the screen with so much light, and all is shown. The loop, the notes and the 3D view know only that. Behind it are the calls to SDL that were there before, and `crates/view3d/src/screen.rs`.
+1. **One seam** (`crates/deadrally/src/stage.rs`): a picture is made, filled, laid on a part of the screen with so much light, and all is shown. Behind it are the calls to SDL that were there before, and `crates/view3d/src/screen.rs`.
 2. **The 3D frame stays on the chip,** as one of those pictures. Only one that is saved with Insert comes back too. Colours are mixed by their bytes, as SDL does.
-3. **No `unsafe` of ours.** wgpu's safe `create_surface` wants a window that other threads may hold, which SDL's is not. `send_wrapper`, a small library for just that, holds it, and would end the program if another thread touched it; none does. The surface owns a share of the window, so that lives as long.
-4. **A thread waits for the window** (`panes.rs`), the game for 50 ms at most, as with SDL. That is for a fault that was seen: in sway, with the window on another workspace, the driver kept the game for all three seconds until it was back. Compositors without the `fifo-v1` protocol do that; Hyprland has it.
+3. **No `unsafe` of ours.** wgpu's safe `create_surface` wants a window that other threads may hold, which SDL's is not. `send_wrapper`, a small library for just that, holds it; a thread that touched it would end the program, and none does. The surface owns a share of the window, which so lives as long.
+4. **A thread waits for the window** (`panes.rs`), the game for 50 ms at most, as with SDL. That is for a fault that was seen: with the window on another workspace for three seconds, sway kept the game for all three. Compositors without the `fifo-v1` protocol do that; Hyprland has it.
 
 ## 3. What can go wrong
 
@@ -34,7 +33,7 @@
 | The laptop sleeps | One of the two above | **no** |
 | No vsync | The newest picture, at the game's own beat | yes |
 | Insert; F1's fade | As before | yes |
-| `hunt3d` | Looks at SDL's way, as before. The chip can show into a picture that is read, as the test has it | its option is missing |
+| `hunt3d` | Looks at SDL's way: six drives, the same reports as on master | the chip's is missing |
 
 ## 4. The proof, measured
 
@@ -49,7 +48,7 @@ On the laptop (Iris Xe, 2560x1600, 60 Hz, much else running), in a session nobod
 | 1200 | SDL | 11.4, 10.9 | 15.6, 14.0 | 4.4, 2.4 % | 4 of 2690 | 40.5, 40.4 | 6.6, 8.9 |
 | | chip | **5.3, 5.0** | **8.3, 7.4** | 4.2, 2.5 % | 4 of 2666 | 40.2, 40.9 | 8.2, 10.9 |
 
-Refreshes and keys are those of the compositor's screen, looked at from outside; 60 keys a run, at any moment.
+Refreshes and keys are the compositor's own, looked at from outside; 60 keys a run, at any moment.
 
 - **Won:** the thread works half as long, and hardly longer for a larger frame. The keys are as quick as before.
 - **Not won:** fewer late frames. On that screen today's way was in time too, even at 1200 rows.
@@ -59,7 +58,7 @@ Refreshes and keys are those of the compositor's screen, looked at from outside;
 
 ## 5. What it costs
 
-Some 830 new lines and 175 more in what was there, a test of 250 that compares both ways (`crates/deadrally/tests/ways.rs`), and `send_wrapper`. And two ways to keep alike.
+Some 830 new lines, 175 more in what was there, `send_wrapper`, and two ways to keep alike, for which there is a test (`crates/deadrally/tests/ways.rs`, 250 lines).
 
 ## 6. What is missing
 
