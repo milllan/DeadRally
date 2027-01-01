@@ -32,7 +32,7 @@ It prints how long the frames of each circuit take, the ticks in them included, 
 
 ## 5. What it found
 
-On 1 January 2027, all 182 drives, 1,046,463 frames: every race is the race it is without the picture, no frame is blank or of another size, and the player's car is always in the view.
+On 1 January 2027, all 182 drives with each of two seeds, 2,106,824 frames: every race is the race it is without the picture, no frame is blank or of another size, and the player's car is always in the view.
 
 **Times** of the frames while the race moves, on the build server while it did other things too, the least of four runs of each frame, on one thread, in ms; a race in the first car on each of the 18 circuits:
 
