@@ -62,6 +62,8 @@ pub struct Now<'a> {
     pub stand: Stand,
     pub from: View,
     pub changing: bool,
+    /// How much of its light the race has left, 0 to 1, as it fades to the help and back.
+    pub light: f32,
     /// The screen, in RGBA, its columns and rows, and the boards that are on it.
     pub screen: &'a [u8],
     pub size: [u32; 2],
@@ -468,7 +470,8 @@ fn pixels(now: &Now, told: &mut Told) -> Result<(), Fault> {
             now.from
         ));
     }
-    if mean < 4.0 || spread < 3.0 || share > 0.35 {
+    // At its end a fade is as dark as that.
+    if now.light >= 1.0 && (mean < 4.0 || spread < 3.0 || share > 0.35) {
         let text = format!(
             "light {mean:.1}, spread {spread:.1}, {:.0} % black",
             share * 100.0

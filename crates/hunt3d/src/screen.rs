@@ -216,10 +216,8 @@ impl Screen {
             .ok_or_else(|| Fault::new("no view", ""))?;
         let stand = view.stand().ok_or_else(|| Fault::new("no camera", ""))?;
         let changing = view.is_changing();
-        let world = game
-            .world()
-            .ok_or_else(|| Fault::new("no world", ""))?
-            .world;
+        let shown = game.world().ok_or_else(|| Fault::new("no world", ""))?;
+        let world = shown.world;
         let now = Now {
             tick: look.tick,
             moment: look.moment,
@@ -227,6 +225,7 @@ impl Screen {
             stand,
             from,
             changing,
+            light: shown.light,
             screen: &self.pixels,
             size: self.size,
             boards: &self.boards,
