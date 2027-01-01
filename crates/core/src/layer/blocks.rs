@@ -50,6 +50,10 @@ impl Blocks {
         self.used.has_any(y, columns)
     }
 
+    pub(super) fn used(&self) -> &Used {
+        &self.used
+    }
+
     /// What is in `columns` of row `y`, block after block where there may be something: the column
     /// it starts at, and its pixels.
     #[inline]

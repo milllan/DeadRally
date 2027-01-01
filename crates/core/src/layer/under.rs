@@ -100,9 +100,9 @@ impl Shading {
 #[derive(Debug)]
 pub(super) struct Under {
     /// How bright each pixel is.
-    shade: Plane,
+    pub(super) shade: Plane,
     /// How much of each light there is on it, of 255.
-    glows: [Plane; ENTRIES.len()],
+    pub(super) glows: [Plane; ENTRIES.len()],
     /// From which column of each row to which there may be a light: everything that is painted
     /// asks, and mostly there is none.
     ends: Vec<(usize, usize)>,
@@ -180,7 +180,7 @@ impl Under {
         self.glows[glow as usize].change(y, columns, change);
     }
 
-    fn widen(&mut self, y: usize, columns: &Range<usize>) {
+    pub(super) fn widen(&mut self, y: usize, columns: &Range<usize>) {
         if !columns.is_empty() {
             let (first, end) = self.ends[y];
             self.ends[y] = (first.min(columns.start), end.max(columns.end));

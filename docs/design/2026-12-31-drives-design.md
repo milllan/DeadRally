@@ -47,7 +47,7 @@ On 1 January 2027, all 182 drives with each of two seeds: all 288 races to their
 | plain, by day | 1.3 | 2.7 | 4.1 | 38.3 |
 | its slowest circuits | 1.7 (15), 1.6 (14) | 3.9 (15), 3.5 (10) | 5.5 (10), 5.3 (14) | 38.3 (12) |
 
-- **The mushroom.** Circuit 17 is not slow: in that race the player drove over the mushroom, and for the 8 seconds its view wavers painting a frame takes some ten times as long. Any circuit has that, by day too ([issue #118](https://github.com/milllan/DeadRally/issues/118)).
+- **The mushroom.** Circuit 17 is not slow: in that race the player drove over the mushroom, and for the 8 seconds its view wavers painting a frame takes some ten times as long. Any circuit has that, by day too ([issue #118](https://github.com/milllan/DeadRally/issues/118)). Since 1 January 2027 it takes [much less](2027-01-01-faster-waves-design.md).
 - **The first N.** The longest frame by day is the same one on every circuit: the tick in which N turns the day into the first other sky takes 20 to 35 ms, once.
 - Apart from these no place on any circuit stands out. A pause, the help and the way into a race have single frames of 15 to 55 ms as they come up.
 
