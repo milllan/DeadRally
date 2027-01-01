@@ -20,7 +20,7 @@ Until now nothing drove a whole race with the HD picture on: the trials (`races`
 - The race is the same tick by tick, and as long.
 - Every frame has the size it should have, 1536x800 in HD and 384x200 under F11.
 - No frame is all of one colour while the race moves, or while it stands unless the palette has faded out.
-- The player's car is in the view, at least half of it, and its own colours show around that place. A bridge or a roof may hide it: the longest found is 71 frames, and 150 are a fault.
+- The player's car is in the view, at least half of it, and its own colours show around that place. A bridge or a roof may hide it: the longest found is 88 frames, and 150 are a fault.
 
 A drive that finds something names its tick and frame and the options that drive it again, and with `--out DIR` leaves the frame there.
 
@@ -28,22 +28,24 @@ A drive that finds something names its tick and frame and the options that drive
 
 Without options it drives all 18 circuits by each of the four rules and as a practice, and the Arena as a practice, in the plain and in the slick look, the car and the sky another each time: 182 drives of 1 to 2 minutes of the game. `--circuit`, `--car`, `--rules`, `--sky` and `--look` choose among them, `--seeds N` drives others, `--no-keys` leaves the keys out, `--rows` tells of each drive.
 
-It prints how long the frames of each circuit take, the ticks in them included, on one thread (the app has several turn a frame into colours): half of them, 95 %, 99 %, and the longest with its parts. `--times N` drives each N times and takes the least time of each frame: the frames are the same ones, so what else the computer did meanwhile falls away.
+It prints how long the frames of each circuit take, the ticks in them included, on one thread (the app lends the core others, `Game::set_helpers`, and has them turn a frame into colours): half of them, 95 %, 99 %, and the longest with its parts. `--times N` drives each N times and takes the least time of each frame: the frames are the same ones, so what else the computer did meanwhile falls away.
 
 ## 5. What it found
 
-On 1 January 2027, all 182 drives, 866,595 frames: every race is the race it is without the picture, no frame is blank or of another size, and the player's car is always in the view.
+On 1 January 2027, all 182 drives, 1,046,463 frames: every race is the race it is without the picture, no frame is blank or of another size, and the player's car is always in the view.
 
-**Times,** on the build server while it did other things too, the least of four runs of each frame, in ms, a race in the first car on each circuit, the keys pressed on the way in the storm but not by day:
+**Times** of the frames while the race moves, on the build server while it did other things too, the least of four runs of each frame, on one thread, in ms; a race in the first car on each of the 18 circuits:
 
 | | median | 95 % | 99 % | longest |
 |---|---|---|---|---|
-| slick, in a storm, all 18 circuits | 6.7 | 11.6 | 15.4 | 29.9 |
-| its slowest circuits | 9.9 (15) | 24.8 (17), 15.6 (15) | 26.7 (17), 17.9 (15) | 29.9 (16), 29.8 (17) |
-| plain, by day, all 18 circuits | 2.3 | 3.6 | 4.5 | 9.4 |
-| its slowest circuits | 3.1 (4) | 4.8 (6) | 5.7 (6) | 9.4 (2), 9.3 (6) |
+| slick, in a storm | 4.9 | 8.3 | 10.5 | 27.4 |
+| its slowest circuits | 6.9 (15), 6.5 (12) | 14.3 (17), 10.1 (15) | 21.7 (17), 12.6 (15) | 27.4 (17) |
+| plain, by day | 1.3 | 2.7 | 4.1 | 38.3 |
+| its slowest circuits | 1.7 (15), 1.6 (14) | 3.9 (15), 3.5 (10) | 5.5 (10), 5.3 (14) | 38.3 (12) |
 
-Circuit 17 is not slow: in that race the player drove over the mushroom, and for the 8 seconds its view wavers painting a frame takes ten times as long. Any circuit has that, by day too ([issue #118](https://github.com/milllan/DeadRally/issues/118)). Apart from it no place on any circuit stands out. A pause, the help and the way into a race have single frames of 30 to 90 ms as they come up.
+- **The mushroom.** Circuit 17 is not slow: in that race the player drove over the mushroom, and for the 8 seconds its view wavers painting a frame takes some ten times as long. Any circuit has that, by day too ([issue #118](https://github.com/milllan/DeadRally/issues/118)).
+- **The first N.** The longest frame by day is the same one on every circuit: the tick in which N turns the day into the first other sky takes 20 to 35 ms, once.
+- Apart from these no place on any circuit stands out. A pause, the help and the way into a race have single frames of 15 to 55 ms as they come up.
 
 ## 6. Not in it
 

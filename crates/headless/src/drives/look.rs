@@ -17,7 +17,7 @@ const ORIGINAL: (u32, u32) = (384, 200);
 /// no nearer to an edge than this most of it shows.
 const EDGE: f64 = 20.0;
 /// And within so much of its middle its own colours are to be seen, but for so many frames on end at
-/// most: the longest that a bridge or a roof hides it is 71 of them.
+/// most: the longest that a bridge or a roof hides it is 88 of them.
 const NEAR: f64 = 80.0;
 const HIDDEN: u32 = 150;
 
