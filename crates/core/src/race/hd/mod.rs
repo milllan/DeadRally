@@ -12,7 +12,8 @@
 //! ([`enlarge`], the track by [`painter`]; the smoke, the shots, the fires and the blasts with soft edges, [`effects`]), or
 //! the player's own for the cars, scorched when damaged ([`damage`]), and the buildings the original's geometry
 //! drawn at this size ([`scene`]).
-//! [`screens`] has what shows it another way: the intro, the race's ends, the pause, the help.
+//! [`screens`] has what shows it another way: the intro, the race's ends, the pause, the help; and
+//! [`wavering`] the view while the effect power-up lasts.
 
 mod ahead;
 mod areas;

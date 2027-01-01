@@ -1,8 +1,9 @@
 //! Squares of a picture pulled to other places of it, as the effect power-up's waves pull an HD
 //! race's view apart: some 16,000 in a frame, each from a row and a column of its own. To take each
 //! of their rows by itself, and to look in each plane each time what is there, takes ten times as
-//! long as to paint the picture. So each plane takes all the squares of eight rows, one after the
-//! other and each whole, and looks only then where it has something.
+//! long as to paint the picture. So where each plane has something is put down once a frame, for
+//! eight rows at a time ([`Pulled`]), and each takes all the squares of eight rows that may have
+//! some of it, one after the other and each whole.
 
 use std::ops::Range;
 
@@ -13,7 +14,7 @@ use super::under::Under;
 use super::used::{BLOCK, Used};
 use super::{Layer, ROWS, Strip};
 
-/// A square's side. Its rows are all in one strip.
+/// A square's side. The rows it is pulled to are all in one strip.
 pub(crate) const SIDE: usize = 8;
 const _: () = assert!(ROWS.is_multiple_of(SIDE));
 

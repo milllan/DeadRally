@@ -10,7 +10,7 @@ The original pulls its view apart in squares of 2x2 pixels, so the HD picture is
 
 ## 2. What is different
 
-1. **Plane by plane** (`layer/pulled.rs`, `race/hd/wavering.rs`). Each plane takes all the squares of eight rows, one after the other and each whole, straight from its numbers. Only then it looks where it has something, in the blocks it has written to. A square in which a plane has nothing is found out with one look for its eight rows.
+1. **Plane by plane** (`layer/pulled.rs`, `race/hd/wavering.rs`). Where each plane has something is put down once a frame, a bit for each block of 16 pixels in eight rows, so one look tells whether a square may have some of it. Then each plane takes all such squares of eight rows, one after the other and each whole, straight from its numbers.
 2. **In bands** of 64 rows, as the track and the buildings are, so the game's threads share it.
 3. **The status bar stays** in the wavering picture as it does in the other one (2.19 of the HD races' design): only its rows that have changed are taken, and its colours are worked out ahead for whichever of the two shows. Another screen made in the picture's place, another sky or another panel has all of the bar taken anew.
 4. **The lamps' light is not worked out for it.** It stays where it is while the picture under it is pulled, so it is done as the rows are turned into colours, as for any frame. The drops do go with the picture and are still drawn before, by the threads too.
