@@ -53,6 +53,12 @@ fn joined(facets: &[[V3; 3]]) -> f32 {
     joined as f32 / (facets.len() * 3).max(1) as f32
 }
 
+/// Whether these facets are leaves that hang out into the air, a fern's or a palm's: single sheets, each
+/// with its sides open. A hedge and a cactus are bodies, closed but for their feet.
+pub fn hang(facets: &[[V3; 3]]) -> bool {
+    joined(facets) < 0.76
+}
+
 /// The middle and the size of these facets, if they are a crown: seen from there nearly all of them look
 /// outwards, and they hang together all round, though many are open below. A palm's or a fern's fronds do
 /// not.
@@ -194,6 +200,41 @@ pub mod tests {
             .iter()
             .map(|corner| length(sub(corner.0, [20.0, 8.0, 30.0])));
         assert!(far.fold(0.0, f32::max) < 3.6);
+    }
+
+    /// Five leaves of six facets in a row, as the original's ferns have them.
+    pub fn fern() -> Vec<[V3; 3]> {
+        let leaf = |turn: usize| {
+            let (sin, cos) = (turn as f32 * 1.3).sin_cos();
+            let at = move |n: usize| {
+                let (out, aside) = (n as f32 * 0.6, [0.4, -0.4][n % 2]);
+                let up = 3.0 - (out - 2.5) * (out - 2.5) * 0.4;
+                [out * cos - aside * sin, up, out * sin + aside * cos]
+            };
+            (0..6).map(move |n| [at(n), at(n + 1), at(n + 2)])
+        };
+        (0..5).flat_map(leaf).collect()
+    }
+
+    /// Leaves one can drive under are sheets; what is closed is a wall, however green.
+    #[test]
+    fn leaves_hang_and_a_hedge_stands() {
+        assert!(hang(&fern()));
+        // Four sides and a top.
+        let at = |k: usize, up: f32| {
+            let (x, z) = [(0.0, 0.0), (9.0, 0.0), (9.0, 2.0), (0.0, 2.0)][k % 4];
+            [x, up, z]
+        };
+        let mut hedge = vec![
+            [at(0, 3.0), at(1, 3.0), at(2, 3.0)],
+            [at(0, 3.0), at(2, 3.0), at(3, 3.0)],
+        ];
+        for k in 0..4 {
+            hedge.push([at(k, 0.0), at(k + 1, 0.0), at(k + 1, 3.0)]);
+            hedge.push([at(k, 0.0), at(k + 1, 3.0), at(k, 3.0)]);
+        }
+        assert!(!hang(&hedge));
+        assert!(!hang(&round()));
     }
 
     /// A palm's fronds are no ball of leaves.

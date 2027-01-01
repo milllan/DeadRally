@@ -256,6 +256,81 @@ fn a_view_that_comes_late_shows_the_same() {
     assert!(drawn(&mut late, &world, &ground) == clean, "the next race");
 }
 
+/// Who drives on from above for a while and comes back to 3D sees at once what has changed there, and so does
+/// who pauses the race: some frames more are drawn until nothing is left out. In a race that goes on it
+/// comes in turns.
+#[test]
+#[ignore = "needs a graphics chip or lavapipe"]
+fn who_comes_back_sees_the_ground_as_it_is() {
+    let mut world = world(Vec::new());
+    let mut view = view();
+    let mut ground = Marked(Plain(ROAD, vec![1; ACROSS * DOWN]));
+    get_ready(&mut view, &world, &ground);
+    let clean = drawn(&mut view, &world, &ground);
+    let pauses = |view: &mut View3d, world: &World, ground: &Marked| {
+        let mut frames = 0;
+        while view.is_behind() {
+            assert!(frames < 30, "never whole");
+            (frames, _) = (frames + 1, drawn(view, world, ground));
+        }
+        drawn(view, world, ground)
+    };
+    ground.0.1.fill(2);
+    world.ticks += 1.0;
+    let first = drawn(&mut view, &world, &ground);
+    let whole = pauses(&mut view, &world, &ground);
+    assert!(first != clean && first != whole);
+    // The same once more, after a minute from above.
+    ground.0.1.fill(1);
+    world.ticks += 4000.0;
+    assert!(drawn(&mut view, &world, &ground) == clean, "clean");
+    assert!(pauses(&mut view, &world, &ground) == clean);
+    ground.0.1.fill(2);
+    world.ticks += 4000.0;
+    assert!(drawn(&mut view, &world, &ground) == whole, "marked");
+}
+
+/// All of the ground has changed, as in the rain, and one tile of it has a green picture from its second
+/// number on.
+struct Cratered(Plain, usize);
+
+impl Tiles for Cratered {
+    fn revisions(&self) -> (usize, &[u32]) {
+        self.0.revisions()
+    }
+
+    fn tile(&self, which: usize) -> Vec<Rgba> {
+        self.pictured(which).unwrap_or_else(|| self.0.tile(which))
+    }
+
+    fn clean(&self, which: usize) -> Option<Vec<Rgba>> {
+        self.0.clean(which)
+    }
+
+    fn pictured(&self, which: usize) -> Option<Vec<Rgba>> {
+        let there = which == self.1 && self.0.1[which] > 1;
+        there.then(|| vec![[0, 255, 0, 255]; TILE * TILE])
+    }
+}
+
+/// A crater is there with the blast that makes it, and does not wait for the marks that the rain washes out.
+#[test]
+#[ignore = "needs a graphics chip or lavapipe"]
+fn a_crater_comes_before_the_rain_s_washing() {
+    let mut world = world(Vec::new());
+    let mut view = view();
+    // Six tiles up the track from the car, 17 metres.
+    let which = (DOWN / 2 - 6) * ACROSS + ACROSS / 2;
+    let mut ground = Cratered(Plain(ROAD, vec![1; ACROSS * DOWN]), which);
+    get_ready(&mut view, &world, &ground);
+    let greens = |frame: &[[u8; 3]]| frame.iter().filter(|&&pixel| is_green(pixel)).count();
+    assert_eq!(greens(&drawn(&mut view, &world, &ground)), 0);
+    ground.0.1.fill(2);
+    world.ticks += 1.0;
+    let there = greens(&drawn(&mut view, &world, &ground));
+    assert!(there > 100, "{there}");
+}
+
 /// A road mixed from dots of two browns, with a band down each tile that the race has turned into other two,
 /// and over that a picture that it has painted into each, of one colour.
 struct Dots {
@@ -470,6 +545,58 @@ fn a_wall_in_the_way_is_see_through() {
         row[10],
         row[630]
     );
+}
+
+/// Leaves that hang over a road went through a driver's eye as the car went under them, and hid more than
+/// half of the picture: so near they give way, and are there again further off. A hedge, as green and as
+/// near, is a wall and stays.
+#[test]
+#[ignore = "needs a graphics chip or lavapipe"]
+fn leaves_over_the_road_give_way_to_the_eye() {
+    use deadrally_view3d::View;
+    let middle = [ACROSS, DOWN].map(|tiles| (tiles * TILE / SCALE / 2) as f32);
+    // So many metres ahead of the car and aside, and so high.
+    let at = |ahead: f32, aside: f32, up: f32| {
+        let down = middle[1] - ahead * 6.75 / 1.2;
+        [middle[0] + aside * 6.75, down, up * 6.75 / 200.0]
+    };
+    let face = |corners| Face {
+        corners,
+        colours: [[0, 200, 0]; 3],
+        object: 0,
+    };
+    // Six facets in a row, as the original's ferns have them, two metres wide.
+    let leaf = |ahead: f32| -> Vec<Face> {
+        let edge = |n: usize| at(ahead, n as f32 / 3.5 - 1.0, [0.6, 2.4][n % 2]);
+        let facets = (0..6).map(|n| face([edge(n), edge(n + 1), edge(n + 2)]));
+        facets.collect()
+    };
+    let hedge = |ahead: f32| -> Vec<Face> {
+        let side = |k: usize, up: f32| {
+            let (on, aside) = [(0.0, -1.0), (0.0, 1.0), (1.0, 1.0), (1.0, -1.0)][k % 4];
+            at(ahead + on, aside, up)
+        };
+        let sides = (0..4).flat_map(|k| {
+            let [low, next] = [k, k + 1].map(|k| [side(k, 0.0), side(k, 2.4)]);
+            [[low[0], next[0], next[1]], [low[0], next[1], low[1]]]
+        });
+        let top = [0, 1, 2, 3].map(|k| side(k, 2.4));
+        let top = [[top[0], top[1], top[2]], [top[0], top[2], top[3]]];
+        sides.chain(top).map(face).collect()
+    };
+    let ground = Plain([120, 30, 30, 255], vec![1; ACROSS * DOWN]);
+    let green = |faces: Vec<Face>| {
+        let (world, mut view) = (world(faces), view());
+        get_ready(&mut view, &world, &ground);
+        let frame = drawn_as(&mut view, &world, &ground, View::Bonnet);
+        let green = frame.iter().filter(|[r, g, b]| g > r && g > b);
+        green.count() as f32 / frame.len() as f32
+    };
+    let (near, far) = (green(leaf(1.2)), green(leaf(9.0)));
+    let stands = green(hedge(1.2));
+    assert!(near < 0.02, "{near}");
+    assert!(far > 0.01, "{far}");
+    assert!(stands > 0.3, "{stands}");
 }
 
 /// Who looks over the bonnet of their own wreck sees the race go on: its flames stood all round the eye, and
