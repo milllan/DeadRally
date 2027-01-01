@@ -324,6 +324,7 @@ fn pipeline(chip: &Chip, layout: &BindGroupLayout) -> RenderPipeline {
         include_str!("shaders/thing.wgsl"),
         include_str!("shaders/car.wgsl")
     );
-    let over = Over::Hides { one_sided: false };
+    // Their insides are never seen, whatever the files say of that.
+    let over = Over::Hides { one_sided: true };
     chip.pipeline_with(layout, source, &[corner, each, next], over)
 }
