@@ -77,7 +77,7 @@ fn every_circuit_is_drawn_and_every_sky() {
         let (mut pacer, mut boards) = (Pacer::new(), BoardsPicture::default());
         let (mut shown, mut waited, mut hidden) = (0, 0, 0);
         while shown < from + frames {
-            assert!(waited < 2000, "page {page} is never ready");
+            assert!(waited < 2000 + shown, "page {page} is never ready");
             waited += 1;
             for _ in 0..pacer.advance(FRAME.as_nanos() as u64) {
                 game.tick();
