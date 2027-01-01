@@ -118,8 +118,8 @@ pub struct Host<'a> {
     film: u32,
     /// What was wrong with the frame before a key.
     broken: Option<Fault>,
-    /// The tick drawn last, at whatever part of it.
-    drawn: Option<u32>,
+    /// The tick drawn last, and the part of the way to the next one.
+    drawn: (u32, f64),
     pub tally: Tally,
     /// The screens passed and since when.
     pub screens: Vec<(u32, String)>,
@@ -195,7 +195,7 @@ impl<'a> Host<'a> {
             eye: None,
             film: 0,
             broken: None,
-            drawn: None,
+            drawn: (u32::MAX, 0.0),
             tally: Tally::new(),
             screens: Vec::new(),
             list: KeyList::default(),
@@ -400,9 +400,10 @@ impl<'a> Host<'a> {
     /// The eye shows the tick as it is, a frame of no account but for a fault in it; if it has not yet: a
     /// frame that goes back in time would end a flight.
     fn draw_for_key(&mut self) {
-        if self.drawn.replace(self.tick) == Some(self.tick) {
+        if self.drawn.0 == self.tick {
             return;
         }
+        self.drawn = (self.tick, 0.0);
         let look = self.look(0.0);
         if let Some(eye) = &mut self.eye
             && let Err(fault) = eye.show(&mut self.game, &look)
@@ -463,7 +464,12 @@ impl<'a> Host<'a> {
     /// The frame so far after the last tick as the app draws it, whose size must be the window's.
     fn frame(&mut self, fraction: f64) -> Result<(), Fault> {
         self.frames += 1;
-        self.drawn = Some(self.tick);
+        // Nor does any other frame go back with an eye, or for the run it is compared with.
+        let fraction = match self.drawn {
+            (tick, at) if tick == self.tick && self.world.eyes.is_some() => fraction.max(at),
+            _ => fraction,
+        };
+        self.drawn = (self.tick, fraction);
         let look = self.look(fraction);
         match &mut self.eye {
             Some(eye) => {
