@@ -178,9 +178,7 @@ impl Hd {
         let in_3d = self.world_can_show();
         self.change_to_world(in_3d);
         if in_3d {
-            let still = Rc::clone(&self.still);
             self.paint_world(between, fraction);
-            self.paint_boards(between, |hd, piece| hd.piece(piece, between, &still, None));
             return;
         }
         self.light_up(between, now);
@@ -211,7 +209,13 @@ impl Hd {
         }
     }
 
-    fn piece(&mut self, piece: &Piece, between: &Between, still: &Still, look: Option<&Slick>) {
+    pub(super) fn piece(
+        &mut self,
+        piece: &Piece,
+        between: &Between,
+        still: &Still,
+        look: Option<&Slick>,
+    ) {
         match piece {
             Piece::Picture { sheet, which, at } => {
                 let place = self.top_left(*sheet, *at, between);

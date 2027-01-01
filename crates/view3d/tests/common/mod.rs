@@ -98,8 +98,8 @@ pub fn frame(
         game.show_world(whole);
     }
     game.draw_between(at);
+    game.world_boards()?.write(boards);
     let now = game.world()?;
-    now.boards.write(boards);
     let shape = Shape {
         size: SIZE,
         left: now.world.view.left as f32 / boards.width as f32,

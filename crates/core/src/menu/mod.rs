@@ -68,7 +68,7 @@ use crate::campaign::{Campaign, NAME_BYTES};
 use crate::canvas::{Canvas, HEIGHT, WIDTH, at};
 use crate::keys::{self, Keys};
 use crate::large::MenuPictures;
-use crate::world::{self, Ground, Shown3d, Small, Track3d};
+use crate::world::{self, Boards, Ground, Shown3d, Small, Track3d};
 use crate::{AUDIO_FRAMES_PER_TICK, Frame, TrackView};
 
 /// The menus' sounds (`loadMenuSoundEffect`, 0x43C380): channel 1, at the configured effects
@@ -773,7 +773,14 @@ impl Menu {
     pub(crate) fn world(&self) -> Option<Shown3d<'_>> {
         let race = self.race.as_ref();
         let race = race.filter(|_| self.racing() && !self.original)?;
-        race.world(self.palette.shown())
+        race.world()
+    }
+
+    /// Its boards ([`crate::Game::world_boards`]).
+    pub(crate) fn world_boards(&mut self) -> Option<Boards<'_>> {
+        let shows = self.racing() && !self.original;
+        let race = self.race.as_mut().filter(|_| shows)?;
+        race.world_boards(self.palette.shown())
     }
 
     pub(crate) fn small_picture(&self, small: Small) -> Option<world::Picture> {
