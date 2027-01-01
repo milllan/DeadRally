@@ -115,8 +115,8 @@ impl Band<'_> {
 
 #[cfg(test)]
 mod tests {
-    use deadrally_gamedata::Sky;
     use deadrally_gamedata::image::{Image, Palette};
+    use deadrally_gamedata::{RacePanel, Sky};
 
     use super::super::screens::tests::painted;
     use super::super::tests::{all_of, bar, car, frame, shown, smooth_or_not};
@@ -224,19 +224,25 @@ mod tests {
         rgba
     }
 
+    /// A race under this sky, on ground the weather knows.
+    fn hd_under(sky: Sky, slick: bool) -> Hd {
+        let mut hd = smooth_or_not(320, true);
+        let all = |entry: u8| Image {
+            width: 400,
+            height: 300,
+            pixels: vec![entry; 400 * 300],
+        };
+        hd.set_ground((&all(60), &all(5), &Palette::BLACK), Vec::new(), None);
+        hd.set_slick(slick);
+        hd.set_sky(sky);
+        hd
+    }
+
     /// As long as the waves take to come round, in both looks, whoever pulls which rows first, and
     /// while the status bar slides, the picture is the one whose squares are pulled one by one.
     fn all_waves_are_as_one_by_one(sky: Sky) {
         for slick in [false, true] {
-            let mut hd = smooth_or_not(320, true);
-            let all = |entry: u8| Image {
-                width: 400,
-                height: 300,
-                pixels: vec![entry; 400 * 300],
-            };
-            hd.set_ground((&all(60), &all(5), &Palette::BLACK), Vec::new(), None);
-            hd.set_slick(slick);
-            hd.set_sky(sky);
+            let mut hd = hd_under(sky, slick);
             let mut buffer = Buffer::default();
             let mut screen = vec![0; 320 * 200];
             let mut phase = 0;
@@ -296,38 +302,45 @@ mod tests {
         all_waves_are_as_one_by_one(Sky::Storm);
     }
 
-    /// The status bar's colours are worked out ahead while the view wavers too, and are the bar's as it
-    /// is now when the waves begin and end, over a pause and in another palette: else it would show an
-    /// old speed.
+    /// The status bar stays from picture to picture while the view wavers too, and so do its colours.
+    /// Both are the bar's as it is now when the waves begin and end, after another screen, in another
+    /// palette and as the sky or the panel changes: else it would show an old speed, or half of that screen.
     #[test]
-    fn the_bar_s_colours_go_with_the_waves() {
-        let mut hd = smooth_or_not(320, true);
-        for tick in 0..40_usize {
-            let wavers = tick % 10 > 4;
-            frame(&mut hd, car((200.0, 150.0), 0.0), |_| {});
-            at_speed(&mut hd, 7 * tick);
-            let squares = vec![((100, 50), (3, -5))];
-            hd.show(wavers.then_some(Waves { left: 64, squares }));
-            for fraction in [0.2, 0.8] {
-                hd.draw_between(fraction);
+    fn the_bar_beside_the_waves_is_as_it_is_now() {
+        for sky in Sky::ALL {
+            let mut hd = hd_under(sky, true);
+            for tick in 0..30_usize {
+                let wavers = tick % 10 > 4;
+                frame(&mut hd, car((200.0, 150.0), 0.0), |_| {});
+                at_speed(&mut hd, 7 * tick);
+                let squares = vec![((100, 50), (3, -5))];
+                hd.show(wavers.then_some(Waves { left: 64, squares }));
+                let of = format!("{sky:?}, tick {tick}");
                 let palette = palette(tick as u8 / 14);
-                if tick % 7 == 3 {
-                    // Nobody asks for them while the box shows.
-                    hd.open_box(&[]);
-                    hd.show_box(&[]);
-                    hd.work_ahead(&palette);
-                    hd.show_painted();
-                    continue;
+                match tick {
+                    // While it wavers: N, and another panel.
+                    8 => hd.set_sky(sky.next()),
+                    26 => hd.set_panel(RacePanel::Original),
+                    _ => {}
                 }
-                hd.work_ahead(&palette);
-                let on_screen = hd.on_screen();
-                let ahead = on_screen.layer.ahead(&palette.0).is_some();
-                assert!(ahead || tick % 14 < 2, "tick {tick}: worked out");
-                // A copy has nothing that was worked out ahead.
-                let anew = seen(&on_screen.clone(), &palette);
-                assert!(seen(on_screen, &palette) == anew, "tick {tick}");
-                if let Some(waves) = &hd.waves {
-                    assert!(hd.shown == one_by_one(&hd, waves), "tick {tick}: the bar");
+                for fraction in [0.2, 0.8] {
+                    hd.draw_between(fraction);
+                    if tick % 7 == 3 {
+                        hd.show_tilted(45.0, false);
+                        // Nobody asks for them while that shows.
+                        hd.work_ahead(&palette);
+                        hd.show_painted();
+                    }
+                    hd.work_ahead(&palette);
+                    let on_screen = hd.on_screen();
+                    let ahead = on_screen.layer.ahead(&palette.0).is_some();
+                    assert!(ahead || tick % 14 == 0, "{of}: worked out");
+                    // A copy has nothing that was worked out ahead.
+                    let anew = seen(&on_screen.clone(), &palette);
+                    assert!(seen(on_screen, &palette) == anew, "{of}: its colours");
+                    if let Some(waves) = &hd.waves {
+                        assert!(hd.shown == one_by_one(&hd, waves), "{of}");
+                    }
                 }
             }
         }
