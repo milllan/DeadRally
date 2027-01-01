@@ -636,6 +636,12 @@ fn run() -> Result<(), Box<dyn Error>> {
 
     let mut window = video.window("DR", 640, 480);
     window.resizable();
+    // Where the desktop is enlarged the window has fewer pixels than the screen, unless it asks for all.
+    // Only Wayland and macOS want to be asked, and on a Mac nobody could look at it yet. The original's
+    // software picture stays as it was: at a whole scale it would be smaller in a window.
+    if cfg!(not(target_os = "macos")) && !options.nogl {
+        window.high_pixel_density();
+    }
     if !options.windowed {
         window.fullscreen();
     }

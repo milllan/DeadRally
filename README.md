@@ -131,6 +131,8 @@ With `-hd` (or `hd = true` in `config.toml`) races are drawn at 4 times the orig
 
 The race itself stays the same: the same driving, opponents, damage and money. The picture is always filtered when it is scaled to the screen, so `-smooth` and F12 do not change it. With `-nogl` HD does nothing: that picture is the original's 640x480 window.
 
+If your desktop is enlarged, to 125 % or more, the game still uses every pixel your screen has, in menus, films and races, and all of it is as large as on a desktop that is not. On a Mac with a Retina screen it does not yet.
+
 #### The keys to compare
 
 These work at any moment, in a pause, behind the help and in the menus too, and show the same moment another way:
