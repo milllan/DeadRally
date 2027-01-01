@@ -539,7 +539,7 @@ fn a_ghost_in_the_car_s_place_takes_nothing_of_its_paint() {
     }
 }
 
-/// Who has the signs off (F5) has none, and who has the shadows off (F4) a car as light in one as beside
+/// Who has the signs off (F4) has none, and who has the shadows off (F5) a car as light in one as beside
 /// it.
 #[test]
 #[ignore = "needs a graphics chip or lavapipe"]
@@ -628,7 +628,7 @@ fn another_car_is_seen_through_a_house() {
     assert!(there > away + 80, "{there} {away}");
 }
 
-/// A house has windows, by night lit ones, and without the pictures (F5) bare walls.
+/// A house has windows, by night lit ones, and without the pictures (F4) bare walls.
 #[test]
 #[ignore = "needs a graphics chip or lavapipe"]
 fn windows_go_with_the_pictures() {
