@@ -4,6 +4,10 @@
 //! does it, so that both ways show the same. Nothing here knows of SDL.
 
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
 
 use wgpu::rwh::{HasDisplayHandle, HasWindowHandle};
 use wgpu::{
@@ -25,6 +29,9 @@ const FORMATS: [TextureFormat; 2] = [TextureFormat::Bgra8Unorm, TextureFormat::R
 /// A laid sheet's numbers, and for how many of them there is room: a race has five.
 const NUMBERS: usize = 9;
 const MOST: usize = 16;
+/// So long the game waits for the window at most, as SDL does: one that nobody sees may take no picture for
+/// hours.
+const LONGEST: Duration = Duration::from_millis(50);
 
 /// What a sheet is for the shader.
 #[derive(Clone)]
@@ -59,14 +66,20 @@ enum Onto {
     Picture(Texture),
 }
 
-/// What a window shows one after the other.
+/// What a window shows one after the other. To wait for the next, and with some systems to give one back too,
+/// takes as long as nobody sees the window: a thread does that, and the game goes on.
 struct Panes {
-    surface: Surface<'static>,
+    surface: Arc<Surface<'static>>,
     adapter: Adapter,
     vsync: bool,
     config: Option<SurfaceConfiguration>,
     /// The next one, once the window has one that is free.
     next: Option<SurfaceTexture>,
+    /// Shows one, if it gets one, and asks the window for the next; and whether it is at that.
+    ask: Option<Sender<Option<SurfaceTexture>>>,
+    told: Receiver<CurrentSurfaceTexture>,
+    is_asked: bool,
+    thread: Option<JoinHandle<()>>,
 }
 
 pub struct Screen {
@@ -140,13 +153,7 @@ impl Screen {
         let (chip, adapter) = Chip::on(&instance, Some(&surface), adapters)?;
         let format = format(&surface.get_capabilities(&adapter).formats);
         let format = format.ok_or_else(|| Error::NoChip("no colours for it".to_owned()))?;
-        let panes = Panes {
-            surface,
-            adapter,
-            vsync,
-            config: None,
-            next: None,
-        };
+        let panes = Panes::new(&chip, (surface, adapter), vsync);
         Ok(Screen::onto(chip, Onto::Window(Box::new(panes)), format))
     }
 
@@ -248,8 +255,8 @@ impl Screen {
         let view = texture.create_view(&Default::default());
         self.draw(&mut commands, &view, &laid);
         self.chip.queue.submit([commands.finish()]);
-        if let Some(picture) = picture {
-            self.chip.queue.present(picture);
+        if let Onto::Window(panes) = &mut self.onto {
+            panes.ask(picture);
         }
         self.chip.sound()
     }
@@ -275,6 +282,13 @@ impl Screen {
         }
     }
 
+    /// Lets go of the window, for something else to show in it. As long as nobody sees it that may take.
+    pub fn leave(mut self) {
+        if let Onto::Window(panes) = &mut self.onto {
+            while !panes.end(LONGEST) {}
+        }
+    }
+
     /// What a screen without a window shows, its rows one right after the other.
     ///
     /// # Errors
@@ -289,41 +303,98 @@ impl Screen {
 }
 
 impl Panes {
+    fn new(chip: &Chip, (surface, adapter): (Surface<'static>, Adapter), vsync: bool) -> Panes {
+        let surface = Arc::new(surface);
+        let (ask, asked) = channel::<Option<SurfaceTexture>>();
+        let (tell, told) = channel();
+        let (of_thread, queue) = (Arc::clone(&surface), chip.queue.clone());
+        let thread = std::thread::spawn(move || {
+            for shown in asked {
+                if let Some(shown) = shown {
+                    queue.present(shown);
+                }
+                if tell.send(of_thread.get_current_texture()).is_err() {
+                    break;
+                }
+            }
+        });
+        Panes {
+            surface,
+            adapter,
+            vsync,
+            config: None,
+            next: None,
+            ask: Some(ask),
+            told,
+            is_asked: false,
+            thread: Some(thread),
+        }
+    }
+
+    fn ask(&mut self, shown: Option<SurfaceTexture>) {
+        if let Some(ask) = &self.ask {
+            // Nobody hears it only once that thread is gone, which the next answer tells.
+            let _ = ask.send(shown);
+            self.is_asked = true;
+        }
+    }
+
+    /// Ends the thread, whose last wait has to end for that; whether it has within so long.
+    fn end(&mut self, most: Duration) -> bool {
+        (self.ask, self.next) = (None, None);
+        let start = Instant::now();
+        let goes_on = |thread: &JoinHandle<()>| !thread.is_finished();
+        while self.thread.as_ref().is_some_and(goes_on) {
+            if start.elapsed() > most {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        self.thread = None;
+        true
+    }
+
     fn wait(&mut self, chip: &Chip, size: [u32; 2]) -> Result<bool, Error> {
         if size.contains(&0) {
-            self.next = None;
             return Ok(false);
         }
-        let known = self.config.as_ref();
-        let mut fits = known.is_some_and(|known| [known.width, known.height] == size);
-        // Twice, for the window may just have changed.
-        for _ in 0..2 {
-            if !fits {
+        let lost = || Error::Failed("the window is lost".to_owned());
+        let start = Instant::now();
+        loop {
+            if self.is_asked {
+                let left = LONGEST.saturating_sub(start.elapsed());
+                let told = match self.told.recv_timeout(left) {
+                    Ok(told) => told,
+                    Err(RecvTimeoutError::Timeout) => return Ok(false),
+                    Err(RecvTimeoutError::Disconnected) => return Err(lost()),
+                };
+                self.is_asked = false;
+                match told {
+                    CurrentSurfaceTexture::Success(next)
+                    | CurrentSurfaceTexture::Suboptimal(next) => self.next = Some(next),
+                    CurrentSurfaceTexture::Outdated => self.config = None,
+                    CurrentSurfaceTexture::Timeout | CurrentSurfaceTexture::Occluded => {
+                        return Ok(false);
+                    }
+                    CurrentSurfaceTexture::Lost | CurrentSurfaceTexture::Validation => {
+                        return Err(chip.sound().err().unwrap_or_else(lost));
+                    }
+                }
+            }
+            let known = self.config.as_ref();
+            if !known.is_some_and(|known| [known.width, known.height] == size) {
                 // It has to be gone before that.
                 self.next = None;
-                let config = self.configuration(size);
-                let config =
-                    config.ok_or_else(|| Error::Failed("the window takes none".to_owned()))?;
+                let config = self.configuration(size).ok_or_else(lost)?;
                 self.surface.configure(&chip.device, &config);
                 chip.sound()?;
                 self.config = Some(config);
             }
             if self.next.is_some() {
-                break;
+                return Ok(true);
             }
-            match self.surface.get_current_texture() {
-                CurrentSurfaceTexture::Success(next) | CurrentSurfaceTexture::Suboptimal(next) => {
-                    self.next = Some(next);
-                }
-                CurrentSurfaceTexture::Outdated => fits = false,
-                CurrentSurfaceTexture::Timeout | CurrentSurfaceTexture::Occluded => break,
-                CurrentSurfaceTexture::Lost | CurrentSurfaceTexture::Validation => {
-                    chip.sound()?;
-                    return Err(Error::Failed("the window is lost".to_owned()));
-                }
-            }
+            self.ask(None);
         }
-        Ok(self.next.is_some())
     }
 
     /// How the window takes pictures of this size, if it does.
@@ -343,6 +414,16 @@ impl Panes {
             desired_maximum_frame_latency: 1,
             ..usual
         })
+    }
+}
+
+impl Drop for Panes {
+    /// The window belongs to this thread, so its surface goes here and not as the other one ends. If that
+    /// waits for a window that nobody sees, both stay until the program has ended.
+    fn drop(&mut self) {
+        if !self.end(LONGEST * 20) {
+            std::mem::forget(Arc::clone(&self.surface));
+        }
     }
 }
 

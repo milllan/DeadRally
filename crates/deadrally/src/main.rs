@@ -1060,6 +1060,14 @@ fn run() -> Result<(), Box<dyn Error>> {
             break 'running;
         }
 
+        if !takes_picture {
+            // Nobody sees the window, and the chip may be waiting for it.
+            redraw = true;
+            if options.vsync {
+                sleep_until(start, clock.next());
+            }
+            continue;
+        }
         let camera = switches.picture.camera;
         let wants_3d = race3d.wants(camera) && options.hd_races() && !switches.original;
         let part_start = Instant::now();
@@ -1099,9 +1107,7 @@ fn run() -> Result<(), Box<dyn Error>> {
         // F12, the window's size and what is laid over the frame change the screen too.
         let showing = Some((output, smooth, overlay.choose(list, strip.shows())));
         let changed = shown.change(&frame) | race3d.changes() | (shown_as != showing) | redraw;
-        // A window that takes none now has it as soon as it does.
-        (shown_as, redraw) = (showing, changed && !takes_picture);
-        let changed = changed && takes_picture;
+        (shown_as, redraw) = (showing, false);
         let upload_start = Instant::now();
         if changed && race3d.shows() {
             let viewport = letterbox(output.0, output.1, frame.aspect);

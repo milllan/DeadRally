@@ -162,7 +162,8 @@ impl Screen {
             stage.clear(BARE);
             let target = FRect::new(0.0, 0.0, size[0] as f32, size[1] as f32);
             self.race3d.lay(stage, target).map_err(sdl)?;
-            self.pixels = stage.read(size).map_err(sdl)?;
+            let read = stage.read(size);
+            self.pixels = read.map_err(|error| Fault::new("SDL fails", &error.to_string()))?;
         }
         if !shows {
             let asked = std::mem::take(&mut self.asked);

@@ -14,7 +14,7 @@ use deadrally_view3d::{Adapters, Lay, Screen};
 use sdl3::pixels::{Color, PixelFormat};
 use sdl3::rect::Rect;
 use sdl3::render::{BlendMode, FRect, ScaleMode, Texture, TextureCreator, WindowCanvas};
-use sdl3::video::{Window, WindowContext, WindowFlags};
+use sdl3::video::{Window, WindowContext};
 use send_wrapper::SendWrapper;
 
 /// What SDL's textures are made by; it has to be there for longer than they are.
@@ -101,6 +101,16 @@ impl<'a> Stage<'a> {
         Ok(Stage { creator, way })
     }
 
+    /// By the chip into a picture, so large, that [`Stage::read`] reads, for tools that compare the two.
+    pub fn unseen(
+        window: &Window,
+        creator: &'a Creator,
+        (adapters, size): (Adapters, [u32; 2]),
+    ) -> Result<Stage<'a>, Box<dyn Error>> {
+        let way = Way::Chip(Box::new(Screen::off(adapters, size)?), window.clone());
+        Ok(Stage { creator, way })
+    }
+
     /// The chip's own screen, if that is the way.
     pub fn screen(&self) -> Option<&Screen> {
         match &self.way {
@@ -138,11 +148,6 @@ impl<'a> Stage<'a> {
         let Way::Chip(screen, window) = &mut self.way else {
             return Ok(true);
         };
-        // One that nobody sees would keep the game for as long as the system likes.
-        let unseen = WindowFlags::OCCLUDED | WindowFlags::MINIMIZED | WindowFlags::HIDDEN;
-        if WindowFlags::from(window.window_flags()).intersects(unseen) {
-            return Ok(false);
-        }
         let (width, height) = window.size_in_pixels();
         Ok(screen.wait([width, height])?)
     }
@@ -238,10 +243,12 @@ impl<'a> Stage<'a> {
         }
     }
 
-    /// What SDL has laid, as far as `size` goes, its rows one right after the other: for tools.
-    pub fn read(&self, size: [u32; 2]) -> Result<Vec<u8>, sdl3::Error> {
-        let Way::Sdl(canvas) = &self.way else {
-            return Ok(Vec::new());
+    /// What SDL has laid, as far as `size` goes, or the chip has shown, its rows one right after the other: for
+    /// tools.
+    pub fn read(&self, size: [u32; 2]) -> Result<Vec<u8>, Box<dyn Error>> {
+        let canvas = match &self.way {
+            Way::Sdl(canvas) => canvas,
+            Way::Chip(screen, _) => return Ok(screen.read()?),
         };
         let read = canvas.read_pixels(Rect::new(0, 0, size[0], size[1]))?;
         let read = read.convert_format(PixelFormat::RGBA32)?;
@@ -258,7 +265,7 @@ impl<'a> Stage<'a> {
         match self.way {
             Way::Sdl(_) => self,
             Way::Chip(screen, window) => {
-                drop(screen);
+                screen.leave();
                 Stage::sdl(window.into_canvas(), self.creator)
             }
         }
