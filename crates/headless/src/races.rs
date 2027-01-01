@@ -403,7 +403,7 @@ fn by_rules(
 
 /// A car's Quick Race: whether it is the player's, the car, the place, the laps and their mean time
 /// and the best in seconds, the damage in percent, and the ticks it raced, was at a wall, hardly
-/// moved, hardly moved at once at most, and had a wheel in a puddle.
+/// moved, took at most to get away from a place, and had a wheel in a puddle.
 fn quick_row(drive: &Drive) -> String {
     let laps = drive.laps.len();
     let lap = seconds(f64::from(drive.laps.iter().sum::<u32>()) / laps as f64);
