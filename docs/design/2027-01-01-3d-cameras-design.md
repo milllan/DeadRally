@@ -11,6 +11,7 @@ V goes from above to Tilted, Chase, Bonnet and back to above. Each change is a f
 ## 2. What a camera does
 
 1. **It looks where the road goes, not where the car does.** The core gives the middle of the road round the track (`Track3d::road`), the one the map is made of. A camera turns to the place on it that the car reaches in 0.7 to 1.4 seconds, with a critically damped spring and a limit on how fast it turns. So a bend is in the picture before the car is in it, and a spin turns the car and not the view. A car that goes the wrong way round is believed after a moment. In the car the camera looks over the nose while that stands, and to the road as it gets faster.
+   Tilted and Chase go by the road in all of this but one thing: a car slower than 6 m/s for a second is stuck, and whoever drives it has to see where the nose points. So they come round over the next 1.2 seconds until it is no more than 45 degrees off the view, and not at all if it is less already. The road has them back as the car gets from 6 to 12 m/s. Nothing in that is a switch, so nothing swings at the limit. A wreck's view stays as it is.
 2. **Its arm is worked out once for each track.** For places all round the road it is known beforehand how steep the arm has to be for no building to hide the car, and where it must go low, under what crosses the road (`rail.rs`). That takes up to a tenth of a second for a track, on a thread, while the picture from above still shows. The camera glides along those.
 3. **A building never has the eye in it.** `solid.rs` knows the buildings as closed bodies. Chase looks 0.44 seconds ahead, and comes nearer before a wall at no more than 1.6 of its arms a second. Only where a wall is suddenly there does it jump nearer.
 4. **See-through:** what is near the lines from the eye to the car and to the road before it. The edge of that is a slope and no hole. The same goes for the four nearest other cars and mines before the camera and within 30 m of the car, which is about what the picture from above shows of them; one that gives its place to another goes out by and by.
@@ -29,6 +30,8 @@ The camera has the race's time from its ticks and the player's from the frames, 
 | The same into bends, median | 1.69 s | 1.37 s | 1.28 s |
 | Jumps in 100 s | 0 | 0.5 | 0 |
 | Frames with the eye in a building | 0 | 0 | 0 |
+
+None of those drives is ever that slow for two seconds, so the rule for a stuck car changes none of these numbers. It was tried on cars made to stop at 11 angles to the road, to both sides, at 8 places on each circuit: Tilted and Chase end with the nose at most 45 degrees off (48 where the car has to be believed to have turned round first), where it was up to 180, and turn back by no more than half a degree while it stands.
 
 What is left: Chase has the car partly off the picture in 1.2 % of the time, where a wall is close behind it.
 
