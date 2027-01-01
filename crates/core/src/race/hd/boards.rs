@@ -7,11 +7,12 @@ use super::super::buffer::{Buffer, HEIGHT as ORIGINAL_HEIGHT};
 use super::super::hud::{Instruments, SMALL_ROWS, Shown};
 use super::super::intro::HUD;
 use super::moment::Piece;
+use super::screens::Screen;
 use super::status_bar::Moving;
 use super::{HEIGHT, Hd, SCALE, TIMES, contract, side_car};
 
 /// The status bar's columns.
-const BAR: usize = HUD * SCALE;
+pub(super) const BAR: usize = HUD * SCALE;
 
 impl Buffer {
     /// The status bar just drawn, `left` columns of it in, for the HD race's next frame.
@@ -72,11 +73,16 @@ impl Hd {
     }
 
     /// Works the status bar's colours out ahead in `palette`, the one shown, while the race's
-    /// picture shows as painted with all of the bar in.
+    /// picture shows as painted, or wavering beside the bar, with all of the bar in.
     pub(in crate::race) fn work_ahead(&mut self, palette: &Palette) {
-        let shows = self.as_painted && !self.world_shows();
+        let shows = self.screen == Screen::Race && !self.world_shows();
         if self.moving && shows && self.left == HUD as i32 * TIMES {
-            let picture = &mut self.picture;
+            let (picture, other) = if self.as_painted {
+                (&mut self.picture, &mut self.shown)
+            } else {
+                (&mut self.shown, &mut self.picture)
+            };
+            picture.layer.take_ahead(&mut other.layer);
             picture
                 .layer
                 .work_ahead(&picture.pixels, &palette.0, &self.changed);
@@ -135,7 +141,11 @@ impl Hd {
                 let part = (bar, (0, rows.start), (BAR, rows.len()));
                 self.picture.paint_part(part, (0, rows.start as i32));
             }
+            if let Some(since) = &mut self.changed_since_wavering {
+                since.extend(changed.iter().cloned());
+            }
         } else {
+            self.changed_since_wavering = None;
             let at = (self.left - BAR as i32, 0);
             self.picture.paint_picture(bar, at);
         }

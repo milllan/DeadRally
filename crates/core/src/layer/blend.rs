@@ -164,6 +164,15 @@ impl Layer {
         self.ahead.good = false;
     }
 
+    /// Takes what was worked out ahead for `other`, if anything, whose picture has the same left
+    /// part but for the rows that are told to have changed next.
+    pub(crate) fn take_ahead(&mut self, other: &mut Layer) {
+        if !other.ahead.rgba.is_empty() {
+            self.ahead = std::mem::replace(&mut other.ahead, Ahead::NOTHING);
+            self.forget_ahead();
+        }
+    }
+
     /// Works the left parts' colours out ahead for `palette`, the picture's entries being
     /// `pixels`: of the rows `changed` since the last time, or of all when the palette is not
     /// that time's. While it fades, they are not worth it.

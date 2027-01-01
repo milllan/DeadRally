@@ -151,6 +151,34 @@ impl Takes {
         self.light.row(y)[x] < OBJECT
     }
 
+    /// Nothing is at `columns` of row `y` any more.
+    pub(super) fn reset(&mut self, y: usize, columns: Range<usize>) {
+        self.light.reset(y, columns.clone());
+        self.rain.reset(y, columns);
+    }
+
+    /// What is painted from now on does what the last thing painted in `from` did.
+    pub(super) fn paint_like(&mut self, from: &Takes) {
+        self.painting = from.painting;
+    }
+
+    /// Finds out where something at `columns` of row `y` shows its own colours.
+    pub(super) fn look_for_own(&mut self, y: usize, columns: Range<usize>) {
+        let (mut first, mut end) = NONE;
+        let row = self.light.row(y);
+        for part in self.light.of(y, columns) {
+            let most = row[part.clone()]
+                .iter()
+                .fold(0, |most, &takes| most.max(takes));
+            if most > GROUND {
+                (first, end) = (first.min(part.start), part.end);
+            }
+        }
+        if first < end {
+            self.widen(y, first..end);
+        }
+    }
+
     /// No drops any more.
     pub(super) fn dry_up(&mut self) {
         self.is_raining = false;
