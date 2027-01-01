@@ -12,11 +12,11 @@ use wgpu::{
     Buffer, BufferBindingType, BufferDescriptor, BufferUsages, ColorTargetState, ColorWrites,
     CommandEncoder, CompareFunction, DepthBiasState, DepthStencilState, Device, DeviceDescriptor,
     DeviceType, Extent3d, Face, FilterMode, FragmentState, Instance, InstanceDescriptor, Limits,
-    MipmapFilterMode, MultisampleState, Origin3d, PipelineLayoutDescriptor, PowerPreference,
-    PrimitiveState, Queue, RenderPipeline, RenderPipelineDescriptor, RequestAdapterOptions,
-    Sampler, SamplerBindingType, SamplerDescriptor, ShaderModuleDescriptor, ShaderSource,
-    ShaderStages, TexelCopyBufferInfo, TexelCopyBufferLayout, TexelCopyTextureInfo, Texture,
-    TextureAspect, TextureDescriptor, TextureDimension, TextureFormat, TextureSampleType,
+    MipmapFilterMode, MultisampleState, Origin3d, PipelineLayoutDescriptor, PollType,
+    PowerPreference, PrimitiveState, Queue, RenderPipeline, RenderPipelineDescriptor,
+    RequestAdapterOptions, Sampler, SamplerBindingType, SamplerDescriptor, ShaderModuleDescriptor,
+    ShaderSource, ShaderStages, TexelCopyBufferInfo, TexelCopyBufferLayout, TexelCopyTextureInfo,
+    Texture, TextureAspect, TextureDescriptor, TextureDimension, TextureFormat, TextureSampleType,
     TextureUsages, TextureViewDimension, VertexBufferLayout, VertexState,
 };
 
@@ -240,6 +240,15 @@ impl Chip {
 
     pub fn layout(&self, entries: &[BindingType]) -> BindGroupLayout {
         layout(&self.device, entries)
+    }
+
+    /// Has the chip take over now what was put into its textures, and frees what that went through: else
+    /// it all piles up until something is drawn.
+    pub fn hand_over(&self) -> Result<(), Error> {
+        self.queue.submit([]);
+        let polled = self.device.poll(PollType::Poll);
+        polled.map_err(|error| Error::Failed(error.to_string()))?;
+        self.sound()
     }
 
     /// Whether all has gone well so far.

@@ -2911,7 +2911,7 @@ impl Race {
 
     /// Whether an HD race can give its world for a view in 3D ([`crate::Game::world`]); none for one
     /// that never can.
-    fn world_ready(&self) -> Option<Ready> {
+    pub(crate) fn world_ready(&self) -> Option<Ready> {
         self.buffer.hd.as_ref().map(|hd| hd.world_ready())
     }
 

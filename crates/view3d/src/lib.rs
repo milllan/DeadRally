@@ -172,7 +172,7 @@ impl View3d {
         if looks.is_some() {
             self.known = looks;
         }
-        self.chip.sound()?;
+        self.chip.hand_over()?;
         Ok(made)
     }
 
@@ -293,8 +293,10 @@ impl View3d {
             pass.set_pipeline(&pipelines.flat);
             course.signs.bind(pass);
             flats.draw(pass);
-            pass.set_pipeline(&pipelines.signs);
-            course.signs.draw(pass);
+            if world.signs {
+                pass.set_pipeline(&pipelines.signs);
+                course.signs.draw(pass);
+            }
             looks.draw_lamps(pass, &track, &air);
             effects.draw(pass);
             looks.draw_rain(pass, &air);

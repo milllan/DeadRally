@@ -124,6 +124,10 @@ pub struct World {
     pub words: Vec<Word>,
     /// Whether the player's car has the power-up that has the picture from above waver.
     pub sways: bool,
+    /// Whether the player has the pictures on what stands there (F5), [`Track3d::signs`], and shadows
+    /// on what drives through them (F4), [`Track3d::shadows`].
+    pub signs: bool,
+    pub shadows: bool,
     /// The tiles of the ground that have something at this moment that is not in the ground yet: the
     /// tick's tire marks as far as the wheels have got. They hold for this moment alone, in the
     /// place of the ground's own.

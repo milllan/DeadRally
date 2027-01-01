@@ -303,6 +303,7 @@ impl Hd {
         let words: Vec<Word> = words
             .map(|(text, at, ticks)| Hd::word((&mut *known.0, known.1), text, at, ticks))
             .collect();
+        let has = |what: &dyn Fn(&Piece) -> bool| pieces.iter().any(what);
         own.world = Some(World {
             track: Arc::clone(track),
             painting: Arc::clone(&self.painting),
@@ -323,6 +324,8 @@ impl Hd {
             births: self.births.clone(),
             words,
             sways: self.waves.is_some(),
+            signs: has(&|piece| matches!(piece, Piece::Scene(_, true))),
+            shadows: has(&|piece| matches!(piece, Piece::Shadows)),
             painted,
         });
         own.due = Some(fraction);

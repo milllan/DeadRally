@@ -13,7 +13,7 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::sync::{Arc, Weak};
 use std::time::Instant;
 
-use deadrally_core::world::{Area, BoardsPicture, Rgba};
+use deadrally_core::world::{Area, BoardsPicture, Ready, Rgba};
 use deadrally_core::{Game, TrackView};
 use deadrally_view3d::{Adapters, Models, Pixels, Shape, View3d};
 use sdl3::keyboard::Scancode;
@@ -38,7 +38,8 @@ pub struct Race3d<'a> {
     /// The folder of the player's own car models.
     models: Option<PathBuf>,
     chip: Chip,
-    /// Something went wrong in the race under way.
+    /// Whether there is a race that can show it, and whether something went wrong in that.
+    in_race: bool,
     failed: bool,
     /// The view's frame and the boards on SDL's side, and those boards as they are there.
     frame: Option<(Texture<'a>, [u32; 2])>,
@@ -75,6 +76,7 @@ impl<'a> Race3d<'a> {
         Race3d {
             models,
             chip: Chip::Unknown,
+            in_race: false,
             failed: false,
             frame: None,
             boards: None,
@@ -104,12 +106,11 @@ impl<'a> Race3d<'a> {
     /// Before each frame is painted: gets the race and the chip ready while it is `wanted`, and has the
     /// race give its world once they are. What to tell the player if that is not to be.
     pub fn prepare(&mut self, game: &mut Game, wanted: bool) -> Option<[&'static str; 2]> {
-        if !game.is_racing() {
-            self.failed = false;
-        }
+        let ready = game.world_ready();
+        self.pass(ready.is_some());
         let wanted = wanted && !self.failed && !self.is_out();
         let mut problem = None;
-        if wanted {
+        if wanted && matches!(ready, Some(Ready::Now | Ready::Soon)) {
             problem = self.start();
         }
         game.prepare_world(wanted);
@@ -125,6 +126,15 @@ impl<'a> Race3d<'a> {
         });
         game.show_world(whole);
         problem
+    }
+
+    /// Whether there is a race now that can show it: what went wrong in the last one is forgotten as it
+    /// begins, and not before, or a chip that fails would be tried again and again in the menus.
+    fn pass(&mut self, in_race: bool) {
+        if in_race && !self.in_race {
+            self.failed = false;
+        }
+        self.in_race = in_race;
     }
 
     /// Looks for the chip if nobody has yet, and whether that has been found.
@@ -170,6 +180,8 @@ impl<'a> Race3d<'a> {
         self.failed = true;
         self.chip = Chip::Unknown;
         self.drawn = Weak::new();
+        // The boards there may have been changed in part.
+        (self.frame, self.boards, self.photo) = (None, None, false);
         ["3D VIEW FAILED", "THE NEXT RACE TRIES AGAIN"]
     }
 
@@ -181,21 +193,17 @@ impl<'a> Race3d<'a> {
         game: &mut Game,
         creator: &'a TextureCreator<WindowContext>,
         moment: u64,
-    ) -> Result<Option<[&'static str; 2]>, Box<dyn Error>> {
+    ) -> Option<[&'static str; 2]> {
         self.took = Took::default();
         if game.world().is_none() {
-            self.drawn = Weak::new();
-            return Ok(None);
+            // A picture asked for of this race is not to be one of the next.
+            (self.drawn, self.photo) = (Weak::new(), false);
+            return None;
         }
-        let Err(error) = self.draw_shown(game, creator, moment) else {
-            return Ok(None);
-        };
-        let Some(error) = error.downcast_ref::<deadrally_view3d::Error>() else {
-            return Err(error);
-        };
-        let lines = self.fail(error);
+        let error = self.draw_shown(game, creator, moment).err()?;
+        let lines = self.fail(&error);
         game.show_world(false);
-        Ok(Some(lines))
+        Some(lines)
     }
 
     fn draw_shown(
@@ -217,7 +225,12 @@ impl<'a> Race3d<'a> {
             let shape = Shape {
                 size,
                 left: shown.world.view.left as f32 / columns as f32,
-                elapsed: moment.saturating_sub(self.at) as f32 / 1e9,
+                // A picture taken in a pause is of the camera where it stands.
+                elapsed: if stands {
+                    0.0
+                } else {
+                    moment.saturating_sub(self.at) as f32 / 1e9
+                },
             };
             let small = |small| game.small_picture(small);
             view.draw(shown.world, &shown.ground, &small, shape)?;
@@ -375,4 +388,27 @@ pub fn models_dir(config: Option<&Path>, hd: bool) -> Option<PathBuf> {
     config
         .filter(|_| hd)
         .map(|config| config.with_file_name("hd"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// With the view in 3D kept from the last start, a chip that fails would else be started again with
+    /// every frame of the menus, each time in a thread of its own.
+    #[test]
+    fn a_chip_is_looked_for_in_a_race_alone_and_once() {
+        let mut race3d = Race3d::new(None);
+        assert_eq!(race3d.prepare(&mut Game::test_scene(), true), None);
+        assert!(matches!(race3d.chip, Chip::Unknown), "no race yet");
+
+        race3d.pass(true);
+        race3d.fail(&"a test");
+        for in_race in [true, false, false] {
+            race3d.pass(in_race);
+            assert!(race3d.failed);
+        }
+        race3d.pass(true);
+        assert!(!race3d.failed, "the next race tries again");
+    }
 }
