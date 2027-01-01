@@ -74,6 +74,8 @@ A race's frames have 640, 800, 960 or 1200 rows (`pace.rs`), and the game finds 
 
 The last is the rule, as it is as short as the others. SDL hands a frame over once the screen has taken the one before, so each has nearly a refresh to spare: one of 20 ms is in time if the next takes 13.
 
+The sum was worked out afterwards from the recorded frames. Its 0.8 was chosen on a part of them, and only 3 of the 78 missed more than one in a hundred, so there is more to show that it does not come down for nothing than that it always does when it should.
+
 **The rule:**
 
 - **Too late:** what each frame takes longer than a refresh adds up, what it takes less is taken off again, and at 0.8 of a refresh one frame was too late and it begins anew. A frame may take 0.4 % longer than a refresh, for a screen may tell its rate a little wrong.
@@ -114,7 +116,7 @@ So 1200 rows are in time there for most of the while, and no key is slower. Not 
 
 **What it chose** in eight races in a row, each a start of its own from what the last had left: by day 800, 960, 1200; then three fights in the storm: 1200 (0.95 % of the refreshes missed), 960 (0.4 %), 960 (0.9 %); then by day 960 and 1200 again (none, 0.1 %). With 16 threads of another program at work for half of a race, 960 rows stayed in time; 1200 missed 5 % and were 960 in the next. In six Quick Races by day with three opponents, driven by keys, it went from 640 to 800 to 960, from 960 to 1200 where it stayed, and once it stayed at 960 for both races.
 
-**The worst a player meets** is one race at a size too large: after easy ones by day a fight in a storm, where 1 to 4 of 100 refreshes, up to two or three a second, had no new frame. The next race is a size smaller, and a larger one comes only after three easy races in a row, later nine. That count is not kept in the file, where an older version would warn of a word it does not know: so it may happen once after each start. If another program takes the computer for a moment, nothing changes as long as it spoils less than one frame in a hundred of the race; more, and the next races are a size smaller than they might be, until three were easy.
+**The worst a player meets** is one race at a size too large: after easy ones by day a fight in a storm, where 1 to 4 of 100 refreshes, up to two or three a second, had no new frame. The next race is a size smaller, and a larger one comes only after three easy races in a row, later nine. That count is not kept in the file, where an older version would warn of a word it does not know: so it may happen once after each start, and after that in one race of ten at most. Where 960 rows are too much as well, the race after it is another such one; on the laptop they never were. If another program takes the computer for a moment, nothing changes as long as it spoils less than one frame in a hundred of the race; more, and the next races are a size smaller than they might be, until three were easy.
 
 **How much sharper it is:** one moment held, the same at each size, on the screen of 2560x1600, as the mean step of brightness from one pixel to the next:
 
