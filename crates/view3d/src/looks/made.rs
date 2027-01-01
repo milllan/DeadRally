@@ -34,6 +34,7 @@ pub struct TrackLooks {
     pub(super) lumps: Vec<Lump>,
     pub(super) lamps: Buffer,
     pub(super) lamps_count: u32,
+    pub clean: TextureView,
     pub edges: TextureView,
     pub lit: TextureView,
     pub colours: TextureView,
@@ -84,6 +85,7 @@ impl TrackLooks {
             lumps,
             lamps: chip.numbers(numbers(&lamps).as_flattened(), BufferUsages::VERTEX),
             lamps_count: lamps.len() as u32,
+            clean: view(on_chip(chip, &maps.clean, COLOUR)),
             edges: view(on_chip(chip, &maps.edges, PLAIN)),
             lit: view(on_chip(chip, &maps.lamps, PLAIN)),
             colours: view(on_chip(chip, &maps.land, COLOUR)),
@@ -100,9 +102,9 @@ fn numbers(lamps: &[Lamp]) -> Vec<[f32; 8]> {
     lamps.iter().map(lamp).collect()
 }
 
-/// A map with all its smaller copies.
+/// A map with all its smaller copies, those of colours with as much light.
 fn on_chip(chip: &Chip, map: &Map, format: TextureFormat) -> Texture {
-    let levels = levels(map);
+    let levels = levels(map, format == COLOUR);
     let size = map.size.map(|side| side as u32);
     let texture = chip.texture(size, (levels.len() as u32, format));
     for (level, bytes) in (0..).zip(&levels) {
@@ -112,7 +114,8 @@ fn on_chip(chip: &Chip, map: &Map, format: TextureFormat) -> Texture {
     texture
 }
 
-fn levels(map: &Map) -> Vec<Vec<u8>> {
+/// A `colour`'s bytes are nearly the roots of its light: their squares add up as that does.
+fn levels(map: &Map, colour: bool) -> Vec<Vec<u8>> {
     let mut levels = vec![map.pixels.clone()];
     let [mut width, mut height] = map.size;
     while width > 1 || height > 1 {
@@ -126,7 +129,13 @@ fn levels(map: &Map) -> Vec<Vec<u8>> {
                         let (x, y) = ((x * 2 + dx).min(width - 1), (y * 2 + dy).min(height - 1));
                         u32::from(last[(y * width + x) * 4 + k])
                     };
-                    next.push(((at(0, 0) + at(1, 0) + at(0, 1) + at(1, 1) + 2) / 4) as u8);
+                    let four = [at(0, 0), at(1, 0), at(0, 1), at(1, 1)];
+                    next.push(if colour && k < 3 {
+                        let light = four.iter().map(|byte| byte * byte).sum::<u32>();
+                        ((light as f32 * 0.25).sqrt() + 0.5) as u8
+                    } else {
+                        ((four.iter().sum::<u32>() + 2) / 4) as u8
+                    });
                 }
             }
         }
