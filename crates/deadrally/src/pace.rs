@@ -24,8 +24,8 @@ const UNSEEN: f64 = 0.050;
 /// was so many times as many; but never more than that.
 const LONGER: u32 = 3;
 const LONGEST: u32 = 9;
-/// A screen of any size shows the sizes up to this one; a larger one has to have as many rows.
-const ANY_SCREEN: u32 = 960;
+/// A window of any size shows the sizes up to this one; for a larger one it has to have as many rows.
+const ANY_WINDOW: u32 = 960;
 
 /// How long a frame took, in seconds.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -59,7 +59,7 @@ impl Lag {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Pace {
-    /// The rows of this race's frames, and of the next one's; and the most the screen has use for.
+    /// The rows of this race's frames, and of the next one's; and the most the window has use for.
     rows: u32,
     next: u32,
     most: u32,
@@ -145,10 +145,10 @@ impl Pace {
         (self.frames, self.now, self.larger) = (0, Lag::default(), Lag::default());
     }
 
-    /// The same, and the next one is for a screen of so many rows.
-    pub fn begin_race(&mut self, screen: u32) {
+    /// The same, and the next one is for a window of so many rows.
+    pub fn begin_race(&mut self, window: u32) {
         self.end_race();
-        self.most = screen.max(ANY_SCREEN);
+        self.most = window.max(ANY_WINDOW);
         let most = self.next.min(self.most);
         let size = VIEW_ROWS.into_iter().find(|&rows| rows <= most);
         self.rows = size.unwrap_or(self.next);

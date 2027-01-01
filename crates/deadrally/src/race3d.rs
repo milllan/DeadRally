@@ -189,7 +189,7 @@ impl<'a> Race3d<'a> {
     }
 
     /// Before each frame is painted: gets the race and the chip ready while it is `wanted`, and has the
-    /// race give its world once they are. The screen has so many `rows`. What to tell the player if that is
+    /// race give its world once they are. The window has so many `rows`. What to tell the player if that is
     /// not to be.
     pub fn prepare(
         &mut self,
@@ -239,7 +239,7 @@ impl<'a> Race3d<'a> {
         self.in_race = in_race;
     }
 
-    /// The race is the one on this `track`, on a screen of so many `rows`. Within it the picture's size does not
+    /// The race is the one on this `track`, in a window of so many `rows`. Within it the picture's size does not
     /// change.
     fn race_on(&mut self, track: &Arc<Track3d>, rows: u32) {
         if !std::ptr::eq(self.track.as_ptr(), Arc::as_ptr(track)) {
