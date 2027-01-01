@@ -20,6 +20,7 @@ use crate::fade::{FADE_FULL, FADE_STEP, fade};
 use crate::keys::Keys;
 use crate::large::{Made, MenuPictures};
 use crate::menu::Menu;
+use crate::share::Helping;
 use crate::{AUDIO_FRAMES_PER_TICK, Frame, InputEvent};
 
 /// The menu music starts at this order (`musicSetOrder(0x2D00)` in `mainMenu`, 0x43A0C5).
@@ -155,12 +156,13 @@ impl Startup {
     }
 
     /// Shows its screens, and the menus after them, larger and sharp, with the player's `own` cars:
-    /// the pictures for that.
-    pub(crate) fn sharpen(&mut self, own: &MenuCars) -> Arc<MenuPictures> {
+    /// the pictures for that. The `helpers` help with the films.
+    pub(crate) fn sharpen(&mut self, own: &MenuCars, helpers: Helping) -> Arc<MenuPictures> {
         let pictures = Arc::new(MenuPictures::new(
             &self.assets,
             own,
             self.wide_race.is_some(),
+            helpers,
         ));
         self.intro.sharpen(pictures.letterbox());
         self.sharp = Some(Arc::clone(&pictures));

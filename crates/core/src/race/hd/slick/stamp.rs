@@ -222,23 +222,41 @@ impl Picture {
     /// `ramp`'s shade of the `heat` at each column of `columns` of row `y`.
     #[inline(always)]
     fn shades(&mut self, y: usize, columns: Range<usize>, ramp: &Ramp, heat: impl Fn(usize) -> u8) {
+        /// As many as the layer keeps together.
+        const AT_ONCE: usize = 16;
         let ground = &mut self.pixels[y * self.width..][..self.width];
-        self.layer.paint(y, columns, |x, pixels, covered| {
-            let ground = ground[x..].iter_mut();
-            for (((x, pixel), ground), covered) in (x..).zip(pixels).zip(ground).zip(covered) {
-                let shade = ramp.of(heat(x));
-                let is_less = (shade.under, shade.over[1]) <= (Some(*ground), pixel[1]);
-                if ramp::is_burning(*ground) && ramp::is_fire(shade) && is_less {
-                    // What burns hotter shows, or one flame would have the other's dark edge.
-                    continue;
-                }
-                if let Some(under) = shade.under {
-                    (*ground, *pixel, *covered) = (under, shade.over, 1);
-                } else if shade.over[1] != 0 {
-                    over(pixel, shade.over);
-                }
+        let mut first = columns.start;
+        while first < columns.end {
+            let end = (first / AT_ONCE * AT_ONCE + AT_ONCE).min(columns.end);
+            let mut heats = [0; AT_ONCE];
+            let heats = &mut heats[..end - first];
+            for (heat_of, x) in heats.iter_mut().zip(first..) {
+                *heat_of = heat(x);
             }
-        });
+            // Much of it is cold, at its corners and between its flames.
+            if heats.iter().any(|&heat| ramp.of(heat).shows()) {
+                self.layer.paint(y, first..end, |x, pixels, covered| {
+                    let shades = heats[x - first..].iter().map(|&heat| ramp.of(heat));
+                    let ground = ground[x..].iter_mut().zip(shades);
+                    for ((ground, shade), (pixel, covered)) in
+                        ground.zip(pixels.iter_mut().zip(covered))
+                    {
+                        let is_less = (shade.under, shade.over[1]) <= (Some(*ground), pixel[1]);
+                        if ramp::is_burning(*ground) && ramp::is_fire(shade) && is_less {
+                            // What burns hotter shows, or one flame would have the other's dark
+                            // edge.
+                            continue;
+                        }
+                        if let Some(under) = shade.under {
+                            (*ground, *pixel, *covered) = (under, shade.over, 1);
+                        } else if shade.over[1] != 0 {
+                            over(pixel, shade.over);
+                        }
+                    }
+                });
+            }
+            first = end;
+        }
     }
 
     /// A streak from `from` to `to`, `wide` to each side, hottest at its end and cold at its

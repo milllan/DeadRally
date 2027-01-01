@@ -19,39 +19,41 @@ mod lights;
 mod parts;
 mod plane;
 mod sky;
+mod strip;
+mod takes;
 mod under;
 mod used;
 
 use std::ops::Range;
 
 use self::blend::Ahead;
-use self::blocks::Blocks;
 use self::sky::Sky;
-use self::under::Under;
-use self::used::BLOCK;
+use self::takes::Takes;
 
 pub(crate) use self::dark::Dark;
 pub(crate) use self::drops::Raindrop;
 pub(crate) use self::lamps::{BEHIND, Light, Point, RAYS, SPREAD, TALL, smooth};
 pub(crate) use self::lights::Lights;
 pub(crate) use self::sky::{Air, CELL, DAY, GROUND, OBJECT, PUDDLE};
+pub(crate) use self::strip::{ROWS, Strip, ends_of};
 pub(crate) use self::under::{Glow, Shading, look_up};
 
 /// Its light's palette entry, how much of that it adds, and how much it hides.
 pub(crate) type Pixel = [u8; 3];
 pub(crate) const EMPTY: Pixel = [0; 3];
 
-/// The layer of a picture as large as itself. Most of it is empty, which costs nothing.
+/// The layer of a picture as large as itself. Most of it is empty, which costs nothing. It is in
+/// strips of a few rows each ([`Strip`]), so that several can be painted at once.
 #[derive(Debug)]
 pub struct Layer {
     width: usize,
+    height: usize,
     /// The first column of a row's right part: what is left of it stays from picture to picture,
     /// and its colours can be worked out ahead.
     split: usize,
-    blocks: Blocks,
-    /// The light and shade under all that; none until there is some.
-    under: Option<Box<Under>>,
-    /// The hour and the weather it is seen in; none by day.
+    strips: Vec<Strip>,
+    /// The hour and the weather it is seen in; none by day. Where there is one, every strip has what
+    /// its pixels do in it.
     sky: Option<Box<Sky>>,
     ahead: Ahead,
 }
@@ -63,27 +65,44 @@ impl Layer {
 
     /// One whose rows are in two parts, the right one from column `split` on.
     pub(crate) fn split_at(width: usize, height: usize, split: usize) -> Layer {
+        let strips = (0..height).step_by(ROWS);
         Layer {
             width,
+            height,
             split,
-            blocks: Blocks::new(width, height),
-            under: None,
+            strips: strips
+                .map(|top| Strip::new(width, ROWS.min(height - top)))
+                .collect(),
             sky: None,
             ahead: Ahead::NOTHING,
         }
     }
 
+    /// The strip row `y` is in, and which of its rows that is.
+    #[inline(always)]
+    fn at(&self, y: usize) -> (&Strip, usize) {
+        (&self.strips[y / ROWS], y % ROWS)
+    }
+
+    #[inline(always)]
+    fn at_mut(&mut self, y: usize) -> (&mut Strip, usize) {
+        (&mut self.strips[y / ROWS], y % ROWS)
+    }
+
+    /// Its strips from the top, each [`ROWS`] high but the last.
+    pub(crate) fn strips_mut(&mut self) -> impl Iterator<Item = &mut Strip> {
+        self.strips.iter_mut()
+    }
+
     /// Whether nothing is in it, by its blocks: one cleared part by part still counts as some.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.blocks.is_empty()
-            && self.under.as_ref().is_none_or(|under| under.is_empty())
-            && self.sky.is_none()
+        self.sky.is_none() && self.strips.iter().all(Strip::is_empty)
     }
 
     pub(crate) fn clear(&mut self) {
         self.begin();
-        for y in 0..self.blocks.height() {
+        for y in 0..self.height {
             self.cover(y, 0..self.width);
         }
     }
@@ -91,106 +110,26 @@ impl Layer {
     /// Something opaque is painted under it over `columns` of row `y`: they are empty again.
     #[inline]
     pub(crate) fn cover(&mut self, y: usize, columns: Range<usize>) {
-        if let Some(under) = &mut self.under {
-            under.reset(y, columns.clone());
-        }
-        if let Some(sky) = &mut self.sky {
-            sky.cover(y, columns.clone());
-        }
-        self.blocks.cover(y, columns);
+        let (strip, y) = self.at_mut(y);
+        strip.cover(y, columns);
     }
 
-    /// The same where `line`, painted from column `left` of row `y`, is not 0.
+    /// See [`Strip::cover_by`].
     pub(crate) fn cover_by(&mut self, y: usize, left: usize, line: &[u8]) {
-        let columns = left..left + line.len();
-        if let Some(under) = &mut self.under {
-            under.reset_by(y, left, line);
-        }
-        if let Some(sky) = &mut self.sky {
-            sky.cover_by(y, left, line);
-        }
-        self.blocks.change(y, columns, |x, pixels| {
-            for (pixel, &new) in pixels.iter_mut().zip(&line[x - left..]) {
-                *pixel = if new == 0 { *pixel } else { EMPTY };
-            }
-        });
+        let (strip, y) = self.at_mut(y);
+        strip.cover_by(y, left, line);
     }
 
-    /// The same, but where `line` is `shadow` nothing is painted: at least `by` of what is under
-    /// it is hidden there, and of a second shade or a soft edge as much as of the entry under it:
-    /// with one of the two as it was, smoke would have rings. One shadow in another is no darker.
+    /// See [`Strip::darken`].
     pub(crate) fn darken(&mut self, (y, left): (usize, usize), line: &[u8], shadow: u8, by: u8) {
-        let is_shadow = |&pixel: &u8| pixel == shadow;
-        let Some(first) = line.iter().position(is_shadow) else {
-            self.cover_by(y, left, line);
-            return;
-        };
-        let end = line.iter().rposition(is_shadow).unwrap_or(first) + 1;
-        // Beside the shadow a car only covers what is there, which is quick.
-        self.cover_by(y, left, &line[..first]);
-        self.cover_by(y, left + end, &line[end..]);
-        let dimmed = |of: u8| ((u32::from(of) * u32::from(255 - by) + 127) / 255) as u8;
-        self.paint(y, left + first..left + end, |x, pixels, covered| {
-            let line = &line[x - left..];
-            for ((pixel, covered), &new) in pixels.iter_mut().zip(covered).zip(line) {
-                *covered = u8::from(new != shadow && new != 0);
-                let [colour, light, hides] = *pixel;
-                *pixel = if new == shadow && light != 0 && light == hides {
-                    // In a shadow already it hides more than its light.
-                    [colour, dimmed(light), 255 - dimmed(255 - hides)]
-                } else if new == shadow {
-                    [colour, light, hides.max(by)]
-                } else if new == 0 {
-                    *pixel
-                } else {
-                    EMPTY
-                };
-            }
-        });
+        let (strip, y) = self.at_mut(y);
+        strip.darken((y, left), line, shadow, by);
     }
 
-    /// A light in palette entry `colour` on row `y` from column `left` on, `line` of how bright
-    /// it is, over whatever is there. One light in another is the brighter of the two.
+    /// See [`Strip::light`].
     pub(crate) fn light(&mut self, (y, left): (usize, usize), line: &[u8], colour: u8) {
-        let is_lit = |&light: &u8| light != 0;
-        let Some(first) = line.iter().position(is_lit) else {
-            return;
-        };
-        let end = line.iter().rposition(is_lit).unwrap_or(first) + 1;
-        self.change(y, left + first..left + end, |x, pixels| {
-            for (pixel, &new) in pixels.iter_mut().zip(&line[x - left..]) {
-                if new > pixel[1] {
-                    *pixel = [colour, new, pixel[2]];
-                }
-            }
-        });
-    }
-
-    /// Something opaque painted at `columns` of row `y` on what has light and shade on it
-    /// ([`Layer::shade`]): that falls on it too.
-    #[inline]
-    pub(crate) fn cover_shaded(&mut self, y: usize, columns: Range<usize>) {
-        if let Some(under) = &mut self.under {
-            under.reset_glows(y, columns.clone());
-        }
-        if let Some(sky) = &mut self.sky {
-            sky.cover(y, columns.clone());
-        }
-        self.blocks.cover(y, columns);
-    }
-
-    /// So `much` of a colour as it is on what is at column `x` of row `y`, in its light or shade.
-    pub(crate) fn as_shaded(&self, (x, y): (usize, usize), much: u8) -> u8 {
-        let under = self.under.as_ref();
-        under.map_or(much, |under| under.as_shaded((x, y), much))
-    }
-
-    /// Light and shade over something opaque at `columns` of row `y`, in the place of what was
-    /// there.
-    #[inline]
-    pub(crate) fn shade(&mut self, y: usize, columns: Range<usize>, shading: &Shading) {
-        self.cover_shaded(y, columns.clone());
-        self.under().shade(y, columns, shading);
+        let (strip, y) = self.at_mut(y);
+        strip.light((y, left), line, colour);
     }
 
     /// Calls `change` with how much of the light `glow` there is on what is painted at `columns` of
@@ -204,17 +143,23 @@ impl Layer {
         columns: Range<usize>,
         change: impl FnMut(usize, &mut [u8]),
     ) {
-        self.under().glow(glow, y, columns, change);
+        let (strip, y) = self.at_mut(y);
+        strip.under().glow(glow, y, columns, change);
     }
 
     /// Nothing of the light and shade under it stays, nor the memory it takes.
     pub(crate) fn forget_under(&mut self) {
-        self.under = None;
+        for strip in &mut self.strips {
+            strip.under = None;
+        }
     }
 
     /// The picture is seen by day again.
     pub(crate) fn forget_sky(&mut self) {
         self.sky = None;
+        for strip in &mut self.strips {
+            strip.takes = None;
+        }
     }
 
     /// It is seen in this air from its column `from` on.
@@ -239,136 +184,125 @@ impl Layer {
     /// A new picture is painted over the last one.
     pub(crate) fn begin(&mut self) {
         if let Some(sky) = &mut self.sky {
-            sky.begin();
+            sky.drops.clear();
         }
+        self.each_takes(Takes::begin);
+    }
+
+    /// `change` for what the pixels of each strip do in the dark, if it is.
+    fn each_takes(&mut self, change: impl FnMut(&mut Takes)) {
+        let takes = self
+            .strips
+            .iter_mut()
+            .filter_map(|strip| strip.takes.as_deref_mut());
+        takes.for_each(change);
     }
 
     /// What is painted from now on does this with the light ([`GROUND`]).
     pub(crate) fn paint_as(&mut self, takes: u8) {
-        if let Some(sky) = &mut self.sky {
-            sky.painting(takes);
-        }
-    }
-
-    /// What is painted from now on takes less of the light the higher it is: as `takes` has it, as
-    /// light and shade do.
-    pub(crate) fn paint_evenly(&mut self, takes: Shading) {
-        if let Some(sky) = &mut self.sky {
-            sky.painting_evenly(takes);
-        }
+        self.each_takes(|own| own.painting(takes));
     }
 
     /// Whether a building is at column `x` of row `y`.
     pub(crate) fn is_high(&self, x: usize, y: usize) -> bool {
-        self.sky.as_ref().is_some_and(|sky| sky.is_high(x, y))
+        let (strip, y) = self.at(y);
+        strip
+            .takes
+            .as_ref()
+            .is_some_and(|takes| takes.is_high(x, y))
     }
 
-    /// The drops over all that is painted so far, to be put down; they show from column `from` on.
-    pub(crate) fn rain(&mut self, from: usize) -> &mut Vec<Raindrop> {
-        self.sky().rain(from)
+    /// The last picture's drops, for their memory.
+    pub(crate) fn take_drops(&mut self) -> Vec<Raindrop> {
+        self.let_rain(0, Vec::new())
+    }
+
+    /// These `drops` over all that is painted so far; they show from column `from` on. Gives those
+    /// there were.
+    pub(crate) fn let_rain(&mut self, from: usize, drops: Vec<Raindrop>) -> Vec<Raindrop> {
+        let is_raining = !drops.is_empty();
+        let sky = self.sky();
+        sky.drops_from = from;
+        let last = std::mem::replace(&mut sky.drops, drops);
+        self.each_takes(|takes| takes.is_raining = is_raining);
+        last
     }
 
     /// The picture is about to be shown in another way: its lights and its drops are worked out all
     /// over it, for parts of it to be taken.
     pub(crate) fn settle(&mut self) {
-        if let Some(sky) = &mut self.sky {
-            sky.settle();
+        let Some(sky) = &mut self.sky else {
+            return;
+        };
+        sky.lights.settle();
+        if !sky.is_raining() {
+            return;
         }
+        for (top, strip) in (0..).step_by(ROWS).zip(&mut self.strips) {
+            if let Some(takes) = &mut strip.takes {
+                let rows = top..top + takes.own.len();
+                sky.draw_rain(rows, (&takes.dry, 0), &mut takes.rain);
+                takes.dry_up();
+            }
+        }
+        sky.drops.clear();
     }
 
     fn sky(&mut self) -> &mut Sky {
-        let size = (self.width, self.blocks.height());
-        self.sky
-            .get_or_insert_with(|| Box::new(Sky::new(size.0, size.1)))
-    }
-
-    #[inline]
-    fn under(&mut self) -> &mut Under {
-        let size = (self.width, self.blocks.height());
-        self.under
-            .get_or_insert_with(|| Box::new(Under::new(size.0, size.1)))
-    }
-
-    /// The lights over `columns` of row `y` turned through `table` with what is under them.
-    pub(crate) fn turn(&mut self, y: usize, columns: Range<usize>, table: &[u8; 256]) {
-        self.blocks.change(y, columns, |_, pixels| {
-            for pixel in pixels {
-                pixel[0] = table[usize::from(pixel[0])];
+        if self.sky.is_none() {
+            for strip in &mut self.strips {
+                strip.takes();
             }
-        });
+        }
+        self.sky
+            .get_or_insert_with(|| Box::new(Sky::new(self.width)))
     }
 
-    /// Calls `change` with the pixels at `columns` of row `y`, a few at a time, and the column of
-    /// the first of those.
+    /// See [`Strip::change`].
     #[inline]
     pub(crate) fn change(
         &mut self,
         y: usize,
         columns: Range<usize>,
-        mut change: impl FnMut(usize, &mut [Pixel]),
+        change: impl FnMut(usize, &mut [Pixel]),
     ) {
-        let Some(sky) = self.sky.as_mut().filter(|sky| sky.is_day()) else {
-            self.blocks.fill(y, columns, change);
-            return;
-        };
-        self.blocks.fill(y, columns, |x, pixels| {
-            change(x, pixels);
-            // What shows through it stays as dark as it is.
-            sky.show_through(y, x, pixels);
-        });
+        let (strip, y) = self.at_mut(y);
+        strip.change(y, columns, change);
     }
 
-    /// The same, `paint` painting under them too: where it is opaque it puts 1 in the last of what
-    /// it gets, which is 0.
+    /// See [`Strip::paint`].
     #[inline]
     pub(crate) fn paint(
         &mut self,
         y: usize,
         columns: Range<usize>,
-        mut paint: impl FnMut(usize, &mut [Pixel], &mut [u8]),
+        paint: impl FnMut(usize, &mut [Pixel], &mut [u8]),
     ) {
-        let (under, sky) = (&mut self.under, &mut self.sky);
-        self.blocks.fill(y, columns, |x, pixels| {
-            let covered = &mut [0; BLOCK][..pixels.len()];
-            paint(x, pixels, covered);
-            if let Some(under) = under.as_mut().filter(|_| covered.contains(&1)) {
-                under.reset_by(y, x, covered);
-            }
-            if let Some(sky) = sky.as_mut().filter(|_| covered.contains(&1)) {
-                sky.cover_by(y, x, covered);
-            }
-        });
+        let (strip, y) = self.at_mut(y);
+        strip.paint(y, columns, paint);
     }
 
     /// Something opaque at row `y` from column `x` on, with `line` over it.
     #[inline]
     pub(crate) fn replace(&mut self, (x, y): (usize, usize), line: &[Pixel]) {
-        if let Some(under) = &mut self.under {
-            under.reset(y, x..x + line.len());
-        }
-        if let Some(sky) = &mut self.sky {
-            sky.cover(y, x..x + line.len());
-        }
-        self.blocks.replace((x, y), line);
+        let (strip, y) = self.at_mut(y);
+        strip.replace((x, y), line);
     }
 
     pub(crate) fn pixel(&self, x: usize, y: usize) -> Pixel {
-        self.blocks.pixel((x, y))
+        let (strip, y) = self.at(y);
+        strip.pixel(x, y)
     }
 
     pub(crate) fn put(&mut self, x: usize, y: usize, pixel: Pixel) {
-        if let Some(sky) = self.sky.as_mut().filter(|sky| sky.is_day()) {
-            // A letter's soft edge is as bright as the letter.
-            sky.cover(y, x..x + 1);
-        }
-        self.blocks.put((x, y), pixel);
+        let (strip, y) = self.at_mut(y);
+        strip.put(x, y, pixel);
     }
 
     /// Its pixels, row after row.
     #[cfg(test)]
     fn pixels(&self) -> impl Iterator<Item = Pixel> {
-        let rows = 0..self.blocks.height();
-        rows.flat_map(move |y| (0..self.width).map(move |x| self.pixel(x, y)))
+        (0..self.height).flat_map(move |y| (0..self.width).map(move |x| self.pixel(x, y)))
     }
 
     /// How much each of its pixels hides.
@@ -403,7 +337,7 @@ mod tests {
         layer.replace((2, 0), &[[9, 100, 120]; 4]);
         let mut table = [0; 256];
         table[9] = 7;
-        layer.turn(0, 3..5, &table);
+        layer.at_mut(0).0.turn(0, 3..5, &table);
         let entries: Vec<u8> = (0..8).map(|x| layer.pixel(x, 0)[0]).collect();
         assert_eq!(entries, [0, 0, 9, 7, 7, 9, 0, 0]);
         assert_eq!(layer.pixel(3, 0), [7, 100, 120]);
@@ -531,7 +465,7 @@ mod tests {
         assert!(layer == other && layer != darkened(&[1]));
         // Taken elsewhere, only what is there goes.
         for (from, to) in [((7, 0), (3, 1)), ((6, 0), (4, 1))] {
-            layer.take(to, &other, from);
+            layer.at_mut(to.1).0.take((to.0, to.1), &other, from);
         }
         assert_eq!(layer.hides()[8..], [0, 0, 0, 100, 0, 0, 0, 0]);
     }
@@ -559,7 +493,7 @@ mod tests {
         // The columns a narrower row takes, some twice.
         let mut to = Layer::new(80, 1);
         let columns: Vec<u32> = (0..60).map(|x| x * 3 / 2).collect();
-        to.take_columns((3, 0), &from, 0, &columns);
+        to.at_mut(0).0.take_columns((3, 0), &from, 0, &columns);
         let there: Vec<usize> = (0..80).filter(|&x| to.pixel(x, 0) != EMPTY).collect();
         assert_eq!(there, [3 + 9, 3 + 20, 3 + 47]);
     }

@@ -35,14 +35,30 @@ pub(super) enum Fill {
 pub(crate) struct Setup {
     lights: Vec<Vec<i32>>,
     pictures: Vec<i32>,
+    /// Whether any of an object's triangles has one.
+    has_pictures: Vec<bool>,
 }
 
 impl Setup {
     pub(crate) fn new(scene: &Scene) -> Setup {
-        Setup {
+        let mut setup = Setup {
             lights: scene.objects.iter().map(lights).collect(),
             pictures: pictures(scene),
-        }
+            has_pictures: Vec::new(),
+        };
+        let objects = scene.objects.iter().enumerate();
+        setup.has_pictures = objects
+            .map(|(index, object)| {
+                let mut triangles = 0..object.triangles.len();
+                triangles.any(|triangle| setup.picture(index, triangle) != -1)
+            })
+            .collect();
+        setup
+    }
+
+    /// Whether object `index` has pictures on it.
+    pub(super) fn has_pictures(&self, index: usize) -> bool {
+        self.has_pictures[index]
     }
 
     pub(super) fn picture(&self, object: usize, triangle: usize) -> i32 {
@@ -237,16 +253,13 @@ fn draw_picture(buffer: &mut Buffer, pixels: &[u8], (x, y): (i32, i32), picture:
             at += stride;
             continue;
         }
-        for column in 0..width.max(0) {
-            let byte = usize::try_from(from + column)
-                .ok()
-                .and_then(|index| pixels.get(index))
-                .copied()
-                .unwrap_or(0);
-            if byte != 0 {
-                buffer.put(at + column, byte);
-            }
-        }
+        // No picture starts before the first byte; one that ends after the last is cut.
+        let line = usize::try_from(from)
+            .ok()
+            .and_then(|from| pixels.get(from..));
+        let line = line.unwrap_or(&[]);
+        let count = line.len().min(width.max(0) as usize);
+        buffer.draw(&line[..count], count, 1, at);
         from += width.max(0);
         at += width.max(0) + stride - width;
     }
@@ -302,22 +315,20 @@ pub(crate) fn draw(
             || (y << 8) < least_y.wrapping_sub(HALF_HEIGHT << 8)
     };
     let slots = nearest_first(&places);
+    let mut on_screen: Vec<(i32, i32)> = Vec::new();
     for &(_, index) in slots.iter().rev() {
         let object = &objects[index];
         let (x, y) = places[index];
         if cull && far(object, (x, y)) {
             continue;
         }
-        let on_screen: Vec<(i32, i32)> = object
-            .points
-            .iter()
-            .map(|&[px, py, depth]| {
-                (
-                    project(px.wrapping_add(x << 8), depth, half),
-                    project(py.wrapping_add(y << 8), depth, HALF_HEIGHT),
-                )
-            })
-            .collect();
+        on_screen.clear();
+        on_screen.extend(object.points.iter().map(|&[px, py, depth]| {
+            (
+                project(px.wrapping_add(x << 8), depth, half),
+                project(py.wrapping_add(y << 8), depth, HALF_HEIGHT),
+            )
+        }));
         for (number, triangle) in object.triangles.iter().enumerate() {
             let [a, b, c] = triangle.corners.map(|corner| on_screen[corner]);
             let facing = (c.1 - a.1)

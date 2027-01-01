@@ -12,6 +12,7 @@ use super::picture::Picture;
 use super::sharp_board::{self, SharpBoard};
 use super::side_car::WithCar;
 use super::{PLACES, SCALE};
+use crate::share::Helping;
 use crate::sharp::BORDER;
 
 /// So many of the original's rows are looked at for changes at once.
@@ -33,7 +34,11 @@ impl Drawn {
     }
 
     /// Shows `original`, made sharp by `sharp` if there is one; and the rows that have changed.
-    fn draw(&mut self, original: &[u8], sharp: Option<&mut SharpBoard>) -> Vec<Range<usize>> {
+    fn draw(
+        &mut self,
+        original: &[u8],
+        sharp: Option<(&mut SharpBoard, &Helping)>,
+    ) -> Vec<Range<usize>> {
         let fresh = self.original.len() != original.len();
         if fresh {
             self.picture = Picture::new(HUD * SCALE, original.len() / HUD * SCALE);
@@ -43,8 +48,8 @@ impl Drawn {
         // A pixel made sharp has something of those round it.
         let reach = if sharp.is_some() { BORDER } else { 0 };
         let height = original.len() / HUD;
-        let mut whole = sharp.map(|sharp| (sharp, sharp_board::original(original)));
-        let mut changed = Vec::new();
+        let is_sharp = sharp.is_some();
+        let (mut parts, mut changed) = (Vec::new(), Vec::new());
         for top in (0..height).step_by(STRIP) {
             let rows = top..(top + STRIP).min(height);
             let columns = if fresh {
@@ -59,14 +64,18 @@ impl Drawn {
                 columns.start.saturating_sub(reach)..(columns.end + reach).min(HUD)
             };
             changed.push(rows.start * SCALE..rows.end * SCALE);
-            if let Some((sharp, whole)) = &mut whole {
-                sharp.paint(&mut self.picture, whole, (columns, rows));
+            if is_sharp {
+                parts.push((columns, rows));
             } else {
                 for (y, x) in rows.flat_map(|y| columns.clone().map(move |x| (y, x))) {
                     let square = [original[y * HUD + x]; PLACES];
                     self.picture.put_square((x * SCALE, y * SCALE), &square);
                 }
             }
+        }
+        if let Some((sharp, helpers)) = sharp {
+            let whole = sharp_board::original(original);
+            sharp.paint(&mut self.picture, &whole, &parts, helpers);
         }
         self.original.clear();
         self.original.extend_from_slice(original);
@@ -97,6 +106,7 @@ pub(super) struct OriginalBoards {
     ahead: Drawn,
     /// The sharp bar with the player's own car, if there is one.
     with_car: Option<WithCar>,
+    helpers: Helping,
 }
 
 impl OriginalBoards {
@@ -108,7 +118,13 @@ impl OriginalBoards {
             small: Drawn::nothing(),
             ahead: Drawn::nothing(),
             with_car: None,
+            helpers: Helping::default(),
         }
+    }
+
+    /// These help to make them sharp from now on.
+    pub(super) fn set_helpers(&mut self, helpers: &Helping) {
+        self.helpers.clone_from(helpers);
     }
 
     /// Takes the player's own car for the sharp bar, its states ([`super::side_car::states`]).
@@ -132,7 +148,8 @@ impl OriginalBoards {
         panel: RacePanel,
         state: usize,
     ) -> (&Picture, Vec<Range<usize>>) {
-        let sharp = (panel == RacePanel::Sharp).then_some(&mut self.sharp);
+        let sharp = (&mut self.sharp, &self.helpers);
+        let sharp = (panel == RacePanel::Sharp).then_some(sharp);
         match &mut self.with_car {
             Some(with_car) if sharp.is_some() => {
                 let changed = self.bar.draw(&WithCar::without(pixels), sharp);
@@ -149,12 +166,14 @@ impl OriginalBoards {
     pub(super) fn make_ahead(&mut self, pixels: &[u8]) {
         let free = self.with_car.is_some().then(|| WithCar::without(pixels));
         let pixels = free.as_deref().unwrap_or(pixels);
-        self.ahead.draw(pixels, Some(&mut self.sharp));
+        self.ahead
+            .draw(pixels, Some((&mut self.sharp, &self.helpers)));
     }
 
     /// The small board.
     pub(super) fn small(&mut self, pixels: &[u8], panel: RacePanel) -> &Picture {
-        let sharp = (panel == RacePanel::Sharp).then_some(&mut self.sharp);
+        let sharp = (&mut self.sharp, &self.helpers);
+        let sharp = (panel == RacePanel::Sharp).then_some(sharp);
         self.small.draw(pixels, sharp);
         &self.small.picture
     }
