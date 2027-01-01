@@ -8,7 +8,12 @@
 //! pixel is a fifth higher than wide. Heights are in parts of the original's eye's height over the
 //! ground. Colours are sRGB bytes, red, green, blue and alpha, the alpha never multiplied in.
 
+mod fight;
+
 use std::sync::Arc;
+
+pub use self::fight::{Births, Blast, Hit, Puff, Shot, Spark, Spray};
+pub use deadrally_gamedata::Sky;
 
 pub use crate::race::{Boards, Ground};
 
@@ -22,6 +27,12 @@ pub type Rgba = [u8; 4];
 /// What of a track stays as it is for the whole race.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Track3d {
+    /// The original's number of the track, 0 for the Arena; the same both ways round.
+    pub number: usize,
+    /// Whether it is driven the other way round, which has colours of its own.
+    pub reversed: bool,
+    /// The race's colours.
+    pub palette: [[u8; 3]; 256],
     /// The ground's columns and rows, in its own pixels.
     pub size: [usize; 2],
     /// The buildings, rocks and lamps.
@@ -30,6 +41,32 @@ pub struct Track3d {
     /// Where the ground's painted shadows are, triangles on the track: they darken what drives
     /// through them.
     pub shadows: Vec<[[f32; 2]; 3]>,
+    /// What each of the original's pixels is of ([`Track3d::is_wall`], [`Track3d::is_road`]), row by
+    /// row.
+    pub kinds: Vec<u8>,
+}
+
+impl Track3d {
+    fn kind(&self, [x, y]: [f32; 2]) -> Option<u8> {
+        let columns = self.size[0] / SCALE;
+        let column = (x >= 0.0).then_some(x as usize).filter(|&x| x < columns)?;
+        let row = (y >= 0.0).then_some(y as usize)?;
+        self.kinds.get(row * columns + column).copied()
+    }
+
+    /// Whether nothing drives nor shoots through a place of the track; so past its sides.
+    #[must_use]
+    pub fn is_wall(&self, at: [f32; 2]) -> bool {
+        self.kind(at).is_none_or(|kind| kind < 4)
+    }
+
+    /// Whether a place is road, which does not slow a car down as the ground beside it does.
+    #[must_use]
+    pub fn is_road(&self, at: [f32; 2]) -> bool {
+        // Those from 10 to 12 only turn or push a car.
+        self.kind(at)
+            .is_some_and(|kind| matches!(kind, 10..=12 | 15))
+    }
 }
 
 /// A triangle of the scene.
@@ -72,13 +109,21 @@ pub struct World {
     /// The race's ticks so far, with the part of the one under way.
     pub ticks: f64,
     pub view: View,
+    pub weather: Weather,
     /// By their places on the grid.
     pub cars: Vec<Car>,
     /// A practice's ghost, while it shows.
     pub ghost: Option<Ghost>,
     pub people: Vec<Person>,
-    /// What a power-up gave: the words, and where on the track they begin.
-    pub words: Vec<(Vec<u8>, [f32; 2])>,
+    /// The power-ups that lie on the track.
+    pub pickups: Vec<Pickup>,
+    /// Where the mines lie that still go off. Their bodies are painted into the ground as well.
+    pub mines: Vec<[f32; 2]>,
+    /// What was born in the last ticks: smoke, shots, blasts.
+    pub births: Births,
+    pub words: Vec<Word>,
+    /// Whether the player's car has the power-up that has the picture from above waver.
+    pub sways: bool,
     /// Whether the player has the pictures on what stands there (F5), [`Track3d::signs`], and shadows
     /// on what drives through them (F4), [`Track3d::shadows`].
     pub signs: bool,
@@ -87,6 +132,30 @@ pub struct World {
     /// tick's tire marks as far as the wheels have got. They hold for this moment alone, in the
     /// place of the ground's own.
     pub painted: Vec<Tile>,
+}
+
+/// The hour and the weather of a moment.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Weather {
+    pub sky: Sky,
+    /// The weather's own clock, in ticks with the part of the one under way: it goes on over a race
+    /// that stands.
+    pub ticks: f64,
+    /// How bright the sky is by lightning, 0 to 1.
+    pub flash: f32,
+    /// The water on the road while that is wet: in the rain, and in a race that drives so under any
+    /// sky.
+    pub water: Option<Arc<Water3d>>,
+}
+
+/// Where the rain stands on a track, the same for the whole race: what a wet race drives through and
+/// what the picture from above shows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Water3d {
+    /// Its columns and rows, each of 2x2 of the original's pixels.
+    pub size: [usize; 2],
+    /// How deep it is there: from 128 on it is a puddle.
+    pub deep: Vec<u8>,
 }
 
 /// The view from above that this moment has.
@@ -121,10 +190,18 @@ pub struct Car {
     /// 0, as good as new, and up; a wreck is `wrecked` too.
     pub damage: usize,
     pub wrecked: bool,
+    /// The tick it was wrecked in.
+    pub wrecked_at: Option<u32>,
+    /// Whether its lamps shine: not once it is wrecked or has finished.
+    pub lit: bool,
+    /// Whether its rocket burns.
+    pub jet: bool,
     /// Not once the race's rules have put it out.
     pub shows: bool,
     /// Its driver's colour.
     pub paint: [u8; 3],
+    /// Whether it has spikes on its front.
+    pub spikes: bool,
 }
 
 /// A practice's ghost: the player's car as it was.
@@ -145,8 +222,35 @@ pub struct Person {
     pub at: [f32; 2],
     /// What they look like ([`crate::Game::small_picture`]).
     pub picture: Small,
+    /// Who of the three they are, and the way they look, in degrees as a car's.
+    pub kind: usize,
+    pub angle: f32,
+    /// How far they are in what they do, from 0 up.
+    pub step: usize,
     /// Run over: what is left lies on the ground.
     pub lies: bool,
+}
+
+/// A power-up on the track.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Pickup {
+    pub at: [f32; 2],
+    /// 1 ammunition, 2 turbo, 3 money, 4 the mushroom, 5 a repair, 6 pills, 7 much money, 8 a large
+    /// repair.
+    pub kind: usize,
+    pub picture: Small,
+}
+
+/// What a power-up has given, written over its place for a while.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Word {
+    pub text: Vec<u8>,
+    /// How it is written.
+    pub picture: Arc<Picture>,
+    /// Where the power-up was.
+    pub at: [f32; 2],
+    /// How far it has risen, from 0 to 1.
+    pub risen: f32,
 }
 
 /// One of the race's small pictures.
@@ -178,8 +282,6 @@ pub enum Ready {
     Now,
     /// Its ground is still being made.
     Soon,
-    /// Not under this sky.
-    ByDay,
 }
 
 /// The boards over the view in colours, kept by the frontend from frame to frame

@@ -130,11 +130,11 @@ fn the_ground_is_the_painter_s_at_every_frame() {
             skid(hd, at);
         }
         if tick == 20 {
-            ours.prepare_world(true, &grey());
+            ours.prepare_world(true, &grey(), (1, false, &[]));
             assert!(ours.world_waits(), "half made");
         }
         if tick > 20 {
-            ours.prepare_world(true, &grey());
+            ours.prepare_world(true, &grey(), (1, false, &[]));
             ours.show_world(true);
         }
         if ours.world_waits() {
@@ -162,6 +162,10 @@ fn the_ground_is_the_painter_s_at_every_frame() {
             };
             (seen, pending) = (seen + 1, pending + shown.world.painted.len());
             let tiles = kept.now(&shown);
+            if painter.has_air() {
+                // The painter's has the rain's light on it.
+                continue;
+            }
             let across = shown.ground.revisions().0;
             let picture = from_above(&painter);
             let (left, top) = (painter.camera.0 as usize, painter.camera.1 as usize);
@@ -192,7 +196,7 @@ fn the_picture_from_above_comes_back_whole() {
             hd.status_bar(board.clone(), bar(&board));
             hd.show(None);
         }
-        other.prepare_world(true, &grey());
+        other.prepare_world(true, &grey(), (1, false, &[]));
         other.show_world(tick % 7 < 4);
         if tick % 20 == 19 {
             plain.stop();
@@ -233,7 +237,7 @@ fn the_boards_are_those_of_the_picture_from_above() {
     };
     next(&mut hd, true);
     let above = from_above(&hd);
-    hd.prepare_world(true, &grey());
+    hd.prepare_world(true, &grey(), (1, false, &[]));
     hd.show_world(true);
     next(&mut hd, true);
     let changed = hd.world_boards(&grey()).unwrap().write(&mut kept);
@@ -278,7 +282,7 @@ fn the_boards_are_those_of_the_picture_from_above() {
 fn the_world_has_the_shadows_and_the_signs_the_player_has() {
     let mut hd = smooth_or_not(384, true);
     hd.make_all();
-    hd.prepare_world(true, &grey());
+    hd.prepare_world(true, &grey(), (1, false, &[]));
     hd.show_world(true);
     for (shadows, signs) in [(true, true), (false, true), (true, false), (false, false)] {
         hd.move_view((&[car((200.0, 150.0), 0.0)], 0), [0.0; 2], 0, 64);
@@ -299,7 +303,7 @@ fn the_world_has_the_shadows_and_the_signs_the_player_has() {
 fn what_shows_the_race_otherwise_has_the_world_only_where_it_can() {
     let mut hd = smooth_or_not(384, true);
     hd.make_all();
-    hd.prepare_world(true, &grey());
+    hd.prepare_world(true, &grey(), (1, false, &[]));
     hd.show_world(true);
     let mut plain = smooth_or_not(384, true);
     plain.make_all();
@@ -339,6 +343,30 @@ fn what_shows_the_race_otherwise_has_the_world_only_where_it_can() {
     assert!(hd.world().is_some(), "it moves again");
 }
 
+/// V in a pause shows the tick it stands at, which was drawn while nobody wanted the world.
+#[test]
+fn the_people_are_there_for_who_looks_in_a_pause() {
+    let mut hd = smooth_or_not(384, true);
+    hd.make_all();
+    for _ in 0..2 {
+        hd.move_view((&[car((200.0, 150.0), 0.0)], 0), [0.0; 2], 0, 64);
+        hd.person(crate::world::Person {
+            at: [190.0, 150.0],
+            picture: Small::of(Sheet::Pedestrians, 0),
+            kind: 0,
+            angle: 0.0,
+            step: 0,
+            lies: false,
+        });
+        hd.show(None);
+        hd.draw_between(0.3);
+    }
+    hd.stop();
+    hd.prepare_world(true, &grey(), (1, false, &[]));
+    hd.show_world(true);
+    assert_eq!(hd.world().expect("it shows").world.people.len(), 1);
+}
+
 /// All of the box's tiles in their places.
 fn pause_tiles() -> Vec<pause::Shown> {
     let columns = (0..pause::BOX_WIDTH).step_by(pause::TILE);
@@ -362,7 +390,7 @@ fn the_world_is_where_the_picture_has_it() {
     let mut hd = smooth_or_not(384, true);
     hd.make_all();
     hd.set_shake(true);
-    hd.prepare_world(true, &grey());
+    hd.prepare_world(true, &grey(), (1, false, &[]));
     hd.show_world(true);
     for tick in 0..30u8 {
         let step = f32::from(tick);

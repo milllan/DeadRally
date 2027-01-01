@@ -1,7 +1,7 @@
 # A view of the race in 3D: design
 
 - **Date:** 2026-12-31
-- **Status:** step A1 of issue #112: one circuit, the practice by day, the tilted camera, and the measurement that decides whether the way holds. The plan is the council's.
+- **Status:** steps A, C and D of issue #112: every race on every circuit under every sky, from the tilted camera. The plan is the council's.
 - **Scope:** beyond the original, in HD games.
 
 ## 1. Goal
@@ -20,7 +20,15 @@ V in an HD race steps the camera: from above, the HD picture as it is and the de
 
 ## 3. Looks
 
-The original's colours: the ground's own, its dark a little lifted and never quite black, so that the road can be told from its side in a shadow; the scene's flat colours and corner lights, darker towards a wall's foot. Past the track's edge its picture goes on in the mirror, more and more blurred, into its sides' colour. Cars are lit from where the original's buildings are, and lose light in the painted shadows.
+All of the world is made by code from the original's own data (`crates/view3d/src/looks`), on a thread, once a race's ground is there; a second race on the same track has it at once. The picture from above shows until then, which is while the race's start tilts it anyway: no race waits.
+
+1. **The ground** is the track's own picture as it is at the moment, lifted by each pixel's own brightness, so that the road can be read in a painted shadow, with a grain of its own close up. Its lines are drawn sharp by a map of their sides that is made at the start. What the race leaves there, tire marks and craters, is told apart by the texture's alpha, how much of a pixel is as it was, and there the map does not count.
+2. **What stands there:** triangles in one plane are joined into walls, and what is as large as a house gets windows, doors and shutters. Round the track stands more of the same town, a ridge, mesas or trees, so there is no black horizon. The pictures stuck on roofs take the roof's light, and its samples where that is in the way.
+3. **Group 0 of the shaders** (`frame.rs`, `shaders/common.wgsl`) is what all in the world shares: the camera, the air, the track's pictures, the picture of the lamps' light from above, and the water. `light_at` is all light on a thing.
+4. **The skies** (`air.rs`) are numbers for each sky and track. The world carries the sky, the weather's clock, the lightning and the water. The puddles are the core's own map, as from above, also where rain is only a look: V must not move a puddle. Night and rain take colour out of the road as they do from above. A reversed circuit has a palette of its own and so its sky takes the track's hue.
+5. **The rain** is drops that stand in the world, lit by the lamps, with splashes where they land. Of the two tried it was the cheaper, and it passes the car as one drives.
+
+**Cost** on an Iris Xe, 1536x960, each variant against the whole within one run: the world is about 2 to 3 ms of the chip's time, the walls 0.5 of it, the ground's shader 1.0, the rain 0.3 to 0.5, the wet road 0.2. A frame that draws the cars alone waits some 3 ms for the chip all the same.
 
 ## 4. The measurement
 
@@ -36,7 +44,5 @@ So a frame in 3D takes some 1.6 times as long as one from above, and a slower co
 
 ## 5. Not yet
 
-- **A2:** the other circuits looked at one by one, and a drive over all of them as a test.
-- **B:** the camera behind the car, sky, the track's edge, and buildings a low camera runs into. The tilted camera never sees the horizon, so there is only a far colour and air.
-- **C:** effects: tire smoke is not shown yet, people are the original's flat pictures turned to the camera, and neither damage nor a wreck shows on a car. The white stripe that tells the player's own car is on its pictures and not on the models.
-- **D and E:** night, rain, headlights; other sizes than 1536x960 and their choice by a measurement; the row in Configure and the line in the race's help.
+- **B:** the camera behind the car, and buildings a low camera runs into. What such a camera sees, the sky, a skyline and the town past the track, is drawn already, but the tilted one hardly ever shows it.
+- **E:** other sizes than 1536x960 and their choice by a measurement; the row in Configure and the line in the race's help.

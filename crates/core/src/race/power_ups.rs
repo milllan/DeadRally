@@ -255,7 +255,7 @@ impl PowerUps {
 const PICKED_AT: usize = 16;
 const NOTED_AT: usize = 15;
 /// How long a pick-up's note floats, and the wait for the next power-up after one.
-const NOTE_TICKS: i32 = 140;
+pub(super) const NOTE_TICKS: i32 = 140;
 const AFTER_ONE_PICKED: i32 = 240;
 /// The bars' and the damage's full measure.
 const FULL_BAR: i32 = 0x1_9000;
@@ -425,7 +425,7 @@ impl PowerUps {
             if let Some(hd) = &mut buffer.hd {
                 // An eighth of a pixel a tick: a step every other tick here.
                 let at = (4 * x, 4 * (y - 10) + (spot.shown >> 1));
-                hd.note(note.clone().into_bytes(), at);
+                hd.note(note.clone().into_bytes(), at, spot.shown);
             }
             let shown = (-18..width).contains(&column) && row >= 0 && row + 6 < height;
             for (index, c) in (0..).zip(note.bytes()) {

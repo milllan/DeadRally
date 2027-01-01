@@ -5,34 +5,52 @@
 //! above.
 #![forbid(unsafe_code)]
 
+mod air;
+mod bodies;
 mod camera;
 mod cars;
 mod chip;
+mod coarser;
 mod colours;
+mod course;
+mod effects;
 mod error;
 mod flat;
+mod frame;
 mod ground;
+mod looks;
 mod maths;
 mod model;
-mod scene;
+mod place;
+mod sharp;
+mod signs;
 mod simple;
+mod sway;
 mod target;
+mod things;
+mod together;
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use deadrally_core::world::{Picture, Small, Track3d, World};
-use wgpu::{BindGroup, BindGroupDescriptor, BindGroupEntry, Buffer, BufferUsages, RenderPipeline};
-use wgpu::{Texture, TextureFormat};
+use wgpu::{RenderPipeline, Texture, TextureFormat};
 
-use self::camera::{Seen, Tilted};
+use self::air::Air;
+use self::bodies::Bodies;
+use self::camera::Tilted;
 use self::cars::Cars;
-use self::chip::{Chip, bytes};
+use self::chip::Chip;
+use self::course::Course;
+use self::effects::{Earth, Effects, Lamps};
 use self::flat::Flats;
-use self::ground::{GroundTexture, Metres};
+use self::frame::{Frame, Shared};
+use self::ground::Metres;
+use self::looks::{Looks, TrackLooks};
 use self::maths::Vec3;
-use self::scene::Scene;
+use self::sway::Sway;
 use self::target::Target;
+use self::things::Things;
 
 pub use self::chip::Adapters;
 pub use self::error::Error;
@@ -42,35 +60,34 @@ pub use self::target::Pixels;
 
 /// How many tiles of the ground go to the chip with a frame: each takes some 20 microseconds.
 const TILES: usize = 32;
-/// The way to the light: from up and to the left, as the original has it on its buildings.
-const SUN: Vec3 = Vec3([-0.46, 0.74, -0.49]);
-/// The numbers of a frame that the shaders get.
-const FRAME: usize = 16 + 6 * 4;
-
-/// A race's things on the chip.
-struct Place {
-    ground: GroundTexture,
-    scene: Scene,
-}
+/// No car goes faster, nor the camera with it, in metres a second.
+const FASTEST: f32 = 150.0;
 
 pub struct View3d {
     chip: Chip,
     pipelines: Pipelines,
-    frame: Buffer,
-    of_frame: BindGroup,
+    shared: Shared,
     blank: Texture,
+    bodies: Bodies,
     cars: Cars,
+    things: Things,
+    lamps: Lamps,
+    effects: Effects,
+    sway: Sway,
     flats: Flats,
-    place: Option<Place>,
+    looks: Looks,
+    /// The race's track, and the looks of the last one.
+    course: Option<Course>,
+    known: Option<Arc<TrackLooks>>,
     camera: Tilted,
+    /// Where the camera was in the last frame.
+    was: Option<Vec3>,
     target: Option<Target>,
 }
 
 struct Pipelines {
-    ground: RenderPipeline,
-    scene: RenderPipeline,
-    cars: RenderPipeline,
     flat: RenderPipeline,
+    signs: RenderPipeline,
 }
 
 /// How a frame is to be drawn.
@@ -93,31 +110,36 @@ impl View3d {
     /// If there is none that will do, or it fails.
     pub fn new(adapters: Adapters, models: &Models) -> Result<View3d, Error> {
         let chip = Chip::find(adapters)?;
-        let frame = chip.buffer(FRAME as u64 * 4, BufferUsages::UNIFORM);
-        let of_frame = chip.device.create_bind_group(&BindGroupDescriptor {
-            label: None,
-            layout: &chip.of_frame,
-            entries: &[BindGroupEntry {
-                binding: 0,
-                resource: frame.as_entire_binding(),
-            }],
-        });
         let blank = chip.texture([1, 1], (1, TextureFormat::Rgba8Unorm));
         chip.put((&blank, 0), (0, 0), (&[[255; 4]], 1));
+        let mut bodies = Bodies::new(&chip);
+        // Both take long.
+        let (grain, cars, things) = std::thread::scope(|scope| {
+            let grain = scope.spawn(|| looks::grain(&chip));
+            let cars = Cars::new(&chip, &mut bodies, models);
+            let things = Things::new(&chip, &mut bodies, models);
+            (grain.join(), cars, things)
+        });
+        let grain = grain.map_err(|_| Error::Failed("there is no grain".to_owned()))?;
         let view = View3d {
             pipelines: Pipelines {
-                ground: ground::pipeline(&chip),
-                scene: scene::pipeline(&chip),
-                cars: cars::pipeline(&chip),
                 flat: flat::pipeline(&chip),
+                signs: signs::pipeline(&chip),
             },
-            cars: Cars::new(&chip, models),
+            cars,
+            things,
+            bodies,
+            effects: Effects::new(&chip),
+            lamps: Lamps::new(&chip),
+            sway: Sway::default(),
             flats: Flats::new(&chip),
-            frame,
-            of_frame,
+            shared: Shared::new(&chip, &grain),
+            looks: Looks::new(&chip),
             blank,
-            place: None,
+            course: None,
+            known: None,
             camera: Tilted::default(),
+            was: None,
             target: None,
             chip,
         };
@@ -138,36 +160,38 @@ impl View3d {
     ///
     /// If the chip fails.
     pub fn take_ground(&mut self, track: &Arc<Track3d>, tiles: &dyn Tiles) -> Result<bool, Error> {
-        let place = self.place(track);
-        if place.ground.is_whole() {
+        let (chip, course) = self.course(track);
+        if course.looks().is_some() && course.ground.is_whole() {
             return Ok(true);
         }
-        let whole = {
-            let (chip, place) = self.parts(track);
-            place.ground.take(chip, tiles, Vec3::default(), TILES)
-        };
+        if !course.ground.is_whole() {
+            course.ground.take(chip, tiles, Vec3::default(), TILES);
+        }
+        let made = course.make(chip)?;
+        let looks = course.looks().cloned();
+        if looks.is_some() {
+            self.known = looks;
+        }
         self.chip.hand_over()?;
-        Ok(whole)
+        Ok(made)
     }
 
     /// The things of this race, made if they are another's.
-    fn place(&mut self, track: &Arc<Track3d>) -> &mut Place {
-        let same = |place: &Place| Arc::ptr_eq(&place.ground.track, track);
-        if !self.place.as_ref().is_some_and(same) {
-            self.place = None;
+    fn course(&mut self, track: &Arc<Track3d>) -> (&Chip, &mut Course) {
+        let same = |course: &Course| Arc::ptr_eq(&course.ground.track, track);
+        if !self.course.as_ref().is_some_and(same) {
+            self.course = None;
             self.flats.forget();
+            self.effects.forget();
+            self.sway = Sway::default();
             self.camera = Tilted::default();
+            self.was = None;
         }
-        self.place.get_or_insert_with(|| Place {
-            ground: GroundTexture::new(&self.chip, track, &self.blank),
-            scene: Scene::new(&self.chip, track, &self.blank),
-        })
-    }
-
-    fn parts(&mut self, track: &Arc<Track3d>) -> (&Chip, &mut Place) {
-        self.place(track);
-        let place = self.place.as_mut().expect("just made");
-        (&self.chip, place)
+        let known = self.known.as_ref();
+        let course = self
+            .course
+            .get_or_insert_with(|| Course::new(&self.chip, track, &self.blank, known));
+        (&self.chip, course)
     }
 
     /// Has the chip draw `world`, whose ground is `tiles`, in this `shape`; `picture` gives the race's
@@ -186,21 +210,32 @@ impl View3d {
         let [width, height] = shape.size;
         let across = width as f32 / height.max(1) as f32;
         let left = shape.left.clamp(0.0, 0.9);
-        let (chip, place) = self.parts(&world.track);
-        place.ground.take_frame(chip, tiles, world, TILES);
-        let Some(seen) = self.camera.follow(world, shape.elapsed, across, left) else {
+        let (chip, course) = self.course(&world.track);
+        let mut commands = chip.device.create_command_encoder(&Default::default());
+        let on_chip = (chip, &mut commands);
+        course.ground.take_frame(on_chip, tiles, world, TILES);
+        let Some(mut seen) = self.camera.follow(world, shape.elapsed, across, left) else {
             // A race with nobody in it is not begun yet.
             return Err(Error::Failed("there is no car to look at".to_owned()));
         };
-        let shadows = self.cars.take(&self.chip, world);
-        let people = (world.people.as_slice(), seen.eye);
-        self.flats
-            .take((&self.chip, &self.blank), &shadows, people, picture);
-        let numbers = self.numbers(&seen, &world.track);
-        self.chip
-            .queue
-            .write_buffer(&self.frame, 0, &bytes(&numbers));
-
+        if let Some(over) = self.sway.over(world, shape.elapsed, across) {
+            seen.projection = over * seen.projection;
+        }
+        self.cars.sharpen(&self.chip, &mut self.bodies, world);
+        self.bodies.begin(seen.eye);
+        let mut stands = Vec::new();
+        let mut shadows = self.cars.take(&mut self.bodies, (world, &seen));
+        shadows.extend(
+            self.things
+                .take(&mut self.bodies, (world, &seen), &mut stands),
+        );
+        self.bodies.send(&self.chip);
+        self.flats.take(
+            (&self.chip, &self.blank),
+            &shadows,
+            (stands, seen.eye),
+            (world, picture),
+        );
         if self
             .target
             .as_ref()
@@ -208,26 +243,65 @@ impl View3d {
         {
             self.target = Some(Target::new(&self.chip, shape.size));
         }
-        let (Some(target), Some(place)) = (&mut self.target, &self.place) else {
+        let (Some(target), Some(course)) = (&mut self.target, &mut self.course) else {
             return Err(Error::Failed("there is nothing to draw on".to_owned()));
         };
-        let far = far_colour(place.ground.beyond());
-        let (of_frame, pipelines) = (&self.of_frame, &self.pipelines);
-        let (cars, flats) = (&self.cars, &self.flats);
-        target.draw(&self.chip, (far, (left * width as f32) as u32), |pass| {
-            pass.set_bind_group(0, of_frame, &[]);
+        let looks = course.looks().cloned();
+        let group = course
+            .group((&self.chip, &self.shared), world.weather.water.as_ref())
+            .cloned();
+        let (Some(track), Some(group)) = (looks, group) else {
+            return Err(Error::Failed("the track is not ready".to_owned()));
+        };
+        let number = world.track.number;
+        let air = Air::of(&world.track, track.land, &world.weather);
+        let was = self.was.replace(seen.eye).unwrap_or(seen.eye);
+        let goes = (seen.eye - was) * (1.0 / shape.elapsed.max(0.001));
+        self.shared.write(
+            &self.chip,
+            &Frame {
+                seen: &seen,
+                width: width as f32 * (1.0 - left),
+                // One that is put elsewhere does not go there.
+                goes: if goes.length() < FASTEST {
+                    goes
+                } else {
+                    Vec3::default()
+                },
+                track: (number, world.track.metres(), track.land),
+                air: &air,
+                ticks: world.weather.ticks,
+            },
+        );
+        let (pipelines, looks) = (&self.pipelines, &self.looks);
+        let ground = &course.ground;
+        let new = || Earth::new(&world.track, ground.means());
+        let earth = *course.earth.get_or_insert_with(new);
+        self.effects.take(
+            (&self.chip, &self.lamps, &self.shared),
+            &mut commands,
+            (world, ground, earth),
+            (&seen, &air, &self.cars.bodies(&self.bodies, world)),
+        );
+        let (bodies, flats, effects) = (&self.bodies, &self.flats, &self.effects);
+        let left = (left * width as f32) as u32;
+        target.draw(&self.chip, commands, (air.far, left), |pass| {
+            pass.set_bind_group(0, &group, &[]);
             // What is near first: what it hides need not be worked out.
-            pass.set_pipeline(&pipelines.cars);
-            cars.draw(pass);
-            pass.set_pipeline(&pipelines.scene);
-            place.scene.draw(pass);
-            pass.set_pipeline(&pipelines.ground);
-            place.ground.draw(pass);
+            bodies.draw(pass);
+            looks.draw(pass, &track, &seen);
             pass.set_pipeline(&pipelines.flat);
+            course.signs.bind(pass);
             flats.draw(pass);
             if world.signs {
-                place.scene.draw_signs(pass);
+                pass.set_pipeline(&pipelines.signs);
+                course.signs.draw(pass);
             }
+            looks.draw_lamps(pass, &track, &air);
+            effects.draw(pass);
+            looks.draw_rain(pass, &air);
+            pass.set_pipeline(&pipelines.flat);
+            flats.draw_written(pass);
         });
         self.chip.sound()
     }
@@ -251,27 +325,4 @@ impl View3d {
             .as_ref()
             .map_or(Duration::ZERO, |target| target.waited)
     }
-
-    fn numbers(&self, seen: &Seen, track: &Track3d) -> Vec<f32> {
-        let four = |[x, y, z]: [f32; 3]| [x, y, z, 1.0];
-        let beyond = self
-            .place
-            .as_ref()
-            .map_or([0.0; 3], |place| place.ground.beyond());
-        let [across, down] = track.metres();
-        let mut numbers = seen.projection.0.as_flattened().to_vec();
-        numbers.extend(four(seen.eye.0));
-        numbers.extend(four(seen.car.0));
-        numbers.extend(four(SUN.unit().0));
-        numbers.extend(four(far_colour(beyond)));
-        numbers.extend(four(beyond));
-        numbers.extend(four([across, down, 0.0]));
-        numbers
-    }
-}
-
-/// The colour of what is far away: that of the ground there, in a bright haze.
-fn far_colour(ground: [f32; 3]) -> [f32; 3] {
-    const HAZE: [f32; 3] = [0.10, 0.12, 0.15];
-    std::array::from_fn(|k| ground[k] * 0.8 + HAZE[k])
 }

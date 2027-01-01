@@ -53,6 +53,15 @@ pub(super) struct Shared {
 pub(super) struct Fired {
     pub(super) sounds: Vec<Sound>,
     pub(super) hurt: Option<usize>,
+    /// The shot itself, if there was one (for a view in 3D).
+    pub(super) shot: Option<Shot>,
+}
+
+/// Where a shot began, from the middle of its car, and what it hit, from there: a car or a wall.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Shot {
+    pub(super) muzzle: [i32; 2],
+    pub(super) hit: Option<[i32; 2]>,
 }
 
 /// What a shot asks the race to play: channel, effect, volume, and how far across the track it is
@@ -112,6 +121,7 @@ pub(super) fn fire(
     let flash = guns.flash[gun];
     let shooter_x = ftol(f(x));
     let shooter_y = ftol(f(y));
+    let mut hit = None;
     let mut step = 0;
     while step < REACH {
         let bx = (step * sx + 0x80) >> 8;
@@ -149,6 +159,7 @@ pub(super) fn fire(
                 fired.hurt = Some(target);
             }
             shared.hit = [muzzle[0] + bx, muzzle[1] + by];
+            hit = Some([bx, by]);
             cars[shooter].gunfire.sparks[0].0 = flash * 3 + 1;
         }
         let tx = shooter_x + bx + mx;
@@ -159,6 +170,7 @@ pub(super) fn fire(
                 .map_or(15, |&byte| byte & 15);
             if kind < 4 {
                 shared.hit = [muzzle[0] + bx, muzzle[1] + by];
+                hit = Some([bx, by]);
                 step = REACH;
                 cars[shooter].gunfire.sparks[0].0 = flash * 3 + 1;
             }
@@ -184,6 +196,10 @@ pub(super) fn fire(
     let gunfire = &mut cars[shooter].gunfire;
     gunfire.sparks[0].1 = shared.hit;
     gunfire.muzzle = muzzle;
+    fired.shot = Some(Shot {
+        muzzle: [mx, my],
+        hit,
+    });
     fired
 }
 
