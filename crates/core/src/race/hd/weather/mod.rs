@@ -463,8 +463,13 @@ impl Hd {
         self.picture.rain(&view, heavy, &ground);
     }
 
-    /// How far the view goes in this tick, in the picture's pixels.
+    /// How far the view goes in this tick, in the picture's pixels. Not at all where the movement between
+    /// the ticks does not show: a tick is painted before the next one is known, and painted again, as for
+    /// another panel, after that.
     fn view_goes(&self, between: &Between) -> (f32, f32) {
+        if !self.smooth {
+            return (0.0, 0.0);
+        }
         let [last, next] = between
             .views()
             .map(|(car, lead)| self.corner(car, lead, self.left));
@@ -515,4 +520,35 @@ pub(super) fn takes_at(depths: [i32; 3]) -> [f32; 3] {
         let left = if stands { left.max(0.0) } else { 0.0 };
         left * f32::from(OBJECT) - f32::from(GROUND)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use deadrally_gamedata::image::{Image, Palette};
+
+    use super::super::tests::{all_of, car, frame, smooth_or_not};
+    use super::*;
+
+    /// A tick painted again, as for another panel or after the view in 3D, is as it was, its rain too.
+    #[test]
+    fn the_rain_falls_the_same_in_a_tick_painted_again() {
+        let track = Image {
+            width: 400,
+            height: 300,
+            pixels: vec![15; 400 * 300],
+        };
+        let squares = Squares::new(&track, &track, &Palette::BLACK);
+        let mut hd = smooth_or_not(384, false);
+        all_of(&mut hd, 1);
+        hd.weather = Weather::new(squares, Vec::new(), None);
+        hd.set_sky(Sky::Rain);
+        for x in [190.0, 200.0, 210.0] {
+            hd.show(None);
+            frame(&mut hd, car((x, 150.0), 0.0), |_| {});
+        }
+        let drops = hd.picture.layer.take_drops();
+        assert!(!drops.is_empty());
+        hd.paint_again();
+        assert!(hd.picture.layer.take_drops() == drops);
+    }
 }
