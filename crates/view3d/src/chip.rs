@@ -251,6 +251,15 @@ impl Chip {
         self.sound()
     }
 
+    /// The same, and waits until it has: for what is made on a thread of its own, so that the race's has
+    /// nothing of it left to do.
+    pub fn settle(&self) -> Result<(), Error> {
+        self.queue.submit([]);
+        let polled = self.device.poll(PollType::wait_indefinitely());
+        polled.map_err(|error| Error::Failed(error.to_string()))?;
+        self.sound()
+    }
+
     /// Whether all has gone well so far.
     pub fn sound(&self) -> Result<(), Error> {
         let fault = self.fault.lock().unwrap_or_else(PoisonError::into_inner);

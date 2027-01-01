@@ -42,7 +42,7 @@ use self::bodies::Bodies;
 use self::camera::Follower;
 use self::cars::Cars;
 use self::chip::Chip;
-use self::course::Course;
+use self::course::{Coming, Course};
 use self::effects::{Earth, Effects, Lamps};
 use self::flat::Flats;
 use self::frame::{Frame, Shared};
@@ -79,7 +79,8 @@ pub struct View3d {
     sway: Sway,
     flats: Flats,
     looks: Looks,
-    /// The race's track, and the looks of the last one.
+    /// The race's track, which is being made at first, and the looks of the last one.
+    coming: Option<Coming>,
     course: Option<Course>,
     known: Option<Arc<TrackLooks>>,
     camera: Follower,
@@ -141,6 +142,7 @@ impl View3d {
             shared: Shared::new(&chip, &grain),
             looks: Looks::new(&chip),
             blank,
+            coming: None,
             course: None,
             known: None,
             camera: Follower::new(View::Tilted),
@@ -148,7 +150,7 @@ impl View3d {
             target: None,
             chip,
         };
-        view.chip.sound()?;
+        view.chip.settle()?;
         Ok(view)
     }
 
@@ -159,16 +161,17 @@ impl View3d {
     }
 
     /// Takes over the `track` of a race and some of its ground, while something else still shows; best
-    /// called with each frame. Whether all of it is there, and the cameras, so that it can be drawn.
+    /// called with each frame. Whether all of it is there, so that it can be drawn.
     ///
     /// # Errors
     ///
     /// If the chip fails.
     pub fn take_ground(&mut self, track: &Arc<Track3d>, tiles: &dyn Tiles) -> Result<bool, Error> {
-        let (chip, course) = self.course(track);
-        let cameras = Arc::clone(&course.cameras);
+        let Some((chip, course)) = self.course(track)? else {
+            return Ok(false);
+        };
         if course.looks().is_some() && course.ground.is_whole() {
-            return Ok(cameras.get().is_some());
+            return Ok(true);
         }
         if !course.ground.is_whole() {
             course.ground.take(chip, tiles, TILES);
@@ -179,25 +182,30 @@ impl View3d {
             self.known = looks;
         }
         self.chip.hand_over()?;
-        Ok(made && cameras.get().is_some())
+        Ok(made)
     }
 
-    /// The things of this race, made if they are another's.
-    fn course(&mut self, track: &Arc<Track3d>) -> (&Chip, &mut Course) {
-        let same = |course: &Course| Arc::ptr_eq(&course.ground.track, track);
-        if !self.course.as_ref().is_some_and(same) {
+    /// The things of this race, which get made if they are another's; none until they are.
+    fn course(&mut self, track: &Arc<Track3d>) -> Result<Option<(&Chip, &mut Course)>, Error> {
+        let here = self.course.as_ref().map(|course| &course.ground.track);
+        let of = self.coming.as_ref().map(|coming| &coming.track).or(here);
+        if !of.is_some_and(|of| Arc::ptr_eq(of, track)) {
             self.course = None;
             self.flats.forget();
             self.effects.forget();
             self.sway = Sway::default();
             self.camera = Follower::new(View::Tilted);
             self.was = None;
+            let known = self.known.as_ref();
+            self.coming = Some(Coming::new(&self.chip, track, &self.blank, known));
         }
-        let known = self.known.as_ref();
-        let course = self
-            .course
-            .get_or_insert_with(|| Course::new(&self.chip, track, &self.blank, known));
-        (&self.chip, course)
+        if let Some(coming) = &self.coming
+            && let Some(course) = coming.made()?
+        {
+            (self.coming, self.course) = (None, Some(course));
+        }
+        let chip = &self.chip;
+        Ok(self.course.as_mut().map(|course| (chip, course)))
     }
 
     /// Has the chip draw `world`, whose ground is `tiles`, in this `shape`; `picture` gives the race's
@@ -216,15 +224,16 @@ impl View3d {
         let [width, height] = shape.size;
         let across = width as f32 / height.max(1) as f32;
         let left = shape.left.clamp(0.0, 0.9);
-        let (chip, course) = self.course(&world.track);
+        let Some((chip, course)) = self.course(&world.track)? else {
+            return Err(Error::Failed("the track is not there".to_owned()));
+        };
         let mut commands = chip.device.create_command_encoder(&Default::default());
         let on_chip = (chip, &mut commands);
         course.ground.take_frame(on_chip, tiles, world);
-        let known = Arc::clone(&course.cameras);
-        let cameras = known.get_or_init(|| camera::cameras(&world.track));
+        let cameras = Arc::clone(&course.cameras);
         let how = (shape.view, shape.elapsed);
         let seat = |kind| self.cars.seat(kind);
-        let of = (world, cameras);
+        let of = (world, &*cameras);
         let Some(mut seen) = self.camera.follow(of, how, seat, (across, left)) else {
             // A race with nobody in it is not begun yet.
             return Err(Error::Failed("there is no car to look at".to_owned()));

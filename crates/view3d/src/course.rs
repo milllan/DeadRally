@@ -1,9 +1,10 @@
 //! What the view has of the race's track on the chip: its ground, its looks and its water, together in the
-//! shaders' group 0. The looks take most of a second to make, so they are made on a thread, from the
-//! ground as soon as all of it is there; another race on the same track has them at once.
+//! shaders' group 0. All that takes long is made on threads, so that the race never stands for it: the
+//! course itself, whose signs alone take a fifth of a second, and then its looks, which take most of one,
+//! from the ground as soon as all of it is there; another race on the same track has them at once.
 
+use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
-use std::sync::{Arc, OnceLock};
 
 use deadrally_core::world::{SCALE, Track3d, Water3d};
 use wgpu::{BindGroup, Texture, TextureFormat, TextureView};
@@ -20,8 +21,7 @@ use crate::signs::Signs;
 pub struct Course {
     pub ground: GroundTexture,
     pub signs: Signs,
-    /// Worked out on a thread of its own too: that takes a few frames' time.
-    pub cameras: Arc<OnceLock<Cameras>>,
+    pub cameras: Arc<Cameras>,
     /// What the effects know of it, from the first frame on.
     pub earth: Option<Earth>,
     looks: Looks,
@@ -37,24 +37,58 @@ enum Looks {
     Made(Arc<TrackLooks>),
 }
 
-impl Course {
+/// One that is being made.
+pub struct Coming {
+    pub track: Arc<Track3d>,
+    told: Receiver<Result<Course, Error>>,
+}
+
+impl Coming {
     /// That of a race on `track`; `known` are the looks of the last one.
     pub fn new(
         chip: &Chip,
         track: &Arc<Track3d>,
         blank: &Texture,
         known: Option<&Arc<TrackLooks>>,
+    ) -> Coming {
+        let (tell, told) = channel();
+        let (chip, blank, known) = (chip.clone(), blank.clone(), known.cloned());
+        let of = Arc::clone(track);
+        std::thread::spawn(move || {
+            let course = Course::new(&chip, &of, &blank, known.as_ref());
+            // Nobody listens once the race is over.
+            let _ = tell.send(chip.settle().map(|()| course));
+        });
+        Coming {
+            track: Arc::clone(track),
+            told,
+        }
+    }
+
+    /// It, once it is there.
+    pub fn made(&self) -> Result<Option<Course>, Error> {
+        match self.told.try_recv() {
+            Ok(course) => course.map(Some),
+            Err(TryRecvError::Empty) => Ok(None),
+            Err(TryRecvError::Disconnected) => {
+                Err(Error::Failed("the track's course is not made".to_owned()))
+            }
+        }
+    }
+}
+
+impl Course {
+    fn new(
+        chip: &Chip,
+        track: &Arc<Track3d>,
+        blank: &Texture,
+        known: Option<&Arc<TrackLooks>>,
     ) -> Course {
         let known = known.filter(|looks| looks.track == *track);
-        let cameras = Arc::new(OnceLock::new());
-        let (made, of) = (Arc::clone(&cameras), Arc::clone(track));
-        std::thread::spawn(move || {
-            made.get_or_init(|| camera::cameras(&of));
-        });
         Course {
             ground: GroundTexture::new(chip, track, known.is_none()),
             signs: Signs::new(chip, track, blank),
-            cameras,
+            cameras: Arc::new(camera::cameras(track)),
             earth: None,
             looks: known.map_or(Looks::Later, |looks| Looks::Made(Arc::clone(looks))),
             water: None,
