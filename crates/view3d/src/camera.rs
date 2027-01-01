@@ -93,6 +93,9 @@ const BACK: f32 = 2.5;
 /// the whole lengths a second.
 const AHEAD: [f32; 4] = [0.07, 0.14, 0.21, 0.28];
 const COMES: f32 = 4.0;
+/// What it saw ahead counts until it would be there: a wall is between two of those looks a moment later, and
+/// the eye would go to and fro with each.
+const COUNTS: f32 = 0.3;
 /// The eye keeps this far from walls, and the car is looked at so high up.
 const OFF_WALLS: f32 = 0.7;
 const ROOF: f32 = 1.2;
@@ -263,6 +266,7 @@ impl Camera {
                 part: 0.0,
                 takes: CHANGE + longer,
                 turn: None,
+                soon: (1.0, 0.0),
             }
         });
         // The new view starts as the old one looks, so that a change does not whirl.
@@ -308,6 +312,7 @@ impl Camera {
                 let then = left.on_the_way(&to, ahead).pose(&going);
                 soon = soon.min(cameras.circuit.free(at, then.eye));
             }
+            soon = left.least(soon, moment.time);
             if left.part >= 1.0 && self.is_out {
                 self.left = None;
             }
@@ -363,9 +368,22 @@ struct Left {
     takes: f32,
     /// How far it has to turn in all: the short way as it began, and on from there.
     turn: Option<f32>,
+    /// The least of its line the eye is to have soon, and for how long that still counts.
+    soon: (f32, f32),
 }
 
 impl Left {
+    /// The least of its line the eye is to have `soon`, also by what was seen a moment ago.
+    fn least(&mut self, soon: f32, time: f32) -> f32 {
+        let (least, counts) = self.soon;
+        self.soon = if soon <= least || counts <= time {
+            (soon, COUNTS)
+        } else {
+            (least, counts - time)
+        };
+        self.soon.0
+    }
+
     /// Where it is so many seconds on.
     fn on_the_way(&mut self, to: &Round, ahead: f32) -> Round {
         let turn = turned(self.from.yaw, to.yaw);
