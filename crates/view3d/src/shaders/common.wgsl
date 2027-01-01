@@ -21,6 +21,8 @@
 // Stops at a picture's sides, sharp at a slant; and goes on and on.
 @group(0) @binding(10) var held: sampler;
 @group(0) @binding(11) var again: sampler;
+// The ground as it was at the start without the original's speckles, and how many of them there were.
+@group(0) @binding(12) var ground_clean: texture_2d<f32>;
 
 fn bright(c: vec3f) -> f32 {
     return dot(c, vec3f(0.2126, 0.7152, 0.0722));
