@@ -4,9 +4,9 @@
 //! of each place is the driver's paint. Its wheels are nodes of their own, called `wheel_fl` and so
 //! on, each round its own middle; one without any has none that turn.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-use deadrally_core::world::Picture;
+use deadrally_core::world::{Picture, Rgba};
 use gltf::Gltf;
 use png::{Decoder, Transformations};
 
@@ -24,8 +24,10 @@ pub const FLOATS: usize = 8;
 pub struct Model {
     pub parts: Vec<Part>,
     pub colour: Picture,
-    /// How much of a lamp each place is, how rough, and how much of a metal, in its first three parts.
+    /// How rough each place is and how much of a metal, in its second and third parts.
     pub finish: Picture,
+    /// How much of it is a tail lamp, a head lamp, and something that glows by itself.
+    pub glow: Picture,
     pub worn: Option<Worn>,
     /// Whether its picture is one of single colours side by side, which must not run into each other.
     pub is_plain: bool,
@@ -61,6 +63,8 @@ pub struct Wheel {
 /// The players' own models, those there are.
 #[derive(Clone, Debug, Default)]
 pub struct Models {
+    /// Where they are from: the player's car has its pictures in full once it is known which that is.
+    pub dir: Option<PathBuf>,
     /// By the cars' numbers: whole, burnt out, and the spikes on their fronts.
     pub cars: [Option<Model>; FILES.len()],
     pub wrecks: [Option<Model>; FILES.len()],
@@ -90,7 +94,7 @@ impl Models {
             let path = dir.join(format!("{name}.glb"));
             // None is no fault.
             let file = std::fs::read(&path).ok()?;
-            let read = read(&file);
+            let read = read(&file, false);
             let warning = |fault| {
                 let instead = "The 3D view shows something simple for it.";
                 warnings.push(format!("{} {fault}. {instead}", path.display()));
@@ -98,6 +102,7 @@ impl Models {
             read.map_err(warning).ok()
         };
         let models = Models {
+            dir: Some(dir.to_owned()),
             cars: FILES.map(|name| load(name.to_owned())),
             wrecks: FILES.map(|name| load(format!("{name}-wreck"))),
             spikes: FILES.map(|name| load(format!("{name}-spikes"))),
@@ -109,8 +114,16 @@ impl Models {
     }
 }
 
-/// The model in a `.glb` file, or what is wrong with that.
-fn read(file: &[u8]) -> Result<Model, String> {
+/// A car's model with its pictures in full, from the folder `dir`, if it is there and can be read.
+pub fn in_full(dir: &Path, kind: usize) -> Option<Model> {
+    let file = std::fs::read(dir.join(format!("{}.glb", FILES.get(kind)?))).ok()?;
+    read(&file, true).ok()
+}
+
+/// The model in a `.glb` file, or what is wrong with that. A car's pictures are half as large as in the
+/// file unless they are wanted `in_full`: that is as much as is seen of the others, and takes some 23
+/// MB on the chip instead of 90.
+fn read(file: &[u8], in_full: bool) -> Result<Model, String> {
     let gltf = Gltf::from_slice(file).map_err(|error| format!("is no glTF file: {error}"))?;
     let data = gltf.blob.as_deref().ok_or("has no data of its own")?;
     let picture = |texture: gltf::Texture| {
@@ -122,7 +135,7 @@ fn read(file: &[u8]) -> Result<Model, String> {
     };
     let mut parts = Vec::new();
     let mut pictures = None;
-    let mut is_plain = false;
+    let (mut is_plain, mut is_car) = (false, false);
     for node in gltf.nodes() {
         let Some(mesh) = node.mesh() else {
             continue;
@@ -158,18 +171,14 @@ fn read(file: &[u8]) -> Result<Model, String> {
             }
             if pictures.is_none() {
                 let material = primitive.material();
-                let (colour, mut finish) = looks(&material, &picture)?;
-                let glow = material.emissive_texture();
-                let glow = glow.map(|glow| picture(glow.texture())).transpose()?;
-                let is_car = material.name() == Some("car");
-                light_up(&mut finish, (&colour, glow.as_ref()), is_car);
+                let (colour, finish) = looks(&material, &picture)?;
+                let glow = match material.emissive_texture() {
+                    Some(glow) => picture(glow.texture())?,
+                    None => red_glass(&colour),
+                };
                 is_plain = material.name() == Some("small");
-                // Of a car the half is as much as is seen, at some 23 MB on the chip.
-                pictures = Some(if is_car {
-                    (halved(colour), halved(finish))
-                } else {
-                    (colour, finish)
-                });
+                is_car = material.name() == Some("car");
+                pictures = Some((colour, finish, glow));
             }
         }
         if name.starts_with("wheel_") {
@@ -181,18 +190,26 @@ fn read(file: &[u8]) -> Result<Model, String> {
         }
         parts.push(part);
     }
-    let (colour, finish) = pictures.ok_or("has nothing in it")?;
+    let (colour, finish, glow) = pictures.ok_or("has nothing in it")?;
     let mut others = gltf.materials();
     let worn = others.find(|material| material.name() == Some("damage"));
     let worn = worn.map(|worn| looks(&worn, &picture)).transpose()?;
+    let sized = |picture| {
+        if is_car && !in_full {
+            halved(picture)
+        } else {
+            picture
+        }
+    };
     Ok(Model {
         parts,
-        colour,
-        finish,
+        colour: sized(colour),
+        finish: sized(finish),
+        glow: sized(glow),
         is_plain,
         worn: worn.map(|(colour, finish)| Worn {
-            colour: halved(colour),
-            finish: halved(finish),
+            colour: sized(colour),
+            finish: sized(finish),
         }),
     })
 }
@@ -212,24 +229,15 @@ fn looks(
     Ok((picture(colour.texture())?, finish))
 }
 
-/// Puts what of it is a lamp into the finish: what its picture of that says, a car's tail lamps in the
-/// first part, or without one a car's red glass.
-fn light_up(finish: &mut Picture, (colour, glow): (&Picture, Option<&Picture>), is_car: bool) {
-    let (width, height) = (finish.width, finish.height);
-    let at = |of: &Picture, at: usize| {
-        let (x, y) = (at % width, at / width);
-        of.pixels[y * of.height / height * of.width + x * of.width / width]
+/// The lamps of a car whose file does not say where they are: its red glass, behind.
+fn red_glass(colour: &Picture) -> Picture {
+    let lamp = |&[r, g, b, paint]: &Rgba| {
+        let red = r > 135 && g < r / 2 && b < r / 2 && paint < 128;
+        [if red { 255 } else { 0 }, 0, 0, 255]
     };
-    for (which, pixel) in finish.pixels.iter_mut().enumerate() {
-        pixel[0] = match glow {
-            Some(glow) if is_car => at(glow, which)[0],
-            Some(glow) => at(glow, which)[..3].iter().copied().max().unwrap_or(0),
-            None => {
-                let [r, g, b, paint] = at(colour, which);
-                let red = is_car && r > 135 && g < r / 2 && b < r / 2 && paint < 128;
-                if red { 255 } else { 0 }
-            }
-        };
+    Picture {
+        pixels: colour.pixels.iter().map(lamp).collect(),
+        ..*colour
     }
 }
 
@@ -298,7 +306,7 @@ mod tests {
     fn a_broken_file_is_a_warning() {
         let broken = [&b""[..], b"glTF", b"glTF\x02\0\0\0\x0c\0\0\0", &[0xFF; 300]];
         for file in broken {
-            assert!(read(file).is_err());
+            assert!(read(file, false).is_err());
         }
         let (models, warnings) = Models::load(Path::new("there/is/none"));
         assert!(models.cars.iter().all(Option::is_none) && warnings.is_empty());

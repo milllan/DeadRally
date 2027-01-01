@@ -4,7 +4,7 @@
 use deadrally_core::world::{Car, Ghost, Track3d, World};
 
 use crate::air::SUN;
-use crate::bodies::{Bodies, Part, State};
+use crate::bodies::{Bodies, Lamps, Part, State};
 use crate::camera::Seen;
 use crate::chip::Chip;
 use crate::colours::light;
@@ -12,6 +12,7 @@ use crate::effects::Body;
 use crate::flat;
 use crate::maths::{Mat4, Vec3};
 use crate::model::{FILES, Model, Models, Wheel};
+use crate::sharp::Sharp;
 use crate::simple;
 
 /// How much of a practice's ghost shows: one of a pixel's four samples, so that it has no grain.
@@ -31,8 +32,13 @@ const AWAY: f32 = 0.8;
 const WRECK: usize = 4;
 /// Nothing of a car is further from its middle, in metres.
 const REACH: f32 = 4.0;
-/// How bright the brake lights are.
-const BRAKES: f32 = 5.0;
+/// How bright the lamps are: the tail lamps when it brakes and when they are only on, the head lamps,
+/// a jet, and what is left of a wreck's fire on its metal.
+const BRAKES: f32 = 1.8;
+const TAIL: f32 = 0.3;
+const HEAD: f32 = 1.6;
+const JET: f32 = 2.5;
+const EMBERS: f32 = 0.9;
 /// What further than this in a frame, in metres, has been put there and not driven.
 const PUT: f32 = 15.0;
 
@@ -49,6 +55,7 @@ pub struct Cars {
     models: [Option<usize>; FILES.len()],
     wrecks: [Option<usize>; FILES.len()],
     spikes: [Option<usize>; FILES.len()],
+    sharp: Sharp,
     rolled: Vec<Rolled>,
 }
 
@@ -75,6 +82,7 @@ impl Cars {
             wrecks: all(&models.wrecks),
             spikes: all(&models.spikes),
             simple: bodies.add(chip, &simple::car()),
+            sharp: Sharp::new(models.dir.clone()),
             rolled: Vec::new(),
         }
     }
@@ -85,6 +93,13 @@ impl Cars {
             .copied()
             .flatten()
             .unwrap_or(self.simple)
+    }
+
+    /// The player's own car has its pictures in full, whichever it is now.
+    pub fn sharpen(&mut self, chip: &Chip, bodies: &mut Bodies, world: &World) {
+        let player = world.cars.get(world.view.player);
+        let of = |car: &Car| Some((car.kind, self.models.get(car.kind).copied().flatten()?));
+        self.sharp.follow(chip, bodies, player.and_then(of));
     }
 
     /// The cars of `world` among the frame's `bodies`, and the shadow under each.
@@ -178,11 +193,19 @@ fn car_shown(car: &Car, rolled: &mut Rolled, world: &World) -> Shown {
         state: State {
             paint: [paint[0], paint[1], paint[2], 1.0],
             sun,
-            glow: match (car.wrecked, car.braking) {
-                // What is left of its fire on the metal.
-                (true, _) => 2.0 + (world.ticks as f32 * 0.21).sin(),
-                (false, true) => BRAKES,
-                (false, false) => 0.0,
+            lamps: if car.wrecked {
+                let flickers = 1.0 + 0.5 * (world.ticks as f32 * 0.21).sin();
+                Lamps {
+                    burn: EMBERS * flickers,
+                    ..Lamps::default()
+                }
+            } else {
+                let on = f32::from(u8::from(car.lit));
+                Lamps {
+                    tail: if car.braking { BRAKES } else { TAIL * on },
+                    head: HEAD * on,
+                    burn: if car.jet { JET } else { 0.0 },
+                }
             },
             damage: if car.wrecked { WRECK } else { car.damage },
         },

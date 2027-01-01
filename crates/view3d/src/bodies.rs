@@ -16,7 +16,7 @@ use crate::maths::{Mat4, Vec3};
 use crate::model::{FLOATS, Model, Wheel};
 
 /// The numbers of a part that is drawn: where, in which paint, and in which state.
-const EACH: usize = 24;
+const EACH: usize = 28;
 /// From so far away on, in metres, a model is drawn with fewer triangles, none of its corners missed by
 /// more than this: less than a pixel of the tilted camera's picture.
 const FAR: f32 = 12.0;
@@ -29,6 +29,8 @@ pub struct Part {
     pub name: String,
     pub at: Vec3,
     pub wheel: Option<Wheel>,
+    /// Where its corners begin among the model's, in bytes.
+    first: u64,
     order: Range<u32>,
     /// The same with fewer triangles, for afar.
     far: Range<u32>,
@@ -40,9 +42,13 @@ struct OnChip {
     order: Buffer,
     parts: Vec<Part>,
     skin: BindGroup,
+    /// Its pictures in full, for the player's own car.
+    sharp: Option<BindGroup>,
     /// How far it reaches from its middle, behind, down and to the left, and the other way.
     reach: [[f32; 3]; 2],
     wears: bool,
+    /// Whether what glows by itself does so in its own colour, and not as embers do.
+    is_plain: bool,
 }
 
 /// How a part looks.
@@ -52,10 +58,17 @@ pub struct State {
     pub paint: [f32; 4],
     /// How much of the sun's light it is in.
     pub sun: f32,
-    /// How bright its lamps are.
-    pub glow: f32,
+    pub lamps: Lamps,
     /// 0 as good as new, to 3, and 4 burnt out.
     pub damage: usize,
+}
+
+/// How bright its lamps are, and what glows by itself.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Lamps {
+    pub tail: f32,
+    pub head: f32,
+    pub burn: f32,
 }
 
 impl State {
@@ -63,9 +76,23 @@ impl State {
     pub const PLAIN: State = State {
         paint: [0.0, 0.0, 0.0, 1.0],
         sun: 1.0,
-        glow: 0.0,
+        lamps: Lamps {
+            tail: 0.0,
+            head: 0.0,
+            burn: 0.0,
+        },
         damage: 0,
     };
+}
+
+/// A part to draw.
+struct Drawn {
+    model: usize,
+    part: usize,
+    /// The part whose corners it is on its way to.
+    next: usize,
+    /// Whether it is seen from afar.
+    far: bool,
 }
 
 pub struct Bodies {
@@ -74,15 +101,14 @@ pub struct Bodies {
     pipeline: RenderPipeline,
     each: Buffer,
     numbers: Vec<f32>,
-    /// What to draw: which model, which of its parts, and whether as seen from afar.
-    drawn: Vec<(usize, usize, bool)>,
+    drawn: Vec<Drawn>,
     eye: Vec3,
 }
 
 impl Bodies {
     pub fn new(chip: &Chip) -> Bodies {
         let picture = Chip::picture(TextureViewDimension::D2);
-        let layout = chip.layout(&[picture, picture, Chip::SOFT, picture, picture]);
+        let layout = chip.layout(&[picture, picture, Chip::SOFT, picture, picture, picture]);
         Bodies {
             models: Vec::new(),
             pipeline: pipeline(chip, &layout),
@@ -104,6 +130,16 @@ impl Bodies {
         &self.models[model].parts
     }
 
+    /// How pictures get on such a model, for who makes them elsewhere.
+    pub fn layout(&self) -> BindGroupLayout {
+        self.layout.clone()
+    }
+
+    /// Has a model show these pictures instead of its own, or its own again.
+    pub fn sharpen(&mut self, model: usize, pictures: Option<BindGroup>) {
+        self.models[model].sharp = pictures;
+    }
+
     /// The part called so.
     pub fn part(&self, model: usize, name: &str) -> Option<usize> {
         let mut parts = self.parts(model).iter();
@@ -122,18 +158,38 @@ impl Bodies {
     }
 
     pub fn put(&mut self, (model, part): (usize, usize), placed: Mat4, state: &State) {
+        self.put_between((model, [part, part], 0.0), placed, state);
+    }
+
+    /// A part so far on its way to another, which has the same corners elsewhere.
+    pub fn put_between(
+        &mut self,
+        (model, [part, next], gone): (usize, [usize; 2], f32),
+        placed: Mat4,
+        state: &State,
+    ) {
         if self.drawn.len() == MOST {
             return;
         }
         // Without a picture of its damage it is sooted by the shader alone.
-        let wears = f32::from(u8::from(self.models[model].wears));
+        let OnChip {
+            wears, is_plain, ..
+        } = self.models[model];
+        let [wears, is_plain] = [wears, is_plain].map(|is| f32::from(u8::from(is)));
+        let Lamps { tail, head, burn } = state.lamps;
         self.numbers.extend(placed.0.as_flattened());
         self.numbers.extend(state.paint);
         self.numbers
-            .extend([state.sun, state.glow, state.damage as f32, wears]);
+            .extend([state.sun, gone, state.damage as f32, wears]);
+        self.numbers.extend([tail, head, burn, is_plain]);
         let [x, y, z, _] = placed.0[3];
         let far = (self.eye - Vec3([x, y, z])).length() > FAR;
-        self.drawn.push((model, part, far));
+        self.drawn.push(Drawn {
+            model,
+            part,
+            next,
+            far,
+        });
     }
 
     /// All parts of a model as they are.
@@ -152,15 +208,16 @@ impl Bodies {
         pass.set_pipeline(&self.pipeline);
         pass.set_vertex_buffer(1, self.each.slice(..));
         let mut last = None;
-        for (each, &(which, part, far)) in (0..).zip(&self.drawn) {
-            let model = &self.models[which];
-            if last.replace(which) != Some(which) {
-                pass.set_bind_group(1, &model.skin, &[]);
-                pass.set_vertex_buffer(0, model.corners.slice(..));
+        for (each, drawn) in (0..).zip(&self.drawn) {
+            let model = &self.models[drawn.model];
+            if last.replace(drawn.model) != Some(drawn.model) {
+                pass.set_bind_group(1, model.sharp.as_ref().unwrap_or(&model.skin), &[]);
                 pass.set_index_buffer(model.order.slice(..), IndexFormat::Uint32);
             }
-            let part = &model.parts[part];
-            let order = if far { &part.far } else { &part.order };
+            let (part, next) = (&model.parts[drawn.part], &model.parts[drawn.next]);
+            pass.set_vertex_buffer(0, model.corners.slice(part.first..));
+            pass.set_vertex_buffer(2, model.corners.slice(next.first..));
+            let order = if drawn.far { &part.far } else { &part.order };
             pass.draw_indexed(order.clone(), 0, each..each + 1);
         }
     }
@@ -173,9 +230,9 @@ impl OnChip {
         let mut parts = Vec::new();
         let mut reach = [[f32::MAX; 3], [f32::MIN; 3]];
         for part in &model.parts {
-            let (first, from) = ((corners.len() / FLOATS) as u32, order.len() as u32);
+            let (first, from) = (corners.len() as u64 * 4, order.len() as u32);
             corners.extend_from_slice(&part.corners);
-            order.extend(part.order.iter().map(|at| at + first));
+            order.extend_from_slice(&part.order);
             for corner in part.corners.chunks(FLOATS) {
                 for axis in 0..3 {
                     let at = corner[axis] + part.at.0[axis];
@@ -184,42 +241,16 @@ impl OnChip {
                 }
             }
             let end = order.len() as u32;
-            order.extend(coarser(part, FINE).iter().map(|at| at + first));
+            order.extend(coarser(part, FINE));
             parts.push(Part {
                 name: part.name.clone(),
                 at: part.at,
                 wheel: part.wheel,
+                first,
                 order: from..end,
                 far: end..order.len() as u32,
             });
         }
-        let texture = |picture: &Picture, format: TextureFormat| {
-            let mut levels = copies_of(picture);
-            if model.is_plain {
-                levels.truncate(1);
-            }
-            let size = [picture.width as u32, picture.height as u32];
-            let texture = chip.texture(size, (levels.len() as u32, format));
-            for (level, copy) in (0..).zip(&levels) {
-                chip.put((&texture, level), (0, 0), (&copy.pixels, copy.width as u32));
-            }
-            texture
-        };
-        let blank = Picture {
-            width: 1,
-            height: 1,
-            pixels: vec![[0; 4]],
-        };
-        let (worn, worn_finish) = match &model.worn {
-            Some(worn) => (&worn.colour, &worn.finish),
-            None => (&blank, &blank),
-        };
-        let pictures = [
-            texture(&model.colour, COLOUR),
-            texture(&model.finish, PLAIN),
-            texture(worn, COLOUR),
-            texture(worn_finish, PLAIN),
-        ];
         let order_bytes: Vec<u8> = order.iter().flat_map(|at| at.to_le_bytes()).collect();
         let order = chip.buffer(order_bytes.len() as u64, BufferUsages::INDEX);
         chip.queue.write_buffer(&order, 0, &order_bytes);
@@ -227,11 +258,46 @@ impl OnChip {
             corners: chip.numbers(&corners, BufferUsages::VERTEX),
             order,
             parts,
-            skin: chip.skin_of(layout, &pictures.each_ref(), false),
+            skin: skin(chip, layout, model),
+            sharp: None,
             reach,
             wears: model.worn.is_some(),
+            is_plain: model.is_plain,
         }
     }
+}
+
+/// A model's pictures on the chip.
+pub fn skin(chip: &Chip, layout: &BindGroupLayout, model: &Model) -> BindGroup {
+    let texture = |picture: &Picture, format: TextureFormat| {
+        let mut levels = copies_of(picture);
+        if model.is_plain {
+            levels.truncate(1);
+        }
+        let size = [picture.width as u32, picture.height as u32];
+        let texture = chip.texture(size, (levels.len() as u32, format));
+        for (level, copy) in (0..).zip(&levels) {
+            chip.put((&texture, level), (0, 0), (&copy.pixels, copy.width as u32));
+        }
+        texture
+    };
+    let blank = Picture {
+        width: 1,
+        height: 1,
+        pixels: vec![[0; 4]],
+    };
+    let (worn, worn_finish) = match &model.worn {
+        Some(worn) => (&worn.colour, &worn.finish),
+        None => (&blank, &blank),
+    };
+    let pictures = [
+        texture(&model.colour, COLOUR),
+        texture(&model.finish, PLAIN),
+        texture(worn, COLOUR),
+        texture(worn_finish, PLAIN),
+        texture(&model.glow, PLAIN),
+    ];
+    chip.skin_of(layout, &pictures.each_ref(), false)
 }
 
 fn pipeline(chip: &Chip, layout: &BindGroupLayout) -> RenderPipeline {
@@ -245,13 +311,18 @@ fn pipeline(chip: &Chip, layout: &BindGroupLayout) -> RenderPipeline {
         step_mode: VertexStepMode::Instance,
         attributes: &vertex_attr_array![
             3 => Float32x4, 4 => Float32x4, 5 => Float32x4, 6 => Float32x4,
-            7 => Float32x4, 8 => Float32x4
+            7 => Float32x4, 8 => Float32x4, 9 => Float32x4
         ],
+    };
+    let next = VertexBufferLayout {
+        array_stride: FLOATS as u64 * 4,
+        step_mode: VertexStepMode::Vertex,
+        attributes: &vertex_attr_array![10 => Float32x3, 11 => Float32x3],
     };
     let source = concat!(
         include_str!("shaders/thing.wgsl"),
         include_str!("shaders/car.wgsl")
     );
     let over = Over::Hides { one_sided: false };
-    chip.pipeline_with(layout, source, &[corner, each], over)
+    chip.pipeline_with(layout, source, &[corner, each, next], over)
 }

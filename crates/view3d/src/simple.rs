@@ -46,7 +46,12 @@ pub fn mine() -> Model {
         finish: Picture {
             width: 2,
             height: 1,
-            pixels: vec![[0, 110, 90, 255], [255, 60, 0, 255]],
+            pixels: vec![[0, 110, 90, 255], [0, 60, 0, 255]],
+        },
+        glow: Picture {
+            width: 2,
+            height: 1,
+            pixels: vec![[0; 4], [0, 0, 255, 255]],
         },
         worn: None,
         is_plain: true,
@@ -55,11 +60,15 @@ pub fn mine() -> Model {
 
 /// A car of a few boxes, for who has no model of it.
 pub fn car() -> Model {
-    // Its picture is of four colours: the paint, the glass, the rubber and the tail lamps.
-    const PAINT: f32 = 0.125;
-    const GLASS: f32 = 0.375;
-    const RUBBER: f32 = 0.625;
-    const LAMP: f32 = 0.875;
+    // Its picture is of so many colours: the paint, the glass, the rubber, the tail lamps, the head
+    // lamps and the bumpers.
+    const COLOURS: f32 = 6.0;
+    const PAINT: f32 = 0.5 / COLOURS;
+    const GLASS: f32 = 1.5 / COLOURS;
+    const RUBBER: f32 = 2.5 / COLOURS;
+    const TAIL: f32 = 3.5 / COLOURS;
+    const HEAD: f32 = 4.5 / COLOURS;
+    const BUMPER: f32 = 5.5 / COLOURS;
     let mut body = Part {
         name: "body".to_owned(),
         corners: Vec::new(),
@@ -72,8 +81,15 @@ pub fn car() -> Model {
         ([-2.1, 0.3, -0.85], [2.1, 0.8, 0.85], [0.12, 0.08], PAINT),
         ([-1.35, 0.8, -0.72], [0.75, 1.25, 0.72], [0.5, 0.14], GLASS),
         ([-0.86, 1.25, -0.6], [0.26, 1.29, 0.6], [0.0, 0.0], PAINT),
-        ([-2.13, 0.55, -0.75], [-2.0, 0.68, -0.35], [0.0, 0.0], LAMP),
-        ([-2.13, 0.55, 0.35], [-2.0, 0.68, 0.75], [0.0, 0.0], LAMP),
+        // What holds the roof up between its side panes.
+        ([-0.4, 0.8, -0.73], [-0.28, 1.25, 0.73], [0.0, 0.14], PAINT),
+        ([-1.9, 0.2, -0.78], [1.9, 0.3, 0.78], [0.0, 0.0], RUBBER),
+        ([-2.18, 0.3, -0.84], [-2.05, 0.48, 0.84], [0.0, 0.0], BUMPER),
+        ([2.05, 0.3, -0.84], [2.18, 0.48, 0.84], [0.0, 0.0], BUMPER),
+        ([-2.13, 0.55, -0.75], [-2.0, 0.68, -0.35], [0.0, 0.0], TAIL),
+        ([-2.13, 0.55, 0.35], [-2.0, 0.68, 0.75], [0.0, 0.0], TAIL),
+        ([2.0, 0.54, -0.74], [2.13, 0.7, -0.4], [0.0, 0.0], HEAD),
+        ([2.0, 0.54, 0.4], [2.13, 0.7, 0.74], [0.0, 0.0], HEAD),
     ];
     for (from, to, narrow, colour) in boxes {
         block(&mut body, from, to, narrow, colour);
@@ -87,23 +103,40 @@ pub fn car() -> Model {
     Model {
         parts,
         colour: Picture {
-            width: 4,
+            width: 6,
             height: 1,
             pixels: vec![
                 [0, 0, 0, 255],
                 [22, 26, 34, 0],
                 [18, 18, 18, 0],
                 [150, 10, 8, 0],
+                [200, 196, 180, 0],
+                [52, 52, 56, 0],
             ],
         },
         finish: Picture {
-            width: 4,
+            width: 6,
+            height: 1,
+            // Its flat sides would shine all at once were they as smooth as real ones.
+            pixels: vec![
+                [0, 210, 0, 255],
+                [0, 90, 0, 255],
+                [0, 220, 0, 255],
+                [0, 90, 0, 255],
+                [0, 90, 0, 255],
+                [0, 130, 200, 255],
+            ],
+        },
+        glow: Picture {
+            width: 6,
             height: 1,
             pixels: vec![
-                [0, 60, 0, 255],
-                [0, 40, 0, 255],
-                [0, 220, 0, 255],
-                [255, 60, 0, 255],
+                [0; 4],
+                [0; 4],
+                [0; 4],
+                [255, 0, 0, 255],
+                [0, 255, 0, 255],
+                [0; 4],
             ],
         },
         worn: None,

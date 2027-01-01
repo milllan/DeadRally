@@ -4,7 +4,7 @@
 
 use deadrally_core::world::{Person, Pickup, World};
 
-use crate::bodies::{Bodies, State};
+use crate::bodies::{Bodies, Lamps, State};
 use crate::camera::Seen;
 use crate::chip::Chip;
 use crate::flat::{self, How, Stands};
@@ -121,13 +121,16 @@ impl Things {
             }
             let placed = Mat4::model(Vec3::ahead(0.0), at);
             for part in 0..bodies.parts(self.mine).len() {
-                let glow = if Some(part) == self.lamp {
-                    2.2 + 1.8 * blinks
-                } else {
-                    0.0
+                let lamps = Lamps {
+                    burn: if Some(part) == self.lamp {
+                        2.2 + 1.8 * blinks
+                    } else {
+                        0.0
+                    },
+                    ..Lamps::default()
                 };
                 let state = State {
-                    glow,
+                    lamps,
                     ..State::PLAIN
                 };
                 bodies.put((self.mine, part), placed, &state);
@@ -162,7 +165,10 @@ impl Things {
             ahead * cos + Vec3::UP.cross(ahead) * sin
         };
         let state = State {
-            glow: 1.5,
+            lamps: Lamps {
+                burn: 1.5,
+                ..Lamps::default()
+            },
             ..State::PLAIN
         };
         bodies.put_whole(model, Mat4::model(turned, at), &state);
@@ -177,17 +183,20 @@ fn put_person(
     ticks: f32,
 ) -> bool {
     let placed = Mat4::model(Vec3::ahead(person.angle.into()), at);
-    let pose = if person.lies {
-        kind.falls.get(person.step.min(2)).copied()
+    let poses = if person.lies {
+        let fallen = kind.falls.get(person.step.min(2)).copied();
+        fallen.map(|pose| ([pose, pose], 0.0))
     } else {
         // Each in their own time.
-        let round = (ticks / SHIFTS + person.at[0] * 0.13).rem_euclid(1.0);
-        Some(kind.poses[(round * POSES as f32) as usize % POSES])
+        let round = (ticks / SHIFTS + person.at[0] * 0.13).rem_euclid(1.0) * POSES as f32;
+        let pose = |at: usize| kind.poses[at % POSES];
+        let at = round as usize;
+        Some(([pose(at), pose(at + 1)], round.fract()))
     };
-    let Some(pose) = pose else {
+    let Some((poses, gone)) = poses else {
         return false;
     };
-    bodies.put((kind.model, pose), placed, &State::PLAIN);
+    bodies.put_between((kind.model, poses, gone), placed, &State::PLAIN);
     if let Some(pool) = kind.pool.filter(|_| person.lies) {
         // It grows for as long as the original's picture of it does.
         let size = 0.35 + 0.65 / 7.0 * person.step.min(7) as f32;

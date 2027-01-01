@@ -22,6 +22,7 @@ mod looks;
 mod maths;
 mod model;
 mod place;
+mod sharp;
 mod signs;
 mod simple;
 mod sway;
@@ -211,6 +212,7 @@ impl View3d {
         if let Some(over) = self.sway.over(world, shape.elapsed, across) {
             seen.projection = over * seen.projection;
         }
+        self.cars.sharpen(&self.chip, &mut self.bodies, world);
         self.bodies.begin(seen.eye);
         let mut stands = Vec::new();
         let mut shadows = self.cars.take(&mut self.bodies, (world, &seen));

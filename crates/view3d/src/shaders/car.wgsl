@@ -2,6 +2,7 @@
 // what lies on the track.
 @group(1) @binding(3) var worn: texture_2d<f32>;
 @group(1) @binding(4) var worn_finish: texture_2d<f32>;
+@group(1) @binding(5) var glow: texture_2d<f32>;
 
 struct Corner {
     @builtin(position) place: vec4<f32>,
@@ -12,6 +13,7 @@ struct Corner {
     @location(4) @interpolate(flat) state: vec4<f32>,
     // On the car itself.
     @location(5) own: vec3<f32>,
+    @location(6) @interpolate(flat) lamps: vec4<f32>,
 }
 
 struct Pixel {
@@ -30,19 +32,25 @@ fn corner(
     @location(6) origin: vec4<f32>,
     // Its driver's colour, and how much of the car shows.
     @location(7) paint: vec4<f32>,
-    // How much of the light it is in, how bright its lamps are, how damaged it is (4 is burnt out), and
-    // whether there are pictures of that.
+    // How much of the light it is in, how far it is on its way to the next pose, how damaged it is (4 is
+    // burnt out), and whether there are pictures of that.
     @location(8) state: vec4<f32>,
+    // How bright its tail lamps are, its head lamps, and what glows by itself, and whether that does so in
+    // its own colour.
+    @location(9) lamps: vec4<f32>,
+    @location(10) at_next: vec3<f32>,
+    @location(11) way_next: vec3<f32>,
 ) -> Corner {
     let placed = mat4x4<f32>(x, y, z, origin);
     var out: Corner;
-    out.at = (placed * vec4<f32>(at, 1.0)).xyz;
+    out.own = mix(at, at_next, state.y);
+    out.at = (placed * vec4<f32>(out.own, 1.0)).xyz;
     out.place = frame.seen * vec4<f32>(out.at, 1.0);
-    out.way = (placed * vec4<f32>(way, 0.0)).xyz;
+    out.way = (placed * vec4<f32>(mix(way, way_next, state.y), 0.0)).xyz;
     out.on = on;
     out.paint = paint;
     out.state = state;
-    out.own = at;
+    out.lamps = lamps;
     return out;
 }
 
@@ -65,19 +73,22 @@ fn pixel(in: Corner, @builtin(front_facing) front: bool) -> Pixel {
     var own = textureSample(first, soft, in.on);
     var finish = textureSample(second, soft, in.on);
     let damage = in.state.z;
+    var lamp = textureSample(glow, soft, in.on).rgb * in.lamps.xyz;
     let own_worn = textureSample(worn, soft, in.on);
     let finish_worn = textureSample(worn_finish, soft, in.on);
     if in.state.w > 0.5 && damage > 0.5 {
         let shows = clamp((finish_worn.r - (1.0 - min(damage, 3.0) / 3.0)) * 6.0, 0.0, 1.0);
         own = mix(own, own_worn, shows);
-        finish = vec4<f32>(finish.r, mix(finish.gb, finish_worn.gb, shows), 1.0);
+        finish = mix(finish, finish_worn, shows);
     }
     if in.state.w < 0.5 && damage > 0.5 {
         // Soot, more of it at each step and at the front first; a wreck has nothing else.
-        let much = damage * 0.17 + 0.1 * clamp(in.own.x * 0.5, -1.0, 1.0);
-        let soot = select(smoothstep(1.02 - much, 1.12 - much, uneven(in.own) + 0.42), 0.95, damage > 3.5);
+        let much = damage * 0.11 + 0.1 * clamp(in.own.x * 0.5, -1.0, 1.0);
+        let spread = 0.45 * uneven(in.own) + 0.3 * uneven(in.own * 3.1 + 2.0) + 0.25 * uneven(in.own * 8.7);
+        let soot = select(0.85 * smoothstep(0.66 - much, 1.06 - much, spread), 0.95, damage > 3.5);
         own = mix(own, vec4<f32>(0.012, 0.010, 0.009, 0.0), soot * 0.9);
-        finish = vec4<f32>(finish.r * (1.0 - soot), mix(finish.g, 0.9, soot), finish.b * (1.0 - soot), 1.0);
+        finish = vec4<f32>(0.0, mix(finish.g, 0.9, soot), finish.b * (1.0 - soot), 1.0);
+        lamp *= 1.0 - soot;
     }
     let rough = clamp(finish.g, 0.08, 1.0);
     let metal = finish.b;
@@ -99,7 +110,8 @@ fn pixel(in: Corner, @builtin(front_facing) front: bool) -> Pixel {
 
     var colour = base * (1.0 - metal) * light;
     colour += gives_back * around_it + frame.key.rgb * spark;
-    colour += own.rgb * (finish.r * in.state.y);
+    colour += lamp.r * vec3f(1.0, 0.02, 0.01) + lamp.g * vec3f(1.0, 0.88, 0.60);
+    colour += lamp.b * mix(vec3f(1.0, 0.22, 0.03), base, in.lamps.w);
 
     var out: Pixel;
     out.colour = vec4f(unbanded(through_air(colour, in.at), in.place.xy), 1.0);
