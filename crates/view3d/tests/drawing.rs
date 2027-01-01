@@ -16,6 +16,9 @@ const DOWN: usize = 30;
 /// A ground of one colour, whose tiles have these numbers.
 struct Plain(Rgba, Vec<u32>);
 
+/// The colour of that which changes, before it does.
+const ROAD: Rgba = [90, 60, 40, 255];
+
 impl Tiles for Plain {
     fn revisions(&self) -> (usize, &[u32]) {
         (ACROSS, &self.1)
@@ -25,8 +28,9 @@ impl Tiles for Plain {
         vec![self.0; TILE * TILE]
     }
 
-    fn clean(&self, _: usize) -> Option<Vec<Rgba>> {
-        None
+    fn clean(&self, which: usize) -> Option<Vec<Rgba>> {
+        // As the core has it: each tile that has changed is there as it was before that.
+        (self.1[which] > 1).then(|| vec![ROAD; TILE * TILE])
     }
 }
 
@@ -120,11 +124,20 @@ fn view() -> View3d {
 
 /// The frame's pixels, red, green and blue.
 fn drawn(view: &mut View3d, world: &World, ground: &dyn Tiles) -> Vec<[u8; 3]> {
+    drawn_as(view, world, ground, deadrally_view3d::View::Tilted)
+}
+
+fn drawn_as(
+    view: &mut View3d,
+    world: &World,
+    ground: &dyn Tiles,
+    from: deadrally_view3d::View,
+) -> Vec<[u8; 3]> {
     let shape = Shape {
         size: SIZE,
         left: 0.0,
         elapsed: 0.016,
-        view: deadrally_view3d::View::Tilted,
+        view: from,
     };
     view.draw(world, ground, &|_| None, shape).expect("drawn");
     let pixels = view.read(|pixels| {
@@ -147,7 +160,7 @@ fn is_green([r, g, b]: [u8; 3]) -> bool {
 #[ignore = "needs a graphics chip or lavapipe"]
 fn what_is_painted_for_a_frame_shows_in_that_alone() {
     let mut view = view();
-    let mut ground = Plain([90, 60, 40, 255], vec![1; ACROSS * DOWN]);
+    let mut ground = Plain(ROAD, vec![1; ACROSS * DOWN]);
     let mut world = world(Vec::new());
     while !view.take_ground(&world.track, &ground).expect("taken") {}
     let greens = |frame: &[[u8; 3]]| frame.iter().filter(|&&pixel| is_green(pixel)).count();
@@ -249,6 +262,38 @@ fn the_ground_lies_as_it_does_on_a_track_of_whole_tiles() {
     for axis in 0..2 {
         assert!((whole[axis] - cut[axis]).abs() < 1.0, "{whole:?} {cut:?}");
     }
+}
+
+/// The original shakes a car loose from a wall by up to 20 of its pixels each way, 4.6 metres: whoever looks
+/// over its bonnet has that before them in every frame, and not only once the camera is there too.
+#[test]
+#[ignore = "needs a graphics chip or lavapipe"]
+fn the_bonnet_stays_after_a_hard_knock() {
+    let mut view = view();
+    let ground = Plain([20, 160, 30, 255], vec![1; ACROSS * DOWN]);
+    let mut world = world(Vec::new());
+    while !view.take_ground(&world.track, &ground).expect("taken") {}
+    // Up the picture and to the left, 10 metres a second; the knock is straight back.
+    world.cars[0].angle = 39.8;
+    let least = (0..100).map(|frame| {
+        world.ticks += 16.0 / 14.0;
+        let by = if frame == 60 {
+            [20.0, 20.0]
+        } else {
+            [-0.69, -0.69]
+        };
+        (0..2).for_each(|k| world.cars[0].at[k] += by[k]);
+        world.cars[0].speed = 0.94;
+        let from = deadrally_view3d::View::Bonnet;
+        let pixels = drawn_as(&mut view, &world, &ground, from);
+        // Its paint is blue, and nothing else low in the picture is.
+        let blue = |[r, g, b]: &&[u8; 3]| *b > 60 && *b / 2 > *r && *b / 2 > *g / 2 + 10;
+        let bonnet = pixels[pixels.len() / 2..].iter().filter(blue).count();
+        (frame, bonnet)
+    });
+    // It looks out of the car from a few frames on.
+    let least = least.skip(50).min_by_key(|(_, bonnet)| *bonnet);
+    assert!(least.is_some_and(|(_, bonnet)| bonnet > 3000), "{least:?}");
 }
 
 /// A wall between the camera and the car leaves a quarter of what is behind it, and one beside them

@@ -470,3 +470,85 @@ fn the_chase_glides_before_a_wall_it_sees_coming() {
         }
     }
 }
+
+/// V beside a tower that the way to the picture from above, and back from there, leads through: the player
+/// would lose the car behind its walls, and see the camera leap out of them.
+#[test]
+fn on_the_way_past_a_tower_the_car_is_seen_and_the_eye_gets_back_gently() {
+    let cameras = cameras(vec![house([-17.0, -12.0], [-9.0, 12.0], 14.0)]);
+    for view in VIEWS {
+        let mut camera = Camera::new(view);
+        // Down on the left, where the camera turns half round on its way.
+        let car = on_road(&cameras, 213.0, 0.0);
+        let at = [car.at[0], car.at[1], ROOF];
+        assert!(car.at[0] < -19.0 && car.at[1].abs() < 2.0, "{car:?}");
+        let (mut last, mut hidden) = (None::<Shot>, 0);
+        for i in 0..240 {
+            match i {
+                40 => camera.show(View::Above),
+                140 => camera.show(view),
+                _ => {}
+            }
+            let shot = camera.follow(&moment(&car, FRAME), &cameras);
+            assert!(!cameras.circuit.solid.is_within(shot.eye), "{view:?} {i}");
+            // Near by it is over the car, or hardly off its roof.
+            let hides = !cameras.circuit.solid.is_clear(at, shot.eye);
+            hidden += usize::from(hides && shot.see_through < 1.5 && !shot.hides_car);
+            if let Some(last) = last {
+                let out = (far3(at, shot.eye) - far3(at, last.eye)).abs();
+                assert!(out < 2.0, "{view:?} frame {i}: {out} m");
+            }
+            last = Some(shot);
+        }
+        assert!(hidden < 4, "{view:?}: {hidden} frames");
+    }
+}
+
+/// The picture from above looks ahead of the car, over a tower beside it that stays in the way all the time:
+/// the camera leaves the car at last all the same, and does not leap there nor lose the car behind the
+/// tower. Nor does it with another V at any moment of that.
+#[test]
+fn a_tower_that_stays_in_the_way_is_passed_without_a_leap() {
+    let cameras = cameras(vec![house([-17.0, -12.0], [-9.0, 12.0], 14.0)]);
+    let solid = &cameras.circuit.solid;
+    let mut within = Vec::new();
+    for view in VIEWS {
+        let mut ends = None;
+        for again in std::iter::once(None).chain((41..150).map(Some)) {
+            let mut camera = Camera::new(view);
+            let car = on_road(&cameras, 213.0, 0.0);
+            let at = [car.at[0], car.at[1], ROOF];
+            let moment = Moment {
+                above: [car.at[0] + 10.0, car.at[1]],
+                ..moment(&car, FRAME)
+            };
+            let (mut last, mut hidden) = (None::<Shot>, 0);
+            for i in 0..300 {
+                if i == 40 {
+                    camera.show(View::Above);
+                } else if Some(i) == again {
+                    camera.show(View::Tilted);
+                }
+                let shot = camera.follow(&moment, &cameras);
+                let hides = !solid.is_clear(at, shot.eye) && camera.is_changing();
+                hidden += usize::from(hides && shot.see_through < 1.5 && !shot.hides_car);
+                if let Some(last) = last {
+                    let step = far3(shot.eye, last.eye);
+                    assert!(step < 2.5, "{view:?}, {again:?}, frame {i}: {step} m");
+                }
+                if again.is_none() && i > 40 {
+                    within.extend(solid.is_within(shot.eye).then_some(i));
+                    ends = ends.or((!camera.is_changing()).then_some(i));
+                }
+                last = Some(shot);
+            }
+            // As it hands over to that picture, where the tower hides the car too, and comes back from it.
+            let most = if again.is_some() { 18 } else { 10 };
+            assert!(hidden < most, "{view:?}, {again:?}: {hidden} frames");
+            assert!(!camera.is_changing(), "{view:?}, {again:?}");
+        }
+        assert!(ends.is_some_and(|i| i < 150), "{view:?}: {ends:?}");
+    }
+    // Some of them do go through the tower, and another V comes then too.
+    assert!(!within.is_empty() && within.iter().all(|&i| i < 150));
+}
