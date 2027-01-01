@@ -24,6 +24,7 @@ const TICK: f64 = 0.014;
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Pictures<'a> {
     pub ground: Option<&'a TextureView>,
+    pub pictured: Option<&'a TextureView>,
     pub clean: Option<&'a TextureView>,
     pub edges: Option<&'a TextureView>,
     pub lamps: Option<&'a TextureView>,
@@ -120,7 +121,8 @@ impl Shared {
             pictures.land,
         ];
         let [ground, edges, lamps, land] = of_track.map(picture);
-        let [water, clean] = [pictures.water, pictures.clean].map(picture);
+        let others = [pictures.water, pictures.clean, pictures.pictured];
+        let [water, clean, pictured] = others.map(picture);
         let view = BindingResource::TextureView;
         let resources = [
             self.numbers.as_entire_binding(),
@@ -136,6 +138,7 @@ impl Shared {
             BindingResource::Sampler(&self.held),
             BindingResource::Sampler(&self.again),
             view(&clean),
+            view(&pictured),
         ];
         let entries = (0..).zip(resources);
         let entries = entries.map(|(binding, resource)| BindGroupEntry { binding, resource });

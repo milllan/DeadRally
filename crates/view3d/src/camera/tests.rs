@@ -336,6 +336,41 @@ fn a_change_of_view_goes_there_without_a_jump() {
     }
 }
 
+/// A knock has the car three metres aside at once, and the camera comes after it: whoever looks over the
+/// bonnet has it before them all the time, and never sees their own car from outside.
+#[test]
+fn a_knock_does_not_throw_the_eye_out_of_the_car() {
+    let cameras = cameras(Vec::new());
+    let mut camera = Camera::new(View::Bonnet);
+    for i in 0..90 {
+        let mut car = on_road(&cameras, 10.0 + 20.0 * FRAME * i as f32, 20.0);
+        car.at[0] -= if i < 40 { 0.0 } else { 3.0 };
+        let shot = camera.follow(&moment(&car, FRAME), &cameras);
+        assert!(shot.hides_car, "frame {i}");
+    }
+}
+
+/// A car that turns on the spot at the foot of a wall has the camera of Chase close to it, over its roof or
+/// beside it: all of it is to be seen there. It was now whole and now a bonnet alone.
+#[test]
+fn from_close_by_the_whole_car_is_seen() {
+    let cameras = cameras(vec![house([BEND + 1.2, -60.0], [60.0, 60.0], 30.0)]);
+    let mut nearest = f32::MAX;
+    for (start, way) in [(0.0, 1.0), (4.5, 1.0), (1.5, -1.0), (3.0, -1.0)] {
+        let mut camera = Camera::new(View::Chase);
+        for i in 0..300 {
+            let car = Car {
+                heading: start + way * 0.03 * i as f32,
+                ..on_road(&cameras, 50.0, 0.0)
+            };
+            let shot = camera.follow(&moment(&car, FRAME), &cameras);
+            nearest = nearest.min(far3(shot.eye, [car.at[0], car.at[1], MIDDLE]));
+            assert!(!shot.hides_car, "{start} {way}, frame {i}: {:?}", shot.eye);
+        }
+    }
+    assert!(nearest < 2.0, "{nearest}");
+}
+
 /// A track whose guide leads nowhere has no road: the camera goes by the car.
 #[test]
 fn without_a_road_it_follows_the_car() {
@@ -537,4 +572,36 @@ fn a_tower_that_stays_in_the_way_is_passed_without_a_leap() {
     }
     // Some of them do go through the tower, and another V comes then too.
     assert!(!within.is_empty() && within.iter().all(|&i| i < 150));
+}
+
+/// Past a wall that only some of the looks ahead see: the eye comes nearer to the car once and goes back once,
+/// and not to and fro with every look.
+#[test]
+fn a_wall_ahead_does_not_shake_the_eye() {
+    for (deep, high) in [(4.0, 9.0), (12.0, 9.0), (12.0, 14.0)] {
+        let cameras = cameras(vec![house([-28.0, -deep], [-24.0, deep], high)]);
+        for (view, speed) in VIEWS.into_iter().flat_map(|v| [(v, 0.0), (v, 15.0)]) {
+            for start in 0..40 {
+                let mut camera = Camera::new(View::Above);
+                let (mut near, mut way, mut turns) = (1.0, 0.0, 0);
+                for i in 0..140 {
+                    let along = 190.0 + start as f32 + speed * FRAME * i as f32;
+                    if i == 20 {
+                        camera.show(view);
+                    }
+                    camera.follow(&moment(&on_road(&cameras, along, speed), FRAME), &cameras);
+                    let step = camera.near - near;
+                    if step.abs() > 0.02 && camera.is_changing() {
+                        turns += usize::from(step * way < 0.0);
+                        way = step;
+                    }
+                    near = camera.near;
+                }
+                assert!(
+                    turns < 2,
+                    "{view:?} from {start} m at {speed}: {turns} turns"
+                );
+            }
+        }
+    }
 }

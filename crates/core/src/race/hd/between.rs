@@ -69,7 +69,11 @@ impl Hd {
                 let table = still.stain(*stain);
                 self.stain_ground(step.area(), |ground| ground.stain(step, (0, 0), table));
             } else {
-                Hd::put((&self.effects, &still), &what, &mut self.ground, (0, 0));
+                let pictures = (&*self.effects, &*still);
+                Hd::put(pictures, &what, &mut self.ground, (0, 0));
+                let size = [self.ground.width, self.ground.height()];
+                let put = |to: &mut Picture, corner| Hd::put(pictures, &what, to, corner);
+                self.clean.paint((area, size), put);
             }
         }
         // Its memory for the next tick's.

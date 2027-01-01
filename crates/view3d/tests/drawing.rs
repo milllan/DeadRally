@@ -32,6 +32,10 @@ impl Tiles for Plain {
         // As the core has it: each tile that has changed is there as it was before that.
         (self.1[which] > 1).then(|| vec![ROAD; TILE * TILE])
     }
+
+    fn pictured(&self, _: usize) -> Option<Vec<Rgba>> {
+        None
+    }
 }
 
 /// The same with a bright cross on each tile from its second number on.
@@ -55,6 +59,10 @@ impl Tiles for Marked {
 
     fn clean(&self, which: usize) -> Option<Vec<Rgba>> {
         (self.0.1[which] > 1).then(|| self.0.tile(which))
+    }
+
+    fn pictured(&self, _: usize) -> Option<Vec<Rgba>> {
+        None
     }
 }
 
@@ -124,11 +132,20 @@ fn view() -> View3d {
 
 /// The frame's pixels, red, green and blue.
 fn drawn(view: &mut View3d, world: &World, ground: &dyn Tiles) -> Vec<[u8; 3]> {
+    drawn_as(view, world, ground, deadrally_view3d::View::Tilted)
+}
+
+fn drawn_as(
+    view: &mut View3d,
+    world: &World,
+    ground: &dyn Tiles,
+    from: deadrally_view3d::View,
+) -> Vec<[u8; 3]> {
     let shape = Shape {
         size: SIZE,
         left: 0.0,
         elapsed: 0.016,
-        view: deadrally_view3d::View::Tilted,
+        view: from,
     };
     view.draw(world, ground, &|_| None, shape).expect("drawn");
     let pixels = view.read(|pixels| {
@@ -224,6 +241,119 @@ fn a_view_that_comes_late_shows_the_same() {
     assert!(drawn(&mut late, &world, &ground) == clean, "the next race");
 }
 
+/// A road mixed from dots of two browns, with a band down each tile that the race has turned into other two,
+/// and over that a picture that it has painted into each, of one colour.
+struct Dots {
+    marks: Option<[Rgba; 2]>,
+    crater: Option<Rgba>,
+    revisions: Vec<u32>,
+}
+
+impl Dots {
+    fn new(marks: Option<[Rgba; 2]>, crater: Option<Rgba>) -> Dots {
+        Dots {
+            marks,
+            crater,
+            revisions: vec![1; ACROSS * DOWN],
+        }
+    }
+
+    fn tile_of(band: Option<[Rgba; 2]>, crater: Option<Rgba>) -> Vec<Rgba> {
+        let pixel = |at: usize| {
+            let (x, y) = (at % TILE, at / TILE);
+            let dot = (x / SCALE * 5 + y / SCALE * 7) % 3 % 2;
+            let road = [[84, 40, 16, 255], [44, 20, 8, 255]][dot];
+            let marked = band.filter(|_| (24..40).contains(&x));
+            crater
+                .filter(|_| x.abs_diff(32) + y.abs_diff(32) < 24)
+                .unwrap_or(marked.map_or(road, |band| band[dot]))
+        };
+        (0..TILE * TILE).map(pixel).collect()
+    }
+}
+
+impl Tiles for Dots {
+    fn revisions(&self) -> (usize, &[u32]) {
+        (ACROSS, &self.revisions)
+    }
+
+    fn tile(&self, _: usize) -> Vec<Rgba> {
+        Dots::tile_of(self.marks, self.crater)
+    }
+
+    fn clean(&self, _: usize) -> Option<Vec<Rgba>> {
+        let is_clean = self.marks.is_none() && self.crater.is_none();
+        (!is_clean).then(|| Dots::tile_of(None, None))
+    }
+
+    fn pictured(&self, _: usize) -> Option<Vec<Rgba>> {
+        self.crater.map(|_| Dots::tile_of(None, self.crater))
+    }
+}
+
+/// The marks of tires on that road, by the palette.
+const TIRES: [Rgba; 2] = [[36, 36, 44, 255], [28, 12, 4, 255]];
+
+/// How that looks from behind the car.
+fn road_with(marks: Option<[Rgba; 2]>, crater: Option<Rgba>) -> Vec<[u8; 3]> {
+    let (world, mut view) = (world(Vec::new()), view());
+    let ground = Dots::new(marks, crater);
+    while !view.take_ground(&world.track, &ground).expect("taken") {}
+    drawn(&mut view, &world, &ground)
+}
+
+/// A tire turns the road's dots into darker entries of the palette, blue beside brown: from behind a car
+/// that was a cloth of coloured squares. It is darker road, and blood as bright as
+/// it was.
+#[test]
+#[ignore = "needs a graphics chip or lavapipe"]
+fn a_tire_s_mark_is_dark_road_and_blood_is_not() {
+    // The sky is as blue in all of them.
+    let blue = |frame: &[[u8; 3]]| frame.iter().filter(|[r, _, b]| b > r).count();
+    let light = |frame: &[[u8; 3]]| {
+        frame
+            .iter()
+            .flatten()
+            .map(|&part| u32::from(part))
+            .sum::<u32>()
+    };
+    let clean = road_with(None, None);
+    let tires = road_with(Some(TIRES), None);
+    let blood = road_with(Some([[132, 20, 0, 255]; 2]), None);
+    assert!(light(&tires) < light(&clean) / 100 * 98);
+    assert!(light(&blood) > light(&clean) / 100 * 104);
+    let most = blue(&clean) + 500;
+    assert!(blue(&tires) < most, "{} of {most}", blue(&tires));
+}
+
+/// A mine's crater is as dark as a tire's mark and no redder than the road, and was taken for one: it lost
+/// its colour and its points. It keeps both, also on a road full of marks. None is green but this one,
+/// which so is told from all else that is dark.
+#[test]
+#[ignore = "needs a graphics chip or lavapipe"]
+fn a_crater_keeps_its_colour_and_its_edges() {
+    let crater = Some([8, 24, 4, 255]);
+    let clean = road_with(None, None);
+    let light = |[r, g, b]: [u8; 3]| u32::from(r) + u32::from(g) + u32::from(b);
+    let count = |frame: &[[u8; 3]]| {
+        let (mut green, mut shade) = (0, 0);
+        for (&[r, g, b], &before) in frame.iter().zip(&clean) {
+            if g > r && g > b {
+                green += 1;
+            } else if light([r, g, b]) * 10 < light(before) * 7 {
+                shade += 1;
+            }
+        }
+        (green, shade)
+    };
+    // As good as all of it is green: nothing dark lies round it but what a mark leaves.
+    for marks in [None, Some(TIRES)] {
+        let (green, shade) = count(&road_with(marks, crater));
+        assert!(green > 30_000, "{green} on {marks:?}");
+        assert!(shade < 1000, "{shade} on {marks:?}");
+    }
+}
+
 /// The ground lies where the cars, the walls and the mines have it, whatever the track's size: on one
 /// that is not made of whole tiles it was up to two metres off.
 #[test]
@@ -253,6 +383,38 @@ fn the_ground_lies_as_it_does_on_a_track_of_whole_tiles() {
     for axis in 0..2 {
         assert!((whole[axis] - cut[axis]).abs() < 1.0, "{whole:?} {cut:?}");
     }
+}
+
+/// The original shakes a car loose from a wall by up to 20 of its pixels each way, 4.6 metres: whoever looks
+/// over its bonnet has that before them in every frame, and not only once the camera is there too.
+#[test]
+#[ignore = "needs a graphics chip or lavapipe"]
+fn the_bonnet_stays_after_a_hard_knock() {
+    let mut view = view();
+    let ground = Plain([20, 160, 30, 255], vec![1; ACROSS * DOWN]);
+    let mut world = world(Vec::new());
+    while !view.take_ground(&world.track, &ground).expect("taken") {}
+    // Up the picture and to the left, 10 metres a second; the knock is straight back.
+    world.cars[0].angle = 39.8;
+    let least = (0..100).map(|frame| {
+        world.ticks += 16.0 / 14.0;
+        let by = if frame == 60 {
+            [20.0, 20.0]
+        } else {
+            [-0.69, -0.69]
+        };
+        (0..2).for_each(|k| world.cars[0].at[k] += by[k]);
+        world.cars[0].speed = 0.94;
+        let from = deadrally_view3d::View::Bonnet;
+        let pixels = drawn_as(&mut view, &world, &ground, from);
+        // Its paint is blue, and nothing else low in the picture is.
+        let blue = |[r, g, b]: &&[u8; 3]| *b > 60 && *b / 2 > *r && *b / 2 > *g / 2 + 10;
+        let bonnet = pixels[pixels.len() / 2..].iter().filter(blue).count();
+        (frame, bonnet)
+    });
+    // It looks out of the car from a few frames on.
+    let least = least.skip(50).min_by_key(|(_, bonnet)| *bonnet);
+    assert!(least.is_some_and(|(_, bonnet)| bonnet > 3000), "{least:?}");
 }
 
 /// A wall between the camera and the car leaves a quarter of what is behind it, and one beside them
@@ -293,6 +455,40 @@ fn a_wall_in_the_way_is_see_through() {
         row[10],
         row[630]
     );
+}
+
+/// Who looks over the bonnet of their own wreck sees the race go on: its flames stood all round the eye, and
+/// the picture was white and flickered. From behind it they are to be seen.
+#[test]
+#[ignore = "needs a graphics chip or lavapipe"]
+fn a_wreck_s_flames_do_not_fill_the_view_from_it() {
+    use deadrally_view3d::View;
+    let mut view = view();
+    let ground = Plain([60, 50, 40, 255], vec![1; ACROSS * DOWN]);
+    let mut world = world(Vec::new());
+    // The flames have their shades from the race's palette.
+    Arc::get_mut(&mut world.track).expect("its own").palette = [[250, 190, 60]; 256];
+    while !view.take_ground(&world.track, &ground).expect("taken") {}
+    let mut burns = |from: View| -> Vec<f32> {
+        let frames = (0..160).map(|_| {
+            world.ticks += 16.0 / 14.0;
+            (world.cars[0].wrecked, world.cars[0].wrecked_at) = (true, Some(0));
+            world.cars[0].lit = false;
+            let frame = drawn_as(&mut view, &world, &ground, from);
+            let fiery = |[r, g, b]: &&[u8; 3]| *r > 200 && *g > 90 && *b < *r;
+            frame.iter().filter(fiery).count() as f32 / frame.len() as f32
+        });
+        frames.skip(60).collect()
+    };
+    let most = |parts: &[f32]| parts.iter().copied().fold(0.0, f32::max);
+    let (within, behind) = (burns(View::Bonnet), burns(View::Chase));
+    println!(
+        "fire on {} of the picture, from behind {}",
+        most(&within),
+        most(&behind)
+    );
+    assert!(most(&within) < 0.15, "{within:?}");
+    assert!(behind.iter().all(|&part| part > 0.005), "{behind:?}");
 }
 
 /// Who has the signs off (F5) has none, and who has the shadows off (F4) a car as light in one as beside
@@ -402,6 +598,72 @@ fn windows_go_with_the_pictures() {
     let brighter = |(a, b): &(&[u8; 3], &[u8; 3])| a[0] > b[0].saturating_add(20);
     let count = windows.iter().zip(&bare).filter(brighter).count();
     assert!(count > 100, "{count}");
+}
+
+/// A street lamp: a thin post, and a flat white head that an arm holds out to the left, over the way of the
+/// camera `along` metres up the track's picture from the middle and `aside` to the right of it.
+fn street_lamp([aside, along]: [f32; 2]) -> Vec<Face> {
+    let middle = [ACROSS, DOWN].map(|tiles| (tiles * TILE / SCALE / 2) as f32);
+    let place = |[x, y, up]: [f32; 3]| {
+        [
+            middle[0] + (aside + x) * 6.75,
+            middle[1] - (along + y) * 6.75 / 1.2,
+            up * 6.75 / 200.0,
+        ]
+    };
+    let quad = |[a, b, c, d]: [[f32; 3]; 4], colour: u8| {
+        [[a, b, c], [a, c, d]].map(|corners| Face {
+            corners: corners.map(place),
+            colours: [[colour; 3]; 3],
+            object: 0,
+        })
+    };
+    let post = [
+        [3.0, 0.0, 0.0],
+        [3.2, 0.0, 0.0],
+        [3.2, 0.0, 3.6],
+        [3.0, 0.0, 3.6],
+    ];
+    let head = [
+        [-0.2, -0.3, 3.4],
+        [1.0, -0.3, 3.4],
+        [1.0, 0.3, 3.4],
+        [-0.2, 0.3, 3.4],
+    ];
+    [quad(post, 40), quad(head, 250)].concat()
+}
+
+/// By night the camera goes by under a lamp, or beside it: its glow lay over all of the picture as the eye
+/// came into it, and was gone at once when the lamp was behind.
+#[test]
+#[ignore = "needs a graphics chip or lavapipe"]
+fn a_lamp_goes_by_without_a_flash() {
+    let mut view = view();
+    let ground = Plain([60, 50, 40, 255], vec![1; ACROSS * DOWN]);
+    for aside in [0.0, 1.2, 2.5, -2.5, 4.0] {
+        let mut world = world(street_lamp([aside, 12.0]));
+        while !view.take_ground(&world.track, &ground).expect("taken") {}
+        let start = world.cars[0].at[1];
+        for sky in [Sky::Night, Sky::Storm] {
+            world.weather.sky = sky;
+            let lights = (0..130).map(|frame| {
+                // 15 metres a second.
+                world.ticks += 16.0 / 14.0;
+                world.cars[0].at[1] = start - f64::from(frame) * 0.016 * 15.0 * 6.75 / 1.2;
+                world.cars[0].speed = 1.3;
+                let from = deadrally_view3d::View::Chase;
+                let frame = drawn_as(&mut view, &world, &ground, from);
+                let light = frame.iter().flatten().map(|&part| u32::from(part));
+                light.sum::<u32>() as f32 / (frame.len() * 3) as f32
+            });
+            // While the camera flies to its place more changes.
+            let lights: Vec<f32> = lights.skip(45).collect();
+            let steps = lights.windows(2).map(|two| (two[1] - two[0]).abs());
+            let most = steps.fold(0.0, f32::max);
+            println!("{aside} metres aside, {sky:?}: {most} of 255 from one frame to the next");
+            assert!(most < 12.0, "{lights:?}");
+        }
+    }
 }
 
 /// A program that pretends to be a chip is far too slow for a race, so the game must not take it for

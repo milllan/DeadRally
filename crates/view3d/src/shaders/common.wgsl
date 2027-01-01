@@ -12,7 +12,7 @@
 @group(0) @binding(4) var ground_edges: texture_2d<f32>;
 @group(0) @binding(5) var ground_lamps: texture_2d<f32>;
 @group(0) @binding(6) var ground_land: texture_2d<f32>;
-// One tiling grain for everything, in two layers (`looks/noise.rs`).
+// One tiling grain for everything, in three layers (`looks/noise.rs`).
 @group(0) @binding(7) var grain: texture_2d_array<f32>;
 // What is in each cell of the houses' walls (`looks/facades.rs`).
 @group(0) @binding(8) var wall_cells: texture_2d<u32>;
@@ -23,6 +23,9 @@
 @group(0) @binding(11) var again: sampler;
 // The ground as it was at the start without the original's speckles, and how many of them there were.
 @group(0) @binding(12) var ground_clean: texture_2d<f32>;
+// Where the race has painted pictures into the ground, craters and mines: 1 there, in squares of four of the
+// ground's pixels to a side.
+@group(0) @binding(13) var ground_pictured: texture_2d<f32>;
 
 fn bright(c: vec3f) -> f32 {
     return dot(c, vec3f(0.2126, 0.7152, 0.0722));

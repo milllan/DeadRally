@@ -29,12 +29,17 @@ fn glow_corner(@builtin(vertex_index) n: u32, lamp: Lamp) -> Corner {
     let wide = lamp.at.w * (1.0 + 0.8 * rains());
     var out: Corner;
     // A little towards the eye, so that its own lamp does not cut it.
-    out.place = lamp.at.xyz - to / far * min(0.8, far * 0.5) + (frame.right.xyz * off.x + frame.up.xyz * off.y) * wide;
+    let middle = lamp.at.xyz - to / far * min(0.8, far * 0.5);
+    out.place = middle + (frame.right.xyz * off.x + frame.up.xyz * off.y) * wide;
     out.at = frame.seen * vec4f(out.place, 1.0);
     out.off = off;
     out.lamp = lamp.at.xyz;
     let on = max(frame.zenith.w, rains() * 0.55);
-    out.colour = lamp.colour.rgb * on * exp(-far * frame.sun.w * 0.8);
+    // An eye within its width would have it all over the picture; and it is cut off at once as it gets
+    // behind, also where that is beside the eye.
+    let before = (frame.seen * vec4f(middle, 1.0)).w;
+    let near = smoothstep(0.5, 2.0, far / lamp.at.w) * smoothstep(0.5, 4.0, before);
+    out.colour = lamp.colour.rgb * on * near * exp(-far * frame.sun.w * 0.8);
     return out;
 }
 

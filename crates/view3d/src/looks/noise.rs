@@ -6,6 +6,8 @@
 //! ground is; green, pebbles; blue, cracks; alpha, clouds of light and dark.
 //! Layer 1: red, blades of grass; green, what runs down a wall; blue and alpha, the slopes of
 //! ruffled water.
+//! Layer 2: red, leaves that lie over one another; green, how far up they are, 0 where there is none;
+//! blue, scratches and dents of a wall; alpha, its stains.
 
 use wgpu::{Texture, TextureFormat};
 
@@ -13,7 +15,7 @@ use super::space::{part, smooth};
 use crate::chip::Chip;
 
 const SIDE: usize = 1024;
-const LAYERS: usize = 2;
+const LAYERS: usize = 3;
 
 /// It on the chip.
 pub fn grain(chip: &Chip) -> Texture {
@@ -23,7 +25,8 @@ pub fn grain(chip: &Chip) -> Texture {
     for (level, both) in (0..).zip(&levels) {
         let layers = both.chunks_exact(both.len() / LAYERS);
         for (layer, bytes) in (0..).zip(layers) {
-            chip.put_bytes((&grain, level, layer), (bytes, SIDE as u32 >> level), 4);
+            let to = (&grain, level, [0, 0, layer]);
+            chip.put_bytes(to, (bytes, SIDE as u32 >> level), 4);
         }
     }
     grain
@@ -31,7 +34,7 @@ pub fn grain(chip: &Chip) -> Texture {
 
 /// Its levels, the largest first; each has both layers, one after the other, as RGBA.
 fn levels() -> Vec<Vec<u8>> {
-    let mut layers = [ground(), other()];
+    let mut layers = [ground(), other(), leaves()];
     let mut levels = Vec::new();
     let mut side = SIDE;
     loop {
@@ -268,6 +271,73 @@ fn other() -> Vec<u8> {
     packed([grass, runs, slope(1, 0), slope(0, 1)], [true; 4])
 }
 
+/// One leaf after the other, each over the last ones: the lower ones are in the upper ones' shade.
+fn leaves() -> Vec<u8> {
+    const COUNT: u32 = 5200;
+    let mut light = vec![0.05f32; SIDE * SIDE];
+    let mut up = vec![0.0f32; SIDE * SIDE];
+    for leaf in 0..COUNT {
+        let of = |k: u32| part(leaf, 500 + k);
+        let (x, y) = (of(0) * SIDE as f32, of(1) * SIDE as f32);
+        let long = 17.0 + 17.0 * of(2);
+        let wide = long * (0.30 + 0.16 * of(3));
+        let (sin, cos) = (of(4) * std::f32::consts::TAU).sin_cos();
+        let level = leaf as f32 / COUNT as f32;
+        let bright = (0.25 + 0.75 * level) * (0.6 + 0.4 * of(5));
+        let far = long as i32 + 1;
+        for dy in -far..=far {
+            for dx in -far..=far {
+                let (dx, dy) = (dx as f32, dy as f32);
+                let (along, aside) = ((dx * cos + dy * sin) / long, dy * cos - dx * sin);
+                // Widest before its middle, and pointed.
+                let half = (1.0 - along * along) * (1.0 - 0.35 * along) * wide;
+                if along.abs() > 1.0 || aside.abs() > half {
+                    continue;
+                }
+                let px = (x + dx).rem_euclid(SIDE as f32) as usize % SIDE;
+                let py = (y + dy).rem_euclid(SIDE as f32) as usize % SIDE;
+                // A rib along it, and one half turned to the light.
+                let rib = smooth(1.6, 0.3, aside.abs());
+                let side = if aside * cos < 0.0 { 1.0 } else { 0.76 };
+                light[py * SIDE + px] = bright * side * (0.92 + 0.3 * rib) * (1.0 - 0.18 * along);
+                up[py * SIDE + px] = 0.2 + 0.8 * level;
+            }
+        }
+    }
+    let scratches = {
+        let mut marks = vec![0.5f32; SIDE * SIDE];
+        for mark in 0..1500u32 {
+            let of = |k: u32| part(mark, 600 + k);
+            let (x, y) = (of(0) * SIDE as f32, of(1) * SIDE as f32);
+            let (sin, cos) = ((of(2) - 0.5) * 1.1).sin_cos();
+            let long = 8.0 + 170.0 * of(3) * of(3) * of(3);
+            let deep = (of(4) - 0.62) * 0.9;
+            for step in 0..long as usize {
+                let t = step as f32;
+                let at = |v: f32| v.rem_euclid(SIDE as f32) as usize % SIDE;
+                let fade = 1.0 - t / long;
+                marks[at(y + t * sin) * SIDE + at(x + t * cos)] += deep * fade;
+                marks[at(y + t * sin + 1.0) * SIDE + at(x + t * cos)] -= deep * fade * 0.6;
+            }
+        }
+        let pits = Stones::new(64, 617);
+        let dents = places(|x, y| {
+            let (first, _, which) = pits.near(x, y);
+            let size = 0.14 + 0.3 * part(which, 619);
+            smooth(size, size * 0.4, first) * smooth(0.93, 0.95, part(which, 621))
+        });
+        let relief = lit(&dents, 0.8);
+        let both = marks.iter().zip(&relief).zip(&dents);
+        both.map(|((mark, lit), dent)| mark + lit - 0.5 - 0.16 * dent)
+            .collect()
+    };
+    let stains = places(|x, y| {
+        let at = clouds(x, y, 7, 5, 631);
+        0.5 + (at - 0.5) * 2.2
+    });
+    packed([light, up, scratches, stains], [true, false, true, true])
+}
+
 fn stretched(x: f32, y: f32, across: usize, down: usize, seed: u32) -> f32 {
     let (fx, fy) = (x * across as f32, y * down as f32);
     let (cx, cy) = (fx.floor(), fy.floor());
@@ -293,8 +363,12 @@ mod tests {
         let last = levels.last().unwrap();
         for (layer, channels) in last.as_chunks::<4>().0.iter().enumerate() {
             for (k, &value) in channels.iter().enumerate() {
-                let is_cracks = (layer, k) == (0, 2);
-                let near = if is_cracks { 225..=255 } else { 120..=136 };
+                let near = match (layer, k) {
+                    (0, 2) => 225..=255,
+                    // Hardly a place has no leaf, and most have one that lies far up.
+                    (2, 1) => 130..=230,
+                    _ => 120..=136,
+                };
                 assert!(near.contains(&value), "layer {layer}, channel {k}: {value}");
             }
         }
