@@ -83,7 +83,9 @@ const HALF_TURN: f32 = 0.5;
 /// through nothing, as the one from above and the one from the car: at least so near to the line, in
 /// metres, but for so much of the way at that one's end.
 const THROUGH: f32 = 2.8;
-const SEES: f32 = 0.2;
+const SEES: f32 = 0.1;
+/// And of the line from the car to its place where the eye has less than all of that ([`Camera::reach`]).
+const NEARLY: f32 = 0.1;
 /// Where a building has had the eye nearer to the car on such a way, it gets back to its place at so many of
 /// the whole lengths a second, which may take longer than the way.
 const BACK: f32 = 2.5;
@@ -216,8 +218,9 @@ pub struct Camera {
     /// How much of the line from the car to its place the eye had in the last frame: less than 1 where that
     /// was in a building.
     near: f32,
-    /// Whether that was all it could have.
+    /// Whether that was all it could have, and whether the eye was going through a building.
     is_out: bool,
+    goes_through: bool,
     /// The last frame's.
     now: Option<Round>,
 }
@@ -231,6 +234,7 @@ impl Camera {
             left: None,
             near: 1.0,
             is_out: true,
+            goes_through: false,
             now: None,
         }
     }
@@ -297,6 +301,9 @@ impl Camera {
             left.part += moment.time / left.takes;
             let to = Round::new(&pose, &going);
             pose = left.on_the_way(&to, 0.0).pose(&going);
+            // Until the eye is where it has to be, whatever is left of the time.
+            let late = THROUGH * ((1.0 - self.near) / NEARLY).min(1.0);
+            pose.see_through = pose.see_through.max(late);
             for ahead in AHEAD {
                 let then = left.on_the_way(&to, ahead).pose(&going);
                 soon = soon.min(cameras.circuit.free(at, then.eye));
@@ -311,7 +318,7 @@ impl Camera {
             let near = self.reach(cameras, (at, pose.eye), soon, moment.time);
             pose.eye = between(at, pose.eye, near);
         } else {
-            (self.near, self.is_out) = (1.0, true);
+            (self.near, self.is_out, self.goes_through) = (1.0, true, false);
         }
         pose.shot(&going, moment.bar)
     }
@@ -319,7 +326,8 @@ impl Camera {
     /// How much of the line from the car to its place the eye has on the way to another view: gently less
     /// where it is to have less `soon`, at once if it would be in a building now, and gently back. That is
     /// not through a building while the way takes its time; where one is still between them at its end, as
-    /// beside a tower, it goes through that, which is seen through, sooner than to leap past it.
+    /// beside a tower, it goes through that, which is seen through, sooner than to leap past it, and out of
+    /// it again also if the player wants another view meanwhile.
     fn reach(
         &mut self,
         cameras: &Cameras,
@@ -328,17 +336,18 @@ impl Camera {
         time: f32,
     ) -> f32 {
         let free = cameras.circuit.free(car, to);
-        self.near = match &self.left {
-            Some(left) => {
-                let near = (self.near + BACK * time).min(soon.max(self.near - COMES * time));
-                let near = near.min(free);
-                if left.part < 1.0 {
-                    near * cameras.circuit.free(car, between(car, to, near))
-                } else {
-                    near
-                }
-            }
-            None => free,
+        let Some(left) = &self.left else {
+            (self.near, self.is_out, self.goes_through) = (free, true, false);
+            return free;
+        };
+        let near = (self.near + BACK * time).min(soon.max(self.near - COMES * time));
+        let near = near.min(if self.goes_through { 1.0 } else { free });
+        let clear = cameras.circuit.free(car, between(car, to, near));
+        self.goes_through = clear < 1.0 && (self.goes_through || left.part >= 1.0);
+        self.near = if self.goes_through {
+            near
+        } else {
+            near * clear
         };
         self.is_out = self.near >= free;
         self.near
