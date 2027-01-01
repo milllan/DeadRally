@@ -509,11 +509,14 @@ fn tilted_has_the_dark_and_the_light_of_the_road_as_painted() {
         [0, 1, 2].map(|band| sums[band] / counts[band])
     };
     let painted = BANDS.map(|[r, g, b, _]| (f32::from(r) + f32::from(g) + f32::from(b)) / 3.0);
-    let [tilted, high] = [deadrally_view3d::View::Tilted, deadrally_view3d::View::High].map(|from| {
-        // V takes its time.
-        (0..200).for_each(|_| drop(shown(from)));
-        shown(from)
-    });
+    let [tilted, high] =
+        [deadrally_view3d::View::Tilted, deadrally_view3d::View::High].map(|from| {
+            // V takes its time.
+            for _ in 0..200 {
+                shown(from);
+            }
+            shown(from)
+        });
     println!("painted {painted:?}, tilted {tilted:?}, high {high:?}");
     for band in 0..3 {
         let off = (tilted[band] - painted[band]).abs();
