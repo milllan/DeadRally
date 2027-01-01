@@ -19,13 +19,26 @@ Who knows the game well beats the original's opponents by driving alone. With th
 
 1. **The same cars.** A smart opponent only decides the keys it holds and how sharply it turns, never more sharply than its zone's table and its car allow the original's. Engine, tires, armour, turbo, ammunition and mines are the same (`crates/core/src/race/smart`).
 2. **The line** (`line.rs`) is worked out once as a race loads: along the original's own guide map round the road's middle, then out to the road's edges to where it bends least. It knows the track, as a player does. What moves or lies on the track it sees within 120 pixels, which is no more than the original's view shows.
-3. **Its driving** (`mod.rs`): it steers for a place on its line ahead, the further the faster it goes, by tapping the key as often as the bend needs instead of holding it: a held key makes the car slide. How fast it may be at each point follows from how sharply the car turns, worked backwards through what the brakes can do. A wall before that place brings it nearer. Held up, it goes back for 22 ticks; the original's lets go of the throttle for 100.
+3. **Its driving** (`mod.rs`): it steers for a place on its line ahead, the further the faster it goes, by tapping the key as often as the bend needs instead of holding it: a held key makes the car slide. How fast it may be at each point follows from how sharply the car turns, worked backwards through what the brakes can do. A wall before that place brings it nearer. Held up, it goes back for 22 ticks; the original's lets go of the throttle for 100. What holds it up and what it does then is in `free.rs` (section 3.1).
 4. **What is in the way** (`lane.rs`) is one rule: of nine lanes beside its line it takes the cheapest, cars it closes in on, mines and the mushroom counting against a lane, and a repair, ammunition or turbo it lacks for it.
 5. **Shots and mines** (`weapons.rs`): it shoots when a shot would hit a car still racing, with no wall between, and drops a mine for a car close behind that follows in its track and comes nearer. Whose car it is makes no difference: they race each other as much as the player.
 6. **Not all alike** (`driver.rs`): one number, from the place in the ranking (its square, so that only the first few are really good) and the game's difficulty (an easy game's drive about as fast as the original's), says how fast it takes bends, how near it keeps to the best line, how much turbo it keeps back, and how often it takes a stretch too fast. Which stretches those are is drawn once a race; what is a driver's own (a lane it likes, how bold it is in bends, how it saves its turbo) comes from its name and stays.
 7. **`balance` falls away as a whole,** not only for who leads. The original gives an opponent behind the player 7 to 32 % more engine. That is a trick that can be noticed, and without it a good player does better from the last place, so the opponents may drive better instead. The field finishes about as close as the original's (section 4). So with this on nobody's engine changes in a race.
 8. **The choice stands in Start Racing** and not in Configure: it is about the race, not the picture; Configure's page "HD Picture" exists only with HD, and is full.
 9. **In the core the row is there only once the host offers the choice** (`Game::set_smart_opponents`), as with the stereo. So the menus' runs against the original stay as they are.
+
+### 3.1 Coming free
+
+1 January 2027, [issue #111](https://github.com/milllan/DeadRally/issues/111). An opponent counted as held up by its speed, and that is the speed the engine gives it, not how far it gets. Two cars that touch push each other, and as long as they touch the original lets neither of them steer. So an opponent that was turned off its way against another car stayed there: it could not turn, and its speed said that it drove. In one race of 540 the player's car, which never let go of the accelerator, pushed one along the edge of the track's picture into its corner, and the two stood there for the seven minutes until the race was given up.
+
+Now an opponent that has faced the wrong way for 130 ticks (1.8 seconds) with its middle within 36 pixels of another car's goes back until it is clear of it, for 90 ticks at most. Two things were learnt by trying:
+
+- **Not sooner.** After 60 ticks it was clear of the worst cases too, but most cars that touch come free by themselves within three seconds, and going back takes longer: more of them were held up for 3 seconds and more, not fewer.
+- **Not both.** Two opponents that go back from each other stay beside each other. So one that already goes back is left to it, unless it is a wreck.
+
+In the corner itself nothing helps against a car that keeps pushing: the original puts a car that moves into another one back to where it was. So it has to be got away from before.
+
+TABLE
 
 ## 4. Measuring
 

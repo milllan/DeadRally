@@ -11,8 +11,8 @@ const HELD_UP: i32 = 10;
 const BACK: i32 = 22;
 /// Cars whose middles are nearer than this lean on each other. As long as they touch neither can
 /// steer ([`Car::drive`]), so one that faces the wrong way stays there with its wheels turning, and
-/// by its speed nothing holds it up. After so many ticks it goes back until it is clear of the other,
-/// but for no more than so many.
+/// by its speed nothing holds it up. After so many ticks, or twice as many of a wreck, which it mostly
+/// gets past by itself, it goes back until it is clear of the other, but for no more than so many.
 const NEAR: f64 = 36.0;
 const LEANING: i32 = 130;
 const UNTIL_CLEAR: i32 = 90;
@@ -22,9 +22,10 @@ const UNTIL_CLEAR: i32 = 90;
 pub(super) struct Free {
     /// The ticks it has stood, or below 0 those it still has to get going after it has been back.
     held_up: i32,
-    /// The ticks it has faced the wrong way against another car, and from [`LEANING`] on those it
-    /// has been going back from it.
+    /// The ticks it has faced the wrong way against another car, each twice, or a wreck, each once;
+    /// and those it may still go back to be clear of it.
     leaning: i32,
+    until_clear: i32,
     /// The ticks it still goes back.
     back: i32,
 }
@@ -42,9 +43,9 @@ impl Free {
         self.back == BACK
     }
 
-    /// After a tick: held up, `at_wall` or by a car, or `astray` where it `leans` on another, it goes
-    /// back for a while, and round to its line again.
-    pub(super) fn pass(&mut self, car: &Car, at_wall: bool, (astray, leans): (bool, bool)) {
+    /// After a tick: held up, `at_wall` or by a car, or `astray` where it leans on another as much as
+    /// [`Smart::leans`] has it, it goes back for a while, and round to its line again.
+    pub(super) fn pass(&mut self, car: &Car, at_wall: bool, (astray, leans): (bool, i32)) {
         if self.held_up < 0 {
             // It has just been back: time to get going.
             self.held_up += i32::from(self.back == 0);
@@ -53,28 +54,39 @@ impl Free {
         } else {
             self.held_up += if at_wall { 5 } else { 1 };
         }
-        let goes_clear = self.leaning > LEANING;
-        self.leaning = match (goes_clear, leans) {
-            (true, true) if self.leaning < LEANING + UNTIL_CLEAR => self.leaning + 1,
-            (true, _) => 0,
-            (false, true) if astray => self.leaning + 1,
-            (false, _) => (self.leaning - 1).max(0),
-        };
-        if self.held_up > HELD_UP || (goes_clear && self.leaning > 0) {
+        if self.until_clear > 0 {
+            self.until_clear = if leans > 0 { self.until_clear - 1 } else { 0 };
+        } else if astray && leans > 0 {
+            self.leaning += leans;
+            if self.leaning > 2 * LEANING {
+                (self.leaning, self.until_clear) = (0, UNTIL_CLEAR);
+            }
+        } else {
+            self.leaning = (self.leaning - 2).max(0);
+        }
+        if self.held_up > HELD_UP || self.until_clear > 0 {
             (self.held_up, self.back) = (-3 * HELD_UP, BACK);
         }
     }
 }
 
 impl Smart {
-    /// Whether the car in place `slot`, at `at`, leans on another one, but not if that is
-    /// already going back: did both, neither would get away.
-    pub(super) fn leans(&self, cars: &[Car], slot: usize, at: Vector) -> bool {
-        cars.iter().enumerate().any(|(other, car)| {
+    /// How much the car in place `slot`, at `at`, leans on another: 2, or 1 on a wreck, which does not
+    /// push; 0 if it leans on none. One that is already going back is left to it: did both, neither
+    /// would get away.
+    pub(super) fn leans(&self, cars: &[Car], slot: usize, at: Vector) -> i32 {
+        let others = cars.iter().enumerate().filter(|&(other, car)| {
             let there = [f64::from(car.x), f64::from(car.y) * TALL];
-            let races = car.handling.damage > 0 && !car.finished;
-            let gives_way = races && self.opponents[other].free.back > 0;
-            other != slot && car.out == 0 && !gives_way && towards(at, there).1 < NEAR
-        })
+            other != slot && car.out == 0 && towards(at, there).1 < NEAR
+        });
+        let much = others.map(|(other, car)| {
+            let runs = car.handling.damage > 0 && !car.finished;
+            match (runs, self.opponents[other].free.back) {
+                (true, 0) => 2,
+                (true, _) => 0,
+                (false, _) => 1,
+            }
+        });
+        much.max().unwrap_or(0)
     }
 }

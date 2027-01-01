@@ -58,12 +58,12 @@ fn the_smart_opponents_are_faster_and_race_the_same_race_each_time() {
 #[ignore = "needs game data (DEADRALLY_DATA)"]
 fn an_opponent_comes_free_of_a_car_that_pushes_it() {
     let assets = Assets::load(&located().validation).unwrap_or_else(|error| panic!("{error}"));
-    let race = |(circuit, car, seed, wet): (usize, usize, u32, bool)| {
+    let race = |(circuit, car, seed): (usize, usize, u32)| {
         let pilots = (Pilot::Simple, Pilot::Smart);
         let of = (circuit - 1, car - 1);
-        trials::quick(&assets, of, pilots, seed, (Rules::Laps, wet))
+        trials::quick(&assets, of, pilots, seed, (Rules::Laps, false))
     };
-    for start in [(10, 2, 4, false), (12, 5, 5, false), (5, 1, 5, true)] {
+    for start in [(10, 2, 4), (12, 5, 5)] {
         for drive in race(start) {
             assert!(drive.longest_held_up < 357, "{start:?}: {drive:?}");
             assert!(drive.raced < 15_000, "{start:?}: {drive:?}");

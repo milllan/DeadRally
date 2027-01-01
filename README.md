@@ -334,7 +334,7 @@ In a long burst you hear at most six hits a second, the first the loudest. The o
 
 "Start Racing" in the main menu has a row "Opponents": Original, as the game always was, or Smart. Enter, Left or Right changes it at any time, and it counts from the next race; what you set is kept for the next start. A race with smart opponents says so while the lights count down.
 
-- **They drive better:** a line through the bends and braking for them, the turbo on straights with some kept back, round cars, mines and wrecks in time, and quickly off a wall. They shoot only when it hits, drop a mine for who is close behind, and fetch a repair or ammunition when they need it.
+- **They drive better:** a line through the bends and braking for them, the turbo on straights with some kept back, round cars, mines and wrecks in time, and quickly off a wall or a car that pushes them. They shoot only when it hits, drop a mine for who is close behind, and fetch a repair or ammunition when they need it.
 - **They do not cheat:** the same cars, engines, armour, turbo, ammunition and mines, and nobody's engine changes in a race. The original slows down who leads you and speeds up who is behind you; here nobody is.
 - **Each is different.** How good one is follows from the place in the ranking and the game's difficulty: the first ones are hard to beat, the last ones and those of an easy game are not much faster than the original's. Each has a way of driving that stays from race to race.
 - They race each other as much as you. Money, damage and points are worked out as before, and the Adversary drives as ever.
