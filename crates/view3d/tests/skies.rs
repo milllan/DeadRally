@@ -76,6 +76,7 @@ fn every_circuit_is_drawn_and_every_sky() {
         let mut game = practice(page);
         let (mut pacer, mut boards) = (Pacer::new(), BoardsPicture::default());
         let (mut shown, mut waited, mut hidden) = (0, 0, 0);
+        let mut turned = false;
         while shown < from + frames {
             assert!(waited < 2000 + shown, "page {page} is never ready");
             waited += 1;
@@ -88,9 +89,12 @@ fn every_circuit_is_drawn_and_every_sky() {
                 std::thread::sleep(FRAME / 4);
                 continue;
             };
-            if shown == 0 {
+            if !turned {
                 println!("page {page}, sky {sky}: from frame {waited} on");
                 turn_to(&mut game, sky);
+                // This frame has the sky before.
+                turned = true;
+                continue;
             }
             shown += 1;
             if let Some(look) = &look

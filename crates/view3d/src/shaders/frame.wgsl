@@ -43,7 +43,7 @@ struct Frame {
     air: vec4f,
     drops: vec4f,
     // The picture of the lamps' and the fires' light (`lamps`): its first corner on the ground, and one
-    // through its side.
+    // through its side. And 1 if walls have windows, doors and signs, 0 if the player has them off.
     lit: vec4f,
 }
 

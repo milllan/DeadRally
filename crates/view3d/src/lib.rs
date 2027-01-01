@@ -60,7 +60,8 @@ pub use self::ground::Tiles;
 pub use self::model::{FILES, Models};
 pub use self::target::Pixels;
 
-/// How many tiles of the ground go to the chip with a frame: each takes some 20 microseconds.
+/// How many tiles of the ground go to the chip with a frame that still shows something else: each takes
+/// some 20 microseconds.
 const TILES: usize = 32;
 /// No car goes faster, nor the camera with it, in metres a second.
 const FASTEST: f32 = 150.0;
@@ -170,7 +171,7 @@ impl View3d {
             return Ok(cameras.get().is_some());
         }
         if !course.ground.is_whole() {
-            course.ground.take(chip, tiles, Vec3::default(), TILES);
+            course.ground.take(chip, tiles, TILES);
         }
         let made = course.make(chip)?;
         let looks = course.looks().cloned();
@@ -218,7 +219,7 @@ impl View3d {
         let (chip, course) = self.course(&world.track);
         let mut commands = chip.device.create_command_encoder(&Default::default());
         let on_chip = (chip, &mut commands);
-        course.ground.take_frame(on_chip, tiles, world, TILES);
+        course.ground.take_frame(on_chip, tiles, world);
         let known = Arc::clone(&course.cameras);
         let cameras = known.get_or_init(|| camera::cameras(&world.track));
         let how = (shape.view, shape.elapsed);
@@ -280,6 +281,7 @@ impl View3d {
                 },
                 track: (number, world.track.metres(), track.land),
                 air: &air,
+                pictures: world.signs,
                 ticks: world.weather.ticks,
             },
         );

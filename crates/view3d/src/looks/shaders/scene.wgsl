@@ -117,7 +117,7 @@ fn house(in: Corner, c: vec3f, soft: vec2f) -> Surface {
     let count = vec2i(in.about.yz);
     let cell = (wall - in.grid.xy) / max(in.grid.zw, vec2f(0.1));
     let id = vec2i(floor(cell));
-    if count.x > 0 && all(id >= vec2i(0)) && all(id < count) {
+    if frame.lit.w > 0.0 && count.x > 0 && all(id >= vec2i(0)) && all(id < count) {
         let number = in.first + u32(id.y * count.x + id.x);
         let has = textureLoad(wall_cells, vec2u(number % 1024u, number / 1024u), 0).r;
         let what = has & 7u;
@@ -140,7 +140,7 @@ fn house(in: Corner, c: vec3f, soft: vec2f) -> Surface {
             // The hole's own sides, the frame, the glass.
             var pane = vec3f(0.0045, 0.0055, 0.0075);
             let mirrored = reflect(-to_eye, normalize(in.normal + vec3f((luck - 0.5) * 0.06, (luck - 0.5) * 0.05, 0.0)));
-            let glance = 0.10 + 0.75 * pow(1.0 - max(dot(to_eye, in.normal), 0.0), 4.0);
+            let glance = 0.10 + 0.75 * pow(1.0 - clamp(dot(to_eye, in.normal), 0.0, 1.0), 4.0);
             pane += sky_at(normalize(vec3f(mirrored.x, max(mirrored.y, 0.03), mirrored.z))) * glance * (0.65 + 0.35 * grime.a);
             if what == 5u {
                 let plank = fract(deep.y / 0.21 + deep.x * 0.12);
@@ -309,7 +309,7 @@ fn look(in: Corner, front: bool) -> vec3f {
     if frame.far.w > 0.0 && kind != LEAVES {
         // Wet: darker, and what lies flat shines.
         let mirrored = reflect(-to_eye, normal);
-        let glance = pow(1.0 - abs(dot(to_eye, normal)), 5.0);
+        let glance = pow(max(1.0 - abs(dot(to_eye, normal)), 0.0), 5.0);
         out = mix(out * 0.80, sky_at(normalize(vec3f(mirrored.x, abs(mirrored.y) + 0.03, mirrored.z))), 0.02 + 0.30 * glance * max(normal.y, 0.25));
     }
     return out + shines;
