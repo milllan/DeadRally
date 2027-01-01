@@ -74,9 +74,11 @@ fn pixel(in: Corner, @builtin(front_facing) front: bool) -> Pixel {
     var finish = textureSample(second, soft, in.on);
     let damage = in.state.z;
     var lamp = textureSample(glow, soft, in.on).rgb * in.lamps.xyz;
-    let own_worn = textureSample(worn, soft, in.on);
-    let finish_worn = textureSample(worn_finish, soft, in.on);
+    let dx = dpdx(in.on);
+    let dy = dpdy(in.on);
     if in.state.w > 0.5 && damage > 0.5 {
+        let own_worn = textureSampleGrad(worn, soft, in.on, dx, dy);
+        let finish_worn = textureSampleGrad(worn_finish, soft, in.on, dx, dy);
         let shows = clamp((finish_worn.r - (1.0 - min(damage, 3.0) / 3.0)) * 6.0, 0.0, 1.0);
         own = mix(own, own_worn, shows);
         finish = mix(finish, finish_worn, shows);

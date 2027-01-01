@@ -18,9 +18,10 @@ use crate::model::{FLOATS, Model, Wheel};
 /// The numbers of a part that is drawn: where, in which paint, and in which state.
 const EACH: usize = 28;
 /// From so far away on, in metres, a model is drawn with fewer triangles, none of its corners missed by
-/// more than this: less than a pixel of the tilted camera's picture.
+/// more than this all in all: by each plane round it a part of that, less than a pixel of the tilted
+/// camera's picture.
 const FAR: f32 = 12.0;
-const FINE: f32 = 0.012;
+const FINE: f32 = 0.05;
 /// So many parts there may be in a frame.
 const MOST: usize = 512;
 

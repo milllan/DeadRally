@@ -1,8 +1,9 @@
 //! A model with fewer triangles for where it is small in the picture: a car has some 20,000, which the
 //! tilted camera shows on a few ten thousand pixels, and four of them cost a small chip more than all the
 //! rest of the world. One corner after the other is drawn into a neighbour, first those that are missed
-//! least: by the planes of the triangles round it (Garland and Heckbert's quadrics). Those at the end of
-//! a piece of the model's picture stay, so that no gap opens and no colour runs over.
+//! least: by the planes of the triangles round it (Garland and Heckbert's quadrics). Where pieces of the
+//! model's picture meet there are several corners in one place; those go on along the pieces' sides
+//! together, so that no gap opens and no colour runs over.
 
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BinaryHeap};
@@ -51,29 +52,36 @@ impl Planes {
     }
 }
 
-/// A corner to be drawn into another: how much that is missed, in steps, and the state of the corner that
-/// was worked out for.
+/// A place to be drawn into another: how much that is missed, in steps, and the state of the place that was
+/// worked out for.
 type Wish = Reverse<(u32, u32, u32, u32)>;
+
+/// The corners in one place, one for each piece of the picture or bend that meets another there. They go
+/// together or not at all.
+#[derive(Default)]
+struct Place {
+    corners: Vec<u32>,
+    planes: Planes,
+    state: u32,
+}
 
 struct Mesh<'a> {
     corners: &'a [[f32; FLOATS]],
     triangles: Vec<Option<[u32; 3]>>,
-    /// Each corner's triangles, planes and state, and whether it stays.
+    /// Each corner's triangles, and its place.
     round: Vec<Vec<u32>>,
-    planes: Vec<Planes>,
-    state: Vec<u32>,
-    stays: Vec<bool>,
+    place_of: Vec<u32>,
+    places: Vec<Place>,
 }
 
 impl Mesh<'_> {
-    fn place(&self, at: u32) -> Vec3 {
-        let [x, y, z, ..] = self.corners[at as usize];
-        Vec3([x, y, z])
+    fn at(&self, corner: u32) -> Vec3 {
+        corner_at(self.corners, corner)
     }
 
     /// As long as twice the triangle is large.
     fn way(&self, [a, b, c]: [u32; 3]) -> Vec3 {
-        let [a, b, c] = [a, b, c].map(|at| self.place(at));
+        let [a, b, c] = [a, b, c].map(|corner| self.at(corner));
         (b - a).cross(c - a)
     }
 
@@ -82,132 +90,200 @@ impl Mesh<'_> {
         round.filter_map(|&at| self.triangles[at as usize])
     }
 
-    /// The neighbour that `corner` is missed least in, and how much, in metres.
-    fn wish(&self, corner: u32) -> Option<(f32, u32)> {
-        if self.stays[corner as usize] {
-            return None;
-        }
-        let own = &self.planes[corner as usize];
+    /// The places next to one.
+    fn near(&self, place: u32) -> Vec<u32> {
+        let corners = self.places[place as usize].corners.iter();
+        let near = corners.flat_map(|&corner| self.triangles_of(corner).flatten());
+        let mut near: Vec<u32> = near.map(|at| self.place_of[at as usize]).collect();
+        near.sort_unstable();
+        near.dedup();
+        near.retain(|&other| other != place);
+        near
+    }
+
+    /// Which corner of place `to` each one of `place` goes into: its neighbour there. None if one has no
+    /// neighbour there, for it would leave its piece, or two.
+    fn pairs(&self, place: u32, to: u32) -> Option<Vec<(u32, u32)>> {
+        let pair = |&corner: &u32| {
+            let next = self.triangles_of(corner).flatten();
+            let mut next = next.filter(|&next| self.place_of[next as usize] == to);
+            let first = next.next()?;
+            next.all(|other| other == first).then_some((corner, first))
+        };
+        self.places[place as usize]
+            .corners
+            .iter()
+            .map(pair)
+            .collect()
+    }
+
+    /// The place next to it that `place` is missed least in, and how much, in metres.
+    fn wish(&self, place: u32) -> Option<(f32, u32)> {
+        let own = &self.places[place as usize];
         let looks = |at: u32| Vec3(std::array::from_fn(|k| self.corners[at as usize][3 + k]));
         let mut best: Option<(f32, u32)> = None;
-        for next in self.triangles_of(corner).flatten() {
-            if next == corner || best.is_some_and(|(_, known)| known == next) {
+        for to in self.near(place) {
+            let Some(pairs) = self.pairs(place, to) else {
                 continue;
-            }
-            let bend = 1.0 - looks(corner).dot(looks(next));
-            let missed = own.off(self.place(next)).sqrt() + bend * BEND;
+            };
+            let Some(&(_, there)) = pairs.first() else {
+                continue;
+            };
+            let bends = pairs.iter().map(|&(a, b)| 1.0 - looks(a).dot(looks(b)));
+            let missed = own.planes.off(self.at(there)).sqrt() + bends.fold(0.0, f32::max) * BEND;
             if best.is_some_and(|(least, _)| least <= missed) {
                 continue;
             }
             // No triangle may turn over, nor become a sliver.
-            let fits = self.triangles_of(corner).all(|three| {
-                if three.contains(&next) {
-                    return true;
-                }
-                let new = self.way(three.map(|at| if at == corner { next } else { at }));
-                let old = self.way(three);
-                new.dot(old) > 0.5 * new.length() * old.length() && new.length() > 1e-7
-            });
-            if fits {
-                best = Some((missed, next));
+            let fits = |&(corner, next): &(u32, u32)| {
+                self.triangles_of(corner).all(|three| {
+                    if three.contains(&next) {
+                        return true;
+                    }
+                    let new = self.way(three.map(|at| if at == corner { next } else { at }));
+                    let old = self.way(three);
+                    new.dot(old) > 0.5 * new.length() * old.length() && new.length() > 1e-7
+                })
+            };
+            if pairs.iter().all(fits) {
+                best = Some((missed, to));
             }
         }
         best
     }
 
-    fn ask(&self, corner: u32, wishes: &mut BinaryHeap<Wish>, most: f32) {
-        if let Some((missed, next)) = self.wish(corner).filter(|(missed, _)| *missed < most) {
+    fn ask(&self, place: u32, wishes: &mut BinaryHeap<Wish>, most: f32) {
+        if let Some((missed, to)) = self.wish(place).filter(|(missed, _)| *missed < most) {
             let steps = (missed * 1e6) as u32;
-            wishes.push(Reverse((steps, corner, next, self.state[corner as usize])));
+            wishes.push(Reverse((
+                steps,
+                place,
+                to,
+                self.places[place as usize].state,
+            )));
         }
     }
 
-    /// Draws `corner` into `next`; those round it now.
-    fn draw_in(&mut self, corner: u32, next: u32) -> Vec<u32> {
-        let planes = self.planes[corner as usize];
-        self.planes[next as usize].add(&planes);
-        for at in std::mem::take(&mut self.round[corner as usize]) {
-            let Some(three) = &mut self.triangles[at as usize] else {
-                continue;
-            };
-            if three.contains(&next) {
-                self.triangles[at as usize] = None;
-            } else {
-                *three = three.map(|at| if at == corner { next } else { at });
-                self.round[next as usize].push(at);
+    /// Draws `place` into `to`.
+    fn draw_in(&mut self, place: u32, to: u32) {
+        let Some(pairs) = self.pairs(place, to) else {
+            return;
+        };
+        for (corner, next) in pairs {
+            for at in std::mem::take(&mut self.round[corner as usize]) {
+                let Some(three) = &mut self.triangles[at as usize] else {
+                    continue;
+                };
+                if three.contains(&next) {
+                    self.triangles[at as usize] = None;
+                } else {
+                    *three = three.map(|at| if at == corner { next } else { at });
+                    self.round[next as usize].push(at);
+                }
             }
         }
-        let triangles = &self.triangles;
-        self.round[next as usize].retain(|&at| triangles[at as usize].is_some());
-        let mut near: Vec<u32> = self.triangles_of(next).flatten().collect();
-        near.sort_unstable();
-        near.dedup();
-        near
+        let planes = std::mem::take(&mut self.places[place as usize]).planes;
+        self.places[to as usize].planes.add(&planes);
+        // What is left without a triangle holds nothing up.
+        let (triangles, round) = (&self.triangles, &mut self.round);
+        self.places[to as usize].corners.retain(|&corner| {
+            round[corner as usize].retain(|&at| triangles[at as usize].is_some());
+            !round[corner as usize].is_empty()
+        });
     }
 }
 
-/// The corners at the end of a piece: where the shape ends, or another piece begins in the same place.
-fn ends(part: &Part, corners: &[[f32; FLOATS]]) -> Vec<bool> {
-    let place = |corner: &[f32; FLOATS]| [0, 1, 2].map(|k| corner[k].to_bits());
-    let mut in_place: BTreeMap<[u32; 3], u32> = BTreeMap::new();
-    for corner in corners {
-        *in_place.entry(place(corner)).or_default() += 1;
-    }
-    let mut ends: Vec<bool> = corners
-        .iter()
-        .map(|corner| in_place[&place(corner)] > 1)
-        .collect();
-    let mut sides: BTreeMap<[u32; 2], u32> = BTreeMap::new();
-    for &[a, b, c] in part.order.as_chunks::<3>().0 {
-        for side in [[a, b], [b, c], [c, a]] {
-            *sides
-                .entry([side[0].min(side[1]), side[0].max(side[1])])
-                .or_default() += 1;
-        }
-    }
-    for ([a, b], triangles) in sides {
-        if triangles != 2 {
-            ends[a as usize] = true;
-            ends[b as usize] = true;
-        }
-    }
-    ends
+/// The corners' places, by number, and how many there are.
+fn places(corners: &[[f32; FLOATS]]) -> (Vec<u32>, Vec<Place>) {
+    let mut known: BTreeMap<[u32; 3], u32> = BTreeMap::new();
+    let mut places: Vec<Place> = Vec::new();
+    let place_of = (0..).zip(corners).map(|(number, corner)| {
+        let at = [0, 1, 2].map(|k| corner[k].to_bits());
+        let place = *known.entry(at).or_insert_with(|| {
+            places.push(Place::default());
+            places.len() as u32 - 1
+        });
+        places[place as usize].corners.push(number);
+        place
+    });
+    (place_of.collect(), places)
 }
 
 /// The order of the corners of `part` with none missed by more than `most` metres.
 pub fn coarser(part: &Part, most: f32) -> Vec<u32> {
     let corners = part.corners.as_chunks::<FLOATS>().0;
     let triangles = part.order.as_chunks::<3>().0;
+    let (place_of, places) = places(corners);
     let mut mesh = Mesh {
         corners,
         triangles: triangles.iter().copied().map(Some).collect(),
         round: vec![Vec::new(); corners.len()],
-        planes: vec![Planes::default(); corners.len()],
-        state: vec![0; corners.len()],
-        stays: ends(part, corners),
+        place_of,
+        places,
     };
+    let mut sides: BTreeMap<[u32; 2], u32> = BTreeMap::new();
+    let sides_of = |[a, b, c]: [u32; 3]| [[a, b], [b, c], [c, a]];
+    let side = |[a, b]: [u32; 2]| [a.min(b), a.max(b)];
+    for &three in triangles {
+        for two in sides_of(three) {
+            *sides.entry(side(two)).or_default() += 1;
+        }
+    }
     for (number, &three) in (0..).zip(triangles) {
-        let planes = Planes::of(mesh.way(three).unit(), mesh.place(three[0]));
+        let way = mesh.way(three).unit();
+        let mut add = |corner: u32, planes: &Planes| {
+            let place = mesh.place_of[corner as usize] as usize;
+            mesh.places[place].planes.add(planes);
+        };
+        let planes = Planes::of(way, corner_at(corners, three[0]));
+        for at in three {
+            add(at, &planes);
+        }
+        // The end of a piece stays where it is: a plane stands on it.
+        for two in sides_of(three)
+            .into_iter()
+            .filter(|&two| sides[&side(two)] != 2)
+        {
+            let [a, b] = two.map(|at| corner_at(corners, at));
+            let stands = Planes::of(way.cross(b - a).unit(), a);
+            add(two[0], &stands);
+            add(two[1], &stands);
+        }
         for at in three {
             mesh.round[at as usize].push(number);
-            mesh.planes[at as usize].add(&planes);
         }
+    }
+    // Corners that no triangle has would keep the others of their place.
+    let round = &mesh.round;
+    for place in &mut mesh.places {
+        place
+            .corners
+            .retain(|&corner| !round[corner as usize].is_empty());
     }
     let mut wishes = BinaryHeap::new();
-    for corner in 0..corners.len() as u32 {
-        mesh.ask(corner, &mut wishes, most);
+    for place in 0..mesh.places.len() as u32 {
+        mesh.ask(place, &mut wishes, most);
     }
-    while let Some(Reverse((_, corner, next, state))) = wishes.pop() {
-        if mesh.state[corner as usize] != state {
+    while let Some(Reverse((_, place, to, state))) = wishes.pop() {
+        if mesh.places[place as usize].state != state {
             continue;
         }
-        mesh.state[corner as usize] += 1;
-        for near in mesh.draw_in(corner, next) {
-            mesh.state[near as usize] += 1;
+        mesh.draw_in(place, to);
+        // Its own wishes are void, and so are those of all round it.
+        mesh.places[place as usize].state = state + 1;
+        let mut round = mesh.near(to);
+        round.push(to);
+        for near in round {
+            mesh.places[near as usize].state += 1;
             mesh.ask(near, &mut wishes, most);
         }
     }
     mesh.triangles.into_iter().flatten().flatten().collect()
+}
+
+fn corner_at(corners: &[[f32; FLOATS]], at: u32) -> Vec3 {
+    let [x, y, z, ..] = corners[at as usize];
+    Vec3([x, y, z])
 }
 
 #[cfg(test)]
