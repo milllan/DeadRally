@@ -17,29 +17,39 @@ struct Tables {
 }
 
 static TABLES: LazyLock<Tables> = LazyLock::new(|| {
-    let byte = |step: usize| {
-        let light = step as f32 / (STEPS - 1) as f32;
-        let part = if light <= 0.003_130_8 {
-            light * 12.92
-        } else {
-            1.055 * light.powf(1.0 / 2.4) - 0.055
-        };
-        (part * 255.0 + 0.5) as u8
-    };
-    let light: [f32; 256] = std::array::from_fn(|byte| {
-        let part = byte as f32 / 255.0;
-        if part <= 0.040_45 {
-            part / 12.92
-        } else {
-            ((part + 0.055) / 1.055).powf(2.4)
-        }
-    });
+    let byte = |step: usize| encoded(step as f32 / (STEPS - 1) as f32);
+    let light: [f32; 256] = std::array::from_fn(|byte| linear(byte as u8));
     Tables {
         whole: light.map(|light| (light * WHOLE + 0.5) as u32),
         light,
         byte: std::array::from_fn(byte),
     }
 });
+
+/// The light that a byte of a colour stands for, from 0 to 1.
+pub fn linear(byte: u8) -> f32 {
+    let part = f32::from(byte) / 255.0;
+    if part <= 0.040_45 {
+        part / 12.92
+    } else {
+        ((part + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+/// The byte for so much light.
+pub fn encoded(part: f32) -> u8 {
+    (encoded_part(part) * 255.0 + 0.5) as u8
+}
+
+/// The same from 0 to 1.
+pub fn encoded_part(part: f32) -> f32 {
+    let part = part.clamp(0.0, 1.0);
+    if part <= 0.003_130_8 {
+        part * 12.92
+    } else {
+        1.055 * part.powf(1.0 / 2.4) - 0.055
+    }
+}
 
 /// The light of a colour.
 pub fn light(colour: [u8; 3]) -> [f32; 3] {

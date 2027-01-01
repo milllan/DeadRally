@@ -3,13 +3,13 @@
 
 use crate::maths;
 
-pub type Vec3 = [f32; 3];
+pub use crate::plain::{V3 as Vec3, add, dot, length, smooth, sub, times};
 
 /// The original's pixels in a metre, and how many of a row's columns a row is high.
 pub const PIXELS: f32 = maths::PIXELS as f32;
 pub const TALL: f32 = maths::TALL as f32;
 /// A tick in seconds.
-pub const TICK: f32 = 0.014;
+pub const TICK: f32 = maths::TICK as f32;
 
 /// A place of the track's picture, `high` metres over the ground.
 pub fn place([x, y]: [f32; 2], high: f32) -> Vec3 {
@@ -32,29 +32,9 @@ pub fn speed([x, y]: [f32; 2]) -> Vec3 {
     [x / PIXELS / TICK, 0.0, y * TALL / PIXELS / TICK]
 }
 
-pub fn add(a: Vec3, b: Vec3) -> Vec3 {
-    [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
-}
-
-pub fn sub(a: Vec3, b: Vec3) -> Vec3 {
-    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
-}
-
-pub fn times(a: Vec3, by: f32) -> Vec3 {
-    [a[0] * by, a[1] * by, a[2] * by]
-}
-
 /// `far` from `at` that way.
 pub fn on(at: Vec3, way: Vec3, far: f32) -> Vec3 {
     add(at, times(way, far))
-}
-
-pub fn dot(a: Vec3, b: Vec3) -> f32 {
-    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-}
-
-pub fn length(a: Vec3) -> f32 {
-    dot(a, a).sqrt()
 }
 
 pub fn unit(a: Vec3) -> Vec3 {
@@ -63,12 +43,6 @@ pub fn unit(a: Vec3) -> Vec3 {
 
 pub fn mix(a: f32, b: f32, part: f32) -> f32 {
     a + (b - a) * part
-}
-
-/// 0 up to `from`, 1 from `to` on, and smoothly between; the other way round if `to` is less.
-pub fn smooth(from: f32, to: f32, at: f32) -> f32 {
-    let part = ((at - from) / (to - from)).clamp(0.0, 1.0);
-    part * part * (3.0 - 2.0 * part)
 }
 
 /// A number made of two others, for each pair another.

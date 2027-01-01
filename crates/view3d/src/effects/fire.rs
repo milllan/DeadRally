@@ -5,10 +5,10 @@ use super::colours::{ROW_FIRE, ROW_JET, ROW_SPARK};
 use super::frame::{Frame, of_car};
 use super::shapes::{FIRES, GLOW, JETS, STREAK};
 use super::space::{
-    Vec3, add, ahead, either, length, mixed, on, part, place, smooth, speed, sub, times, unit,
+    TICK, Vec3, add, ahead, either, length, mixed, on, part, place, smooth, speed, sub, times, unit,
 };
 use super::sprites::{Lies, MIRRORED, Of, Sprite};
-use super::ways::WRECK;
+use crate::bodies::WRECK;
 
 /// The light of a fire and of a jet: the core's by night (`race/hd/weather/mod.rs`), as light.
 pub(super) const FIRELIGHT: Vec3 = [1.0, 0.31, 0.04];
@@ -125,7 +125,7 @@ impl Frame<'_> {
                 0.3 + either(seed, 4) * 0.8,
             ];
             let from = add(at, [either(seed, 5) * 0.7, 0.0, either(seed, 6) * 0.9]);
-            let to = on(from, way, gone * LASTS * 0.014 * 1.3);
+            let to = on(from, way, gone * LASTS * TICK * 1.3);
             let much = smooth(0.0, 0.1, gone) * smooth(1.0, 0.4, gone);
             self.streak(to, unit(way), (0.12, 0.022), 0.9 * much);
         }

@@ -8,7 +8,7 @@ use deadrally_core::world::{Car, Ghost, World};
 
 use crate::Error;
 use crate::air::SUN;
-use crate::bodies::{Bodies, Lamps, OnChip, Part, State};
+use crate::bodies::{Bodies, Lamps, OnChip, Part, State, WRECK, damage_of};
 use crate::bonnet::with_bonnet;
 use crate::camera::Seen;
 use crate::chip::Chip;
@@ -36,8 +36,6 @@ const ROUND: f32 = 1.8;
 const DARK: f32 = 0.93;
 /// How far the light throws it, for each metre that goes along the ground.
 const AWAY: f32 = 0.8;
-/// The state of one that is burnt out, one more than the most damaged that still drives.
-const WRECK: usize = 4;
 /// The Adversary's car.
 const SPECIAL: usize = 6;
 /// Nothing of a car is further from its middle, in metres.
@@ -347,7 +345,7 @@ fn car_shown(car: &Car, rolled: &mut Rolled, world: &World) -> Shown {
                     burn: if car.jet { JET } else { 0.0 },
                 }
             },
-            damage: if car.wrecked { WRECK } else { car.damage },
+            damage: damage_of(car),
         },
         rolled: rolled.far,
     }

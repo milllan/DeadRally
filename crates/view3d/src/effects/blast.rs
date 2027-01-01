@@ -7,7 +7,7 @@ use super::fire::FIRELIGHT;
 use super::frame::Frame;
 use super::guns::FALLS;
 use super::shapes::{BALLS, CLOD, PUFFS, RING};
-use super::space::{Vec3, add, either, mix, mixed, on, part, place, smooth, times};
+use super::space::{TICK, Vec3, add, either, mix, mixed, on, part, place, smooth, times};
 use super::sprites::{Lies, MIRRORED, Of, Sprite, THINS};
 
 /// How long its smoke hangs, in ticks.
@@ -47,7 +47,7 @@ impl Frame<'_> {
     }
 
     fn blast(&mut self, (at, seed): (Vec3, u32), age: f32, size: f32, earth: Vec3) {
-        let seconds = age * 0.014;
+        let seconds = age * TICK;
         let burnt = (age / BURNS).min(1.0);
         let left = 1.0 - burnt;
         // Fast at first, as the air stops it.
@@ -172,7 +172,7 @@ impl Frame<'_> {
             let turn = which as f32 * 2.4;
             let far = size * (0.3 + 1.7 * part(own, 1)) * out;
             let up = size * (0.5 + (0.8 + 3.0 * part(own, 2)) * out);
-            let drift = age * 0.014;
+            let drift = age * TICK;
             let place = add(
                 at,
                 [

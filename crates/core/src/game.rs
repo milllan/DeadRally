@@ -571,8 +571,8 @@ impl Game {
 
     /// What the HD race shows now, for a view in 3D, of the moment [`Game::draw_between`] was last
     /// asked for; [`Game::frame`] is not painted then. None while it does not show that: not asked
-    /// for, not ready, or not such a race, by night and in the rain, in the race's intro and at its
-    /// end, in the help, and while the original's picture shows.
+    /// for, not ready, or not such a race, in the race's intro and at its end, on the pages of the help, and while
+    /// the original's picture shows.
     #[must_use]
     pub fn world(&self) -> Option<Shown3d<'_>> {
         match &self.scene {

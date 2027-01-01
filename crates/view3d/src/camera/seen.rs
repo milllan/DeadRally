@@ -5,10 +5,8 @@ use deadrally_core::world::{SCALE, Track3d, World};
 
 use super::shot::Shot;
 use super::{Camera, Cameras, Car, Circuit, MIDDLE, Moment, View};
-use crate::maths::{Mat4, Vec3};
+use crate::maths::{Mat4, TICK, Vec3};
 
-/// The race's ticks, in seconds.
-const TICK: f64 = 0.014;
 /// The rows of the picture from above, and half of them in metres.
 const ROWS: usize = 200 * SCALE;
 const ABOVE_SEES: f32 = 100.0 * 1.2 / 6.75;

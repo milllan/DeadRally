@@ -5,13 +5,12 @@
 use deadrally_core::world::Car;
 
 use super::space::{PIXELS, TALL, TICK};
+use crate::bodies::damage_of;
 
 /// How long the cars' ways are kept, in ticks, for the smoke they leave behind.
 const WAY: f32 = 150.0;
 /// The furthest a car drives in a tick, in pixels: further, it was put there.
 const PUT: f32 = 40.0;
-/// The state of a wreck, one more than the most damaged that still drives.
-pub const WRECK: usize = 4;
 
 /// What the effects have of a car.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -24,7 +23,7 @@ pub struct CarNow {
     pub lit: bool,
     pub jet: bool,
     pub shows: bool,
-    /// 0 to 3, or [`WRECK`].
+    /// 0 to 3, or [`crate::bodies::WRECK`].
     pub damage: usize,
     pub wrecked_at: Option<u32>,
 }
@@ -39,7 +38,7 @@ impl CarNow {
             lit: car.lit,
             jet: car.jet,
             shows: car.shows,
-            damage: if car.wrecked { WRECK } else { car.damage },
+            damage: damage_of(car),
             wrecked_at: car.wrecked_at,
         }
     }

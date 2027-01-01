@@ -177,11 +177,6 @@ impl Place {
         usize::try_from(direction_of(self.facing)).unwrap_or(0)
     }
 
-    /// The way its picture shows it facing.
-    pub(super) fn facing(&self) -> f64 {
-        self.facing
-    }
-
     /// In quarters of the original's pixels.
     pub(super) fn quarters(&self) -> (i32, i32) {
         (quarters(self.x), quarters(self.y))

@@ -7,10 +7,11 @@ use deadrally_core::world::Spray;
 use super::frame::Frame;
 use super::shapes::{DROPS, PUFFS};
 use super::space::{
-    Vec3, add, ahead, either, mix, mixed, on, part, place, right_of, smooth, speed, times,
+    TICK, Vec3, add, ahead, either, mix, mixed, on, part, place, right_of, smooth, speed, times,
 };
 use super::sprites::{Lies, MIRRORED, Of, Sprite, THINS};
-use super::ways::{WRECK, fast};
+use super::ways::fast;
+use crate::bodies::WRECK;
 
 /// How long the tires' smoke hangs, in ticks, and water off a wet road.
 const PUFF: f32 = 52.0;
@@ -102,7 +103,7 @@ impl Frame<'_> {
             let goes = speed(puff.goes);
             let mut at = place(puff.at, 0.28 + 0.75 * out);
             at = on(at, goes, 0.09 * out);
-            at = on(at, WIND, age * 0.014);
+            at = on(at, WIND, age * TICK);
             at = add(
                 at,
                 [
@@ -156,7 +157,7 @@ impl Frame<'_> {
         gone: f32,
         seed: u32,
     ) {
-        let seconds = gone * kind.lasts * 0.014;
+        let seconds = gone * kind.lasts * TICK;
         let left = 1.0 - gone;
         let nose = on(place([x, y], 0.85), ahead(angle), 1.15);
         let out = 1.0 - left * left;
@@ -228,7 +229,7 @@ impl Frame<'_> {
                 let mut at = place(under, 0.2 + 0.9 * out);
                 at = on(at, speed(goes), 0.12 * out);
                 at = on(at, right, wheel * 0.7 * out + either(seed, 1) * 0.4 * out);
-                at = on(at, WIND, gone * lasts * 0.014);
+                at = on(at, WIND, gone * lasts * TICK);
                 let half = 0.3 + (1.0 + 0.5 * part(seed, 2)) * out;
                 let tint = self.dust_colour(under);
                 let much = 0.62 * much * smooth(0.0, 0.07, gone) * left.powf(1.3);
