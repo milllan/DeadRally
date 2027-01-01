@@ -644,10 +644,10 @@ fn a_ghost_in_the_car_s_place_takes_nothing_of_its_paint() {
     let ground = Plain(ROAD, vec![1; ACROSS * DOWN]);
     get_ready(&mut view, &world, &ground);
     let car = world.cars[0];
-    let ghost = |aside: f64| Ghost {
+    let ghost = |aside: f64, turned: f64| Ghost {
         kind: car.kind,
         at: [car.at[0] + aside, car.at[1] - aside],
-        angle: car.angle,
+        angle: (car.angle + turned).rem_euclid(360.0),
         shows: 1.0,
         paint: [230, 30, 20],
     };
@@ -661,8 +661,15 @@ fn a_ghost_in_the_car_s_place_takes_nothing_of_its_paint() {
         };
         // Until the camera has got there.
         let alone = (0..90).map(|_| seen(None)).last().expect("frames");
-        assert!(seen(Some(ghost(0.0))) == alone, "{from:?}");
-        assert!(seen(Some(ghost(25.0))) != alone, "{from:?}: none at all");
+        // A drive is kept to a sixteenth of a pixel and a 1024th of a turn, the nearest.
+        let [off, turned] = [1.0 / 32.0, 180.0 / 1024.0];
+        for (off, turned) in [(0.0, 0.0), (off, turned), (-off, -turned)] {
+            assert!(seen(Some(ghost(off, turned))) == alone, "{from:?}, {off}");
+        }
+        assert!(
+            seen(Some(ghost(25.0, 0.0))) != alone,
+            "{from:?}: none at all"
+        );
     }
 }
 
