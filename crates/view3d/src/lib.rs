@@ -27,6 +27,7 @@ mod model;
 mod people;
 mod place;
 mod plain;
+mod screen;
 mod sharp;
 mod signs;
 mod simple;
@@ -53,6 +54,7 @@ use self::ground::Metres;
 use self::kit::{Kit, Packing};
 use self::looks::{Shown, TrackLooks};
 use self::maths::Vec3;
+use self::screen::Sheets;
 use self::sway::Sway;
 use self::target::Target;
 
@@ -60,7 +62,9 @@ pub use self::camera::View;
 pub use self::chip::Adapters;
 pub use self::error::Error;
 pub use self::ground::Tiles;
+pub use self::screen::{Lay, Screen, Sheet};
 pub use self::target::Pixels;
+pub use wgpu::rwh;
 
 /// How long a frame that still shows something else may give to the track's ground, some of whose tiles go to
 /// the chip with each.
@@ -88,6 +92,8 @@ pub struct View3d {
     was: Option<Vec3>,
     turned: f32,
     target: Option<Target>,
+    /// Of the chip's own screen, if that is where its frames go.
+    sheets: Option<Sheets>,
     coming_target: Option<Receiver<Result<Target, Error>>>,
     stand: Option<Stand>,
 }
@@ -119,6 +125,9 @@ pub struct Shape {
     pub elapsed: f32,
     /// From where the race is seen.
     pub view: View,
+    /// Whether it is to come back into memory ([`View3d::read`]), and not only to be laid on the chip's own
+    /// screen ([`View3d::sheet`]).
+    pub goes_back: bool,
 }
 
 impl View3d {
@@ -130,10 +139,14 @@ impl View3d {
     ///
     /// If there is none that will do, or it fails.
     pub fn new(adapters: Adapters, models: Option<PathBuf>) -> Result<View3d, Error> {
-        let chip = Chip::find(adapters)?;
+        Chip::find(adapters).map(|chip| View3d::on(chip, models, None))
+    }
+
+    /// The same on a `chip` that is there, which has a screen of its own if that has given its `sheets`.
+    fn on(chip: Chip, models: Option<PathBuf>, sheets: Option<Sheets>) -> View3d {
         let blank = chip.texture([1, 1], (1, TextureFormat::Rgba8Unorm));
         chip.put((&blank, 0), (&[[255; 4]], 1));
-        Ok(View3d {
+        View3d {
             packing: Some(Packing::new(&chip, models)),
             kit: None,
             has_rest: false,
@@ -146,10 +159,11 @@ impl View3d {
             was: None,
             turned: 0.0,
             target: None,
+            sheets,
             coming_target: None,
             stand: None,
             chip,
-        })
+        }
     }
 
     /// What the chip is called.
@@ -184,9 +198,10 @@ impl View3d {
         if !fits && self.coming_target.is_none() {
             let (tell, told) = channel();
             let (chip, gather) = (self.chip.clone(), kit.gather.clone());
+            let sheets = self.sheets.clone();
             std::thread::spawn(move || {
                 // Nobody listens once the game has ended.
-                let _ = tell.send(Target::used(&chip, &gather, size));
+                let _ = tell.send(Target::used(&chip, (&gather, sheets.as_ref()), size));
             });
             self.coming_target = Some(told);
         }
@@ -317,7 +332,10 @@ impl View3d {
             (world, picture),
         );
         let target = self.target.take().filter(|known| known.size == shape.size);
-        let target = target.unwrap_or_else(|| Target::new(chip, &kit.gather, shape.size));
+        let target = target.unwrap_or_else(|| {
+            let way = (&kit.gather, self.sheets.as_ref());
+            Target::new(chip, way, shape.size)
+        });
         let target = self.target.insert(target);
         let track = course.looks().cloned();
         let group = course
@@ -367,7 +385,7 @@ impl View3d {
         target.draw(
             (chip, &kit.gather),
             commands,
-            (air.far, left),
+            (air.far, left, shape.goes_back),
             shapes,
             |pass| {
                 pass.set_bind_group(0, &group, &[]);
@@ -452,6 +470,13 @@ impl View3d {
             return Err(Error::Failed("nothing was drawn".to_owned()));
         };
         target.read(&self.chip, take)
+    }
+
+    /// The picture drawn last as it lies on the chip, for the screen this view was made by
+    /// ([`Screen::view3d`]).
+    #[must_use]
+    pub fn sheet(&self) -> Option<&Sheet> {
+        self.target.as_ref().and_then(Target::sheet)
     }
 
     /// How long the last [`View3d::read`] waited for the chip.

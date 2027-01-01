@@ -15,4 +15,5 @@ pub mod pace;
 pub mod painters;
 pub mod race3d;
 pub mod snapshots;
+pub mod stage;
 pub mod switches;

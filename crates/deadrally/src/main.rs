@@ -47,6 +47,7 @@ use deadrally::overlay::Overlay;
 use deadrally::painters::Painters;
 use deadrally::race3d::{self, Race3d};
 use deadrally::snapshots::{self, Snapshots};
+use deadrally::stage::{ALL, Creator, Sheet, Stage};
 use deadrally::switches::{self, Switches};
 use deadrally_core::host::{
     AudioGate, Focus, FrameClock, Pacer, RunStats, ShownFrame, Viewport, letterbox, race_columns,
@@ -64,6 +65,7 @@ use deadrally_gamedata::{
     load_config, locate, save_data_path,
 };
 use deadrally_gamedata::{cups, dr_cfg, practice, save_game, today};
+use deadrally_view3d::Adapters;
 use sdl3::Sdl;
 use sdl3::audio::{AudioFormat, AudioSpec};
 use sdl3::dialog::show_open_folder_dialog;
@@ -71,8 +73,7 @@ use sdl3::event::{Event, WindowEvent};
 use sdl3::gamepad::{Axis, Gamepad};
 use sdl3::keyboard::{Mod, Scancode};
 use sdl3::messagebox::{MessageBoxFlag, show_simple_message_box};
-use sdl3::pixels::{Color, PixelFormat};
-use sdl3::render::{FRect, ScaleMode};
+use sdl3::render::FRect;
 use sdl3::video::{FullscreenType, Window};
 
 const BYTES_PER_SAMPLE: usize = 2;
@@ -112,8 +113,12 @@ struct Options {
     view_rows: u32,
     /// Measures the 3D view's frames and ends ([`bench3d`]), in a race or not.
     bench3d: Option<bool>,
-    /// On which page of the practice, from 1 up, and under which sky.
+    /// On which page of the practice, from 1 up, and under which sky; with how many rows all along.
     bench3d_on: (usize, Sky),
+    bench3d_rows: Option<u32>,
+    /// Whether the graphics chip shows everything by itself and not SDL's renderer ([`deadrally::stage`]).
+    /// A trial: the plan is docs/design/2027-01-01-present-design.md.
+    chip_shows: bool,
     data: Option<PathBuf>,
 }
 
@@ -142,6 +147,8 @@ fn parse_options(args: impl IntoIterator<Item = OsString>) -> Result<Options, St
         view_rows: VIEW_ROWS_USUAL,
         bench3d: None,
         bench3d_on: (1, Sky::Day),
+        bench3d_rows: None,
+        chip_shows: false,
         data: None,
     };
     let mut args = args.into_iter();
@@ -183,6 +190,11 @@ fn parse_options(args: impl IntoIterator<Item = OsString>) -> Result<Options, St
                 options.bench3d_on = page.zip(sky).ok_or("--bench3d-on: a page and a sky")?;
                 options.bench3d = options.bench3d.or(Some(false));
             }
+            Some("--bench3d-rows") => {
+                let rows = args.next().and_then(|rows| rows.to_str()?.parse().ok());
+                options.bench3d_rows = Some(rows.ok_or("--bench3d-rows: how many")?);
+            }
+            Some("--chip-shows") => options.chip_shows = true,
             // macOS's Finder may add its process serial number on a first launch.
             Some(arg) if arg.starts_with("-psn_") => {}
             Some("--data") => {
@@ -369,12 +381,8 @@ fn tell(flag: MessageBoxFlag, title: &str, message: &str) {
 /// screens always (0x43B898) and its 320x200 ones when smoothing is on (0x43B6A2). Widescreen
 /// races, narrower than 640 too, are filtered as the 320x200 screens, and HD ones and sharp
 /// menus, never narrower than 1280, as the 640x480 ones.
-fn scale_mode(width: u32, smooth: bool) -> ScaleMode {
-    if smooth || width >= WINDOW_WIDTH {
-        ScaleMode::Linear
-    } else {
-        ScaleMode::Nearest
-    }
+fn is_filtered(width: u32, smooth: bool) -> bool {
+    smooth || width >= WINDOW_WIDTH
 }
 
 /// Where the frame goes on the screen, as SDL has it.
@@ -628,16 +636,33 @@ fn run() -> Result<(), Box<dyn Error>> {
     if !options.windowed {
         window.fullscreen();
     }
-    let mut canvas = window.build()?.into_canvas();
+    let window = window.build()?;
+    let creator = Creator::new();
+    let chip = options.chip_shows.then(|| {
+        let of = (Adapters::Chips, options.vsync);
+        Stage::chip(&window, &creator, of)
+    });
+    let mut stage = match chip {
+        Some(Ok(stage)) => stage,
+        // As on every computer without one.
+        other => {
+            if let Some(Err(error)) = other {
+                eprintln!("warning: SDL shows the game: {error}");
+            }
+            Stage::sdl(window.into_canvas(), &creator)
+        }
+    };
+    if let Some(screen) = stage.screen() {
+        println!("shown by {}", screen.name());
+    }
     if !options.windowed {
         // On macOS the game was seen starting in a window although created fullscreen; asking
         // again once the window exists is meant for that (not yet checked on a Mac), and
         // changes nothing elsewhere.
-        let window = canvas.window_mut();
+        let window = stage.window_mut();
         window.set_fullscreen(true)?;
         window.sync();
     }
-    let texture_creator = canvas.texture_creator();
 
     let spec = AudioSpec {
         freq: Some(i32::try_from(AUDIO_SAMPLE_RATE)?),
@@ -649,8 +674,7 @@ fn run() -> Result<(), Box<dyn Error>> {
         .open_device_stream(Some(&spec))?;
     stream.resume()?;
 
-    let mut texture_size = (0, 0);
-    let mut texture = None;
+    let mut sheet: Option<Sheet> = None;
     let mut rgba = Vec::new();
     let mut strip = KeyStrip::default();
     let mut aspect = (4, 3);
@@ -661,6 +685,7 @@ fn run() -> Result<(), Box<dyn Error>> {
     let mut overlay = Overlay::default();
     let models = race3d::models_dir(config_path().as_deref(), options.hd_races());
     let mut race3d = Race3d::new(models, options.view_rows);
+    race3d.pin(options.bench3d_rows);
     let on = options.bench3d_on;
     let mut bench = options
         .bench3d
@@ -671,7 +696,7 @@ fn run() -> Result<(), Box<dyn Error>> {
     let mut gate = AudioGate::new();
     let mut focus = Focus::default();
     let mut stats = RunStats::new();
-    let mut clock = FrameClock::new(refresh_rate(canvas.window()));
+    let mut clock = FrameClock::new(refresh_rate(stage.window()));
     let mut shown = ShownFrame::default();
     let mut shown_as = None;
     let mut redraw = true;
@@ -681,6 +706,19 @@ fn run() -> Result<(), Box<dyn Error>> {
 
     let mut events = sdl.event_pump()?;
     'running: loop {
+        let mut problem = None;
+        let wait_start = Instant::now();
+        let takes_picture = match stage.wait() {
+            Ok(takes) => takes,
+            Err(error) => {
+                problem = Some(race3d.lose_stage(&error));
+                (stage, sheet) = (stage.fall_back(), None);
+                overlay.lose_stage();
+                redraw = true;
+                true
+            }
+        };
+        let waited = wait_start.elapsed();
         // The moment this pass's frame stands for.
         let moment = if options.vsync {
             clock.vsynced(nanos(start.elapsed()))
@@ -701,7 +739,7 @@ fn run() -> Result<(), Box<dyn Error>> {
                     // Alt's own press still reaches the game before this, so Alt+Enter skips
                     // the intro or a logo. The original does the same: refreshScreen (0x43B580)
                     // remembers every key press except F12 and Enter with Alt.
-                    let window = canvas.window_mut();
+                    let window = stage.window_mut();
                     let fullscreen = window.fullscreen_state() != FullscreenType::Off;
                     window.set_fullscreen(!fullscreen)?;
                 }
@@ -729,13 +767,14 @@ fn run() -> Result<(), Box<dyn Error>> {
                     scancode: Some(key),
                     repeat: false,
                     ..
-                } if options.hd_races() && snapshots::is_key(key) && texture.is_some() => {
+                } if options.hd_races() && snapshots::is_key(key) && sheet.is_some() => {
                     // The last frame's colours: those on the screen.
+                    let size = sheet.as_ref().map_or([0; 2], |sheet| sheet.size);
                     snapshots.take(snapshots::Shown {
                         rgba: rgba.clone(),
-                        size: texture_size,
+                        size: size.into(),
                         aspect,
-                        smoothed: scale_mode(texture_size.0, smooth) == ScaleMode::Linear,
+                        smoothed: is_filtered(size[0], smooth),
                     });
                 }
                 Event::KeyDown {
@@ -897,7 +936,7 @@ fn run() -> Result<(), Box<dyn Error>> {
                     }
                     // It may have been uncovered, or be on another screen.
                     redraw = true;
-                    clock.set_refresh(refresh_rate(canvas.window()));
+                    clock.set_refresh(refresh_rate(stage.window()));
                 }
                 Event::RenderTargetsReset { .. } | Event::RenderDeviceReset { .. } => {
                     redraw = true;
@@ -913,7 +952,7 @@ fn run() -> Result<(), Box<dyn Error>> {
         });
         if options.wide_races() {
             // The next race takes the shape the screen has as it starts.
-            let (width, height) = canvas.output_size()?;
+            let (width, height) = stage.size()?;
             game.set_wide_race(Some(race_columns(width, height)));
         }
         let mut frame_took = bench3d::Frame::default();
@@ -1024,12 +1063,12 @@ fn run() -> Result<(), Box<dyn Error>> {
         let camera = switches.picture.camera;
         let wants_3d = race3d.wants(camera) && options.hd_races() && !switches.original;
         let part_start = Instant::now();
-        let mut problem = race3d.prepare(&mut game, wants_3d);
+        problem = race3d
+            .prepare(&mut game, stage.screen(), wants_3d)
+            .or(problem);
         game.draw_between(pacer.fraction());
         frame_took.painted = part_start.elapsed().as_secs_f64();
-        problem = race3d
-            .draw(&mut game, &texture_creator, (moment, camera))
-            .or(problem);
+        problem = race3d.draw(&mut game, &stage, (moment, camera)).or(problem);
         frame_took.drew(race3d.took);
         game.set_view_turned(race3d.turned());
         if race3d.is_out() {
@@ -1049,7 +1088,7 @@ fn run() -> Result<(), Box<dyn Error>> {
             });
         }
         let frame = game.frame();
-        let output = canvas.output_size()?;
+        let output = stage.size()?;
         // F12 smooths only frames of the original's 320 columns or a few more.
         let smoothed = (frame.width < WINDOW_WIDTH).then_some(smooth);
         let track = game.track_view().filter(|_| strip.shows() > 0);
@@ -1060,14 +1099,15 @@ fn run() -> Result<(), Box<dyn Error>> {
         // F12, the window's size and what is laid over the frame change the screen too.
         let showing = Some((output, smooth, overlay.choose(list, strip.shows())));
         let changed = shown.change(&frame) | race3d.changes() | (shown_as != showing) | redraw;
-        (shown_as, redraw) = (showing, false);
+        // A window that takes none now has it as soon as it does.
+        (shown_as, redraw) = (showing, changed && !takes_picture);
+        let changed = changed && takes_picture;
         let upload_start = Instant::now();
         if changed && race3d.shows() {
             let viewport = letterbox(output.0, output.1, frame.aspect);
-            canvas.set_draw_color(Color::BLACK);
-            canvas.clear();
-            race3d.lay(&mut canvas, target(viewport))?;
-            overlay.draw(&mut canvas, &texture_creator, viewport)?;
+            stage.clear([0; 3]);
+            race3d.lay(&mut stage, target(viewport))?;
+            overlay.draw(&mut stage, viewport)?;
             frame_took.laid = upload_start.elapsed().as_secs_f64();
         } else if changed {
             // -nogl: the original's software picture, always 640x480, its pixels kept whole.
@@ -1075,41 +1115,35 @@ fn run() -> Result<(), Box<dyn Error>> {
             let software =
                 options.nogl && matches!((frame.width, frame.height), (640, 480) | (320, 200));
             let size = if software {
-                (WINDOW_WIDTH, WINDOW_HEIGHT)
+                [WINDOW_WIDTH, WINDOW_HEIGHT]
             } else {
-                (frame.width, frame.height)
+                [frame.width, frame.height]
             };
-            if texture.is_none() || texture_size != size {
-                texture = Some(texture_creator.create_texture_streaming(
-                    PixelFormat::RGBA32,
-                    size.0,
-                    size.1,
-                )?);
-                texture_size = size;
-                rgba.resize(size.0 as usize * size.1 as usize * 4, 0);
+            if sheet.as_ref().is_none_or(|known| known.size != size) {
+                sheet = Some(stage.sheet(size, false)?);
+                rgba.resize(size[0] as usize * size[1] as usize * 4, 0);
             }
-            let texture = texture.as_mut().expect("created above");
-            let viewport = if software {
+            let sheet = sheet.as_mut().expect("created above");
+            let (viewport, soft) = if software {
                 frame.write_window_rgba(smooth, &mut rgba)?;
-                texture.set_scale_mode(ScaleMode::Nearest);
-                whole_scale(output.0, output.1, size)
+                (whole_scale(output.0, output.1, size.into()), false)
             } else {
                 painters.write_rgba(&frame, &mut rgba);
                 frame_took.drawn = upload_start.elapsed().as_secs_f64();
-                texture.set_scale_mode(scale_mode(frame.width, smooth));
-                letterbox(output.0, output.1, frame.aspect)
+                let viewport = letterbox(output.0, output.1, frame.aspect);
+                (viewport, is_filtered(frame.width, smooth))
             };
             aspect = frame.aspect;
             let part_start = Instant::now();
-            texture.update(None, &rgba, size.0 as usize * 4)?;
+            let whole = [0, 0, size[0], size[1]];
+            stage.put(sheet, whole, (&rgba, size[0] as usize * 4))?;
             frame_took.back = part_start.elapsed().as_secs_f64();
             let part_start = Instant::now();
-            canvas.set_draw_color(Color::BLACK);
-            canvas.clear();
+            stage.clear([0; 3]);
             if viewport.width > 0 && viewport.height > 0 {
-                canvas.copy(texture, None, Some(target(viewport)))?;
+                stage.lay(sheet, (target(viewport), soft), ALL)?;
             }
-            overlay.draw(&mut canvas, &texture_creator, viewport)?;
+            overlay.draw(&mut stage, viewport)?;
             frame_took.laid = part_start.elapsed().as_secs_f64();
         }
         let mut took = upload_start.elapsed();
@@ -1121,9 +1155,10 @@ fn run() -> Result<(), Box<dyn Error>> {
                 sleep_until(start, moment);
             }
             let present_start = Instant::now();
-            canvas.present();
+            // What goes wrong here is said again by the next wait.
+            let _ = stage.present();
             took += present_start.elapsed();
-            frame_took.presented = present_start.elapsed().as_secs_f64();
+            frame_took.presented = (waited + present_start.elapsed()).as_secs_f64();
             race3d.weigh(frame_took.work());
             if let Some(bench) = &mut bench {
                 bench.add(frame_took, race3d.shows().then(|| race3d.rows()));
@@ -1339,7 +1374,7 @@ mod tests {
         // Their pixels are smaller than most screens' own scale: unfiltered, some rows would
         // be twice as high as others and shimmer as the track moves.
         for smooth in [false, true] {
-            assert_eq!(scale_mode(1280, smooth), ScaleMode::Linear);
+            assert!(is_filtered(1280, smooth));
         }
     }
 
@@ -1347,8 +1382,8 @@ mod tests {
     fn widescreen_races_are_smoothed_only_when_asked() {
         // Their pixels are the 320x200 screens'; blurred always, F12 would do nothing.
         for columns in [320, 424, 560] {
-            assert_eq!(scale_mode(columns, false), ScaleMode::Nearest);
-            assert_eq!(scale_mode(columns, true), ScaleMode::Linear);
+            assert!(!is_filtered(columns, false));
+            assert!(is_filtered(columns, true));
         }
     }
 
@@ -1357,10 +1392,10 @@ mod tests {
         // The original filters its 640x480 screens whatever F12 says (0x43B898) and its
         // 320x200 ones only when smoothing is on (0x43B6A2).
         for smooth in [false, true] {
-            assert_eq!(scale_mode(640, smooth), ScaleMode::Linear);
+            assert!(is_filtered(640, smooth));
         }
-        assert_eq!(scale_mode(320, false), ScaleMode::Nearest);
-        assert_eq!(scale_mode(320, true), ScaleMode::Linear);
+        assert!(!is_filtered(320, false));
+        assert!(is_filtered(320, true));
     }
 
     #[test]

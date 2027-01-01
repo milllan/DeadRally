@@ -164,6 +164,7 @@ fn drawn_as(
         left: 0.0,
         elapsed: 0.016,
         view: from,
+        goes_back: true,
     };
     view.draw(world, ground, &|_| None, shape).expect("drawn");
     let pixels = view.read(|pixels| {

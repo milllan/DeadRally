@@ -7,9 +7,9 @@ use std::error::Error;
 use deadrally_core::TrackView;
 use deadrally_core::host::{KeyList, Note, Viewport};
 use sdl3::keyboard::Scancode;
-use sdl3::pixels::PixelFormat;
-use sdl3::render::{BlendMode, FRect, ScaleMode, Texture, TextureCreator, WindowCanvas};
-use sdl3::video::WindowContext;
+use sdl3::render::FRect;
+
+use crate::stage::{ALL, Much, Sheet, Stage};
 
 /// Which pictures show: the list's number and the note's, and how much of the list is there.
 pub type Shown = ([Option<u64>; 2], u8);
@@ -28,7 +28,7 @@ pub struct Overlay<'a> {
     /// How much of it is there, of 255.
     there: u8,
     /// The two pictures on the graphics card.
-    textures: [Option<(u64, Texture<'a>)>; 2],
+    sheets: [Option<(u64, Sheet<'a>)>; 2],
 }
 
 impl<'a> Overlay<'a> {
@@ -85,13 +85,13 @@ impl<'a> Overlay<'a> {
         ([list, note], there)
     }
 
+    /// The screen is another one, and has none of its pictures.
+    pub fn lose_stage(&mut self) {
+        self.sheets = Default::default();
+    }
+
     /// Lays it over the frame, which has just been drawn in `view`.
-    pub fn draw(
-        &mut self,
-        canvas: &mut WindowCanvas,
-        creator: &'a TextureCreator<WindowContext>,
-        view: Viewport,
-    ) -> Result<(), Box<dyn Error>> {
+    pub fn draw(&mut self, stage: &mut Stage<'a>, view: Viewport) -> Result<(), Box<dyn Error>> {
         let list = self.track.map(|(track, number)| {
             let at = self.list.place(track, view);
             (number, self.list.shown(), at)
@@ -100,23 +100,21 @@ impl<'a> Overlay<'a> {
         let note = note.map(|(number, picture)| (number, picture, picture.place(view)));
         let much = [self.there, 255];
         let shown = [list, note].into_iter().zip(much);
-        for ((shown, much), kept) in shown.zip(&mut self.textures) {
+        for ((shown, much), kept) in shown.zip(&mut self.sheets) {
             let Some((number, picture, at)) = shown else {
                 continue;
             };
             if kept.as_ref().is_none_or(|(of, _)| *of != number) {
                 let (width, height) = (picture.width, picture.height);
-                let mut texture =
-                    creator.create_texture_static(PixelFormat::RGBA32, width, height)?;
-                texture.update(None, &picture.rgba, width as usize * 4)?;
-                texture.set_blend_mode(BlendMode::Blend);
-                texture.set_scale_mode(ScaleMode::Linear);
-                *kept = Some((number, texture));
+                let mut sheet = stage.sheet([width, height], true)?;
+                let pixels = (&picture.rgba[..], width as usize * 4);
+                stage.put(&mut sheet, [0, 0, width, height], pixels)?;
+                *kept = Some((number, sheet));
             }
-            if let Some((_, texture)) = kept {
-                texture.set_alpha_mod(much);
+            if let Some((_, sheet)) = kept {
                 let [x, y, width, height] = [at.x, at.y, at.width, at.height].map(|at| at as f32);
-                canvas.copy(texture, None, Some(FRect::new(x, y, width, height)))?;
+                let much = Much { there: much, ..ALL };
+                stage.lay(sheet, (FRect::new(x, y, width, height), true), much)?;
             }
         }
         Ok(())

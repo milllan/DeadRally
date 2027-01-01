@@ -7,11 +7,13 @@ use wgpu::{
     Color, CommandEncoder, Extent3d, LoadOp, MapMode, Operations, PollType, RenderPass,
     RenderPassColorAttachment, RenderPassDepthStencilAttachment, RenderPassDescriptor, StoreOp,
     SubmissionIndex, Texture, TextureDescriptor, TextureDimension, TextureFormat, TextureUsages,
+    TextureView,
 };
 
 use crate::Error;
-use crate::chip::{COLOUR, Chip, DEPTH, SAMPLES};
+use crate::chip::{COLOUR, Chip, DEPTH, PLAIN, SAMPLES};
 use crate::gather::{Gather, Way, row};
+use crate::screen::{Sheet, Sheets};
 
 pub struct Target {
     pub size: [u32; 2],
@@ -19,6 +21,8 @@ pub struct Target {
     samples: Texture,
     depths: Texture,
     way: Way,
+    /// The same on the chip alone, each pixel's samples brought together, for a screen of its own.
+    sheet: Option<(TextureView, Sheet)>,
     /// What the chip has been given last, if there is a frame to be read, and the first of its columns that
     /// was drawn.
     drawn: Option<SubmissionIndex>,
@@ -40,8 +44,13 @@ pub struct Pixels<'a> {
 }
 
 impl Target {
-    pub fn new(chip: &Chip, gather: &Gather, size: [u32; 2]) -> Target {
-        let texture = |format: TextureFormat, usage: TextureUsages| {
+    /// One for a screen of the chip's own if that has given its `sheets`.
+    pub fn new(
+        chip: &Chip,
+        (gather, sheets): (&Gather, Option<&Sheets>),
+        size: [u32; 2],
+    ) -> Target {
+        let texture = |samples: u32, format: TextureFormat, usage: TextureUsages| {
             chip.device.create_texture(&TextureDescriptor {
                 label: None,
                 size: Extent3d {
@@ -50,20 +59,26 @@ impl Target {
                     depth_or_array_layers: 1,
                 },
                 mip_level_count: 1,
-                sample_count: SAMPLES,
+                sample_count: samples,
                 dimension: TextureDimension::D2,
                 format,
                 usage: usage | TextureUsages::RENDER_ATTACHMENT,
-                view_formats: &[],
+                view_formats: if samples == 1 { &[PLAIN] } else { &[] },
                 texture_binding_view_dimension: None,
             })
         };
-        let samples = texture(COLOUR, TextureUsages::TEXTURE_BINDING);
+        let samples = texture(SAMPLES, COLOUR, TextureUsages::TEXTURE_BINDING);
+        let sheet = sheets.map(|sheets| {
+            let whole = texture(1, COLOUR, TextureUsages::TEXTURE_BINDING);
+            let view = whole.create_view(&Default::default());
+            (view, sheets.of(chip, whole))
+        });
         Target {
             size,
             way: gather.way(chip, &samples),
             samples,
-            depths: texture(DEPTH, TextureUsages::empty()),
+            depths: texture(SAMPLES, DEPTH, TextureUsages::empty()),
+            sheet,
             drawn: None,
             left: 0,
             waited: Duration::ZERO,
@@ -72,22 +87,28 @@ impl Target {
 
     /// One with an empty frame behind it, for a thread of its own: what it is made of is some 60 MB, which
     /// the system only gets together as they are first used, and that takes as long as a frame.
-    pub fn used(chip: &Chip, gather: &Gather, size: [u32; 2]) -> Result<Target, Error> {
-        let mut target = Target::new(chip, gather, size);
+    pub fn used(
+        chip: &Chip,
+        (gather, sheets): (&Gather, Option<&Sheets>),
+        size: [u32; 2],
+    ) -> Result<Target, Error> {
+        let mut target = Target::new(chip, (gather, sheets), size);
         let commands = chip.device.create_command_encoder(&Default::default());
-        target.draw((chip, gather), commands, ([0.0; 3], 0), |_| (), |_| ());
+        let empty = ([0.0; 3], 0, true);
+        target.draw((chip, gather), commands, empty, |_| (), |_| ());
         target.drawn = None;
         chip.settle().map(|()| target)
     }
 
     /// Draws a frame after what the `commands` have already, all of colour `far` before `draw` draws into it from column `left` on.
     /// First come the `shapes` of some of it, in a pass of their own that has no colours: in one with
-    /// them, drivers of Intel's lose all that is drawn after something that has none.
+    /// them, drivers of Intel's lose all that is drawn after something that has none. It is for
+    /// [`Target::read`] if it `goes_back`, and for [`Target::sheet`] if there is one.
     pub fn draw(
         &mut self,
         (chip, gather): (&Chip, &Gather),
         mut commands: CommandEncoder,
-        (far, left): ([f32; 3], u32),
+        (far, left, goes_back): ([f32; 3], u32, bool),
         shapes: impl FnOnce(&mut RenderPass),
         draw: impl FnOnce(&mut RenderPass),
     ) {
@@ -119,10 +140,14 @@ impl Target {
                 color_attachments: &[Some(RenderPassColorAttachment {
                     view: &samples,
                     depth_slice: None,
-                    resolve_target: None,
+                    resolve_target: self.sheet.as_ref().map(|(view, _)| view),
                     ops: Operations {
                         load: LoadOp::Clear(Color { r, g, b, a: 1.0 }),
-                        store: StoreOp::Store,
+                        store: if goes_back {
+                            StoreOp::Store
+                        } else {
+                            StoreOp::Discard
+                        },
                     },
                 })],
                 depth_stencil_attachment: depths(LoadOp::Load, StoreOp::Discard),
@@ -132,8 +157,16 @@ impl Target {
             draw(&mut pass);
         }
         self.left = left.min(self.size[0] - 1);
-        gather.bring(chip, &mut commands, (&self.way, self.left));
-        self.drawn = chip.queue.submit([commands.finish()]);
+        if goes_back {
+            gather.bring(chip, &mut commands, (&self.way, self.left));
+        }
+        let drawn = chip.queue.submit([commands.finish()]);
+        self.drawn = drawn.filter(|_| goes_back);
+    }
+
+    /// The frame as it lies on the chip.
+    pub fn sheet(&self) -> Option<&Sheet> {
+        self.sheet.as_ref().map(|(_, sheet)| sheet)
     }
 
     /// Waits for the frame and gives it to `take`.

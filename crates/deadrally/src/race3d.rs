@@ -4,8 +4,9 @@
 //! which is before any race if the player had the last one in 3D, and the race's ground goes to it bit
 //! by bit; until all is there the picture from above stays, and the race never waits. If anything goes wrong it is back at once, and the next race tries again.
 //!
-//! The view's frame and the boards over it are two pictures on SDL's side, laid over each other as the
-//! overlay is.
+//! The view's frame and the boards over it are two pictures, laid over each other on the screen as the
+//! overlay is. Where SDL shows them ([`crate::stage`]) the frame comes back from the chip for that, and where
+//! the chip does it stays there.
 
 use std::error::Error;
 use std::path::{Path, PathBuf};
@@ -16,14 +17,12 @@ use std::time::Instant;
 use deadrally_core::world::{Area, BoardsPicture, Rgba, Track3d};
 use deadrally_core::{Game, TrackView};
 use deadrally_gamedata::{Camera, VIEW_ROWS};
-use deadrally_view3d::{Adapters, Pixels, Shape, View, View3d};
+use deadrally_view3d::{Adapters, Pixels, Screen, Shape, View, View3d};
 use sdl3::keyboard::Scancode;
-use sdl3::pixels::PixelFormat;
-use sdl3::rect::Rect;
-use sdl3::render::{BlendMode, FRect, ScaleMode, Texture, TextureCreator, WindowCanvas};
-use sdl3::video::WindowContext;
+use sdl3::render::FRect;
 
 use crate::pace::Pace;
+use crate::stage::{ALL, Much, Sheet, Stage};
 
 enum Chip {
     /// Not wanted so far, or to be tried again.
@@ -44,9 +43,9 @@ pub struct Race3d<'a> {
     failed: bool,
     /// Whether this race is to show it and it is not there yet.
     is_coming: bool,
-    /// The view's frame and the boards on SDL's side, and those boards as they are there.
-    frame: Option<(Texture<'a>, [u32; 2])>,
-    boards: Option<Texture<'a>>,
+    /// The view's frame, if it has come back for SDL to show it, and the boards, and those as they are there.
+    frame: Option<Sheet<'a>>,
+    boards: Option<Sheet<'a>>,
     kept: BoardsPicture,
     /// The race's track, which is another one in each race; and how large its frames are.
     track: Weak<Track3d>,
@@ -69,6 +68,8 @@ pub struct Race3d<'a> {
     /// The player wants a picture of the next one; and that.
     photo: bool,
     taken: Option<Photo>,
+    /// The rows of every race's frames, for a measurement.
+    pinned: Option<u32>,
     /// How long the parts of the last frame took, in seconds.
     pub took: Took,
 }
@@ -118,6 +119,7 @@ impl<'a> Race3d<'a> {
             goes: false,
             photo: false,
             taken: None,
+            pinned: None,
             took: Took::default(),
         }
     }
@@ -125,6 +127,11 @@ impl<'a> Race3d<'a> {
     /// For tools, which draw on a program that pretends to be a chip too.
     pub fn take_any_adapter(&mut self) {
         self.adapters = Adapters::Any;
+    }
+
+    /// For measurements: frames of so many rows, whatever they take.
+    pub fn pin(&mut self, rows: Option<u32>) {
+        self.pinned = rows;
     }
 
     /// The view itself, once there is one: for tools that look at what it has drawn.
@@ -177,16 +184,21 @@ impl<'a> Race3d<'a> {
         camera.is_3d() || self.goes
     }
 
-    /// Before each frame is painted: gets the race and the chip ready while it is `wanted`, and has the
-    /// race give its world once they are. What to tell the player if that is not to be.
-    pub fn prepare(&mut self, game: &mut Game, wanted: bool) -> Option<[&'static str; 2]> {
+    /// Before each frame is painted: gets the race and the chip ready while it is `wanted`, that of the `screen`
+    /// if there is one, and has the race give its world once they are. What to tell the player if that is not to be.
+    pub fn prepare(
+        &mut self,
+        game: &mut Game,
+        screen: Option<&Screen>,
+        wanted: bool,
+    ) -> Option<[&'static str; 2]> {
         let ready = game.world_ready();
         self.pass(ready.is_some());
         let wanted = wanted && !self.failed && !self.is_out();
         let mut problem = None;
         // That takes seconds, and need not wait for a race.
         if wanted {
-            problem = self.start();
+            problem = self.start(screen);
         }
         let can_show = wanted && ready.is_some();
         if !can_show {
@@ -241,13 +253,13 @@ impl<'a> Race3d<'a> {
 
     /// The columns and rows of the race's frames on a screen of this shape.
     fn size(&self, aspect: (u32, u32)) -> [u32; 2] {
-        let rows = self.pace.rows();
+        let rows = self.rows();
         [rows * aspect.0 / aspect.1, rows]
     }
 
     /// The rows of the race's frames.
     pub fn rows(&self) -> u32 {
-        self.pace.rows()
+        self.pinned.unwrap_or(self.pace.rows())
     }
 
     /// Those of the next race, for the next start.
@@ -256,7 +268,10 @@ impl<'a> Race3d<'a> {
     }
 
     /// Looks for the chip if nobody has yet, and whether that has been found.
-    fn start(&mut self) -> Option<[&'static str; 2]> {
+    fn start(&mut self, screen: Option<&Screen>) -> Option<[&'static str; 2]> {
+        if let (Chip::Unknown, Some(screen)) = (&self.chip, screen) {
+            self.chip = Chip::Ready(Box::new(screen.view3d(self.models.clone())));
+        }
         if let Chip::Unknown = self.chip {
             let (tell, told) = channel();
             let (models, adapters) = (self.models.clone(), self.adapters);
@@ -299,13 +314,18 @@ impl<'a> Race3d<'a> {
         ["3D VIEW FAILED", "THE NEXT RACE TRIES AGAIN"]
     }
 
+    /// The screen is another one ([`Stage::fall_back`]), and what was on the chip for it is gone.
+    pub fn lose_stage(&mut self, error: &dyn std::fmt::Display) -> [&'static str; 2] {
+        self.fail(error)
+    }
+
     /// Draws the world `game` gives for `moment`, in nanoseconds, as `camera` sees it, if it gives one
     /// that is not in the frame yet. If that fails the race has its picture from above again, painted
     /// for this very frame, and what to tell the player comes back.
     pub fn draw(
         &mut self,
         game: &mut Game,
-        creator: &'a TextureCreator<WindowContext>,
+        stage: &Stage<'a>,
         (moment, camera): (u64, Camera),
     ) -> Option<[&'static str; 2]> {
         self.took = Took::default();
@@ -315,7 +335,7 @@ impl<'a> Race3d<'a> {
             self.goes = false;
             return None;
         }
-        let error = self.draw_shown(game, creator, (moment, camera)).err()?;
+        let error = self.draw_shown(game, stage, (moment, camera)).err()?;
         let lines = self.fail(&error);
         game.show_world(false);
         Some(lines)
@@ -324,7 +344,7 @@ impl<'a> Race3d<'a> {
     fn draw_shown(
         &mut self,
         game: &mut Game,
-        creator: &'a TextureCreator<WindowContext>,
+        stage: &Stage<'a>,
         (moment, camera): (u64, Camera),
     ) -> Result<(), Box<dyn Error>> {
         let (size, columns) = (self.size(game.frame().aspect), game.frame().width.max(1));
@@ -348,6 +368,8 @@ impl<'a> Race3d<'a> {
         let elapsed = moment.saturating_sub(std::mem::replace(&mut self.at, moment));
         // The ground's last changes come a frame or some after that.
         let draws = !stands || self.photo || view.is_behind();
+        // The chip's own screen has it from there; only a picture to save is wanted here too.
+        let goes_back = stage.screen().is_none() || self.photo;
         if draws {
             let shape = Shape {
                 size,
@@ -355,6 +377,7 @@ impl<'a> Race3d<'a> {
                 // A picture taken in a pause is of the camera where it stands.
                 elapsed: if stands { 0.0 } else { elapsed as f32 / 1e9 },
                 view: from,
+                goes_back,
             };
             let small = |small| game.small_picture(small);
             view.draw(shown.world, &shown.ground, &small, shape)?;
@@ -374,35 +397,28 @@ impl<'a> Race3d<'a> {
             .unwrap_or_default();
         self.is_new |= !changed.is_empty();
         let of_boards = [self.kept.width as u32, self.kept.height as u32];
-        put_boards(&mut self.boards, creator, (&self.kept, of_boards), &changed)?;
+        put_boards(&mut self.boards, stage, (&self.kept, of_boards), &changed)?;
         self.took.boards = start.elapsed().as_secs_f64();
 
         let start = Instant::now();
-        if draws {
-            if self.frame.as_ref().is_none_or(|(_, known)| *known != size) {
-                let format = PixelFormat::RGBA32;
-                let mut texture = creator.create_texture_streaming(format, size[0], size[1])?;
-                texture.set_blend_mode(BlendMode::None);
-                texture.set_scale_mode(ScaleMode::Linear);
-                self.frame = Some((texture, size));
+        if draws && goes_back {
+            let sdl = stage.screen().is_none();
+            if sdl && self.frame.as_ref().is_none_or(|known| known.size != size) {
+                self.frame = Some(stage.sheet(size, false)?);
             }
-            let texture = self.frame.as_mut().map(|(texture, _)| texture);
-            let texture = texture.expect("created above");
+            let sheet = self.frame.as_mut().filter(|_| sdl);
             let (kept, photo) = (&self.kept, std::mem::take(&mut self.photo));
             let (updated, taken) = view.read(|pixels| {
                 let taken = photo.then(|| with_boards((&pixels, light), kept));
-                let across = size[0] - pixels.left;
-                let place = Rect::new(pixels.left as i32, 0, across, size[1]);
-                (texture.update(place, pixels.bytes, pixels.row), taken)
+                let part = [pixels.left, 0, size[0] - pixels.left, size[1]];
+                let put = |sheet| stage.put(sheet, part, (pixels.bytes, pixels.row));
+                (sheet.map_or(Ok(()), put), taken)
             })?;
             updated?;
             self.took.saved = taken.is_some();
             self.taken = taken;
         }
-        if let Some((texture, _)) = &mut self.frame {
-            texture.set_color_mod(light, light, light);
-        }
-        self.took.waited = if draws {
+        self.took.waited = if draws && goes_back {
             view.waited().as_secs_f64()
         } else {
             0.0
@@ -436,12 +452,19 @@ impl<'a> Race3d<'a> {
     }
 
     /// Lays the frame and the boards into this part of the screen.
-    pub fn lay(&self, canvas: &mut WindowCanvas, target: FRect) -> Result<(), sdl3::Error> {
-        let frame = self.frame.as_ref().map(|(texture, _)| texture);
-        for texture in [frame, self.boards.as_ref()].into_iter().flatten() {
-            canvas.copy(texture, None, Some(target))?;
+    pub fn lay(&mut self, stage: &mut Stage<'a>, target: FRect) -> Result<(), sdl3::Error> {
+        let light = self.light;
+        if let Chip::Ready(view) = &self.chip
+            && let Some(frame) = view.sheet()
+        {
+            stage.lay_frame(frame, target, light);
+        } else if let Some(frame) = &mut self.frame {
+            stage.lay(frame, (target, true), Much { light, ..ALL })?;
         }
-        Ok(())
+        match &mut self.boards {
+            Some(boards) => stage.lay(boards, (target, true), ALL),
+            None => Ok(()),
+        }
     }
 
     /// The player wants a picture of what shows: the next frame is it.
@@ -470,14 +493,13 @@ fn take_race(
     })
 }
 
-/// The parts of the boards that have `changed` on SDL's side.
+/// The parts of the boards that have `changed` into their picture for the screen.
 fn put_boards<'a>(
-    texture: &mut Option<Texture<'a>>,
-    creator: &'a TextureCreator<WindowContext>,
+    sheet: &mut Option<Sheet<'a>>,
+    stage: &Stage<'a>,
     (kept, size): (&BoardsPicture, [u32; 2]),
     changed: &[Area],
 ) -> Result<(), Box<dyn Error>> {
-    let same = |texture: &Texture| [texture.width(), texture.height()] == size;
     let whole = [Area {
         x: 0,
         y: 0,
@@ -485,23 +507,19 @@ fn put_boards<'a>(
         height: kept.height,
     }];
     let mut changed = changed;
-    if !texture.as_ref().is_some_and(same) {
-        let mut new = creator.create_texture_streaming(PixelFormat::RGBA32, size[0], size[1])?;
-        new.set_blend_mode(BlendMode::Blend);
-        new.set_scale_mode(ScaleMode::Linear);
-        *texture = Some(new);
+    if sheet.as_ref().is_none_or(|known| known.size != size) {
+        *sheet = Some(stage.sheet(size, true)?);
         changed = &whole;
     }
-    let Some(texture) = texture else {
+    let Some(sheet) = sheet else {
         return Ok(());
     };
     for area in changed {
         let first = area.y * kept.width + area.x;
         let end = first + (area.height - 1) * kept.width + area.width;
         let pixels: &[Rgba] = &kept.pixels[first..end];
-        let [x, y, width, height] = [area.x, area.y, area.width, area.height].map(|at| at as i32);
-        let place = Rect::new(x, y, width as u32, height as u32);
-        texture.update(place, pixels.as_flattened(), kept.width * 4)?;
+        let part = [area.x, area.y, area.width, area.height].map(|at| at as u32);
+        stage.put(sheet, part, (pixels.as_flattened(), kept.width * 4))?;
     }
     Ok(())
 }
@@ -709,7 +727,7 @@ mod tests {
         let mut race3d = Race3d::new(None, 800);
         race3d.pass(true);
         race3d.fail(&"a test");
-        assert_eq!(race3d.prepare(&mut Game::test_scene(), true), None);
+        assert_eq!(race3d.prepare(&mut Game::test_scene(), None, true), None);
         assert!(matches!(race3d.chip, Chip::Unknown) && !race3d.is_coming());
         for in_race in [false, false] {
             race3d.pass(in_race);

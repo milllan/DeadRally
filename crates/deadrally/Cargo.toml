@@ -24,7 +24,9 @@ png = "0.18.1"
 # threads made anew each time.
 rayon-core = "1.13.0"
 # SDL3 is compiled from source and linked statically: one binary, no SDL3.dll to ship.
-sdl3 = { version = "0.20.0", features = ["build-from-source-static"] }
+sdl3 = { version = "0.20.0", features = ["build-from-source-static", "raw-window-handle"] }
+# Makes what belongs to one thread, as SDL's window, something another may hold but not touch.
+send_wrapper = "0.6.0"
 
 [dev-dependencies]
 tempfile = "3.27.0"

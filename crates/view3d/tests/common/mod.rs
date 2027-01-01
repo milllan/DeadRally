@@ -144,6 +144,7 @@ pub fn frame(
         left: now.world.view.left as f32 / boards.width as f32,
         elapsed: FRAME.as_secs_f32(),
         view: seen_from(),
+        goes_back: true,
     };
     let paint = now.world.cars[now.world.view.player].paint;
     let small = |small| game.small_picture(small);

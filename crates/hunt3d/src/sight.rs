@@ -173,6 +173,7 @@ impl Sight {
                 left: left / frame.on[0] as f32,
                 elapsed: 0.0,
                 view: frame.from,
+                goes_back: true,
             };
             let small = |small| game.small_picture(small);
             view.draw(world, &shown.ground, &small, shape)

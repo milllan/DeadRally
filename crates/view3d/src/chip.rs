@@ -9,17 +9,19 @@ use std::time::Duration;
 
 use deadrally_core::world::Rgba;
 use wgpu::{
-    AddressMode, Backends, BindGroup, BindGroupDescriptor, BindGroupEntry, BindGroupLayout,
-    BindGroupLayoutDescriptor, BindGroupLayoutEntry, BindingResource, BindingType, BlendState,
-    Buffer, BufferBindingType, BufferDescriptor, BufferUsages, ColorTargetState, ColorWrites,
-    CommandEncoder, CompareFunction, DepthBiasState, DepthStencilState, Device, DeviceDescriptor,
-    DeviceType, Extent3d, Face, Features, FilterMode, FragmentState, Instance, InstanceDescriptor,
-    Limits, MemoryHints, MipmapFilterMode, MultisampleState, Origin3d, PipelineLayoutDescriptor,
-    PollType, PowerPreference, PrimitiveState, Queue, RenderPipeline, RenderPipelineDescriptor,
+    Adapter, AddressMode, Backends, BindGroup, BindGroupDescriptor, BindGroupEntry,
+    BindGroupLayout, BindGroupLayoutDescriptor, BindGroupLayoutEntry, BindingResource, BindingType,
+    BlendState, Buffer, BufferBindingType, BufferDescriptor, BufferUsages,
+    COPY_BYTES_PER_ROW_ALIGNMENT, ColorTargetState, ColorWrites, CommandEncoder, CompareFunction,
+    DepthBiasState, DepthStencilState, Device, DeviceDescriptor, DeviceType, Extent3d, Face,
+    Features, FilterMode, FragmentState, Instance, InstanceDescriptor, Limits, MapMode,
+    MemoryHints, MipmapFilterMode, MultisampleState, Origin3d, PipelineLayoutDescriptor, PollType,
+    PowerPreference, PrimitiveState, Queue, RenderPipeline, RenderPipelineDescriptor,
     RequestAdapterOptions, Sampler, SamplerBindingType, SamplerDescriptor, ShaderModuleDescriptor,
-    ShaderSource, ShaderStages, TexelCopyBufferInfo, TexelCopyBufferLayout, TexelCopyTextureInfo,
-    Texture, TextureAspect, TextureDescriptor, TextureDimension, TextureFormat, TextureSampleType,
-    TextureUsages, TextureViewDimension, VertexBufferLayout, VertexState,
+    ShaderSource, ShaderStages, Surface, TexelCopyBufferInfo, TexelCopyBufferLayout,
+    TexelCopyTextureInfo, Texture, TextureAspect, TextureDescriptor, TextureDimension,
+    TextureFormat, TextureSampleType, TextureUsages, TextureViewDimension, VertexBufferLayout,
+    VertexState,
 };
 
 use crate::Error;
@@ -147,12 +149,26 @@ fn layout(device: &Device, entries: &[BindingType]) -> BindGroupLayout {
 
 impl Chip {
     pub fn find(adapters: Adapters) -> Result<Chip, Error> {
-        let instance = Instance::new(InstanceDescriptor {
+        Chip::on(&Chip::instance(), None, adapters).map(|(chip, _)| chip)
+    }
+
+    /// The systems' own interfaces.
+    pub fn instance() -> Instance {
+        Instance::new(InstanceDescriptor {
             backends: Backends::VULKAN | Backends::DX12 | Backends::METAL,
             ..InstanceDescriptor::new_without_display_handle()
-        });
+        })
+    }
+
+    /// One that can show its pictures on this `surface`, if there is one, and what it was made from.
+    pub fn on(
+        instance: &Instance,
+        surface: Option<&Surface>,
+        adapters: Adapters,
+    ) -> Result<(Chip, Adapter), Error> {
         let adapter = ready(instance.request_adapter(&RequestAdapterOptions {
             power_preference: PowerPreference::HighPerformance,
+            compatible_surface: surface,
             ..Default::default()
         }));
         let adapter = adapter.map_err(|error| Error::NoChip(error.to_string()))?;
@@ -257,7 +273,7 @@ impl Chip {
             clamped,
             mirrored,
         };
-        chip.sound().map(|()| chip)
+        chip.sound().map(|()| (chip, adapter))
     }
 
     /// How soft pictures are read.
@@ -428,6 +444,68 @@ impl Chip {
                 std::thread::sleep(LOOKS);
             }
         }
+    }
+
+    /// Pixels of four bytes, `row` of these from one row to the next, into the part of `texture` that begins at
+    /// this column and row and is so wide and high.
+    pub fn put_part(
+        &self,
+        texture: &Texture,
+        [x, y, width, height]: [u32; 4],
+        (bytes, row): (&[u8], usize),
+    ) {
+        self.queue.write_texture(
+            TexelCopyTextureInfo {
+                texture,
+                mip_level: 0,
+                origin: Origin3d { x, y, z: 0 },
+                aspect: TextureAspect::All,
+            },
+            bytes,
+            TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(row as u32),
+                rows_per_image: None,
+            },
+            Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+        );
+    }
+
+    /// All of a `texture` with four bytes for each pixel, its rows one right after the other: for tools.
+    pub fn read(&self, texture: &Texture) -> Result<Vec<u8>, Error> {
+        let [width, height] = [texture.width(), texture.height()];
+        let row = (width * 4).next_multiple_of(COPY_BYTES_PER_ROW_ALIGNMENT);
+        let back = self.buffer(u64::from(row) * u64::from(height), BufferUsages::MAP_READ);
+        let mut commands = self.device.create_command_encoder(&Default::default());
+        commands.copy_texture_to_buffer(
+            texture.as_image_copy(),
+            TexelCopyBufferInfo {
+                buffer: &back,
+                layout: TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(row),
+                    rows_per_image: None,
+                },
+            },
+            texture.size(),
+        );
+        self.queue.submit([commands.finish()]);
+        // Whether that went well is told by asking for the bytes.
+        back.slice(..).map_async(MapMode::Read, |_| ());
+        let failed = |error: &dyn std::fmt::Display| Error::Failed(error.to_string());
+        let polled = self.device.poll(PollType::wait_indefinitely());
+        polled.map_err(|error| failed(&error))?;
+        let bytes = back.slice(..).get_mapped_range();
+        let bytes = bytes.map_err(|error| failed(&error))?;
+        let rows = bytes.chunks(row as usize);
+        Ok(rows
+            .flat_map(|row| &row[..width as usize * 4])
+            .copied()
+            .collect())
     }
 
     /// A square of `side` pixels out of a buffer, whose rows are so many bytes, into a level of a texture.
