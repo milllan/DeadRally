@@ -690,6 +690,8 @@ fn run() -> Result<(), Box<dyn Error>> {
     let mut bench = options
         .bench3d
         .map(|race| Bench::new(race, on, options.camera));
+    // The last frame's parts, and its rows if it was in 3D.
+    let mut measured: Option<(bench3d::Frame, Option<u32>)> = None;
     let mut open_pads: Vec<Gamepad> = Vec::new();
 
     let mut pacer = Pacer::new();
@@ -718,7 +720,11 @@ fn run() -> Result<(), Box<dyn Error>> {
                 true
             }
         };
-        let waited = wait_start.elapsed();
+        if let (Some(bench), Some((mut frame, rows))) = (&mut bench, measured.take()) {
+            // The wait for the screen belongs to the frame that is on its way there.
+            frame.presented += wait_start.elapsed().as_secs_f64();
+            bench.add(frame, rows);
+        }
         // The moment this pass's frame stands for.
         let moment = if options.vsync {
             clock.vsynced(nanos(start.elapsed()))
@@ -1164,11 +1170,9 @@ fn run() -> Result<(), Box<dyn Error>> {
             // What goes wrong here is said again by the next wait.
             let _ = stage.present();
             took += present_start.elapsed();
-            frame_took.presented = (waited + present_start.elapsed()).as_secs_f64();
+            frame_took.presented = present_start.elapsed().as_secs_f64();
             race3d.weigh(frame_took.work());
-            if let Some(bench) = &mut bench {
-                bench.add(frame_took, race3d.shows().then(|| race3d.rows()));
-            }
+            measured = Some((frame_took, race3d.shows().then(|| race3d.rows())));
             stats.add_present(u32::try_from(took.as_micros()).unwrap_or(u32::MAX));
         } else if options.vsync {
             sleep_until(start, clock.next());

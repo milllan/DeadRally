@@ -24,6 +24,7 @@ mod kit;
 mod looks;
 mod maths;
 mod model;
+mod panes;
 mod people;
 mod place;
 mod plain;
