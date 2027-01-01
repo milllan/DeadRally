@@ -70,15 +70,35 @@ impl Target {
     }
 
     /// Draws a frame after what the `commands` have already, all of colour `far` before `draw` draws into it from column `left` on.
+    /// First come the `shapes` of some of it, in a pass of their own that has no colours: in one with
+    /// them, drivers of Intel's lose all that is drawn after something that has none.
     pub fn draw(
         &mut self,
         (chip, gather): (&Chip, &Gather),
         mut commands: CommandEncoder,
         (far, left): ([f32; 3], u32),
+        shapes: impl FnOnce(&mut RenderPass),
         draw: impl FnOnce(&mut RenderPass),
     ) {
         let [samples, depths] =
             [&self.samples, &self.depths].map(|texture| texture.create_view(&Default::default()));
+        let depths = |load, store| {
+            Some(RenderPassDepthStencilAttachment {
+                view: &depths,
+                depth_ops: Some(Operations { load, store }),
+                stencil_ops: None,
+            })
+        };
+        let [width, height] = self.size.map(|side| side as f32);
+        let from = left as f32;
+        {
+            let mut pass = commands.begin_render_pass(&RenderPassDescriptor {
+                depth_stencil_attachment: depths(LoadOp::Clear(1.0), StoreOp::Store),
+                ..Default::default()
+            });
+            pass.set_viewport(from, 0.0, width - from, height, 0.0, 1.0);
+            shapes(&mut pass);
+        }
         let [r, g, b] = far.map(f64::from);
         {
             let mut pass = commands.begin_render_pass(&RenderPassDescriptor {
@@ -91,19 +111,10 @@ impl Target {
                         store: StoreOp::Store,
                     },
                 })],
-                depth_stencil_attachment: Some(RenderPassDepthStencilAttachment {
-                    view: &depths,
-                    depth_ops: Some(Operations {
-                        load: LoadOp::Clear(1.0),
-                        store: StoreOp::Discard,
-                    }),
-                    stencil_ops: None,
-                }),
+                depth_stencil_attachment: depths(LoadOp::Load, StoreOp::Discard),
                 ..Default::default()
             });
-            let [width, height] = self.size.map(|side| side as f32);
-            let left = left as f32;
-            pass.set_viewport(left, 0.0, width - left, height, 0.0, 1.0);
+            pass.set_viewport(from, 0.0, width - from, height, 0.0, 1.0);
             draw(&mut pass);
         }
         self.left = left.min(self.size[0] - 1);

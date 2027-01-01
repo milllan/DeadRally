@@ -4,13 +4,17 @@
 
 use deadrally_core::world::SCALE;
 
+use super::clean::clean;
 use super::space::{Picture, Rgb, encoded, light, linear, smooth};
 use crate::place::Place;
 
 /// Small pictures of the ground, each as wide and high as `size` says.
 #[derive(Clone, Debug)]
 pub struct Maps {
-    /// One pixel for each 2x2 of the ground's own: how far on the bright side of an edge it is
+    /// One pixel for each 2x2 of the ground's own, as of all but the last two: its colours without the
+    /// original's speckles, and in the alpha how many of them there were.
+    pub clean: Map,
+    /// How far on the bright side of an edge it is
     /// (128 is the edge itself), how much of an edge there is, and which way the bright side is.
     pub edges: Map,
     /// One for each of the original's: the light of the lamps painted there, and in the alpha
@@ -54,11 +58,29 @@ impl Maps {
                 own.push(sum.map(|part| part / (SCALE * SCALE) as f32));
             }
         }
-        let lamps = Lamps::new(&own, width, place);
-        let land = land(&own, width, lamps.usual);
+        let ((lamps, land), (twice, edges)) = std::thread::scope(|scope| {
+            let lamps = scope.spawn(|| {
+                let lamps = Lamps::new(&own, width, place);
+                let land = land(&own, width, lamps.usual);
+                (lamps, land)
+            });
+            let twice = clean(&own, width).twice();
+            let edges = edges(&twice, width * 2);
+            (
+                lamps.join().expect("nothing in it can fail"),
+                (twice, edges),
+            )
+        });
         let beyond = beyond(&own, &land, width);
         Maps {
-            edges: edges(ground),
+            edges,
+            clean: Map {
+                size: [width * 2, height * 2],
+                pixels: twice
+                    .iter()
+                    .flat_map(|pixel| pixel.map(|part| (part * 255.0 + 0.5) as u8))
+                    .collect(),
+            },
             lamps: Map {
                 size: [width, height],
                 pixels: lamps.pixels,
@@ -167,20 +189,10 @@ fn beyond(own: &[Rgb], land: &[Rgb], width: usize) -> Rgb {
 
 /// Where the picture goes from dark to bright at once: the sides of lines, arrows and kerbs. Close
 /// up they are drawn sharp along the middle of the picture's own soft step.
-fn edges(ground: Picture) -> Map {
-    let (width, height) = (ground.width / 2, ground.height / 2);
-    let mut bright = Vec::with_capacity(width * height);
-    for y in 0..height {
-        for x in 0..width {
-            let mut sum = 0u32;
-            for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
-                let at = ((y * 2 + dy) * ground.width + x * 2 + dx) * 4;
-                let p = &ground.pixels[at..at + 3];
-                sum += 54 * u32::from(p[0]) + 183 * u32::from(p[1]) + 19 * u32::from(p[2]);
-            }
-            bright.push(sum as f32 / (4.0 * 255.0 * 256.0));
-        }
-    }
+fn edges(clean: &[[f32; 4]], width: usize) -> Map {
+    let height = clean.len() / width.max(1);
+    let bright = clean.iter().map(|&[r, g, b, _]| light([r, g, b]));
+    let bright: Vec<f32> = bright.collect();
     let soft = blurred1(&blurred1(&bright, width, 1), width, 1);
     let (low, high) = (
         extreme(&soft, width, 4, f32::min),
@@ -195,8 +207,8 @@ fn edges(ground: Picture) -> Map {
         } else {
             0.5
         };
-        // Twice as bright and more, and bright at all: not the grain of the asphalt.
-        let much = smooth(0.10, 0.24, range) * smooth(0.25, 0.6, range / high[at].max(1e-3));
+        // Brighter by much of what it is, and bright at all.
+        let much = smooth(0.05, 0.14, range) * smooth(0.15, 0.4, range / high[at].max(1e-3));
         let left = soft[at - usize::from(x > 0)];
         let right = soft[at + usize::from(x + 1 < width)];
         let above = soft[if y > 0 { at - width } else { at }];

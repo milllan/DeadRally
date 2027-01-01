@@ -84,20 +84,18 @@ const fn tint(horizon: Rgb, zenith: Rgb, glow: Rgb) -> Tint {
     }
 }
 
-/// How much of each grain the ground of a track gets: stones in tar, pebbles, cracks;
-/// and how much its picture's own speckles stay close up, which are drawn stones on some tracks
-/// and only asphalt's colours on others.
-const GRAINS: [[f32; 4]; 10] = [
-    [0.60, 0.15, 0.55, 0.35],
-    [1.05, 0.10, 0.70, 0.12],
-    [1.10, 0.08, 0.80, 0.15],
-    [0.65, 0.05, 0.65, 0.55],
-    [0.35, 0.80, 0.35, 0.60],
-    [0.55, 0.75, 0.00, 0.22],
-    [0.40, 0.85, 0.20, 0.75],
-    [0.95, 0.00, 0.35, 0.15],
-    [0.60, 0.00, 0.45, 0.50],
-    [0.35, 0.65, 0.00, 0.60],
+/// How much of each grain the ground of a track gets: stones in tar, pebbles, cracks.
+const GRAINS: [[f32; 3]; 10] = [
+    [0.60, 0.15, 0.55],
+    [1.05, 0.10, 0.70],
+    [1.10, 0.08, 0.80],
+    [0.65, 0.05, 0.65],
+    [0.35, 0.80, 0.35],
+    [0.55, 0.75, 0.00],
+    [0.40, 0.85, 0.20],
+    [0.95, 0.00, 0.35],
+    [0.60, 0.00, 0.45],
+    [0.35, 0.65, 0.00],
 ];
 
 /// What the ground of a track is like: how bright its road usually is, as light, and the colour it goes
@@ -304,7 +302,7 @@ impl Air {
         let whole = (0.034 / land.usual.max(1e-5)).powf(0.62).clamp(0.85, 3.4);
         let way = |to: Rgb| crate::maths::Vec3(to).unit().0;
         [
-            GRAINS[number.min(GRAINS.len() - 1)],
+            with(GRAINS[number.min(GRAINS.len() - 1)], 0.0),
             with(self.zenith, self.night),
             with(self.far, self.wet),
             with(self.glow, narrow),
