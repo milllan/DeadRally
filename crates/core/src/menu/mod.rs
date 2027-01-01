@@ -790,6 +790,12 @@ impl Menu {
     }
 
     /// The track and its ground ([`crate::Game::world_ground`]).
+    pub(crate) fn world_cars(&self) -> Vec<usize> {
+        let race = self.race.as_ref();
+        race.map(crate::race::Race::world_cars).unwrap_or_default()
+    }
+
+    /// Its track and ground ([`crate::Game::world_ground`]).
     pub(crate) fn world_ground(&self) -> Option<(&Arc<Track3d>, Ground<'_>)> {
         self.race.as_ref()?.world_ground()
     }

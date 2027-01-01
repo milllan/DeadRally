@@ -48,11 +48,14 @@ impl Hd {
                 object: index,
             }));
         }
-        let pictures = self.stuck_on.iter().map(|picture| match picture {
-            StuckOn::Made(cutout) => Arc::new(boards::cutout(cutout, palette)),
-            StuckOn::Sketched(_) => Arc::new(Picture::default()),
+        // They are large, and the race waits for this.
+        let blank = |picture| (picture, Arc::<Picture>::default());
+        let mut pictures: Vec<(&StuckOn, Arc<Picture>)> = self.stuck_on.iter().map(blank).collect();
+        self.helpers.each(pictures.iter_mut(), |(picture, made)| {
+            if let StuckOn::Made(cutout) = picture {
+                *made = Arc::new(boards::cutout(cutout, palette));
+            }
         });
-        let pictures: Vec<_> = pictures.collect();
         let signs = scene.textures.iter().zip(&self.which_stuck_on);
         let signs = signs.filter_map(|(sign, which)| {
             // One drawn so large on the screen at its height is so much smaller on the ground.
@@ -65,7 +68,7 @@ impl Hd {
                 ],
                 size: [sign.width as f32 * part, sign.height as f32 * part],
                 object: usize::try_from(sign.object).ok()?,
-                picture: Arc::clone(&pictures[(*which)?]),
+                picture: Arc::clone(&pictures[(*which)?].1),
             })
         });
         let shadows = &self.still.shadows;

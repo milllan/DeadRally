@@ -2,8 +2,10 @@
 //! The rest of the crate says what it wants of it and never which system's interface is under it.
 
 use std::pin::pin;
+use std::sync::mpsc::channel;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::task::{Context, Poll, Waker};
+use std::time::Duration;
 
 use deadrally_core::world::Rgba;
 use wgpu::{
@@ -12,8 +14,8 @@ use wgpu::{
     Buffer, BufferBindingType, BufferDescriptor, BufferUsages, ColorTargetState, ColorWrites,
     CommandEncoder, CompareFunction, DepthBiasState, DepthStencilState, Device, DeviceDescriptor,
     DeviceType, Extent3d, Face, Features, FilterMode, FragmentState, Instance, InstanceDescriptor,
-    Limits, MipmapFilterMode, MultisampleState, Origin3d, PipelineLayoutDescriptor, PollType,
-    PowerPreference, PrimitiveState, Queue, RenderPipeline, RenderPipelineDescriptor,
+    Limits, MemoryHints, MipmapFilterMode, MultisampleState, Origin3d, PipelineLayoutDescriptor,
+    PollType, PowerPreference, PrimitiveState, Queue, RenderPipeline, RenderPipelineDescriptor,
     RequestAdapterOptions, Sampler, SamplerBindingType, SamplerDescriptor, ShaderModuleDescriptor,
     ShaderSource, ShaderStages, TexelCopyBufferInfo, TexelCopyBufferLayout, TexelCopyTextureInfo,
     Texture, TextureAspect, TextureDescriptor, TextureDimension, TextureFormat, TextureSampleType,
@@ -30,6 +32,13 @@ pub const COLOUR: TextureFormat = TextureFormat::Rgba8UnormSrgb;
 /// The same bytes where they are no colours.
 pub const PLAIN: TextureFormat = TextureFormat::Rgba8Unorm;
 pub const DEPTH: TextureFormat = TextureFormat::Depth32Float;
+/// Its memory is asked for in blocks of so many bytes: the system clears a whole one as it is first used,
+/// and whoever gives the chip something to do waits for that. Of the usual 128 MB that is four frames.
+const BLOCK: u64 = 8 << 20;
+/// How long a thread that waits for it sleeps between two looks, and one that gives it much between two
+/// parts of that, and how many bytes those are.
+const LOOKS: Duration = Duration::from_millis(2);
+const BAND: u32 = 1 << 20;
 /// The largest side of a texture wanted: the longest track's ground is 5632 pixels.
 pub const LARGEST: u32 = 8192;
 /// How many of a texture's pixels are looked at where it is seen at a slant.
@@ -166,6 +175,9 @@ impl Chip {
                 max_texture_dimension_2d: largest,
                 ..Limits::downlevel_defaults()
             },
+            memory_hints: MemoryHints::Manual {
+                suballocated_device_memory_block_size: BLOCK..BLOCK,
+            },
             ..Default::default()
         }));
         let (device, queue) = device.map_err(|error| Error::NoChip(error.to_string()))?;
@@ -272,11 +284,21 @@ impl Chip {
     }
 
     /// The same, and waits until it has: for what is made on a thread of its own, so that the race's has
-    /// nothing of it left to do.
+    /// nothing of it left to do. That one goes on meanwhile, so this only looks now and then: while one
+    /// thread waits for the chip itself, no other can give it anything to do.
     pub fn settle(&self) -> Result<(), Error> {
         self.queue.submit([]);
-        let polled = self.device.poll(PollType::wait_indefinitely());
-        polled.map_err(|error| Error::Failed(error.to_string()))?;
+        let (tell, told) = channel();
+        self.queue.on_submitted_work_done(move || {
+            // Nobody listens any more only once the chip has failed.
+            let _ = tell.send(());
+        });
+        while told.try_recv().is_err() {
+            let polled = self.device.poll(PollType::Poll);
+            polled.map_err(|error| Error::Failed(error.to_string()))?;
+            self.sound()?;
+            std::thread::sleep(LOOKS);
+        }
         self.sound()
     }
 
@@ -348,58 +370,62 @@ impl Chip {
         })
     }
 
-    /// Pixels, so many in a row, into a level of `texture` from this column and row on.
-    pub fn put(
-        &self,
-        (texture, level): (&Texture, u32),
-        (x, y): (u32, u32),
-        (pixels, width): (&[Rgba], u32),
-    ) {
-        self.queue.write_texture(
-            TexelCopyTextureInfo {
-                texture,
-                mip_level: level,
-                origin: Origin3d { x, y, z: 0 },
-                aspect: TextureAspect::All,
-            },
-            pixels.as_flattened(),
-            TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(width * 4),
-                rows_per_image: None,
-            },
-            Extent3d {
-                width,
-                height: pixels.len() as u32 / width,
-                depth_or_array_layers: 1,
-            },
-        );
+    /// Pixels, so many in a row, into a level of `texture`.
+    pub fn put(&self, to: (&Texture, u32), (pixels, width): (&[Rgba], u32)) {
+        let size = [width, pixels.len() as u32 / width];
+        self.put_level(to, (pixels.as_flattened(), size), 4);
     }
 
     /// The whole of a level of `texture`, so wide and high, of `bytes`, so many for `each` pixel.
     pub fn put_level(
         &self,
         (texture, level): (&Texture, u32),
+        picture: (&[u8], [u32; 2]),
+        each: u32,
+    ) {
+        self.put_layer((texture, level, 0), picture, each);
+    }
+
+    /// The same of a layer of `texture`. A large picture goes in bands, each by itself: the chip takes all
+    /// over that has come together whenever anybody gives it something to do, and that may be the
+    /// race, which a model's pictures in one would keep for longer than a frame.
+    pub fn put_layer(
+        &self,
+        (texture, level, layer): (&Texture, u32, u32),
         (bytes, [width, height]): (&[u8], [u32; 2]),
         each: u32,
     ) {
-        self.queue.write_texture(
-            TexelCopyTextureInfo {
-                mip_level: level,
-                ..texture.as_image_copy()
-            },
-            bytes,
-            TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(width * each),
-                rows_per_image: None,
-            },
-            Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
-        );
+        let row = width * each;
+        let rows = (BAND / row).max(1);
+        for (first, band) in (0..).zip(bytes.chunks((rows * row) as usize)) {
+            self.queue.write_texture(
+                TexelCopyTextureInfo {
+                    texture,
+                    mip_level: level,
+                    origin: Origin3d {
+                        x: 0,
+                        y: first * rows,
+                        z: layer,
+                    },
+                    aspect: TextureAspect::All,
+                },
+                band,
+                TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(row),
+                    rows_per_image: None,
+                },
+                Extent3d {
+                    width,
+                    height: band.len() as u32 / row,
+                    depth_or_array_layers: 1,
+                },
+            );
+            if height > rows {
+                self.queue.submit([]);
+                std::thread::sleep(LOOKS);
+            }
+        }
     }
 
     /// A square of `side` pixels out of a buffer, whose rows are so many bytes, into a level of a texture.

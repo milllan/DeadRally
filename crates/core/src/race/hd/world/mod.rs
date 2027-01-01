@@ -118,6 +118,11 @@ impl Hd {
         self.kinds = kinds;
     }
 
+    /// The number of each driver's car.
+    pub(in crate::race) fn world_cars(&self) -> Vec<usize> {
+        self.kinds.iter().map(|(kind, _)| *kind).collect()
+    }
+
     /// The race gets ready to give its world when `on`: all of its track is made soon, and then there is
     /// its ground to be had ([`Hd::world_ground`]). In the race's `palette`, on this `track`, its number,
     /// whether it is reversed, and its mask; to be called again and again until then.

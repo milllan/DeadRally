@@ -2,13 +2,16 @@
 //! game data.
 
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use deadrally_core::world::{
     Births, Car, Face, Picture, Rgba, SCALE, Sign, Sky, TILE, Tile, Track3d, View, Weather, World,
 };
-use deadrally_view3d::{Adapters, Error, Models, Shape, Tiles, View3d};
+use deadrally_view3d::{Adapters, Error, Shape, Tiles, View3d};
 
 const SIZE: [u32; 2] = [640, 400];
+/// What a view takes at most until it has all of a race.
+const MINUTE: Duration = Duration::from_secs(60);
 /// The track's tiles across and down.
 const ACROSS: usize = 40;
 const DOWN: usize = 30;
@@ -127,7 +130,23 @@ fn world(faces: Vec<Face>) -> World {
 }
 
 fn view() -> View3d {
-    View3d::new(Adapters::Any, &Models::default()).unwrap_or_else(|error| panic!("{error}"))
+    View3d::new(Adapters::Any, None).unwrap_or_else(|error| panic!("{error}"))
+}
+
+/// Some more of the race for the `view`; whether that has all of it.
+fn take(view: &mut View3d, world: &World, ground: &dyn Tiles) -> bool {
+    let cars = view.take_cars(&[world.cars[0].kind], SIZE);
+    let whole = cars.and_then(|()| view.take_ground(&world.track, ground));
+    whole.expect("taken")
+}
+
+/// Gives the `view` all of the race. Its looks are made on a thread meanwhile, which takes a busy server long.
+fn get_ready(view: &mut View3d, world: &World, ground: &dyn Tiles) {
+    let start = Instant::now();
+    while !take(view, world, ground) {
+        assert!(start.elapsed() < MINUTE, "never ready");
+        std::thread::sleep(Duration::from_millis(5));
+    }
 }
 
 /// The frame's pixels, red, green and blue.
@@ -170,7 +189,7 @@ fn what_is_painted_for_a_frame_shows_in_that_alone() {
     let mut view = view();
     let mut ground = Plain(ROAD, vec![1; ACROSS * DOWN]);
     let mut world = world(Vec::new());
-    while !view.take_ground(&world.track, &ground).expect("taken") {}
+    get_ready(&mut view, &world, &ground);
     let greens = |frame: &[[u8; 3]]| frame.iter().filter(|&&pixel| is_green(pixel)).count();
     let before = drawn(&mut view, &world, &ground);
     // At the picture's foot, left of the car.
@@ -203,18 +222,14 @@ fn what_is_painted_for_a_frame_shows_in_that_alone() {
 #[ignore = "needs a graphics chip or lavapipe"]
 fn a_view_that_comes_late_shows_the_same() {
     let mut world = world(Vec::new());
-    let ready = |view: &mut View3d, world: &World, ground: &mut Marked, changes: bool| {
-        // Its looks are made on a thread meanwhile.
-        for _ in 0..2000 {
-            if view.take_ground(&world.track, ground).expect("taken") {
-                return;
-            }
-            if changes {
-                ground.0.1.iter_mut().for_each(|number| *number += 1);
-            }
-            std::thread::sleep(std::time::Duration::from_millis(5));
+    // All of it changes meanwhile.
+    let ready = |view: &mut View3d, world: &World, ground: &mut Marked| {
+        let start = Instant::now();
+        while !take(view, world, ground) {
+            assert!(start.elapsed() < MINUTE, "never ready");
+            ground.0.1.iter_mut().for_each(|number| *number += 1);
+            std::thread::sleep(Duration::from_millis(5));
         }
-        panic!("never ready");
     };
     let plain = || Marked(Plain([90, 60, 40, 255], vec![1; ACROSS * DOWN]));
     // All that has changed comes with the frames, a few tiles with each.
@@ -223,7 +238,7 @@ fn a_view_that_comes_late_shows_the_same() {
         drawn(view, world, ground)
     };
     let (mut early, mut ground) = (view(), plain());
-    ready(&mut early, &world, &mut ground, false);
+    get_ready(&mut early, &world, &ground);
     let clean = drawn(&mut early, &world, &ground);
     ground.0.1.fill(2);
     let marked = last(&mut early, &world, &ground);
@@ -231,13 +246,13 @@ fn a_view_that_comes_late_shows_the_same() {
 
     let (mut late, mut ground) = (view(), plain());
     ground.0.1.fill(2);
-    ready(&mut late, &world, &mut ground, true);
+    ready(&mut late, &world, &mut ground);
     assert!(last(&mut late, &world, &ground) == marked, "late");
     // Another race on the same track.
     let track = Track3d::clone(&world.track);
     world.track = Arc::new(track);
-    let mut ground = plain();
-    ready(&mut late, &world, &mut ground, false);
+    let ground = plain();
+    get_ready(&mut late, &world, &ground);
     assert!(drawn(&mut late, &world, &ground) == clean, "the next race");
 }
 
@@ -298,7 +313,7 @@ const TIRES: [Rgba; 2] = [[36, 36, 44, 255], [28, 12, 4, 255]];
 fn road_with(marks: Option<[Rgba; 2]>, crater: Option<Rgba>) -> Vec<[u8; 3]> {
     let (world, mut view) = (world(Vec::new()), view());
     let ground = Dots::new(marks, crater);
-    while !view.take_ground(&world.track, &ground).expect("taken") {}
+    get_ready(&mut view, &world, &ground);
     drawn(&mut view, &world, &ground)
 }
 
@@ -365,7 +380,7 @@ fn the_ground_lies_as_it_does_on_a_track_of_whole_tiles() {
         let mut world = world(Vec::new());
         let track = Arc::get_mut(&mut world.track).expect("nobody else has it");
         track.size = [ACROSS, DOWN].map(|tiles| tiles * TILE - less);
-        while !view.take_ground(&world.track, &ground).expect("taken") {}
+        get_ready(&mut view, &world, &ground);
         world.painted.push(Tile {
             which: (DOWN / 2 - 2) * ACROSS + ACROSS / 2,
             pixels: vec![[0, 255, 0, 255]; TILE * TILE],
@@ -393,7 +408,7 @@ fn the_bonnet_stays_after_a_hard_knock() {
     let mut view = view();
     let ground = Plain([20, 160, 30, 255], vec![1; ACROSS * DOWN]);
     let mut world = world(Vec::new());
-    while !view.take_ground(&world.track, &ground).expect("taken") {}
+    get_ready(&mut view, &world, &ground);
     // Up the picture and to the left, 10 metres a second; the knock is straight back.
     world.cars[0].angle = 39.8;
     let least = (0..100).map(|frame| {
@@ -440,7 +455,7 @@ fn a_wall_in_the_way_is_see_through() {
     let mut view = view();
     let ground = Plain([120, 30, 30, 255], vec![1; ACROSS * DOWN]);
     let world = world(vec![face([0, 1, 2]), face([0, 2, 3])]);
-    while !view.take_ground(&world.track, &ground).expect("taken") {}
+    get_ready(&mut view, &world, &ground);
     let frame = drawn(&mut view, &world, &ground);
     let blue = |[r, g, b]: [u8; 3]| b > 110 && b > r && b > g;
     assert!(
@@ -468,7 +483,7 @@ fn a_wreck_s_flames_do_not_fill_the_view_from_it() {
     let mut world = world(Vec::new());
     // The flames have their shades from the race's palette.
     Arc::get_mut(&mut world.track).expect("its own").palette = [[250, 190, 60]; 256];
-    while !view.take_ground(&world.track, &ground).expect("taken") {}
+    get_ready(&mut view, &world, &ground);
     let mut burns = |from: View| -> Vec<f32> {
         let frames = (0..160).map(|_| {
             world.ticks += 16.0 / 14.0;
@@ -516,7 +531,7 @@ fn signs_and_shadows_go_when_they_are_off() {
     }];
     let mut view = view();
     let ground = Plain([120, 30, 30, 255], vec![1; ACROSS * DOWN]);
-    while !view.take_ground(&world.track, &ground).expect("taken") {}
+    get_ready(&mut view, &world, &ground);
     let mut seen = |shadows: bool, signs: bool| {
         (world.shadows, world.signs) = (shadows, signs);
         let frame = drawn(&mut view, &world, &ground);
@@ -569,7 +584,7 @@ fn another_car_is_seen_through_a_house() {
     world.cars.push(other);
     let mut view = view();
     let ground = Plain([60, 50, 40, 255], vec![1; ACROSS * DOWN]);
-    while !view.take_ground(&world.track, &ground).expect("taken") {}
+    get_ready(&mut view, &world, &ground);
     let mut reds = |shows: bool| {
         world.cars[1].shows = shows;
         let frame = drawn(&mut view, &world, &ground);
@@ -588,7 +603,7 @@ fn windows_go_with_the_pictures() {
     world.weather.sky = Sky::Night;
     let mut view = view();
     let ground = Plain([60, 50, 40, 255], vec![1; ACROSS * DOWN]);
-    while !view.take_ground(&world.track, &ground).expect("taken") {}
+    get_ready(&mut view, &world, &ground);
     let mut with = |signs: bool| {
         world.signs = signs;
         drawn(&mut view, &world, &ground)
@@ -642,7 +657,7 @@ fn a_lamp_goes_by_without_a_flash() {
     let ground = Plain([60, 50, 40, 255], vec![1; ACROSS * DOWN]);
     for aside in [0.0, 1.2, 2.5, -2.5, 4.0] {
         let mut world = world(street_lamp([aside, 12.0]));
-        while !view.take_ground(&world.track, &ground).expect("taken") {}
+        get_ready(&mut view, &world, &ground);
         let start = world.cars[0].at[1];
         for sky in [Sky::Night, Sky::Storm] {
             world.weather.sky = sky;
@@ -673,7 +688,7 @@ fn a_lamp_goes_by_without_a_flash() {
 fn a_software_adapter_is_no_chip() {
     let any = view();
     let is_software = any.name().contains("llvmpipe");
-    match View3d::new(Adapters::Chips, &Models::default()) {
+    match View3d::new(Adapters::Chips, None) {
         Ok(chip) => assert!(!is_software, "{}", chip.name()),
         Err(error) => assert!(is_software && matches!(error, Error::NoChip(_)), "{error}"),
     }

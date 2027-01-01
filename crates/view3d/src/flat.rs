@@ -57,7 +57,7 @@ pub fn texture(chip: &Chip, picture: &Picture) -> Texture {
     let size = [picture.width as u32, picture.height as u32];
     let texture = chip.texture(size, (levels.len() as u32, COLOUR));
     for (level, copy) in (0..).zip(&levels) {
-        chip.put((&texture, level), (0, 0), (&copy.pixels, copy.width as u32));
+        chip.put((&texture, level), (&copy.pixels, copy.width as u32));
     }
     texture
 }
