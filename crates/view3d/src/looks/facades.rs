@@ -10,8 +10,10 @@ use super::objects::{Group, Object, is_green, objects};
 use super::space::{V3, mixed, places as places_of};
 use crate::place::Place;
 
-/// Each side of a facet of a tree's crown is cut into so many.
+/// Each side of a facet of a tree's crown is cut into so many; and of a tree so much is green at least,
+/// with the trunk and the side without light, which are not.
 const CUTS: usize = 4;
+const TREE: f32 = 0.15;
 
 /// What a surface is, as `scene.wgsl` has it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -152,9 +154,14 @@ impl Walls {
         // The great hooks of the jungle are smooth, and no stone is as orange.
         let [red, _, blue] = usual;
         let is_thorn = matches!(place, Place::Jungle) && red > 60.0 && blue < red * 0.35;
-        let leafy = object.groups.iter().filter(|group| is_leafy(group));
-        let leafy = leafy.flat_map(|group| group.faces.iter().map(|&face| places[face]));
-        let crown = crown(&leafy.collect::<Vec<_>>(), CUTS, object.index as u32);
+        // A crown is on a trunk, and all of it that is not that: the side without light is nearly black in
+        // the original and hardly green. What is green without a trunk is a cactus.
+        let (trunk, top): (Vec<usize>, Vec<usize>) =
+            object.faces.iter().partition(|face| is_trunk(face));
+        let top: Vec<_> = top.into_iter().map(|face| places[face]).collect();
+        let is_tree = grows && !trunk.is_empty() && grown > TREE;
+        let crown = is_tree.then(|| crown(&top, CUTS, object.index as u32));
+        let crown = crown.flatten();
         let has_crown = crown.is_some();
         self.leaves(
             crown.as_deref().unwrap_or_default(),
@@ -163,10 +170,10 @@ impl Walls {
         for (number, group) in object.groups.iter().enumerate() {
             let size = group.size();
             let mut cells = ([0u8; 2], [0.0f32; 4], self.cells.len() as u32);
-            let leafy = is_leafy(group);
-            if leafy && has_crown {
+            if has_crown && !group.faces.iter().any(is_trunk) {
                 continue;
             }
+            let leafy = is_leafy(group);
             let stone = matches!(place, Place::Rock | Place::Desert | Place::Jungle);
             let kind = if leafy {
                 Kind::Leaves
@@ -291,6 +298,7 @@ fn not_black(colour: [u8; 3], usual: [f32; 3]) -> [u8; 3] {
 
 #[cfg(test)]
 mod tests {
+    use super::super::leaves::tests::round;
     use super::super::space::{ACROSS, DOWN};
     use super::*;
 
@@ -335,6 +343,31 @@ mod tests {
         assert!(lowest(0.12, 2.4).abs() < 1e-4);
         assert!((lowest(0.12, 0.1) - 0.12).abs() < 1e-3);
         assert!((lowest(4.0, 1.0) - 4.0).abs() < 1e-3);
+    }
+
+    /// The original paints a tree's side without light nearly black, which is not green, and that had left
+    /// some trees as they were. A cactus is as round and as green, and no tree.
+    #[test]
+    fn a_crown_is_on_a_trunk() {
+        let leaf = |(at, facet): (usize, [V3; 3])| Face {
+            corners: facet.map(|[x, y, z]| [x / ACROSS, z / DOWN, y * 6.75 / 200.0]),
+            // One in three has light.
+            colours: [[[4, 44, 16], [0, 8, 8], [0, 8, 8]][at % 3]; 3],
+            object: 0,
+        };
+        let round: Vec<Face> = round().into_iter().enumerate().map(leaf).collect();
+        let crowned = |faces: &[Face]| {
+            let walls = Walls::new(faces, Place::City);
+            let leaves = walls.corners.iter().filter(|corner| corner.size[0] == 1.0);
+            leaves.count()
+        };
+        let mut tree = block(0, [19.8, 29.8], [0.4, 7.0, 0.4]);
+        for face in &mut tree {
+            face.colours = [[52, 20, 0]; 3];
+        }
+        tree.extend(round.iter().copied());
+        assert_eq!(crowned(&tree), round.len() * CUTS * CUTS * 3);
+        assert_eq!(crowned(&round), 0);
     }
 
     fn what(cells: &[u8]) -> Vec<u8> {

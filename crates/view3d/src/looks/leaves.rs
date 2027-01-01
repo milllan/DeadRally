@@ -151,11 +151,11 @@ pub fn crown(facets: &[[V3; 3]], cuts: usize, seed: u32) -> Option<Vec<Corner>> 
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
 
     /// A ball of a few large facets, as the original's crowns are.
-    fn round() -> Vec<[V3; 3]> {
+    pub fn round() -> Vec<[V3; 3]> {
         let at = |turn: usize, up: f32| {
             let (sin, cos) = (turn as f32 / 6.0 * std::f32::consts::TAU).sin_cos();
             let wide = 3.0 * (1.0 - up * up).sqrt();
