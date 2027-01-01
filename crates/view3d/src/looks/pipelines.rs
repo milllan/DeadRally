@@ -9,6 +9,8 @@ use crate::chip::{Chip, Over};
 pub struct Pipelines {
     pub sky: RenderPipeline,
     pub ground: RenderPipeline,
+    /// Where the ground is open: what is seen there if nothing else is, and the opening.
+    pub open: [RenderPipeline; 2],
     /// The scene's shapes by [`Way`], and its colours from both sides and from the front alone.
     shapes: [RenderPipeline; 3],
     colours: [RenderPipeline; 2],
@@ -47,6 +49,10 @@ impl Pipelines {
         Pipelines {
             sky: chip.world_pipeline((include_str!("shaders/sky.wgsl"), both), &[], hides),
             ground: chip.world_pipeline((include_str!("shaders/ground.wgsl"), both), &[], hides),
+            open: [
+                chip.world_pipeline((scene, ["under", "earth"]), &corner, hides),
+                chip.world_pipeline((scene, ["opening", "nothing"]), &corner, Over::Keeps),
+            ],
             // As the ways are numbered.
             shapes: [
                 shape(None, false),

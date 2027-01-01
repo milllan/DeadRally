@@ -103,6 +103,8 @@ pub enum Over {
     Fills { one_sided: bool },
     /// It is see-through, its colour already less by as much, and lies on what is there.
     LiesOn,
+    /// It is not seen, and hides what is drawn behind it from then on: what is there already shows.
+    Keeps,
 }
 
 /// What a pipeline is made of.
@@ -572,8 +574,10 @@ impl Chip {
             Over::Hides { one_sided } => (one_sided, (true, CompareFunction::LessEqual)),
             Over::Fills { one_sided } => (one_sided, (false, CompareFunction::Equal)),
             Over::LiesOn => (false, (false, CompareFunction::LessEqual)),
+            Over::Keeps => (false, (true, CompareFunction::LessEqual)),
         };
         let lies_on = what.over == Over::LiesOn;
+        let seen = what.over != Over::Keeps;
         self.drawing(&Drawing {
             groups: what.groups,
             source: format!("{FRAME}\n{COMMON}\n{}", what.source),
@@ -584,7 +588,11 @@ impl Chip {
             colour: Some(ColorTargetState {
                 format: COLOUR,
                 blend: lies_on.then_some(BlendState::PREMULTIPLIED_ALPHA_BLENDING),
-                write_mask: ColorWrites::ALL,
+                write_mask: if seen {
+                    ColorWrites::ALL
+                } else {
+                    ColorWrites::empty()
+                },
             }),
         })
     }
