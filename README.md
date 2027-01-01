@@ -85,6 +85,7 @@ lap_times = true     # each lap's time and gap in HD races
 map = true           # the small map of the circuit in HD races
 shake = true         # false: blasts and crashes do not jolt the view of HD races
 sky = "day"          # or "night", "rain" or "storm" in HD races
+camera = "above"     # or "tilted": the practice by day in 3D
 autosave = true      # false: the game does not save itself after each race
 quick_start = true   # false: Esc skips one screen of the start, and the intro plays at full volume
 quick_screens = true # false: the waits between the races take as long as in the original
@@ -225,6 +226,12 @@ The slick look draws the effects anew, at the original's times and places. Witho
 - The race, the times and places at which all this shows, the track, the cars and the status bar stay as they are.
 
 A frame takes up to 1.4 times as long to draw as without it.
+
+#### The view in 3D
+
+**V** in a [practice](#practice) by day turns the race into 3D: the same track, its buildings, lamps and rocks with their sides, seen from behind your car and over it, and turning with it. V goes back to the picture from above. The race itself stays the same, tick by tick. A note says which view it is, and it is kept for the next start, as `camera` in `config.toml`. What stands between you and your car is see-through there. By night and in the rain the race shows from above. If you have put one of your controls on V, it stays that control.
+
+It needs a graphics chip with Vulkan, Direct3D 12 or Metal; without one a note says so and everything is as before. Your own 3D models of the cars, `KUPLA.glb`, `PICKUP.glb`, `SEDAN.glb`, `CAMARO.glb`, `PORCHE.glb`, `LOTUS.glb` and `SPECIAL.glb`, go in the folder `hd` beside `config.toml`: in metres, looking along x, standing on the ground under their middle, with one material whose colour picture's alpha is how much of a place is the driver's paint, and wheels as nodes called `wheel_fl`, `wheel_fr`, `wheel_rl` and `wheel_rr`. A car without one is a simple one in the same colours.
 
 #### Your own car pictures
 
@@ -377,6 +384,7 @@ These are the original's keys:
   - F1 shows the info screen, with `-hd` also the keys of an HD race, and P pauses.
   - T switches the [stereo](#stereo) (DeadRally's).
   - M hides [the map](#the-map) of an HD race and brings it back (DeadRally's).
+  - V steps a practice through [its views](#the-view-in-3d), from above and in 3D (DeadRally's).
   - N steps an HD race through [day, night, rain and storm](#night-rain-and-storm) (DeadRally's).
   - TAB hides the status bar; F2 and F3 switch the music and the effects; F4 and F5 the scene's pictures and the shadows.
   - Esc asks whether to abandon the race; Y does.

@@ -53,7 +53,7 @@ impl Buffer {
         let Some(hd) = &mut self.hd else {
             return;
         };
-        if hd.make_near() || hd.slick && hd.slick_look.make_soon() {
+        if hd.make_wanted() || hd.make_near() || hd.slick && hd.slick_look.make_soon() {
             return;
         }
         if waiting && self.make_bars(images, false) {

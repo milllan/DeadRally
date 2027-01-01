@@ -43,6 +43,7 @@ mod waver;
 mod wet;
 
 use std::rc::Rc;
+use std::sync::Arc;
 
 use deadrally_gamedata::car_pictures::CarPictures;
 use deadrally_gamedata::image::Palette;
@@ -59,11 +60,13 @@ use crate::campaign::Rand;
 use crate::keys::Keys;
 use crate::share::Helping;
 use crate::trig::{cos, sin};
+use crate::world::{self, Ready, Shown3d, Small, Track3d};
 use crate::{Frame, TrackView};
 
 use self::buffer::{Buffer, Layout};
 use self::driving::Car;
 use self::hd::Hd;
+pub use self::hd::{Boards, Ground};
 pub(crate) use self::hd::{NoteLetters, ahead_of_races, mixed};
 use self::lap_times::LapTimes;
 use self::practice::Practice;
@@ -708,6 +711,8 @@ pub(crate) const MAP_KEY: u8 = 0x32;
 const LIST_KEY: u8 = 0x25;
 /// N, which steps an HD race through its skies (DeadRally's).
 pub(crate) const SKY_KEY: u8 = 0x31;
+/// V, which steps through the views of an HD race: the frontend's (DeadRally's).
+const VIEW_KEY: u8 = 0x2F;
 /// The status bar slides away 2 pixels a tick and back 4 (0x417497).
 const SLIDE_OUT: i32 = 2;
 const SLIDE_IN: i32 = 4;
@@ -877,6 +882,7 @@ impl Race {
                 reversed,
                 &helpers,
             ));
+            hd.set_kinds(looks.iter().map(|&(car, _)| car).collect());
             let car = drivers[player].car;
             let own = (car, car_pictures.from_the_side(car));
             hd.set_status_bar_car(&hud.damage, player, own);
@@ -1088,6 +1094,9 @@ impl Race {
         if let Some(hd) = &mut self.buffer.hd {
             hd.draw_boards();
             hd.make_first();
+            if hd.world_waits() {
+                hd.make_all();
+            }
             self.power_ups.enlarge_for_hd(hd);
             self.pedestrians.enlarge_for_hd(hd);
         }
@@ -2890,7 +2899,53 @@ impl Race {
             map: self.map().filter(|_| !self.own(MAP_KEY)),
             sky: self.sky().filter(|_| !self.own(SKY_KEY)),
             stereo: self.stereo_key(stereo),
+            world: self.world_ready().filter(|_| !self.own(VIEW_KEY)),
         })
+    }
+
+    /// Whether an HD race can give its world for a view in 3D ([`crate::Game::world`]); none for one
+    /// that never can. So far only a practice has all in it that such a view shows; and a race whose
+    /// player's car is driven for a test or a measurement ([`Race::drive_player`]).
+    pub(crate) fn world_ready(&self) -> Option<Ready> {
+        let hd = self.buffer.hd.as_ref();
+        hd.filter(|_| self.practice.is_some() || self.watch.is_some())
+            .map(|hd| hd.world_ready())
+    }
+
+    /// An HD race gets ready to give its world when `on`, if it ever can.
+    pub(crate) fn prepare_world(&mut self, on: bool) {
+        let on = on && self.world_ready().is_some();
+        if let Some(hd) = &mut self.buffer.hd {
+            hd.prepare_world(on, &self.palette);
+        }
+    }
+
+    /// It gives that from now on when `on`, if it is ready, and else its picture from above.
+    pub(crate) fn show_world(&mut self, on: bool) {
+        if let Some(hd) = &mut self.buffer.hd {
+            hd.show_world(on);
+        }
+    }
+
+    /// The track and its ground, once it is ready.
+    pub(crate) fn world_ground(&self) -> Option<(&Arc<Track3d>, Ground<'_>)> {
+        self.buffer.hd.as_ref()?.world_ground()
+    }
+
+    /// The world of an HD race that shows it.
+    pub(crate) fn world(&self) -> Option<Shown3d<'_>> {
+        self.buffer.hd.as_ref()?.world()
+    }
+
+    /// Its boards, in the `palette` shown.
+    pub(crate) fn world_boards(&mut self, palette: &Palette) -> Option<Boards<'_>> {
+        self.buffer.hd.as_mut()?.world_boards(palette)
+    }
+
+    /// One of its small pictures.
+    pub(crate) fn small(&self, small: Small) -> Option<world::Picture> {
+        let hd = self.buffer.hd.as_ref()?;
+        Some(hd.small(small, &self.palette))
     }
 
     /// The original's screen doubled into the 640x480 window from row 40; black for a

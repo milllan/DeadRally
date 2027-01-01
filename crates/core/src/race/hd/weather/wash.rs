@@ -75,8 +75,9 @@ impl Wash {
         }
     }
 
-    /// What goes by `tick` is as clean again, but for what something else is painted on since.
-    pub(super) fn wash(&mut self, ground: &mut Picture, tick: u32) {
+    /// What goes by `tick` is as clean again, but for what something else is painted on since;
+    /// `washed` gets each place that is.
+    pub(super) fn wash(&mut self, ground: &mut Picture, tick: u32, mut washed: impl FnMut(usize)) {
         while let Some(&(goes, at)) = self.order.first().filter(|(goes, _)| *goes <= tick) {
             self.order.remove(&(goes, at));
             let Some(pixel) = self.pixels.get(&at).filter(|pixel| pixel.goes == goes) else {
@@ -84,6 +85,7 @@ impl Wash {
             };
             if ground.pixels[at] == pixel.now {
                 ground.pixels[at] = pixel.clean;
+                washed(at);
             }
             self.pixels.remove(&at);
         }
@@ -109,12 +111,12 @@ mod tests {
         let (mut road, mut wash) = (road(), Wash::default());
         wash.stain(&mut road, AREA, 100, |road| road.pixels[..8].fill(5));
         wash.stain(&mut road, AREA, 150, |road| road.pixels[4..10].fill(3));
-        wash.wash(&mut road, 100 + STAYS - 1);
+        wash.wash(&mut road, 100 + STAYS - 1, |_| {});
         assert_eq!(road.pixels[..11], [5, 5, 5, 5, 3, 3, 3, 3, 3, 3, 9]);
         let left = |road: &Picture| road.pixels.iter().filter(|&&pixel| pixel != 9).count();
-        wash.wash(&mut road, 150 + STAYS * 3 / 2);
+        wash.wash(&mut road, 150 + STAYS * 3 / 2, |_| {});
         assert!((1..10).contains(&left(&road)), "{:?}", &road.pixels[..11]);
-        wash.wash(&mut road, 150 + 2 * STAYS);
+        wash.wash(&mut road, 150 + 2 * STAYS, |_| {});
         assert_eq!(left(&road), 0);
         assert!(wash == Wash::default());
     }
@@ -125,7 +127,7 @@ mod tests {
         let (mut road, mut wash) = (road(), Wash::default());
         wash.stain(&mut road, AREA, 0, |road| road.pixels[..4].fill(5));
         road.pixels[2] = 80;
-        wash.wash(&mut road, 2 * STAYS);
+        wash.wash(&mut road, 2 * STAYS, |_| {});
         assert_eq!(road.pixels[..4], [9, 9, 80, 9]);
     }
 }

@@ -109,6 +109,7 @@ mod tests {
             shake: true,
             map: true,
             sky: Sky::Day,
+            camera: deadrally_gamedata::Camera::Above,
         },
         game: GameSettings {
             quick_screens: true,
