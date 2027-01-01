@@ -331,6 +331,10 @@ fn pixel(in: Corner, @builtin(front_facing) front: bool) -> @location(0) vec4f {
     return vec4f(unbanded(through_air(look(in, front), in.place), in.at.xy), 1.0);
 }
 
+// Leaves that hang over a road go through a driver's eye as the car goes under them: from so far off, in
+// metres, they give way, and nearer than the first of these they are gone (`lumps.rs`).
+const GIVES: vec2f = vec2f(1.5, 4.0);
+
 // The shape of what may be in the way of seeing the player's car, and of leaves: which of a pixel's
 // samples it covers.
 @fragment
@@ -344,5 +348,10 @@ fn shape(in: Corner) -> @builtin(sample_mask) u32 {
             return 0u;
         }
     }
-    return samples(out_of_the_way(in.place), in.at);
+    var shows = out_of_the_way(in.place);
+    // A house has so many cells across; of leaves it says that they hang.
+    if in.about.x == LEAVES && in.about.y == 1u {
+        shows *= smoothstep(GIVES.x, GIVES.y, length(to_eye));
+    }
+    return samples(shows, in.at);
 }

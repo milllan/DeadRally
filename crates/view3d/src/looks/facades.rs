@@ -5,7 +5,7 @@
 use deadrally_core::world::Face;
 
 use super::garden;
-use super::leaves::crown;
+use super::leaves::{crown, hang};
 use super::objects::{Group, Object, is_green, objects};
 use super::space::{V3, mixed, places as places_of};
 use crate::place::Place;
@@ -14,6 +14,10 @@ use crate::place::Place;
 /// with the trunk and the side without light, which are not.
 const CUTS: usize = 4;
 const TREE: f32 = 0.15;
+/// The same of a plant whose leaves hang: most of it. And the [`Corner::cells`] of leaves that do, which
+/// give way to the eye.
+const PLANT: f32 = 0.5;
+pub const HANGS: [u8; 2] = [1, 0];
 
 /// What a surface is, as `scene.wgsl` has it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -65,6 +69,7 @@ pub struct Corner {
     /// Where the first cell begins, and a cell's size.
     pub grid: [f32; 4],
     pub kind: Kind,
+    /// How many cells it has across and up; of leaves, [`HANGS`] if they do.
     pub cells: [u8; 2],
     /// Chance, the same for the whole object.
     pub chance: u8,
@@ -146,10 +151,15 @@ impl Walls {
             let [r, g, _] = faces[face].colours[0];
             r > 20 && u32::from(r) * 5 > u32::from(g) * 6
         };
+        let hangs = grows && grown > PLANT && {
+            let own: Vec<_> = object.faces.iter().map(|&face| places[face]).collect();
+            hang(&own)
+        };
+        // What is nearly black is a crown's side without light; but where leaves hang, a side of the trunk.
         let is_leafy = |group: &Group| {
             grows
                 && (group.faces.iter().all(|&face| is_green(&faces[face]))
-                    || grown > 0.25 && !group.faces.iter().any(is_trunk))
+                    || !hangs && grown > 0.25 && !group.faces.iter().any(is_trunk))
         };
         // The great hooks of the jungle are smooth, and no stone is as orange.
         let [red, _, blue] = usual;
@@ -167,7 +177,11 @@ impl Walls {
             crown.as_deref().unwrap_or_default(),
             object.lit_leaves((faces, places)),
         );
-        for (number, group) in object.groups.iter().enumerate() {
+        // Leaves that hang are a lump of their own, after the trunk: that has an inside, as a wall has.
+        let mut groups: Vec<(usize, &Group)> = object.groups.iter().enumerate().collect();
+        groups.sort_by_key(|(_, group)| hangs && is_leafy(group));
+        let mut trunk_ends = !hangs;
+        for (number, group) in groups {
             let size = group.size();
             let mut cells = ([0u8; 2], [0.0f32; 4], self.cells.len() as u32);
             if has_crown && !group.faces.iter().any(is_trunk) {
@@ -176,6 +190,13 @@ impl Walls {
             let leafy = is_leafy(group);
             let stone = matches!(place, Place::Rock | Place::Desert | Place::Jungle);
             let kind = if leafy {
+                if hangs {
+                    cells.0 = HANGS;
+                }
+                if !trunk_ends {
+                    self.ends.push(self.corners.len());
+                    trunk_ends = true;
+                }
                 Kind::Leaves
             } else if group.stands() && is_house && size[0] > 1.2 {
                 if let Some((grid, count)) = layout(size) {
@@ -236,7 +257,7 @@ impl Walls {
                 size: [1.0, 0.0],
                 grid: [0.0; 4],
                 kind: Kind::Leaves,
-                cells: [0; 2],
+                cells: HANGS,
                 chance: 0,
                 first: 0,
             }
@@ -298,7 +319,7 @@ fn not_black(colour: [u8; 3], usual: [f32; 3]) -> [u8; 3] {
 
 #[cfg(test)]
 mod tests {
-    use super::super::leaves::tests::round;
+    use super::super::leaves::tests::{fern, round};
     use super::super::space::{ACROSS, DOWN};
     use super::*;
 
@@ -368,6 +389,31 @@ mod tests {
         tree.extend(round.iter().copied());
         assert_eq!(crowned(&tree), round.len() * CUTS * CUTS * 3);
         assert_eq!(crowned(&round), 0);
+    }
+
+    /// A palm's trunk stands while its leaves give way, also where the original has a side of it nearly
+    /// black; and who is in it does not see it from within, which would be so if it were one lump with them.
+    #[test]
+    fn a_palm_s_trunk_stands() {
+        let leaf = |facet: [V3; 3]| Face {
+            corners: facet.map(|[x, y, z]| [x / ACROSS, z / DOWN, (y + 4.0) * 6.75 / 200.0]),
+            colours: [[28, 64, 28]; 3],
+            object: 0,
+        };
+        let mut palm = block(0, [0.0, 0.0], [0.6, 6.0, 0.6]);
+        for (at, face) in palm.iter_mut().enumerate() {
+            face.colours = [[[52, 32, 24], [8, 0, 0]][at / 2 % 2]; 3];
+        }
+        let trunk = palm.len() * 3;
+        // The original has the leaves among the trunk's sides.
+        palm.splice(4..4, fern().into_iter().map(leaf));
+        let walls = Walls::new(&palm, Place::Rock);
+        assert_eq!(walls.ends, [trunk, palm.len() * 3]);
+        let (trunk, leaves) = walls.corners.split_at(trunk);
+        assert!(trunk.iter().all(|corner| corner.kind != Kind::Leaves));
+        assert!(trunk.iter().all(|corner| corner.cells != HANGS));
+        let hang = |corner: &Corner| corner.kind == Kind::Leaves && corner.cells == HANGS;
+        assert!(leaves.iter().all(hang));
     }
 
     fn what(cells: &[u8]) -> Vec<u8> {
