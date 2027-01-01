@@ -726,7 +726,7 @@ const LIST_KEY: u8 = 0x25;
 /// N, which steps an HD race through its skies (DeadRally's).
 pub(crate) const SKY_KEY: u8 = 0x31;
 /// V, which steps through the views of an HD race: the frontend's (DeadRally's).
-const VIEW_KEY: u8 = 0x2F;
+pub(crate) const VIEW_KEY: u8 = 0x2F;
 /// The status bar slides away 2 pixels a tick and back 4 (0x417497).
 const SLIDE_OUT: i32 = 2;
 const SLIDE_IN: i32 = 4;

@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 
 use deadrally_gamedata::save_game::SaveGame;
 
+use super::practice;
 use super::sharp::game;
 use super::*;
 
@@ -152,6 +153,26 @@ fn the_line_on_the_game_continue_goes_on_with_fits_there_too() {
     let original = line(&game, background);
     assert!(said.2 != original.2, "nothing said");
     assert!(said.0 >= LEFT && said.1 <= original.1, "to {}", said.1);
+}
+
+#[test]
+#[ignore = "needs game data (DEADRALLY_DATA)"]
+fn configure_tells_of_the_view_in_3d_where_its_key_is_free() {
+    // No row sets it, so who looks for it there learns its key; but not one who drives with that.
+    const V: u32 = 0x2F;
+    let foot = |v_drives: bool| {
+        let mut game = practice::game_on(|config| {
+            if v_drives {
+                config.set_key(7, V);
+            }
+        });
+        use Key::{Down, Enter, Escape, Up};
+        for key in [Escape, Down, Enter, Up, Up, Up] {
+            step(&mut game, key);
+        }
+        game.frame().pixels[ROWS.start * 640..ROWS.end * 640].to_vec()
+    };
+    assert!(foot(false) != foot(true));
 }
 
 #[test]

@@ -113,12 +113,13 @@
 - The people beside the road are people in the 3D view also without models of your own: in the original's colours, swaying with their arms out as there. They were its pictures from above, stood up, which from behind a car were a blot.
 - What stands beside the road in the 3D view holds from near: trees with round crowns of leaves instead of a few dark facets, Suburbia's garden lamps with post, glass and lid where a cone stood under a lid that hung in the air, and walls with ridges, screws, dents and rust. In the bonnet view a spin no longer shows a part of the car's mirror in the air.
 - Under a plant in the jungle you see the road: its leaves went through your eye in the bonnet view and filled the picture. They thin out as they come near, in every 3D view.
-- The 3D view has the depths of the original: the canyons of circuit 6 with their blue rivers, the pit of circuit 4 with its water, or its lava the other way round, and the lit shafts of circuit 3. Flat dark ground lay over all of them.
+- The 3D view has the depths of the original: the canyons of circuit 6 with their blue rivers, the pit of circuit 4 with its water, or its lava the other way round, and the lit shafts of circuit 3. Flat dark ground lay over all of them. And the embers glow below the Arena's road, which was a road over black ground.
 - What a race says as it starts, its rules, a wet road or smart opponents, is never under the start lights. On a 4:3 screen they covered the end of most lines, and on a 16:10 one that of the longest; the flag at a race's end did the same.
 - After "Continue" the line on that saved game stays in the main menu. It stood at the foot of the shop, the market and the sign-up for the rest of the game, with a rank and points that were no longer true.
 - A game left open for hours keeps showing its frames in time. It went through a list of every frame so far once a second, which after four hours took longer than a frame.
 - HD races stay smooth while the mushroom makes the view waver. Seen from above, each frame took several times as long to draw as others for those eight seconds. Every picture is the same as before.
 - Rain in HD races without smooth motion no longer leans for one frame as N, F7, F8 or V changes the picture.
+- The view in 3D is easier to find: the list of keys says "V 3D OFF", the help's page "VIEWS IN 3D", and Configure names the key on the row "HD Picture". They spoke of a view from above, tilted, chase and bonnet, and nothing on the screen said 3D.
 
 ## 1.0.0 (2026-10-10)
 

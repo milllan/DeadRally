@@ -20,7 +20,8 @@ pub struct Maps {
     /// One for each of the original's: the light of the lamps painted there, and in the alpha
     /// how far off the picture's black is, 0 where there is no ground at all.
     pub lamps: Map,
-    /// The same size: the ground's colour with its light taken out, spread into what is black.
+    /// The same size: the ground's colour with its light taken out, spread into what is black; and in the
+    /// alpha whether there is ground at all ([`Maps::leave_out`]).
     pub land: Map,
     /// How bright the road is by day, linear: half of the ground is brighter.
     pub usual: f32,
@@ -94,6 +95,47 @@ impl Maps {
             },
             usual: lamps.usual,
             beyond,
+        }
+    }
+}
+
+/// Darker than this, as [`Maps::lamps`] have it, a pixel can be one where there is no ground; and so many of
+/// them that hang together are none, 100 square metres, where a shadow on the road is at most a quarter.
+const NONE: u8 = 160;
+const LARGE: usize = 3800;
+
+impl Maps {
+    /// The ground ends where its picture has nothing but black in a large part: for the Arena, whose road
+    /// lies over a field of embers. Its deepest shadows are as black.
+    pub fn leave_out(&mut self) {
+        let [width, _] = self.lamps.size;
+        let dark = self.lamps.pixels.as_chunks::<4>().0.iter();
+        let mut dark: Vec<bool> = dark.map(|[.., black]| *black < NONE).collect();
+        let land = self.land.pixels.as_chunks_mut::<4>().0;
+        for first in 0..dark.len() {
+            if !std::mem::take(&mut dark[first]) {
+                continue;
+            }
+            let mut part = vec![first];
+            let mut next = 0;
+            while let Some(&at) = part.get(next) {
+                next += 1;
+                let x = at % width;
+                let sides = [
+                    (x > 0).then(|| at - 1),
+                    (x + 1 < width).then_some(at + 1),
+                    at.checked_sub(width),
+                    Some(at + width),
+                ];
+                for side in sides.into_iter().flatten() {
+                    if dark.get_mut(side).is_some_and(std::mem::take) {
+                        part.push(side);
+                    }
+                }
+            }
+            if part.len() >= LARGE {
+                part.iter().for_each(|&at| land[at][3] = 0);
+            }
         }
     }
 }
@@ -300,4 +342,43 @@ fn extreme(values: &[f32], width: usize, by: usize, of: impl Fn(f32, f32) -> f32
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The Arena's road has shadows as black as what is beside it: a pillar's was a hole in the road.
+    #[test]
+    fn only_a_large_black_part_is_no_ground() {
+        const SIDE: usize = 128;
+        let is_black =
+            |x: usize, y: usize| x < 40 || ((80..100).contains(&x) && (50..80).contains(&y));
+        let pixels: Vec<u8> = (0..SIDE * SIDE * SCALE * SCALE)
+            .map(|at| [at % (SIDE * SCALE) / SCALE, at / (SIDE * SCALE) / SCALE])
+            .flat_map(|[x, y]| {
+                if is_black(x, y) {
+                    [16, 0, 0, 255]
+                } else {
+                    [90, 60, 40, 255]
+                }
+            })
+            .collect();
+        let ground = Picture {
+            width: SIDE * SCALE,
+            height: SIDE * SCALE,
+            pixels: &pixels,
+        };
+        let mut maps = Maps::new(ground, Place::Works);
+        let is_ground =
+            |maps: &Maps, x: usize, y: usize| maps.land.pixels[(y * SIDE + x) * 4 + 3] == 255;
+        assert!(is_ground(&maps, 20, 64), "left out by itself");
+        maps.leave_out();
+        assert!(
+            !is_ground(&maps, 20, 64) && !is_ground(&maps, 0, SIDE - 1),
+            "the large part"
+        );
+        assert!(is_ground(&maps, 90, 65), "the shadow");
+        assert!(is_ground(&maps, 60, 64), "the road");
+    }
 }

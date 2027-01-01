@@ -1,5 +1,7 @@
 //! The pictures stuck on roofs and gates, on the chip.
 
+use std::ops::Range;
+
 use deadrally_core::world::{Sign, Track3d};
 use wgpu::{BindGroup, Buffer, BufferUsages, RenderPass, RenderPipeline, Texture, VertexStepMode};
 use wgpu::{VertexBufferLayout, vertex_attr_array};
@@ -17,10 +19,43 @@ pub struct Signs {
     /// All signs' corners, and the picture of each and its first of six of them.
     corners: Buffer,
     pictures: Vec<(BindGroup, u32)>,
-    /// So many of them, the first ones, are below the ground.
-    deep: usize,
+    /// Where those of each [`Part`] begin and end among them.
+    parts: [Range<usize>; 3],
     /// A picture of nothing.
     blank: BindGroup,
+}
+
+/// The signs that are drawn together.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Part {
+    /// In a pit: the ground has to be drawn after them.
+    InPits,
+    /// Below ground that is whole, which has to be there before them: the Arena's embers ([`embers`]).
+    Embers,
+    /// On roofs and gates.
+    Above,
+}
+
+impl Part {
+    fn of(sign: &Sign, track: &Track3d) -> Part {
+        if sign.corner[2] >= 0.0 {
+            return Part::Above;
+        }
+        // A pit's walls go up to the ground.
+        let own = track.faces.iter().filter(|face| face.object == sign.object);
+        let mut heights = own.flat_map(|face| face.corners).map(|corner| corner[2]);
+        if heights.any(|height| height >= 0.0) {
+            Part::InPits
+        } else {
+            Part::Embers
+        }
+    }
+}
+
+/// Whether the track's road lies over embers, with no ground beside it.
+pub fn over_embers(track: &Track3d) -> bool {
+    let mut signs = track.signs.iter();
+    signs.any(|sign| Part::of(sign, track) == Part::Embers)
 }
 
 impl Signs {
@@ -33,9 +68,12 @@ impl Signs {
             .signs
             .iter()
             .filter(|sign| flat::shows(&sign.picture) && !lamps.contains(&sign.object));
-        let (mut signs, others): (Vec<&Sign>, _) = signs.partition(|sign| sign.corner[2] < 0.0);
-        let deep = signs.len();
-        signs.extend::<Vec<&Sign>>(others);
+        let mut signs: Vec<(Part, &Sign)> =
+            signs.map(|sign| (Part::of(sign, track), sign)).collect();
+        signs.sort_by_key(|(part, _)| *part as usize);
+        let begins = |part: usize| signs.partition_point(|(of, _)| (*of as usize) < part);
+        let parts = [0, 1, 2].map(|part| begins(part)..begins(part + 1));
+        let signs: Vec<&Sign> = signs.into_iter().map(|(_, sign)| sign).collect();
         // They are large.
         let textures = together(&signs, |sign| flat::texture(chip, &sign.picture));
         for (sign, texture) in signs.into_iter().zip(textures) {
@@ -46,7 +84,7 @@ impl Signs {
         Signs {
             corners: chip.numbers(&corners, BufferUsages::VERTEX),
             pictures,
-            deep,
+            parts,
             blank: chip.skin(blank, blank, false),
         }
     }
@@ -56,11 +94,15 @@ impl Signs {
         pass.set_bind_group(1, &self.blank, &[]);
     }
 
-    /// By [`pipeline`]'s: those below the ground, which has to be drawn after them, or the others.
-    pub fn draw(&self, pass: &mut RenderPass, below: bool) {
-        let (deep, others) = self.pictures.split_at(self.deep);
+    /// Those of a part, if it has any, by the pipeline for them: [`embers`]'s or [`pipeline`]'s.
+    pub fn draw(&self, pass: &mut RenderPass, pipeline: &RenderPipeline, part: Part) {
+        let pictures = &self.pictures[self.parts[part as usize].clone()];
+        if pictures.is_empty() {
+            return;
+        }
+        pass.set_pipeline(pipeline);
         pass.set_vertex_buffer(0, self.corners.slice(..));
-        for (skin, first) in if below { deep } else { others } {
+        for (skin, first) in pictures {
             pass.set_bind_group(1, skin, &[]);
             pass.draw(*first..first + 6, 0..1);
         }
@@ -77,10 +119,19 @@ fn corners_of(sign: &Sign) -> Vec<f32> {
 }
 
 pub fn pipeline(chip: &Chip) -> RenderPipeline {
+    drawn_by(chip, include_str!("shaders/sign.wgsl"))
+}
+
+/// For [`Part::Embers`].
+pub fn embers(chip: &Chip) -> RenderPipeline {
+    drawn_by(chip, include_str!("shaders/embers.wgsl"))
+}
+
+fn drawn_by(chip: &Chip, shader: &str) -> RenderPipeline {
     let corner = VertexBufferLayout {
         array_stride: FLOATS as u64 * 4,
         step_mode: VertexStepMode::Vertex,
         attributes: &vertex_attr_array![0 => Float32x3, 1 => Float32x2],
     };
-    chip.pipeline(include_str!("shaders/sign.wgsl"), &[corner], Over::LiesOn)
+    chip.pipeline(shader, &[corner], Over::LiesOn)
 }

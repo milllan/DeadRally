@@ -24,9 +24,11 @@ This is a fork of [victortrnka/DeadRally](https://github.com/victortrnka/DeadRal
 - **[Pages in Configure](#the-pages-in-configure)** with `-hd`: how the races look and what DeadRally adds round them, set in the game, explained in a line there and kept for the next start.
 - **[Quick Race](#quick-race)** with `-hd`: any circuit and any car, guns and three opponents, without a campaign, and again with one key; [other rules](#other-rules), a knockout among them; [a sky of your choice](#the-sky-and-a-wet-road), with a road that is wet in the rain; or [a cup](#cup) of four races with a winner.
 - **[Practice](#practice)** with `-hd`: any circuit alone, a quick retry, a ghost of your best lap, the gap to it, and medals to win.
+- **[A view in 3D](#the-view-in-3d)** of every HD race, with three cameras: high behind your car, close behind it, and from in it. V steps through them and back to the picture from above, with which you begin.
 - **[Night, rain and storm](#night-rain-and-storm)** in HD races, seen and heard: headlights, lamps and blasts that light a dark track, a wet road that mirrors them, and lightning. N steps through them; races start by day.
 - **[Stereo](#stereo)**, with HD and without: shots, horns, blasts and screams come from where they are. On by itself.
 - **[Hits you can hear](#hits-you-can-hear)** in HD races: metal when your shots hit, a duller knock when you are hit, and music that steps back for a crash. On by itself.
+- **[The automatic save](#the-automatic-save)** after each race of a campaign, and ["Continue"](#a-quick-start) at the top of the main menu, which goes on with it at once. On by itself.
 - **[Quick screens](#quick-screens)**: a key ends the waits between the races. On by itself.
 - **[Smart opponents](#smart-opponents)**, if you want a fight: they drive a line, brake for bends and shoot when it hits. Off by itself, with HD and without.
 - **[A pause when you leave the window](#leaving-the-window)**: the race waits and the sound stops. On by itself.
@@ -141,7 +143,7 @@ These work at any moment, in a pause, behind the help and in the menus too, and 
 | **F10** | how far the view looks ahead: off, 1, 2 or 3 |
 | **K** or **F6** | in a race, shows the list of these keys and hides it again. F1 has them too, with what they do |
 
-A race begins with a list of them along the foot of the track, which fades after ten seconds; K brings it back, and then it stays until you press K again. It says what each is now, M for [the map](#the-map), N for the [sky](#night-rain-and-storm) and T for the [stereo](#stereo); the one you press lights up. If you drive with K, F6 does it. In a practice it has Backspace, G and Esc too. Elsewhere, or with the list hidden, a short note at the bottom right says it. Only the picture changes. What you set with F7, F8, F10, M and N is kept for the next start; F9 and F11 are not, so a start always shows HD. With `keys = false`, "List of Keys" on the page in Configure or F6 outside a race, races begin without the list, and K still shows it. With HD on the F keys cannot drive the car; without it they are keys like any other.
+A race begins with a list of them along the foot of the track, which fades after ten seconds; K brings it back, and then it stays until you press K again. It says what each is now, M for [the map](#the-map), N for the [sky](#night-rain-and-storm), V for the [view in 3D](#the-view-in-3d) and T for the [stereo](#stereo); the one you press lights up. If you drive with K, F6 does it. In a practice it has Backspace, G and Esc too. Elsewhere, or with the list hidden, a short note at the bottom right says it. Only the picture changes. What you set with F7, F8, F10, M, N, V and T is kept for the next start, but for N in a race whose sky was chosen before it or changes by itself, where it counts for that race; F9 and F11 are not, so a start always shows HD. With `keys = false`, "List of Keys" on the page in Configure or F6 outside a race, races begin without the list, and K still shows it. With HD on the F keys cannot drive the car; without it they are keys like any other.
 
 #### Saving a picture
 
@@ -235,13 +237,13 @@ A frame takes up to 1.4 times as long to draw as without it.
 - **Tilted**: from behind your car and high over it, with much of the road ahead in sight.
 - **Chase**: from close behind your car.
 - **Bonnet**: from in your car, over its bonnet.
-- **From above**: the picture as it always was, and the one the game starts with.
+- **From above**: the picture as it always was, until you press V for the first time.
 
 The cameras look to where the road goes, so they turn into a bend a little before you do, and not with the car when it spins. If you get stuck across the road, Tilted and Chase come round behind you after a second, so that you see where your nose points. The first V takes about two seconds until all is ready; the race goes on from above, and a note stays until then. The race itself stays the same, tick by tick. A note says which view it is, and it is kept for the next start, as `camera` in `config.toml`. What stands between you and your car, the road just before it, or another car or a mine near by, is see-through. It is there in every HD race: the campaign, Quick Races and cups by all rules, and the practice, on all circuits both ways round and in the Arena.
 
 The houses have windows, the road is clean asphalt or sand with sharp lines instead of the original's large dots, and beyond the track's edge the town, the rocks or the jungle go on. [Night, rain and storm](#night-rain-and-storm) show too, and N turns them there as from above: headlights and street lamps light the road, windows are lit, and the puddles lie where they lie in the picture from above, so on a wet road they are the ones to drive round.
 
-All of a fight is in it: shots with their flashes and where they hit, smoke, dust and spray off the wheels, mines with their lamps, blasts, rockets, wrecks that burn, people, power-ups and what they gave, brake lights, and cars that look the more shot up the more they are damaged. People, power-ups and mines are never made see-through. While the mushroom works the whole view sways. F7, the slick look, and F10, the look ahead, are for the picture from above: in 3D they are not on the list of keys, and a note says where they show. If you have put one of your controls on V, it stays that control.
+All of a fight is in it: shots with their flashes and where they hit, smoke, dust and spray off the wheels, mines with their lamps, blasts, rockets, wrecks that burn, people, power-ups and what they gave, brake lights, and cars that look the more shot up the more they are damaged. People, power-ups and mines are never made see-through. While the mushroom works the whole view sways. F7, the slick look, and F10, the look ahead, are for the picture from above: in 3D they are not on the list of keys, and a note says where they show. If you have put one of your controls on V, it stays that control, and `camera` in `config.toml` sets the view.
 
 The picture is as fine as your computer keeps up with. The first race has 800 rows; after one that was too much the next has fewer, down to 640, and after an easy one more, up to 960. Within a race it never changes, the status bar and the texts are as sharp at every size, and the next start goes on with it (`view_rows` in `config.toml`).
 
@@ -380,7 +382,7 @@ Between the shop and a race, and on the way back, the original makes you wait: f
 
 ### Where DeadRally keeps its files
 
-DeadRally keeps `config.toml` in its own folder. Next to it are `dr.cfg`, with the volumes, the keys and the Hall of Fame, the saved games `DR.SG0` to `DR.SG7`, [the automatic save](#the-automatic-save) `DR.SG8`, `practice.dat` with your best [practice](#practice) laps and how you drove them (4 KB or so for each circuit and car), `cups.dat` and `seasons.dat` with the number of [cups](#cup) of either kind won with each car, `today.dat` with [today's drive](#practice), and the folder `hd` if you make one for [your own car pictures](#your-own-car-pictures).
+DeadRally keeps `config.toml` in its own folder. Next to it are `dr.cfg`, with the volumes, the keys and the Hall of Fame, the saved games `DR.SG0` to `DR.SG7`, [the automatic save](#the-automatic-save) `DR.SG8`, `practice.dat` with your best [practice](#practice) laps and how you drove them (4 KB or so for each circuit and car), `cups.dat` and `seasons.dat` with the number of [cups](#cup) of either kind won with each car, `today.dat` with [today's drive](#practice), and the folder `hd` if you make one for [your own car pictures](#your-own-car-pictures) or [3D models](#the-view-in-3d).
 
 | System | Folder |
 |---|---|

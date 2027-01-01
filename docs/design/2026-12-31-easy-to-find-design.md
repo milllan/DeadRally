@@ -18,6 +18,7 @@ What is not found is not played. A player who has not read the README finds the 
 6. **What wins the cup** (`cup/chance.rs`) is not a set of rules about points. The 24 ways the last race can end are tried with the cup's own table, and the words are made from which of them win: for each place of the player what the others must do, places with the same words together. There are only four such needs in any cup: none, one driver in a place, two drivers in two places, one driver not in a place. It takes the place of the line on equal points, which it takes into account.
 7. **Three standings in four** take one or two lines of text. The longest, one in a hundred, take four, for which there is just room.
 8. **Configure:** the page "HD Picture" has a ninth row, "Map". It begins a row higher and ends where it did; Define Keyboard has nine rows in the original too. The sky did not fit there as well. It is on the page "Game", in the row that was "Changing Sky": both are one choice, "Day" to "Storm" and "Changing". So no row was added there and none moved.
+9. **The view in 3D** (1 January) is called that wherever its key stands, in the list ("V 3D OFF", "V 3D CHASE") and on the help's page ("VIEWS IN 3D"): "VIEW ABOVE" and "TILTED/CHASE/BONNET" say it only to who knows it. The cameras' names come with the note once V is pressed. Configure has no room for a row, so the sentence on the row "HD Picture" names the key, but not to a player who drives with V.
 
 ## 3. Tests
 
