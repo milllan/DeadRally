@@ -21,7 +21,7 @@ const LEVELS: u32 = TILE.ilog2() + 1;
 /// 60 m.
 const NEAR: u32 = 24;
 const NEAREST: usize = 6;
-/// A pixel so much brighter or darker than the track's own, of 255, is all the race's.
+/// A pixel one of whose colours is so far off the track's own, of 255, is all the race's.
 const CHANGED: u32 = 24;
 /// So many tiles go to the chip in one go.
 const AT_ONCE: usize = 64;
@@ -62,9 +62,8 @@ pub struct GroundTexture {
     means: Vec<[f32; 3]>,
     /// The last that had its turn of those near the car but not nearest to it, and of those far off.
     turns: [usize; 2],
-    /// How bright the pixels of each tile that has been here are without what the race has left on them,
-    /// and how many tiles have not been here.
-    was: Vec<Vec<u8>>,
+    /// Whether each tile has been here, and how many have not.
+    was: Vec<bool>,
     missing: usize,
     /// All of the ground without that, if the looks are to be made from it, until somebody takes it.
     start: Option<looks::Ground>,
@@ -98,7 +97,7 @@ impl GroundTexture {
             across: tiles[0],
             means: vec![[0.0; 3]; count],
             turns: [0; 2],
-            was: vec![Vec::new(); count],
+            was: vec![false; count],
             missing: count,
             start: starts.then(|| looks::Ground {
                 width: size[0],
@@ -114,7 +113,7 @@ impl GroundTexture {
     /// meanwhile comes with the frames ([`GroundTexture::take_frame`]): a race in the rain changes more than
     /// could be taken over, and would never have all of them.
     pub fn take(&mut self, chip: &Chip, tiles: &dyn Tiles, most: usize) {
-        let missing = (0..self.was.len()).filter(|&which| self.was[which].is_empty());
+        let missing = (0..self.was.len()).filter(|&which| !self.was[which]);
         let missing: Vec<usize> = missing.take(most).collect();
         self.take_these(chip, tiles, missing.into_iter());
         self.send_now(chip);
@@ -138,12 +137,11 @@ impl GroundTexture {
 
     fn take_these(&mut self, chip: &Chip, tiles: &dyn Tiles, which: impl Iterator<Item = usize>) {
         for which in which {
-            let tile = tiles.tile(which);
-            if self.was[which].is_empty() {
-                let clean = tiles.clean(which);
-                self.begin(which, clean.unwrap_or_else(|| tile.clone()));
+            let (tile, clean) = (tiles.tile(which), tiles.clean(which));
+            if !self.was[which] {
+                self.begin(which, clean.as_ref().unwrap_or(&tile).clone());
             }
-            self.put(chip, which, tile);
+            self.put(chip, which, (tile, clean.as_deref()));
             self.kept[which] = tiles.revisions().1.get(which).copied().unwrap_or(0);
         }
     }
@@ -177,7 +175,8 @@ impl GroundTexture {
         self.take_these(chip, tiles, nearest.chain(others.into_iter().flatten()));
         for Tile { which, pixels } in &world.painted {
             if *which < self.kept.len() {
-                self.put(chip, *which, pixels.clone());
+                let clean = tiles.clean(*which).unwrap_or_else(|| tiles.tile(*which));
+                self.put(chip, *which, (pixels.clone(), Some(&clean)));
                 self.kept[*which] = 0;
             }
         }
@@ -220,7 +219,7 @@ impl GroundTexture {
     fn begin(&mut self, which: usize, mut clean: Vec<Rgba>) {
         let place = self.place(which);
         go_on(&mut clean, place, self.track.size);
-        self.was[which] = clean.iter().map(bright).collect();
+        self.was[which] = true;
         self.missing -= 1;
         let Some(start) = &mut self.start else {
             return;
@@ -233,12 +232,17 @@ impl GroundTexture {
         }
     }
 
-    fn put(&mut self, chip: &Chip, which: usize, mut pixels: Vec<Rgba>) {
-        go_on(&mut pixels, self.place(which), self.track.size);
-        for (pixel, &was) in pixels.iter_mut().zip(&self.was[which]) {
-            let off = u32::from(bright(pixel).abs_diff(was));
-            pixel[3] = 255 - (off * 255 / CHANGED).min(255) as u8;
+    /// The `pixels` of a tile, and what it was without what the race has left on it, if it has left any.
+    fn put(
+        &mut self,
+        chip: &Chip,
+        which: usize,
+        (mut pixels, clean): (Vec<Rgba>, Option<&[Rgba]>),
+    ) {
+        for (at, pixel) in pixels.iter_mut().enumerate() {
+            pixel[3] = clean.map_or(255, |clean| own(pixel, &clean[at]));
         }
+        go_on(&mut pixels, self.place(which), self.track.size);
         if self.sent.len() == AT_ONCE {
             self.send_now(chip);
         }
@@ -280,9 +284,11 @@ fn go_on(pixels: &mut [Rgba], place: [usize; 2], size: [usize; 2]) {
     }
 }
 
-/// How bright a pixel is, of 255.
-fn bright(&[r, g, b, _]: &Rgba) -> u8 {
-    ((54 * u32::from(r) + 183 * u32::from(g) + 19 * u32::from(b)) >> 8) as u8
+/// How much of a pixel, of 255, is the track's own, which was `clean` there. By its colours and not by how
+/// bright it is: blood is as bright as many a road.
+fn own(pixel: &Rgba, clean: &Rgba) -> u8 {
+    let off = (0..3).map(|k| u32::from(pixel[k].abs_diff(clean[k])));
+    255 - (off.max().unwrap_or(0) * 255 / CHANGED).min(255) as u8
 }
 
 /// A track's size in the view's measure.
@@ -300,6 +306,17 @@ impl Metres for Track3d {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Blood on one of the roads, by its palette: both are 42 bright, and by that alone there were holes in
+    /// a bloody track.
+    #[test]
+    fn blood_is_the_race_s_on_a_road_as_bright() {
+        let (road, blood) = ([56, 40, 32, 255], [132, 20, 0, 255]);
+        assert_eq!(own(&blood, &road), 0);
+        assert_eq!(own(&road, &road), 255);
+        // The soft side of a mark is the race's in part.
+        assert!((100..200).contains(&own(&[66, 40, 32, 255], &road)));
+    }
 
     /// In the rain hundreds of tiles change behind the cars with every frame: each of them gets its turn,
     /// also when others come in between, and none waits for more than there are.

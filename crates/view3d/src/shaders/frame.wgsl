@@ -20,7 +20,7 @@ struct Frame {
     // Other cars and mines near the player's car, each with how far round the line to it nothing is in the
     // way; 0 for none.
     others: array<vec4f, 4>,
-    // How much its ground has of stones, pebbles, cracks, and of its picture's own speckles.
+    // How much its ground has of stones, pebbles and cracks.
     grains: vec4f,
     // The sky overhead; how much of a night it is.
     zenith: vec4f,

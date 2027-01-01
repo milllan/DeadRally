@@ -35,13 +35,17 @@ pub fn linear(byte: u8) -> f32 {
 }
 
 pub fn encoded(part: f32) -> u8 {
+    (encoded_part(part) * 255.0 + 0.5) as u8
+}
+
+/// The same from 0 to 1.
+pub fn encoded_part(part: f32) -> f32 {
     let part = part.clamp(0.0, 1.0);
-    let part = if part <= 0.003_130_8 {
+    if part <= 0.003_130_8 {
         part * 12.92
     } else {
         1.055 * part.powf(1.0 / 2.4) - 0.055
-    };
-    (part * 255.0 + 0.5) as u8
+    }
 }
 
 /// How bright a linear colour is.
