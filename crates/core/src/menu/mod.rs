@@ -739,9 +739,13 @@ impl Menu {
     }
 
     pub(crate) fn race_trace(&self) -> Option<String> {
-        self.race
-            .as_ref()
-            .map(|race| race.trace(&self.campaign.rand))
+        let own = match self.state {
+            State::Practice(_) => Some(&self.practice.rand),
+            State::QuickRace(_) => self.quick_race.rand.as_ref(),
+            _ => None,
+        };
+        let race = self.race.as_ref()?;
+        Some(race.trace(&self.campaign.rand, own))
     }
 
     /// Shows the original's pictures or the HD ones ([`crate::Game::show_original`]).

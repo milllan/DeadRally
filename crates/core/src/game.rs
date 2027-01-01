@@ -744,7 +744,8 @@ impl Game {
     }
 
     /// While a race runs, its frame and each car's state in the original's layout, for
-    /// comparing with the original's memory (`scripts/reference-watch.py`, spec M4c).
+    /// comparing with the original's memory (`scripts/reference-watch.py`, spec M4c). A practice's, a
+    /// Quick Race's and a cup's have their own random numbers beside the campaign's.
     #[must_use]
     pub fn race_trace(&self) -> Option<String> {
         match &self.scene {

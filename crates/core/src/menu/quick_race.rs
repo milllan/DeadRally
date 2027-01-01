@@ -66,7 +66,7 @@ pub(super) struct QuickRace {
     pub(super) rival: Option<Rival>,
     pub(super) word: Option<Word>,
     /// Its random numbers and switches, which go on from race to race.
-    rand: Option<Rand>,
+    pub(super) rand: Option<Rand>,
     session: Option<Session>,
     pub(super) music_order: usize,
 }
