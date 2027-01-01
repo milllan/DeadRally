@@ -22,7 +22,7 @@ A fault ends the run:
 
 1. No panic, and no error of the graphics chip: the view never fails.
 2. The race is the race it is without the picture, and without the 3D view, tick by tick: cars, pick-ups, the race's random numbers and the campaign's, and in the monkey the campaign itself and every file the game writes: laps with their ghosts, cups, saved games.
-3. A frame from above is to the pixel what it is without the 3D view. One thing is allowed for: the painter's light on a wall goes by blocks from where the wall's row begins, and after the status bar has been painted anew, for whatever reason, up to some dozen pixels are off by one or two of 255, and in the one column beside the bar the edge of a roof may be off by more (three pixels by 36 in one frame). That is not the 3D view's: with the bar painted anew in the same frame, the race without the 3D view has the very same pixels.
+3. A frame from above is to the pixel what it is without the 3D view. One thing is allowed for: the painter's light on a wall goes by blocks from where the wall's row begins, and after the status bar has been painted anew, for whatever reason, up to some dozen pixels are off by one or two of 255, and in the four columns beside the bar, one of the original's pixels, the edge of a roof may be off by more (three pixels by 36 in one frame, six by 19 in another). That is not the 3D view's: with the bar painted anew in the same frame, the race without the 3D view has the very same pixels.
 4. No number of the camera's or the world's is none, and no part of the screen has nothing on it.
 
 What may have a reason is odd. It is told with its numbers, and the first ones with a picture:

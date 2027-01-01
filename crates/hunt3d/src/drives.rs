@@ -155,13 +155,14 @@ impl Viewer for Above {
     }
 }
 
-/// The first column of the track's picture beside the status bar, in frames of the usual size.
-const BESIDE_BAR: usize = 256;
+/// The columns of the track's picture beside the status bar, one of the original's pixels wide, in frames of
+/// the usual size.
+const BESIDE_BAR: std::ops::Range<usize> = 256..260;
 
 /// Whether a picture from above is the one it has to be. The painter's light on a wall goes by blocks from
 /// where the wall's row begins to be painted, which is the status bar's side where that stays from the last
 /// frame: after it has been painted anew, for whatever reason, a few pixels are a shade off, and the edge of a
-/// roof in the one column beside it may be more. Painted anew without the 3D view they are the very same.
+/// roof in the columns beside it may be more. Painted anew without the 3D view they are the very same.
 fn is_same(one: &[u8], other: &[u8]) -> Result<bool, String> {
     if one == other {
         return Ok(true);
@@ -171,13 +172,13 @@ fn is_same(one: &[u8], other: &[u8]) -> Result<bool, String> {
     for (at, (one, other)) in pairs.enumerate() {
         let far = (0..3).map(|k| one[k].abs_diff(other[k])).max().unwrap_or(0);
         (off, most) = (off + u32::from(far > 0), most.max(far));
-        if at % USUAL[0] as usize == BESIDE_BAR {
+        if BESIDE_BAR.contains(&(at % USUAL[0] as usize)) {
             beside += u32::from(far > 2);
         } else {
             elsewhere = elsewhere.max(far);
         }
     }
-    if one.len() == other.len() && off < 400 && elsewhere <= 2 && beside < 12 {
+    if one.len() == other.len() && off < 400 && elsewhere <= 2 && beside < 24 {
         return Ok(false);
     }
     Err(format!("{off} pixels are others, by {most} at most"))
