@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use deadrally_core::world::BoardsPicture;
 use deadrally_core::{Game, InputEvent, Key};
@@ -17,6 +17,8 @@ const VIEWS: [View; 4] = [View::Tilted, View::Chase, View::Bonnet, View::Above];
 const FOR: u32 = 200;
 pub const SIZE: [u32; 2] = [1536, 960];
 pub const FRAME: Duration = Duration::from_nanos(16_666_667);
+/// What a view takes at most until it has all of a race, on a busy server.
+pub const MINUTE: Duration = Duration::from_secs(60);
 
 /// From where the next frame is seen, by `DEADRALLY_VIEW`: `tilted`, `chase`, `bonnet` or `above`, or else
 /// each for a while, and in between from one to the next, as V has it.
@@ -127,7 +129,9 @@ pub fn frame(
             whole.unwrap_or_else(|error| panic!("{error}"))
         };
         // The track's looks are made at a thread's own pace, and a test's race is faster than a player's.
+        let start = Instant::now();
         while !take(view) {
+            assert!(start.elapsed() < MINUTE, "never ready");
             std::thread::sleep(FRAME / 8);
         }
         game.show_world(true);
