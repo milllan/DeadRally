@@ -36,7 +36,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use deadrally_core::world::{Picture, Small, Track3d, World};
-use wgpu::{RenderPipeline, Texture, TextureFormat};
+use wgpu::{RenderPass, RenderPipeline, Texture, TextureFormat};
 
 use self::air::Air;
 use self::bodies::Bodies;
@@ -49,7 +49,7 @@ use self::flat::Flats;
 use self::frame::{Frame, Shared};
 use self::gather::Gather;
 use self::ground::Metres;
-use self::looks::{Looks, TrackLooks};
+use self::looks::{Looks, Shown, TrackLooks};
 use self::maths::Vec3;
 use self::sway::Sway;
 use self::target::Target;
@@ -320,11 +320,15 @@ impl View3d {
         let (bodies, flats, effects) = (&self.bodies, &self.flats, &self.effects);
         let left = (left * width as f32) as u32;
         let with = (&self.chip, &self.gather);
-        target.draw(with, commands, (air.far, left), |pass| {
+        let shown = Shown::new(&track, &seen);
+        let shapes = |pass: &mut RenderPass| {
             pass.set_bind_group(0, &group, &[]);
-            // What is near first: what it hides need not be worked out.
+            looks.draw_shapes(pass, &track, &shown);
+        };
+        target.draw(with, commands, (air.far, left), shapes, |pass| {
+            pass.set_bind_group(0, &group, &[]);
             bodies.draw(pass);
-            looks.draw(pass, &track, &seen);
+            looks.draw(pass, &track, &shown);
             pass.set_pipeline(&pipelines.flat);
             course.signs.bind(pass);
             flats.draw(pass);
