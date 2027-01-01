@@ -69,9 +69,11 @@ impl Things {
         let pickups = bodies.add(chip, &models.pickups.each_ref().map(Option::as_ref));
         let pickups = std::array::from_fn(|kind| pickups[kind]);
         let mine = bodies.add_one(chip, models.mine.as_ref().unwrap_or(&simple::mine()));
-        let simple: [Model; 3] = std::array::from_fn(people::person);
         let given = models.people.each_ref().map(Option::as_ref);
-        let given: [_; 3] = std::array::from_fn(|kind| given[kind].or(Some(&simple[kind])));
+        // Made only for those that are not given.
+        let simple: [Option<Model>; 3] =
+            std::array::from_fn(|kind| given[kind].is_none().then(|| people::person(kind)));
+        let given: [_; 3] = std::array::from_fn(|kind| given[kind].or(simple[kind].as_ref()));
         let people = bodies.add(chip, &given);
         let people: [Option<usize>; 3] = std::array::from_fn(|kind| people[kind]);
         Things {
