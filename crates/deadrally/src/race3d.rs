@@ -15,7 +15,7 @@ use std::time::Instant;
 
 use deadrally_core::world::{Area, BoardsPicture, Rgba, Track3d};
 use deadrally_core::{Game, TrackView};
-use deadrally_gamedata::Camera;
+use deadrally_gamedata::{Camera, VIEW_ROWS};
 use deadrally_view3d::{Adapters, Models, Pixels, Shape, View, View3d};
 use sdl3::keyboard::Scancode;
 use sdl3::pixels::PixelFormat;
@@ -454,28 +454,33 @@ fn put_boards<'a>(
     Ok(())
 }
 
-/// The frame with the boards on it, as SDL lays them: as large as the boards are, or a small one would take
-/// their sharpness too.
+/// The frame with the boards on it, as SDL lays them: as wide as the boards are, or a small one would take
+/// their sharpness too, and as high as the largest frame, whose pixels are as wide as high. Those of the
+/// boards are higher.
 fn with_boards(frame: &Pixels, boards: &BoardsPicture) -> Photo {
     let [columns, rows] = frame.size.map(|side| side as usize);
-    let [width, height] = [boards.width, boards.height];
+    let [width, height] = [boards.width, VIEW_ROWS[0] as usize];
     let left = frame.left as usize;
     // What is left of the frame is under the status bar.
     let of_frame = |row: usize, column: usize| -> &[u8] {
         let at = column.checked_sub(left);
         at.map_or(&[0; 4], |at| &frame.bytes[row * frame.row + at * 4..][..4])
     };
+    let of_boards =
+        |row: usize, column: usize| -> &[u8] { &boards.pixels[row * boards.width + column] };
     let places = |side: usize, of: usize| -> Vec<Between> {
         (0..side).map(|at| Between::new(at, side, of)).collect()
     };
-    let (down, across) = (places(height, rows), places(width, columns));
+    let (across, board_across) = (places(width, columns), places(width, boards.width));
+    let (down, board_down) = (places(height, rows), places(height, boards.height));
     let mut rgba = Vec::with_capacity(width * height * 4);
-    for (down, over) in down.iter().zip(boards.pixels.chunks_exact(width)) {
-        for (across, over) in across.iter().zip(over) {
+    for (down, board_down) in down.iter().zip(&board_down) {
+        for (across, board_across) in across.iter().zip(&board_across) {
             let under = mixed(of_frame, down, across);
-            let there = f32::from(over[3]) / 255.0;
+            let over = mixed(of_boards, board_down, board_across);
+            let there = over[3] / 255.0;
             for k in 0..3 {
-                rgba.push((under[k] * (1.0 - there) + f32::from(over[k]) * there + 0.5) as u8);
+                rgba.push((under[k] * (1.0 - there) + over[k] * there + 0.5) as u8);
             }
             rgba.push(255);
         }
@@ -576,30 +581,34 @@ mod tests {
     }
 
     /// A picture saved of a small frame has the boards as sharp as the screen has them: all of a letter's
-    /// edge, and not what a third fewer pixels leave of it.
+    /// edge, and not what a third fewer pixels leave of it. And each has the same shape, whatever its frame.
     #[test]
-    fn a_saved_picture_of_a_small_frame_has_sharp_boards() {
-        // As many columns as the widest picture has at so many rows: a little less than two thirds.
-        let (rows, columns) = (640, 1130);
-        let bytes = vec![100; rows * columns * 4];
-        let frame = Pixels {
-            size: [columns as u32, rows as u32],
-            left: 0,
-            bytes: &bytes,
-            row: columns * 4,
-        };
+    fn a_saved_picture_has_its_shape_and_sharp_boards_at_every_size() {
+        // The widest race's, whose rows are a fifth higher than its columns are wide.
         let mut boards = BoardsPicture::default();
-        (boards.width, boards.height) = (1696, 960);
-        boards.pixels = vec![[0; 4]; 1696 * 960];
+        (boards.width, boards.height) = (1696, 800);
+        boards.pixels = vec![[0; 4]; 1696 * 800];
         // Every other column of it is white.
         let whites = boards.pixels.iter_mut().skip(1).step_by(2);
         whites.for_each(|pixel| *pixel = [255; 4]);
-        let photo = with_boards(&frame, &boards);
-        assert_eq!(photo.size, (1696, 960));
-        assert_eq!(
-            photo.rgba[1696 * 4 * 300 + 1600 * 4..][..8],
-            [100, 100, 100, 255, 255, 255, 255, 255]
-        );
+        for rows in VIEW_ROWS {
+            let size = [rows * 1696 / 960, rows];
+            let [columns, rows] = size.map(|side| side as usize);
+            let bytes = vec![100; rows * columns * 4];
+            let frame = Pixels {
+                size,
+                left: 0,
+                bytes: &bytes,
+                row: columns * 4,
+            };
+            let photo = with_boards(&frame, &boards);
+            assert_eq!(photo.size, (1696, 960), "{rows}");
+            assert_eq!(
+                photo.rgba[1696 * 4 * 300 + 1600 * 4..][..8],
+                [100, 100, 100, 255, 255, 255, 255, 255],
+                "{rows}"
+            );
+        }
     }
 
     /// V, and a pause before the camera is there: the race stands, and the flight is seen all the same, to
