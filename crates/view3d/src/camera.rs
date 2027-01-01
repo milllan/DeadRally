@@ -79,6 +79,20 @@ pub struct Moment {
 /// above, whose up is the track's and not the car's, for half a turn.
 const CHANGE: f32 = 0.6;
 const HALF_TURN: f32 = 0.5;
+/// On the way from one view to another what hides the car is seen through, also where one of them sees
+/// through nothing, as the one from above and the one from the car: at least so near to the line, in
+/// metres, but for so much of the way at that one's end.
+const THROUGH: f32 = 2.8;
+const SEES: f32 = 0.1;
+/// And of the line from the car to its place where the eye has less than all of that ([`Camera::reach`]).
+const NEARLY: f32 = 0.1;
+/// Where a building has had the eye nearer to the car on such a way, it gets back to its place at so many of
+/// the whole lengths a second, which may take longer than the way.
+const BACK: f32 = 2.5;
+/// It looks out so many seconds ahead for one the way leads into, and comes nearer before it at so many of
+/// the whole lengths a second.
+const AHEAD: [f32; 4] = [0.07, 0.14, 0.21, 0.28];
+const COMES: f32 = 4.0;
 /// The eye keeps this far from walls, and the car is looked at so high up.
 const OFF_WALLS: f32 = 0.7;
 const ROOF: f32 = 1.2;
@@ -201,6 +215,12 @@ pub struct Camera {
     /// None from above.
     rig: Option<Rig>,
     left: Option<Left>,
+    /// How much of the line from the car to its place the eye had in the last frame: less than 1 where that
+    /// was in a building.
+    near: f32,
+    /// Whether that was all it could have, and whether the eye was going through a building.
+    is_out: bool,
+    goes_through: bool,
     /// The last frame's.
     now: Option<Round>,
 }
@@ -212,6 +232,9 @@ impl Camera {
             going: None,
             rig: None,
             left: None,
+            near: 1.0,
+            is_out: true,
+            goes_through: false,
             now: None,
         }
     }
@@ -261,7 +284,7 @@ impl Camera {
             Some(going) if !car.put => going.follow(car, &cameras.circuit, *race),
             _ => {
                 self.going = Some(Going::new(car, &cameras.circuit.road));
-                (self.rig, self.left) = (None, None);
+                (self.rig, self.left, self.near) = (None, None, 1.0);
             }
         }
         let going = self.going.expect("set above");
@@ -272,20 +295,62 @@ impl Camera {
             let rig = self.rig.get_or_insert_with(new);
             rig.follow(&going, cameras, moment)
         };
+        let at = [going.at[0], going.at[1], ROOF];
+        let mut soon = 1.0f32;
         if let Some(left) = &mut self.left {
             left.part += moment.time / left.takes;
-            pose = left.on_the_way(&Round::new(&pose, &going)).pose(&going);
-            if left.part >= 1.0 {
+            let to = Round::new(&pose, &going);
+            pose = left.on_the_way(&to, 0.0).pose(&going);
+            // Until the eye is where it has to be, whatever is left of the time.
+            let late = THROUGH * ((1.0 - self.near) / NEARLY).min(1.0);
+            pose.see_through = pose.see_through.max(late);
+            for ahead in AHEAD {
+                let then = left.on_the_way(&to, ahead).pose(&going);
+                soon = soon.min(cameras.circuit.free(at, then.eye));
+            }
+            if left.part >= 1.0 && self.is_out {
                 self.left = None;
             }
         }
         self.now = Some(Round::new(&pose, &going));
         // Neither on the way from one view to another nor after a knock in a wall.
-        let at = [going.at[0], going.at[1], ROOF];
         if far3(at, pose.eye) > IN_CAR {
-            pose.eye = between(at, pose.eye, cameras.circuit.free(at, pose.eye));
+            let near = self.reach(cameras, (at, pose.eye), soon, moment.time);
+            pose.eye = between(at, pose.eye, near);
+        } else {
+            (self.near, self.is_out, self.goes_through) = (1.0, true, false);
         }
         pose.shot(&going, moment.bar)
+    }
+
+    /// How much of the line from the car to its place the eye has on the way to another view: gently less
+    /// where it is to have less `soon`, at once if it would be in a building now, and gently back. That is
+    /// not through a building while the way takes its time; where one is still between them at its end, as
+    /// beside a tower, it goes through that, which is seen through, sooner than to leap past it, and out of
+    /// it again also if the player wants another view meanwhile.
+    fn reach(
+        &mut self,
+        cameras: &Cameras,
+        (car, to): ([f32; 3], [f32; 3]),
+        soon: f32,
+        time: f32,
+    ) -> f32 {
+        let free = cameras.circuit.free(car, to);
+        let Some(left) = &self.left else {
+            (self.near, self.is_out, self.goes_through) = (free, true, false);
+            return free;
+        };
+        let near = (self.near + BACK * time).min(soon.max(self.near - COMES * time));
+        let near = near.min(if self.goes_through { 1.0 } else { free });
+        let clear = cameras.circuit.free(car, between(car, to, near));
+        self.goes_through = clear < 1.0 && (self.goes_through || left.part >= 1.0);
+        self.near = if self.goes_through {
+            near
+        } else {
+            near * clear
+        };
+        self.is_out = self.near >= free;
+        self.near
     }
 }
 
@@ -301,11 +366,13 @@ struct Left {
 }
 
 impl Left {
-    fn on_the_way(&mut self, to: &Round) -> Round {
+    /// Where it is so many seconds on.
+    fn on_the_way(&mut self, to: &Round, ahead: f32) -> Round {
         let turn = turned(self.from.yaw, to.yaw);
         let turn = self.turn.map_or(turn, |was| was + turned(was, turn));
         self.turn = Some(turn);
-        self.from.to(to, turn, level(self.part))
+        self.from
+            .to(to, turn, level(self.part + ahead / self.takes))
     }
 }
 
@@ -337,6 +404,10 @@ impl Round {
     fn to(&self, to: &Round, turn: f32, part: f32) -> Round {
         let mix = |a: f32, b: f32| a + (b - a) * part;
         let (a, b) = (&self.pose, &to.pose);
+        let sees = |far: f32| level(far / SEES);
+        let most = a.see_through.max(b.see_through).max(THROUGH);
+        let through = |own: f32, far: f32| own + (most - own) * sees(far);
+        let see_through = through(a.see_through, part).min(through(b.see_through, 1.0 - part));
         Round {
             at: between(self.at, to.at, part),
             far: mix(self.far, to.far),
@@ -344,7 +415,7 @@ impl Round {
             pose: Pose {
                 down: mix(a.down, b.down),
                 lens: mix(a.lens, b.lens),
-                see_through: mix(a.see_through, b.see_through),
+                see_through,
                 before: mix(a.before, b.before),
                 shakes: mix(a.shakes, b.shakes),
                 ..*b

@@ -153,6 +153,7 @@ impl Course {
         }
         let pictures = Pictures {
             ground: Some(&self.ground.view),
+            clean: Some(&looks.clean),
             edges: Some(&looks.edges),
             lamps: Some(&looks.lit),
             land: Some(&looks.colours),

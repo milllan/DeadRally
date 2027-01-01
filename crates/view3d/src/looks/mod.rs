@@ -5,6 +5,7 @@
 //! ([`crate::frame`]).
 
 mod around;
+mod clean;
 mod facades;
 mod lamps;
 mod lumps;
@@ -15,8 +16,11 @@ mod objects;
 mod pipelines;
 mod space;
 
+use std::ops::Range;
+
 use wgpu::RenderPass;
 
+use self::lumps::Way;
 use self::pipelines::Pipelines;
 use crate::air::Air;
 use crate::camera::Seen;
@@ -34,6 +38,47 @@ pub struct Looks {
     pipelines: Pipelines,
 }
 
+/// What of the scene is before the camera.
+pub struct Shown {
+    /// Its lumps, the nearest first, as what one hides is left out at once.
+    shapes: Vec<(Way, Range<u32>)>,
+    /// The same as few parts as there can be, by whether the camera is within them: what is seen of each
+    /// is known by the time they are drawn.
+    parts: Vec<(bool, Range<u32>)>,
+}
+
+impl Shown {
+    pub fn new(track: &TrackLooks, seen: &Seen) -> Shown {
+        let ahead = (seen.to - seen.eye).unit();
+        let shown = track.lumps.iter().filter(|lump| lump.shows(seen, ahead));
+        let mut shown: Vec<(f32, &Lump)> = shown.map(|lump| (lump.away(seen.eye), lump)).collect();
+        shown.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let shape = |(_, lump): (f32, &Lump)| (lump.way(seen), lump.corners.clone());
+        let shapes: Vec<(Way, Range<u32>)> = shown.into_iter().map(shape).collect();
+        let parts = shapes.iter().cloned();
+        Shown {
+            parts: joined(parts.map(|(way, corners)| (way == Way::Within, corners))),
+            shapes,
+        }
+    }
+}
+
+/// Those that follow each other as one.
+fn joined(all: impl Iterator<Item = (bool, Range<u32>)>) -> Vec<(bool, Range<u32>)> {
+    let mut all: Vec<_> = all.collect();
+    all.sort_by_key(|(within, corners)| (*within, corners.start));
+    let mut parts: Vec<(bool, Range<u32>)> = Vec::new();
+    for (within, corners) in all {
+        match parts.last_mut() {
+            Some((last, before)) if *last == within && before.end == corners.start => {
+                before.end = corners.end;
+            }
+            _ => parts.push((within, corners)),
+        }
+    }
+    parts
+}
+
 impl Looks {
     pub fn new(chip: &Chip) -> Looks {
         Looks {
@@ -41,22 +86,29 @@ impl Looks {
         }
     }
 
-    /// What hides what is behind it: the scene, the nearest first, the ground, and the sky where nothing
-    /// else is.
-    pub fn draw(&self, pass: &mut RenderPass, track: &TrackLooks, seen: &Seen) {
+    /// The scene without its colours. Where several houses stand one behind the other, as they do before a
+    /// camera over a town, those of each would be worked out for what is seen of one.
+    pub fn draw_shapes(&self, pass: &mut RenderPass, track: &TrackLooks, shown: &Shown) {
         pass.set_vertex_buffer(0, track.corners.slice(..));
-        let ahead = (seen.to - seen.eye).unit();
-        let shown = track.lumps.iter().filter(|lump| lump.shows(seen, ahead));
-        let mut shown: Vec<(f32, &Lump)> = shown.map(|lump| (lump.away(seen.eye), lump)).collect();
-        shown.sort_by(|a, b| a.0.total_cmp(&b.0));
         let mut last = None;
-        for (_, lump) in shown {
-            let way = lump.way(seen);
-            if last != Some(way) {
-                last = Some(way);
-                pass.set_pipeline(self.pipelines.scene(way));
+        for (way, corners) in &shown.shapes {
+            if last.replace(way) != Some(way) {
+                pass.set_pipeline(self.pipelines.shape(*way));
             }
-            pass.draw(lump.corners.clone(), 0..1);
+            pass.draw(corners.clone(), 0..1);
+        }
+    }
+
+    /// What hides what is behind it: the colours of the scene, whose shapes are there, the ground, and the
+    /// sky where nothing else is.
+    pub fn draw(&self, pass: &mut RenderPass, track: &TrackLooks, shown: &Shown) {
+        pass.set_vertex_buffer(0, track.corners.slice(..));
+        let mut last = None;
+        for (within, corners) in &shown.parts {
+            if last.replace(within) != Some(within) {
+                pass.set_pipeline(self.pipelines.colours(*within));
+            }
+            pass.draw(corners.clone(), 0..1);
         }
         pass.set_pipeline(&self.pipelines.ground);
         pass.draw(0..6, 0..1);
@@ -88,5 +140,24 @@ impl Looks {
             pass.set_pipeline(&self.pipelines.drops);
             pass.draw(0..6, 0..(DROPS * air.rain) as u32);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Parts that follow each other are drawn as one, whatever order they were seen in; one the camera is
+    /// in is not, or its near walls would be before the eye.
+    #[test]
+    fn the_scene_is_drawn_in_few_parts_and_whole() {
+        let all = [
+            (false, 30..60),
+            (true, 60..90),
+            (false, 0..30),
+            (false, 90..99),
+        ];
+        let parts = [(false, 0..60), (false, 90..99), (true, 60..90)];
+        assert_eq!(joined(all.into_iter()), parts);
     }
 }
