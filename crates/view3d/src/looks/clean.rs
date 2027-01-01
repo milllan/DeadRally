@@ -6,6 +6,8 @@
 //! so it keeps its sides and loses their steps. How much there was of the dots is kept as a number, for
 //! the grain that takes their place ([`super::noise`]).
 
+use std::sync::Mutex;
+
 use super::space::{Rgb, encoded_part, smooth};
 use crate::together::together;
 
@@ -27,21 +29,24 @@ pub struct Clean {
     pixels: Vec<[f32; 4]>,
 }
 
-/// `of` each place, worked out on several threads.
-fn each<T: Copy + Send>(
+/// `of` each place, worked out on several threads, right where it stays: the largest of them is 44 MB.
+fn each<T: Copy + Default + Send>(
     width: usize,
     count: usize,
     of: impl Fn(usize, usize) -> T + Sync,
 ) -> Vec<T> {
-    let height = count / width.max(1);
-    let firsts: Vec<usize> = (0..height).step_by(ROWS).collect();
-    let share = |&first: &usize| -> Vec<T> {
-        let rows = first..(first + ROWS).min(height);
-        rows.flat_map(|y| (0..width).map(move |x| (x, y)))
-            .map(|(x, y)| of(x, y))
-            .collect()
-    };
-    together(&firsts, share).concat()
+    let mut all = vec![T::default(); count];
+    let shares = all.chunks_mut((ROWS * width).max(1)).enumerate();
+    let shares: Vec<_> = shares.map(Mutex::new).collect();
+    together(&shares, |share| {
+        let mut share = share.lock().expect("nobody fails with it");
+        let (number, places) = &mut *share;
+        for (at, place) in places.iter_mut().enumerate() {
+            *place = of(at % width, *number * ROWS + at / width);
+        }
+    });
+    drop(shares);
+    all
 }
 
 /// What a line sums up: its light, its colours as they are seen, and the squares of these. The eighth is
@@ -110,7 +115,7 @@ pub fn clean(own: &[Rgb], width: usize) -> Clean {
             }
         }
         if least == 0.0 && lines.iter().flatten().all(|line| line.1 == 0.0) {
-            return own[here];
+            return seen[here];
         }
         let dots = near(x, y, 2, &|at| unlike[at]);
         let as_even = 1.0 / (AS_EVEN[0] * least + AS_EVEN[1] * dots + AS_EVEN[2]);
@@ -226,6 +231,19 @@ mod tests {
         assert!(off < 0.03, "{off}");
         let speckled = |x: usize, y: usize| clean.pixels[y * SIDE + x][3];
         assert!(speckled(45, 12) > 0.5);
+    }
+
+    /// What has no dots at all stays as it is, to the last one of its 255.
+    #[test]
+    fn a_quite_flat_place_keeps_its_colour() {
+        let clean = clean(&[[0.05, 0.02, 0.3]; SIDE * SIDE], SIDE);
+        let was = [0.05, 0.02, 0.3].map(encoded_part);
+        for pixel in &clean.pixels {
+            assert!(
+                (0..3).all(|k| (pixel[k] - was[k]).abs() < 0.002),
+                "{pixel:?}"
+            );
+        }
     }
 
     /// The pebbles beside a road in the valley are four pixels wide: things, not dots.
