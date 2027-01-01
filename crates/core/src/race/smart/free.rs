@@ -12,7 +12,8 @@ const BACK: i32 = 22;
 /// Cars whose middles are nearer than this lean on each other. As long as they touch neither can
 /// steer ([`Car::drive`]), so one that faces the wrong way stays there with its wheels turning, and
 /// by its speed nothing holds it up. After so many ticks, or twice as many of a wreck, which it mostly
-/// gets past by itself, it goes back until it is clear of the other, but for no more than so many.
+/// gets past by itself, it goes back until it is clear of the other, or for so many ticks; and then
+/// [`BACK`] more, for the room to turn.
 const NEAR: f64 = 36.0;
 const LEANING: i32 = 130;
 const UNTIL_CLEAR: i32 = 90;

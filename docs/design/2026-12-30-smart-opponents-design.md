@@ -31,7 +31,7 @@ Who knows the game well beats the original's opponents by driving alone. With th
 
 1 January 2027, [issue #111](https://github.com/milllan/DeadRally/issues/111). An opponent counted as held up by its speed, and that is the speed the engine gives it, not how far it gets. Two cars that touch push each other, and as long as they touch the original lets neither of them steer. So an opponent that was turned off its way against another car stayed there: it could not turn, and its speed said that it drove. In one race of 540 the player's car, which never let go of the accelerator, pushed one along the edge of the track's picture into its corner, and the two stood there for the seven minutes until the race was given up.
 
-Now an opponent that has faced the wrong way for 130 ticks (1.8 seconds) with its middle within 36 pixels of another car's goes back until it is clear of it, for 90 ticks at most. Three things were learnt by trying:
+Now an opponent that has faced the wrong way for 130 ticks (1.8 seconds) with its middle within 36 pixels of another car's goes back until it is clear of it, or for 90 ticks, and then 22 more for the room to turn. Three things were learnt by trying:
 
 - **Not sooner.** After 60 ticks it was clear of the worst cases too, but most cars that touch come free by themselves within three seconds, and going back takes longer: more of them were held up for 3 seconds and more, 182 against 110 in the first half minute of 2160 races.
 - **Not both.** Two opponents that go back from each other stay beside each other. So one that already goes back is left to it.
