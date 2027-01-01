@@ -79,6 +79,7 @@ fn on_road(cameras: &Cameras, metres: f32, speed: f32) -> Car {
         heading: road.heading(along),
         speed,
         put: false,
+        is_out: false,
     }
 }
 
@@ -250,6 +251,66 @@ fn a_car_that_goes_the_other_way_round_is_believed_soon() {
     }
 }
 
+/// Against the kerb and across the road: who drives has to see where the nose points, to steer out of it.
+/// It comes round to that gently and once, does not stir while the nose goes to and fro there, and the
+/// road leads again once the car drives; a spin at speed, and a car that has finished or is a wreck, it
+/// lets lie as they lie.
+#[test]
+fn a_car_stuck_across_the_road_is_not_seen_from_its_side() {
+    let cameras = cameras(Vec::new());
+    for view in [View::Tilted, View::Chase] {
+        for (across, is_out) in [
+            (1.0, false),
+            (1.7, false),
+            (-1.7, false),
+            (1.7, true),
+            (3.0, true),
+        ] {
+            let mut camera = Camera::new(view);
+            let mut follow = |car: Car| looks(&camera.follow(&moment(&car, FRAME), &cameras));
+            for i in 0..60 {
+                follow(on_road(&cameras, 10.0 + 20.0 * FRAME * i as f32, 20.0));
+            }
+            let mut stands = on_road(&cameras, 30.0, 0.0);
+            (stands.heading, stands.is_out) = (across, is_out);
+            let nose = |looks: f32| turned(looks, across).to_degrees().abs();
+            let mut last = follow(stands);
+            let side = nose(last);
+            for i in 1..240 {
+                let now = follow(stands);
+                let by = turned(last, now).to_degrees() * across.signum();
+                assert!(
+                    (-0.1..1.5).contains(&by),
+                    "{view:?} {across} frame {i}: {by}"
+                );
+                assert!(
+                    i > 30 || (nose(now) - side).abs() < 3.0,
+                    "{view:?}: at once"
+                );
+                last = now;
+            }
+            let seen = if is_out { side } else { 45.0 };
+            assert!((nose(last) - seen).abs() < 2.0, "{view:?} {across}: {last}");
+            if is_out {
+                continue;
+            }
+            for i in 0..90 {
+                let to_and_fro = across + 0.05 * (i as f32 * 0.3).sin();
+                let car = Car {
+                    heading: to_and_fro,
+                    ..stands
+                };
+                let by = turned(last, follow(car)).to_degrees().abs();
+                assert!(by < 3.5, "{view:?} frame {i}: {by}");
+            }
+            for i in 0..90 {
+                last = follow(on_road(&cameras, 30.0 + 15.0 * FRAME * i as f32, 15.0));
+            }
+            assert!(turned(0.0, last).abs() < 0.1, "{view:?}: {last}");
+        }
+    }
+}
+
 /// From each view to each: no jump on the way, and there after the change.
 #[test]
 fn a_change_of_view_goes_there_without_a_jump() {
@@ -288,6 +349,7 @@ fn without_a_road_it_follows_the_car() {
             heading: FRAC_PI_2,
             speed: 20.0,
             put: false,
+            is_out: false,
         };
         shot = Some(camera.follow(&moment(&car, FRAME), &cameras));
     }

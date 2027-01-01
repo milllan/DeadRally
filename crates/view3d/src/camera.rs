@@ -54,6 +54,8 @@ pub struct Car {
     pub speed: f32,
     /// Whether it has been put here since the last frame and has not driven: on the grid again.
     pub put: bool,
+    /// Whether it has finished or is a wreck: nobody has to drive it any more.
+    pub is_out: bool,
 }
 
 /// What a frame goes by.

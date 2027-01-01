@@ -7,6 +7,7 @@ use wgpu::{VertexBufferLayout, vertex_attr_array};
 use crate::chip::{Chip, Over};
 use crate::flat::{self, FLOATS};
 use crate::maths::Vec3;
+use crate::together::together;
 
 /// A sign is so far above what it is stuck on, in metres, that it does not flicker with it.
 const ABOVE: f32 = 0.06;
@@ -23,10 +24,13 @@ impl Signs {
     pub fn new(chip: &Chip, track: &Track3d, blank: &Texture) -> Signs {
         let mut corners = Vec::new();
         let mut pictures = Vec::new();
-        for sign in track.signs.iter().filter(|sign| flat::shows(&sign.picture)) {
+        let signs = track.signs.iter().filter(|sign| flat::shows(&sign.picture));
+        let signs: Vec<&Sign> = signs.collect();
+        // They are large.
+        let textures = together(&signs, |sign| flat::texture(chip, &sign.picture));
+        for (sign, texture) in signs.into_iter().zip(textures) {
             let first = (corners.len() / FLOATS) as u32;
             corners.extend(corners_of(sign));
-            let texture = flat::texture(chip, &sign.picture);
             pictures.push((chip.skin(&texture, blank, false), first));
         }
         Signs {
