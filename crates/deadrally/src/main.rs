@@ -783,7 +783,8 @@ fn run() -> Result<(), Box<dyn Error>> {
                     let lines = match game.track_view() {
                         Some(track) if !race3d.is_out() => {
                             let from = switches.picture.camera;
-                            let lines = switches.step_view(&mut game, track, race3d.is_ready());
+                            let there = race3d.is_there(&game);
+                            let lines = switches.step_view(&mut game, track, there);
                             race3d.step(from, switches.picture.camera);
                             lines
                         }
@@ -791,7 +792,9 @@ fn run() -> Result<(), Box<dyn Error>> {
                     };
                     // The list has the view's name, and nothing of why it does not show yet.
                     let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
-                    if lines.len() > 1 {
+                    if lines.len() > 1 && !race3d.is_out() && !switches.original {
+                        overlay.answer_until_there(key, &lines);
+                    } else if lines.len() > 1 {
                         overlay.answer_beside(key, &lines);
                     } else {
                         overlay.answer(key, &lines);
@@ -1039,6 +1042,7 @@ fn run() -> Result<(), Box<dyn Error>> {
             strip.answer();
             overlay.answer_beside(Scancode::V, &lines);
         }
+        overlay.wait(race3d.is_coming());
         if let Some(photo) = race3d.take_photo() {
             snapshots.take(snapshots::Shown {
                 rgba: photo.rgba,

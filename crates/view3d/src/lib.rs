@@ -167,12 +167,12 @@ impl View3d {
     ///
     /// If the chip fails.
     pub fn take_ground(&mut self, track: &Arc<Track3d>, tiles: &dyn Tiles) -> Result<bool, Error> {
+        if self.has(track) {
+            return Ok(true);
+        }
         let Some((chip, course)) = self.course(track)? else {
             return Ok(false);
         };
-        if course.looks().is_some() && course.ground.is_whole() {
-            return Ok(true);
-        }
         if !course.ground.is_whole() {
             course.ground.take(chip, tiles, TILES);
         }
@@ -183,6 +183,15 @@ impl View3d {
         }
         self.chip.hand_over()?;
         Ok(made)
+    }
+
+    /// Whether all of that is there for the race on this `track`.
+    #[must_use]
+    pub fn has(&self, track: &Arc<Track3d>) -> bool {
+        self.course.as_ref().is_some_and(|course| {
+            let whole = course.ground.is_whole() && course.looks().is_some();
+            whole && Arc::ptr_eq(&course.ground.track, track)
+        })
     }
 
     /// The things of this race, which get made if they are another's; none until they are.

@@ -19,8 +19,9 @@ pub struct Overlay<'a> {
     note: Note,
     /// The key the note answers.
     key: Option<Scancode>,
-    /// Whether it shows beside the list too.
+    /// Whether it shows beside the list too, and whether it stays until what it tells of is there.
     beside: bool,
+    waits: bool,
     list: KeyList,
     /// The list's track, while that shows, and its picture's number.
     track: Option<(TrackView, u64)>,
@@ -35,7 +36,7 @@ impl<'a> Overlay<'a> {
     pub fn answer(&mut self, key: Scancode, lines: &[&str]) {
         self.note.show(lines);
         self.key = Some(key);
-        self.beside = false;
+        (self.beside, self.waits) = (false, false);
     }
 
     /// The same with lines the list does not have.
@@ -44,9 +45,25 @@ impl<'a> Overlay<'a> {
         self.beside = true;
     }
 
+    /// The same, for as long as what they tell of is on its way ([`Overlay::wait`]).
+    pub fn answer_until_there(&mut self, key: Scancode, lines: &[&str]) {
+        self.answer_beside(key, lines);
+        self.waits = true;
+    }
+
+    /// Whether that `comes` still: once it does not, nothing is left to be told.
+    pub fn wait(&mut self, comes: bool) {
+        if self.waits && !comes {
+            self.waits = false;
+            self.note.pass(u32::MAX);
+        }
+    }
+
     /// `ticks` have gone by.
     pub fn pass(&mut self, ticks: u32) {
-        self.note.pass(ticks);
+        if !self.waits {
+            self.note.pass(ticks);
+        }
     }
 
     /// The key pressed a moment ago.
@@ -103,5 +120,30 @@ impl<'a> Overlay<'a> {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A busy computer may take its time to get the view in 3D ready: the note says so all the while and
+    /// not a moment longer, and one that comes in its place has its own time.
+    #[test]
+    fn a_note_stays_until_what_it_tells_of_is_there() {
+        let mut overlay = Overlay::default();
+        let passes = |overlay: &mut Overlay, comes: bool| {
+            overlay.pass(1000);
+            overlay.wait(comes);
+            overlay.lit().is_some()
+        };
+        overlay.answer_until_there(Scancode::V, &["TILTED VIEW", "IN A MOMENT"]);
+        assert!(passes(&mut overlay, true) && passes(&mut overlay, true));
+        assert!(!passes(&mut overlay, false));
+        overlay.answer_until_there(Scancode::V, &["TILTED VIEW", "IN A MOMENT"]);
+        overlay.answer_beside(Scancode::V, &["3D VIEW FAILED"]);
+        overlay.wait(false);
+        assert!(overlay.lit().is_some());
+        assert!(!passes(&mut overlay, false));
     }
 }
