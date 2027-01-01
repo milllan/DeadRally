@@ -29,7 +29,7 @@ pub(in crate::race) use self::noise::Noise;
 pub(crate) use self::noise::mixed;
 pub(super) use self::noise::part;
 use self::ramp::Ramp;
-use self::shapes::Shapes;
+use self::shapes::{SHAPES, Shapes};
 
 /// The entry of the smoke, a warm light grey, the same on every track.
 const SMOKE: u8 = 85;
@@ -64,7 +64,7 @@ pub(super) struct Now {
 /// loads as fast as without it.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Slick {
-    shapes: Shapes,
+    shapes: &'static Shapes,
     fire: Ramp,
     sparks: Ramp,
     smoke: Ramp,
@@ -73,10 +73,17 @@ pub(super) struct Slick {
     pub(super) lights: Lights,
 }
 
+/// How many shapes the look is painted with, whatever the race; and number `which` of them made.
+pub(super) const SHAPES_IN_ALL: usize = Shapes::COUNT;
+
+pub(super) fn make_shape(which: usize) {
+    SHAPES.make(which);
+}
+
 impl Slick {
     pub(super) fn new(palette: &Palette) -> Slick {
         Slick {
-            shapes: Shapes::default(),
+            shapes: &SHAPES,
             fire: Ramp::fire(),
             sparks: Ramp::sparks(),
             smoke: Ramp::plain(SMOKE),

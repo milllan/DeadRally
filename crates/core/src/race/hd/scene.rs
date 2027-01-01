@@ -2,7 +2,10 @@
 //! rounded on the way, so a wall and the track under it move as one. What a triangle is filled
 //! with, and the order the objects are drawn in, are the original's (`race/scene.rs`).
 
+use std::ops::Range;
+
 use super::super::scene::Fill;
+use super::bands::{Shape, Taking};
 use super::making::StuckOn;
 use super::raster::Point;
 use super::slick::Lights;
@@ -46,7 +49,9 @@ impl Hd {
         let in_256ths = |at: i32| i64::from(at) * FRACTION as i64;
         let lights = lights.map(|lights| lights.of(scene));
         let has_air = self.has_air();
-        let mut seen = Vec::new();
+        let mut to_paint = std::mem::take(&mut self.to_paint_in_bands);
+        to_paint.begin();
+        let (mut seen, mut to_make) = (Vec::new(), Vec::new());
         for &index in order {
             let object = &scene.objects[index];
             let (x, y) = object.position;
@@ -55,33 +60,36 @@ impl Hd {
                 let at = (in_256ths(x) + i64::from(px), in_256ths(y) + i64::from(py));
                 self.seen(at, depth)
             }));
+            if !setup.has_pictures(index) && self.is_outside(&seen) {
+                continue;
+            }
             for (number, triangle) in object.triangles.iter().enumerate() {
                 if let [Some(a), Some(b), Some(c)] = triangle.corners.map(|corner| seen[corner]) {
                     let facing = (c.1 - a.1) * (b.0 - a.0) - (b.1 - a.1) * (c.0 - a.0);
                     if facing < 0.0 {
-                        let target = &mut self.picture;
-                        if has_air {
-                            // What it takes of the light in the dark: all alike, or evenly
-                            // between its corners.
+                        // What it takes of the light in the dark: all alike, or evenly between
+                        // its corners.
+                        let takes = has_air.then(|| {
                             let depth = |corner: usize| object.points[corner][2];
                             let taken = takes_at(triangle.corners.map(depth));
                             if taken == [taken[0]; 3] {
-                                let all = taken[0] + f32::from(GROUND);
-                                target.layer.paint_as(all as u8);
+                                Taking::All((taken[0] + f32::from(GROUND)) as u8)
                             } else {
-                                target.paint_evenly([a, b, c], taken);
+                                Taking::Evenly(taken)
                             }
-                        }
-                        match setup.fill(object, (index, triangle)) {
+                        });
+                        let corners = [a, b, c];
+                        let shape = match setup.fill(object, (index, triangle)) {
                             Fill::Flat(colour) => {
                                 let lights = lights.and_then(|lights| lights[index][number]);
                                 match lights.filter(|_| colour > BLACK) {
-                                    Some(lights) => target.solid([a, b, c], colour, lights),
-                                    None => target.flat([a, b, c], colour),
+                                    Some(lights) => Shape::Solid(corners, colour, lights),
+                                    None => Shape::Flat(corners, colour),
                                 }
                             }
-                            Fill::Shaded(colours) => target.shaded([a, b, c], colours),
-                        }
+                            Fill::Shaded(colours) => Shape::Shaded(corners, colours),
+                        };
+                        to_paint.triangle(&self.picture, corners, (shape, takes));
                     }
                 }
                 let which = usize::try_from(setup.picture(index, number));
@@ -91,38 +99,75 @@ impl Hd {
                 let picture = &scene.textures[which];
                 let at = (i64::from(picture.position.0), i64::from(picture.position.1));
                 let size = [picture.width, picture.height].map(|side| side * TIMES);
+                let Some(which) = self.which_stuck_on[which] else {
+                    continue;
+                };
                 if let Some((x, y)) = self.seen(at, picture.depth) {
-                    let takes = takes_at([picture.depth; 3])[0] + f32::from(GROUND);
-                    self.picture.layer.paint_as(takes as u8);
                     let place = ((x + 0.5).floor() as i32, (y + 0.5).floor() as i32);
-                    self.stick(self.which_stuck_on[which], place, size, lights.is_some());
+                    let rows = self.rows_stuck_on(place, size);
+                    if !rows.is_empty() {
+                        if !matches!(self.stuck_on[which], StuckOn::Made(_)) {
+                            to_make.push(which);
+                        }
+                        let takes = takes_at([picture.depth; 3])[0] + f32::from(GROUND);
+                        let takes = has_air.then_some(Taking::All(takes as u8));
+                        let shape = Shape::StuckOn(which, place, lights.is_some());
+                        to_paint.push(rows, (shape, takes));
+                    }
                 }
             }
         }
-    }
-}
-
-impl Hd {
-    /// Picture `which` of those stuck on the scene, so wide and high, with its top left at (`x`,
-    /// `y`) of the picture.
-    fn stick(
-        &mut self,
-        which: Option<usize>,
-        (x, y): (i32, i32),
-        [width, height]: [i32; 2],
-        shaded: bool,
-    ) {
-        let outside = x + width <= self.picture.left as i32
-            || x >= self.width as i32
-            || y + height <= 0
-            || y >= HEIGHT as i32;
-        let Some(which) = which.filter(|_| !outside) else {
-            return;
-        };
-        self.make_stuck_on(which);
-        if let StuckOn::Made(cutout) = &self.stuck_on[which] {
-            self.picture.paint_cutout(cutout, (x, y), shaded);
+        if !to_make.is_empty() {
+            self.make_stuck_on(&to_make);
         }
+        let with = (&still.shade, &*self.stuck_on);
+        to_paint.paint(&mut self.picture, with, &self.helpers);
+        self.to_paint_in_bands = to_paint;
+    }
+
+    /// Whether nothing between these points, each where it is seen, is in the picture.
+    fn is_outside(&self, points: &[Option<Point>]) -> bool {
+        let (mut least, mut most) = ((f32::MAX, f32::MAX), (f32::MIN, f32::MIN));
+        for point in points {
+            let Some((x, y)) = *point else {
+                // At or behind the eye: no triangle with it is drawn, but the others may be.
+                continue;
+            };
+            least = (least.0.min(x), least.1.min(y));
+            most = (most.0.max(x), most.1.max(y));
+        }
+        // A pixel more than anything reaches past its corners.
+        most.0 < self.picture.left as f32 - 1.0
+            || most.1 < -1.0
+            || least.0 > self.width as f32 + 1.0
+            || least.1 > HEIGHT as f32 + 1.0
+    }
+
+    /// The picture's rows that have something of one so large stuck on the scene, with its top left
+    /// at (`x`, `y`).
+    fn rows_stuck_on(&self, (x, y): (i32, i32), [width, height]: [i32; 2]) -> Range<usize> {
+        if x + width <= self.picture.left as i32 || x >= self.width as i32 {
+            return 0..0;
+        }
+        let row = |at: i32| usize::try_from(at).unwrap_or(0).min(HEIGHT);
+        row(y)..row(y + height)
+    }
+
+    /// The track's shadows over the picture.
+    pub(super) fn shadows_on_track(&mut self, still: &Still) {
+        let mut to_paint = std::mem::take(&mut self.to_paint_in_bands);
+        to_paint.begin();
+        for corners in &still.shadows.triangles {
+            // Whole pixels of the original's track.
+            let corners = corners.map(|corner| {
+                let (x, y) = still.shadows.points[corner];
+                let (x, y) = self.in_picture((x * TIMES, y * TIMES));
+                (x as f32, y as f32)
+            });
+            to_paint.triangle(&self.picture, corners, (Shape::Turned(corners), None));
+        }
+        to_paint.paint(&mut self.picture, (&still.shade, &[]), &self.helpers);
+        self.to_paint_in_bands = to_paint;
     }
 }
 

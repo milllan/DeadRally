@@ -254,6 +254,7 @@ fn setup(assets: &Assets, circuit: usize, race: usize) -> Setup {
         (circuit % 9 + 1, circuit > 8)
     };
     Setup {
+        helpers: crate::share::Helping::default(),
         track,
         reversed,
         spare_ramps: None,

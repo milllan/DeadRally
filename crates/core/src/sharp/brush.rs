@@ -105,7 +105,20 @@ impl<const S: usize, const P: usize> Brush<S, P> {
         &self,
         picture: &Original,
         (left, top): (usize, usize),
+        size: (usize, usize),
+        put: impl FnMut((usize, usize), Found<'_, P, N>),
+    ) -> usize {
+        self.paint_some(picture, (left, top), size, |_| true, put)
+    }
+
+    /// The same, but only of the pixels that are `wanted`, by their column and row.
+    #[inline(always)]
+    pub(crate) fn paint_some<const N: usize>(
+        &self,
+        picture: &Original,
+        (left, top): (usize, usize),
         (columns, rows): (usize, usize),
+        wanted: impl Fn((usize, usize)) -> bool,
         mut put: impl FnMut((usize, usize), Found<'_, P, N>),
     ) -> usize {
         let width = columns + 2 * BORDER;
@@ -125,6 +138,10 @@ impl<const S: usize, const P: usize> Brush<S, P> {
         for y in 0..rows {
             sharper.row(y + BORDER);
             for x in 0..columns {
+                let place = (left + x, top + y);
+                if !wanted(place) {
+                    continue;
+                }
                 let at = (y + BORDER) * width + x + BORDER;
                 let mut near = [0; 9];
                 let three = near.as_chunks_mut::<3>().0;
@@ -132,7 +149,6 @@ impl<const S: usize, const P: usize> Brush<S, P> {
                     near.copy_from_slice(&pixels[at - 1..at + 2]);
                 }
                 let middle = near[4];
-                let place = (left + x, top + y);
                 if near.iter().all(|&pixel| pixel == middle) {
                     put(place, Found::Flat(middle as u8, middle < CLEAR));
                     continue;

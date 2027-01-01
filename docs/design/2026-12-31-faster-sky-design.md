@@ -74,5 +74,5 @@ On a laptop with a Core i7-1260P that a power fault holds at 0.8 to 1.9 GHz, wit
 
 ## 6. Not in it
 
-- Painting itself is done by one thread, as the core has no others: that is now most of a frame.
+- Painting itself is done by one thread, as the core has no others: that is now most of a frame. Since then most of it is shared too: [HD races in half the time](2026-12-31-faster-by-day-design.md).
 - Fewer drops when frames come late: it would be another picture.

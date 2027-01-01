@@ -42,7 +42,7 @@ impl Picture {
         let count = (area.0 as f32 * area.1 as f32 / 4400.0 * heavy) as i32;
         let middle = ((width + view.left) as f32 / 2.0, height as f32 / 2.0);
         let left = self.left;
-        let mut drops = std::mem::take(self.layer.rain(left));
+        let mut drops = self.layer.take_drops();
         for drop in 0..count {
             let own = mixed(drop, 91);
             let lasts = 24.0 + 9.0 * part(own, 1);
@@ -81,7 +81,7 @@ impl Picture {
             let shows = (1.1 + 1.5 * high, bright * (1.0 - 0.7 * high));
             drops.extend(self.streak_of_rain(head, tail, shows));
         }
-        *self.layer.rain(left) = drops;
+        self.layer.let_rain(left, drops);
     }
 
     /// A line from `head`, where it is brightest, to `tail`, so wide to each side; if any of it is in

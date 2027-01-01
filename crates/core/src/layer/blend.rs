@@ -5,7 +5,7 @@ use std::ops::Range;
 use super::dark::Dark;
 use super::under::look_up;
 use super::used::BLOCK as AT_ONCE;
-use super::{EMPTY, Layer, Pixel};
+use super::{EMPTY, Layer, Pixel, ROWS};
 
 /// Lays `from` over `to`, as many pixels in red, green, blue and alpha. Looked up first and then
 /// blended all alike, so that the compiler does many at once; and none of the sums is past its
@@ -109,7 +109,7 @@ impl Layer {
     /// What its picture, whose palette is `colours`, is turned into colours with in the air it is
     /// seen in; none by day.
     pub(crate) fn dark(&self, colours: &[[u8; 4]; 256]) -> Option<Dark<'_>> {
-        self.sky.as_ref().map(|sky| Dark::new(sky, colours))
+        self.sky.as_ref().map(|sky| Dark::new(self, sky, colours))
     }
 
     /// The colours of its picture's row `y`, `pixels`, in the air it is seen in, with the layer over
@@ -143,7 +143,8 @@ impl Layer {
         pixels: &[u8],
         colours: &[[u8; 4]; 256],
     ) {
-        let under = self.under.as_deref();
+        let (strip, y) = self.at(y);
+        let under = strip.under.as_deref();
         if !under.is_some_and(|under| under.write_shaded((y, first), rgba, pixels, colours)) {
             look_up(&mut rgba[first..], &pixels[first..], colours);
         }
@@ -178,7 +179,7 @@ impl Layer {
             return;
         }
         let colours = crate::frame::colours(palette);
-        let all = 0..self.blocks.height();
+        let all = 0..self.height;
         let changed = if self.ahead.rgba.is_empty() {
             self.ahead.rgba.resize(self.split * all.len(), [0; 4]);
             std::slice::from_ref(&all)
@@ -190,7 +191,8 @@ impl Layer {
             for (to, &index) in row.iter_mut().zip(&pixels[y * self.width..]) {
                 *to = colours[usize::from(index)];
             }
-            for (x, from) in self.blocks.parts(y, 0..self.split) {
+            let strip = &self.strips[y / ROWS];
+            for (x, from) in strip.blocks.parts(y % ROWS, 0..self.split) {
                 lay(&mut row[x..x + from.len()], from, &colours);
             }
         }

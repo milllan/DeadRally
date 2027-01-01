@@ -10,9 +10,10 @@ use deadrally_gamedata::{GameSettings, HdPicture, RacePanel, Sky};
 
 use crate::large::MenuPictures;
 use crate::menu::Menu;
+use crate::share::Helping;
 use crate::startup::Startup;
 use crate::test_scene::TestScene;
-use crate::{Frame, InputEvent};
+use crate::{Frame, Helpers, InputEvent};
 
 /// The whole game state: the original's startup sequence and then its main menu, or the M0
 /// test scene.
@@ -40,6 +41,8 @@ pub struct Game {
     /// The player's own car pictures, until the menu takes them (see
     /// [`Game::set_car_pictures`]).
     car_pictures: CarPictures,
+    /// And who helps to paint them (see [`Game::set_helpers`]).
+    helpers: Helping,
     /// The best practice laps, until the menu takes them (see [`Game::set_practice_best`]).
     practice_best: PracticeBest,
     /// The cups won, the same way (see [`Game::set_cups_won`]).
@@ -124,6 +127,7 @@ impl Game {
             picture: AT_THE_START,
             original: false,
             car_pictures: CarPictures::default(),
+            helpers: Helping::default(),
             practice_best: PracticeBest::default(),
             cups_won: Default::default(),
             today: None,
@@ -282,13 +286,17 @@ impl Game {
     /// Shows the startup's screens and the menus at twice the original's size and sharp, made from
     /// the original's pictures, but the cars the player has own ones for
     /// ([`Game::set_car_pictures`], which goes first, and whose menu cars this takes, so it is
-    /// called once), and as wide as its races ([`Game::set_wide_race`], first too); for a game whose
+    /// called once), and as wide as its races ([`Game::set_wide_race`], first too, as those who help with the
+    /// animations, [`Game::set_helpers`]); for a game whose
     /// races are HD ([`Game::set_hd_race`]) and whose intro has not ended yet. The animations are 4 times
     /// the original's size, and only the picture changes. A menu's pictures are made when it first shows; a frontend
     /// that calls [`MenuPictures::make_all`] on threads of its own has them ready then.
     pub fn sharpen_menus(&mut self) -> Option<Arc<MenuPictures>> {
         match &mut self.scene {
-            Scene::Startup(startup) => Some(startup.sharpen(&self.car_pictures.take_menu_cars())),
+            Scene::Startup(startup) => {
+                let cars = self.car_pictures.take_menu_cars();
+                Some(startup.sharpen(&cars, self.helpers.clone()))
+            }
             _ => None,
         }
     }
@@ -496,6 +504,18 @@ impl Game {
         }
     }
 
+    /// These help with what an HD game's pictures take: the load of the races that start from now on
+    /// and what they show, and the animations of menus made sharp after this; nobody at the start.
+    /// The pictures are the same with them and without.
+    pub fn set_helpers(&mut self, helpers: Arc<dyn Helpers>) {
+        let helpers = Helping::by(helpers);
+        if let Scene::Menu(menu) = &mut self.scene {
+            menu.helpers = helpers;
+        } else {
+            self.helpers = helpers;
+        }
+    }
+
     /// The HD races that start from now on show `pictures` in the place of the original's cars
     /// enlarged, for the sheets it has; none at the start. So do the menus that are made sharp from
     /// now on ([`Game::sharpen_menus`]). Only the picture changes: the cars still meet as the
@@ -598,6 +618,7 @@ impl Game {
             picture: AT_THE_START,
             original: false,
             car_pictures: CarPictures::default(),
+            helpers: Helping::default(),
             practice_best: PracticeBest::default(),
             cups_won: Default::default(),
             today: None,
@@ -641,6 +662,7 @@ impl Game {
             menu.set_picture(self.picture);
             menu.original = self.original;
             menu.car_pictures = std::mem::take(&mut self.car_pictures);
+            menu.helpers = std::mem::take(&mut self.helpers);
             self.scene = Scene::Menu(Box::new(menu));
         }
     }

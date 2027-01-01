@@ -95,9 +95,14 @@ impl Used {
             && self.has_some(y, columns)
     }
 
+    #[inline]
     fn has_some(&self, y: usize, columns: &Range<usize>) -> bool {
         let of_columns = words(columns);
         let row = &self.bits[y * self.words..][..self.words];
+        if of_columns.0.len() == 1 {
+            // Mostly it is a small piece of a row.
+            return row[of_columns.0.start] & of_columns.1 & of_columns.2 != 0;
+        }
         let mut all = of_columns.0.clone();
         all.any(|word| row[word] & within(word, &of_columns) != 0)
     }
@@ -107,8 +112,12 @@ impl Used {
     pub(super) fn add_all(&mut self, y: usize, columns: &Range<usize>) {
         let of_columns = words(columns);
         let row = &mut self.bits[y * self.words..][..self.words];
-        for word in of_columns.0.clone() {
-            row[word] |= within(word, &of_columns);
+        if of_columns.0.len() == 1 {
+            row[of_columns.0.start] |= of_columns.1 & of_columns.2;
+        } else {
+            for word in of_columns.0.clone() {
+                row[word] |= within(word, &of_columns);
+            }
         }
         self.widen(y, columns.start / BLOCK..columns.end.div_ceil(BLOCK));
     }
