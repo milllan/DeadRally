@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use wgpu::{
     Color, CommandEncoder, Extent3d, LoadOp, MapMode, Operations, PollType, RenderPass,
     RenderPassColorAttachment, RenderPassDepthStencilAttachment, RenderPassDescriptor, StoreOp,
-    Texture, TextureDescriptor, TextureDimension, TextureFormat, TextureUsages,
+    SubmissionIndex, Texture, TextureDescriptor, TextureDimension, TextureFormat, TextureUsages,
 };
 
 use crate::Error;
@@ -19,8 +19,9 @@ pub struct Target {
     samples: Texture,
     depths: Texture,
     way: Way,
-    /// Whether there is a frame to be read, and the first of its columns that was drawn.
-    drawn: bool,
+    /// What the chip has been given last, if there is a frame to be read, and the first of its columns that
+    /// was drawn.
+    drawn: Option<SubmissionIndex>,
     left: u32,
     /// How long the last frame was waited for.
     pub waited: Duration,
@@ -63,7 +64,7 @@ impl Target {
             way: gather.way(chip, &samples),
             samples,
             depths: texture(DEPTH, TextureUsages::empty()),
-            drawn: false,
+            drawn: None,
             left: 0,
             waited: Duration::ZERO,
         }
@@ -75,7 +76,7 @@ impl Target {
         let mut target = Target::new(chip, gather, size);
         let commands = chip.device.create_command_encoder(&Default::default());
         target.draw((chip, gather), commands, ([0.0; 3], 0), |_| (), |_| ());
-        target.drawn = false;
+        target.drawn = None;
         chip.settle().map(|()| target)
     }
 
@@ -132,15 +133,14 @@ impl Target {
         }
         self.left = left.min(self.size[0] - 1);
         gather.bring(chip, &mut commands, (&self.way, self.left));
-        chip.queue.submit([commands.finish()]);
-        self.drawn = true;
+        self.drawn = chip.queue.submit([commands.finish()]);
     }
 
     /// Waits for the frame and gives it to `take`.
     pub fn read<T>(&mut self, chip: &Chip, take: impl FnOnce(Pixels) -> T) -> Result<T, Error> {
-        if !std::mem::replace(&mut self.drawn, false) {
+        let Some(drawn) = self.drawn.take() else {
             return Err(Error::Failed("nothing was drawn".to_owned()));
-        }
+        };
         let failed = |what: &dyn std::fmt::Display| Error::Failed(what.to_string());
         let start = Instant::now();
         let (tell, told) = mpsc::channel();
@@ -149,7 +149,11 @@ impl Target {
             // Nobody listens any more only once this has failed.
             let _ = tell.send(done);
         });
-        let waited = chip.device.poll(PollType::wait_indefinitely());
+        // Not for what it has been given since.
+        let waited = chip.device.poll(PollType::Wait {
+            submission_index: Some(drawn),
+            timeout: None,
+        });
         waited.map_err(|error| failed(&error))?;
         let done = told.recv().map_err(|error| failed(&error))?;
         done.map_err(|error| failed(&error))?;

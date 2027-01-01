@@ -326,7 +326,8 @@ impl<'a> Race3d<'a> {
         self.took.stands = std::ptr::eq(self.drawn.as_ptr(), Arc::as_ptr(&shown.world.painting));
         let stands = self.took.stands && self.from == from && !view.is_changing();
         let elapsed = moment.saturating_sub(std::mem::replace(&mut self.at, moment));
-        let draws = !stands || self.photo;
+        // The ground's last changes come a frame or some after that.
+        let draws = !stands || self.photo || view.is_behind();
         if draws {
             let shape = Shape {
                 size,

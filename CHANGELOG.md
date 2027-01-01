@@ -110,6 +110,7 @@
 - Tire marks in the 3D view are dark rubber on the road, with soft sides, and no longer squares in blue, green and brown.
 - The people beside the road are people in the 3D view also without models of your own: in the original's colours, swaying with their arms out as there. They were its pictures from above, stood up, which from behind a car were a blot.
 - What stands beside the road in the 3D view holds from near: trees with round crowns of leaves instead of a few dark facets, Suburbia's garden lamps with post, glass and lid where a cone stood under a lid that hung in the air, and walls with ridges, screws, dents and rust. In the bonnet view a spin no longer shows a part of the car's mirror in the air.
+- Under a plant in the jungle you see the road: its leaves went through your eye in the bonnet view and filled the picture. They thin out as they come near, in every 3D view.
 - What a race says as it starts, its rules, a wet road or smart opponents, is never under the start lights. On a 4:3 screen they covered the end of most lines, and on a 16:10 one that of the longest; the flag at a race's end did the same.
 - After "Continue" the line on that saved game stays in the main menu. It stood at the foot of the shop, the market and the sign-up for the rest of the game, with a rank and points that were no longer true.
 - A game left open for hours keeps showing its frames in time. It went through a list of every frame so far once a second, which after four hours took longer than a frame.
