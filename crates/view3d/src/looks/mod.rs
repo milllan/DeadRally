@@ -27,8 +27,8 @@ pub use self::made::{Ground, TrackLooks};
 pub use self::noise::grain;
 
 /// The drops and the splashes of rain that is 1 heavy.
-const DROPS: f32 = 4200.0;
-const SPLASHES: f32 = 1500.0;
+const DROPS: f32 = 3400.0;
+const SPLASHES: f32 = 900.0;
 
 pub struct Looks {
     pipelines: Pipelines,
