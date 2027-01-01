@@ -102,6 +102,7 @@ pub fn cameras(track: &Track3d) -> Cameras {
 }
 
 /// The camera of a race, and where it saw the car last, and when, in the race's ticks.
+#[derive(Clone)]
 pub struct Follower {
     camera: Camera,
     last: Option<([f32; 2], f64)>,

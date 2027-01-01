@@ -43,6 +43,8 @@ pub enum Act {
     Home,
     /// A frame so far between two ticks, in hundredths.
     Frame(u8),
+    /// Every frame of a screen for so many ticks.
+    Film(u32),
     /// The window's size.
     Window(u32, u32),
     Day(u32),
@@ -74,6 +76,7 @@ impl fmt::Display for Timed {
             Act::Drive => write!(f, "drive"),
             Act::Home => write!(f, "home"),
             Act::Frame(hundredths) => write!(f, "frame {hundredths}"),
+            Act::Film(ticks) => write!(f, "film {ticks}"),
             Act::Window(width, height) => write!(f, "window {width} {height}"),
             Act::Day(day) => write!(f, "day {day}"),
             Act::Away(away) => write!(f, "away {}", u8::from(away)),
@@ -120,6 +123,7 @@ impl FromStr for Timed {
             ["drive"] => Act::Drive,
             ["home"] => Act::Home,
             ["frame", hundredths] => Act::Frame(number(hundredths)? as u8),
+            ["film", ticks] => Act::Film(number(ticks)?),
             ["window", width, height] => Act::Window(number(width)?, number(height)?),
             ["day", day] => Act::Day(number(day)?),
             ["away", away] => Act::Away(number(away)? != 0),
@@ -178,6 +182,7 @@ mod tests {
             Act::Drive,
             Act::Home,
             Act::Frame(99),
+            Act::Film(300),
             Act::Window(2560, 1600),
             Act::Day(20_261_231),
             Act::Away(true),
