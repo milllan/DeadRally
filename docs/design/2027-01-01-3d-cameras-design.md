@@ -31,3 +31,16 @@ The camera has the race's time from its ticks and the player's from the frames, 
 | Frames with the eye in a building | 0 | 0 | 0 |
 
 What is left: Chase has the car partly off the picture in 1.2 % of the time, where a wall is close behind it.
+
+## 4. What they cost
+
+`--bench3d` with each `camera` on the laptop of the 3D view's first design (Intel Iris Xe), without vsync, in the whole world with all it has. The laptop was hot and held down to 1.0 to 1.2 GHz, with other work beside it. Work on a frame of 1536x960, in ms, median and 95 %, and how many frames came later than 17.5 ms:
+
+| | Suburbia, storm | Downtown, day | Quick Races of four cars, at 1536x960 | the same at 1280x800 |
+|---|---|---|---|---|
+| Tilted | 12.6, 16.6, 4.7 % | 11.1, 14.3, 1.7 % | 11.6 to 11.9, 15.4 to 16.9 | 9.2 to 10.1, 12.7 to 13.1 |
+| Chase | 14.0, 18.2, 12.9 % | 11.4, 14.8, 2.2 % | 12.2 to 12.5, 15.7 to 16.8 | 9.7 to 10.8, 11.8 to 13.5 |
+| Bonnet | 12.7, 17.5, 8.0 % | 11.3, 13.5, 1.8 % | 11.6 to 12.2, 13.9 to 15.4 | 9.8 to 10.2, 12.1 to 13.0 |
+| From above, in the same runs | 6.1 to 6.3, 8.7 to 9.5, 1.6 to 1.8 % | 4.1 to 4.2, 5.9 to 6.2, 1.3 to 1.8 % | 3.8 to 3.9, 5.7 to 5.9 | |
+
+So the 12 ms of the 3D view's gate do not hold at the large size in any of them there, and at the smaller one, which a computer this slow has from its second race on, only just or not quite. Half of it is the wait for the chip. In turns of 100 frames within one run, seeing through what is in the way takes 0.2 to 0.6 ms of that, and where Tilted stands, further back and higher than the first tilted camera, 0.4 to 0.7.
