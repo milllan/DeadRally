@@ -55,7 +55,7 @@ impl TrackLooks {
         };
         let (mut maps, mut walls) = std::thread::scope(|scope| {
             let maps = scope.spawn(|| Maps::new(picture, place));
-            let walls = Walls::new(faces, &closed::sides(faces, size), place);
+            let walls = Walls::new(faces, &closed::sides(faces, size, place), place);
             (maps.join().expect("nothing in it can fail"), walls)
         });
         if signs::over_embers(track) {

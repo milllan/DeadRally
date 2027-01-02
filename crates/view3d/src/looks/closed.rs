@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use deadrally_core::world::Face;
 
 use super::objects::is_green;
+use crate::place::Place;
 
 /// The original's picture is so many pixels wide and high, and its eye is over the track by all of a height of
 /// 1. What is so high and nearer to the track's side than that part of half the picture is never in it.
@@ -22,7 +23,11 @@ const PAST: f32 = 1.0;
 
 /// What is missing round a track of so many of the original's pixels: from each edge near the track's side that
 /// only one face has, on to that side, as from above it is rock as far as one sees, and down to the ground.
-pub fn sides(faces: &[Face], size: [f32; 2]) -> Vec<Face> {
+/// Not in a town, whose houses stand there whole.
+pub fn sides(faces: &[Face], size: [f32; 2], on: Place) -> Vec<Face> {
+    if on == Place::City {
+        return Vec::new();
+    }
     let place =
         |at: [f32; 3]| -> [i32; 3] { std::array::from_fn(|k| (at[k] / NEAR[k]).round() as i32) };
     let edge = |face: &Face, k: usize| {
@@ -62,7 +67,7 @@ pub fn sides(faces: &[Face], size: [f32; 2]) -> Vec<Face> {
     for face in high.clone() {
         (0..3).for_each(|k| *count.entry(edge(face, k)).or_insert(0) += 1);
     }
-    let mut sides = Vec::new();
+    let mut edges = Vec::new();
     for face in high {
         for k in 0..3 {
             let [a, b, c] = [0, 1, 2].map(|n| face.corners[(k + n) % 3]);
@@ -73,20 +78,31 @@ pub fn sides(faces: &[Face], size: [f32; 2]) -> Vec<Face> {
             let along = [b[0] - a[0], b[1] - a[1]];
             let beside = |at: [f32; 3]| along[0] * (at[1] - a[1]) - along[1] * (at[0] - a[0]);
             let ends = beside(c) * (beside(past_a) + beside(past_b)) < 0.0;
-            if !ends || count[&edge(face, k)] != 1 {
-                continue;
-            }
-            let down = |[x, y, _]: [f32; 3]| [x, y, 0.0];
-            // They look the way the face does, and then away from it.
-            for corners in [
-                [b, a, past_a],
-                [b, past_a, past_b],
-                [past_b, past_a, down(past_a)],
-                [past_b, down(past_a), down(past_b)],
-            ] {
-                sides.push(Face { corners, ..*face });
+            if ends && count[&edge(face, k)] == 1 {
+                edges.push((face, [a, b], [past_a, past_b]));
             }
         }
+    }
+    let down = |[x, y, _]: [f32; 3]| [x, y, 0.0];
+    let mut sides = Vec::new();
+    for &(face, [a, b], [past_a, past_b]) in &edges {
+        // They look the way the face does, and then away from it.
+        let mut all = vec![
+            [b, a, past_a],
+            [b, past_a, past_b],
+            [past_b, past_a, down(past_a)],
+            [past_b, down(past_a), down(past_b)],
+        ];
+        // Where no other goes on beside it, it has a side there too, or it would be a roof in the air.
+        for (at, past) in [(a, past_a), (b, past_b)] {
+            let same = |(other, ends, _): &&(&Face, [[f32; 3]; 2], _)| {
+                other.object == face.object && ends.iter().any(|&end| place(end) == place(at))
+            };
+            if edges.iter().filter(same).count() == 1 {
+                all.extend([[at, past, down(past)], [at, down(past), down(at)]]);
+            }
+        }
+        sides.extend(all.into_iter().map(|corners| Face { corners, ..*face }));
     }
     sides
 }
@@ -124,8 +140,8 @@ mod tests {
     fn a_rock_at_the_track_s_side_goes_on_and_is_closed() {
         let size = [960.0, 800.0];
         // Of its top's open edges the one towards the side alone.
-        let sides = sides(&slab(5.0), size);
-        assert_eq!(sides.len(), 4);
+        let sides = sides(&slab(5.0), size, Place::Rock);
+        assert_eq!(sides.len(), 8);
         for side in &sides {
             assert_eq!((side.object, side.colours), (3, [[60, 30, 20]; 3]));
         }
@@ -133,10 +149,11 @@ mod tests {
         for y in [400.0, 460.0] {
             assert!(reaches([-PAST, y, 0.3]) && reaches([-PAST, y, 0.0]));
         }
-        assert!(super::sides(&slab(400.0), size).is_empty());
+        assert!(super::sides(&slab(400.0), size, Place::Rock).is_empty());
+        assert!(super::sides(&slab(5.0), size, Place::City).is_empty());
         let mut leaf = slab(5.0);
         leaf.iter_mut()
             .for_each(|face| face.colours = [[20, 60, 20]; 3]);
-        assert!(super::sides(&leaf, size).is_empty());
+        assert!(super::sides(&leaf, size, Place::Rock).is_empty());
     }
 }
