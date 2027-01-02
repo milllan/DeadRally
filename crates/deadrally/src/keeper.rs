@@ -70,7 +70,7 @@ impl Keeper {
     }
 
     /// Writes what has changed. What cannot be written holds for this start, with one warning.
-    fn write(&mut self) {
+    pub fn write(&mut self) {
         let changed = std::mem::take(&mut self.changed);
         if changed.is_empty() {
             return;

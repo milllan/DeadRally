@@ -7,6 +7,7 @@
 )]
 
 pub mod bench3d;
+pub mod desktop;
 pub mod keeper;
 pub mod key_strip;
 pub mod keymap;
