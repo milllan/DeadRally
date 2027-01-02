@@ -239,7 +239,9 @@ fn ground_look(at: vec3f) -> vec3f {
     rough += (fine.r - 0.5) * 1.35 * amounts.x * speckled;
     rough += (other.r - 0.5) * 0.9 * amounts.x * speckled;
     // Pebbles lie in drifts.
-    let drift = amounts.y * smoothstep(0.30, 0.62, other.a) * 1.25 + amounts.y * 0.18;
+    // Seen as from above the original has its own.
+    let pebbles = amounts.y * (1.0 - 0.6 * frame.grains.w);
+    let drift = pebbles * smoothstep(0.30, 0.62, other.a) * 1.25 + pebbles * 0.18;
     // A town's road has hardly any.
     if frame.grains.y > 0.2 {
         rough += (textureSample(grain, again, turned * 0.62, 0).g - 0.5) * 1.35 * drift;

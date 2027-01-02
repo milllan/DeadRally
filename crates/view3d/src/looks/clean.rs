@@ -37,7 +37,7 @@ pub struct Clean {
 pub const PLAIN: f32 = 128.0 / 255.0;
 
 /// `of` each place, worked out on several threads, right where it stays: the largest of them is 44 MB.
-pub(super) fn each<T: Copy + Default + Send>(
+fn each<T: Copy + Default + Send>(
     width: usize,
     count: usize,
     of: impl Fn(usize, usize) -> T + Sync,
@@ -167,14 +167,7 @@ pub fn clean(own: &[Rgb], width: usize) -> Clean {
         let [u, v, w] = seen[here];
         0.3 * (u - r) + 0.5 * (v - g) + 0.2 * (w - b)
     });
-    let patterned = patterned(
-        &gone,
-        width,
-        &seen
-            .iter()
-            .map(|[u, v, w]| 0.3 * u + 0.5 * v + 0.2 * w)
-            .collect::<Vec<f32>>(),
-    );
+    let patterned = patterned(&gone, width);
     let pixels = each(width, own.len(), |x, y| {
         let here = y * width + x;
         let [r, g, b, _] = pixels[here];
@@ -342,6 +335,31 @@ mod tests {
         assert!(off < 0.03, "{off}");
         let speckled = |x: usize, y: usize| clean.speckled[y * SIDE + x];
         assert!(speckled(45, 12) > 0.5);
+    }
+
+    /// A mesh is rough as the dots are, and from above it is a mesh: the clean picture with its pattern on it has
+    /// the original's light again. On the road beside it there is none.
+    #[test]
+    fn a_pattern_goes_along_with_the_clean_picture() {
+        let mesh = |x: usize, y: usize| {
+            if (x + 2 * y) % 6 < 2 || (x + 4 * y) % 6 < 2 {
+                0.12
+            } else {
+                0.03
+            }
+        };
+        let own = road(|x, y| Some(mesh(x, y)));
+        let (with, dots) = (clean(&own, SIDE), clean(&road(|_, _| None), SIDE));
+        let (mut off, mut plain) = (0.0f32, 0.0f32);
+        for y in 20..40 {
+            for x in 20..40 {
+                let [_, green, _, pattern] = with.pixels[y * SIDE + x];
+                let root = pattern / PLAIN;
+                off = off.max((linear_part(green) * root * root - mesh(x, y)).abs());
+                plain += (dots.pixels[y * SIDE + x][3] / PLAIN - 1.0).abs() / 400.0;
+            }
+        }
+        assert!(off < 0.015 && plain < 0.05, "{off} {plain}");
     }
 
     /// What has no dots at all stays as it is, to the last one of its 255.
