@@ -488,6 +488,7 @@ impl Round {
                 shakes: mix(a.shakes, b.shakes),
                 letters: mix(a.letters, b.letters),
                 nearer: (far - mix(self.far - a.nearer, to.far - b.nearer)).max(0.0),
+                as_above: mix(a.as_above, b.as_above),
                 ..*b
             },
         }

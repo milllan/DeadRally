@@ -60,7 +60,9 @@ fn corner(
 // What the car's body mirrors: the sky, bright overhead, and the ground.
 fn mirrored(way: vec3f) -> vec3f {
     let up = vec3f(way.x, abs(way.y), way.z);
-    let sky = sky_at(up) + frame.above.rgb * (0.35 + 0.9 * smoothstep(0.0, 0.8, way.y));
+    // From above it is mostly that which is seen in the paint, which would be chalk on a dark one.
+    let over = 0.35 + 0.9 * smoothstep(0.0, 0.8, way.y);
+    let sky = sky_at(up) + frame.above.rgb * over * (1.0 - 0.7 * frame.air.w);
     return mix(frame.beyond.rgb * 0.6 * frame.ground.rgb, sky, smoothstep(-0.12, 0.12, way.y));
 }
 
@@ -106,9 +108,11 @@ fn pixel(in: Corner, @builtin(front_facing) front: bool) -> Pixel {
     // The painted shadow it stands in takes the sun's light, and some of the sky's.
     let sun = frame.key.rgb * max(dot(way, frame.sun.xyz), 0.0);
     let around = light_on(way) + in.painted * (0.65 + 0.65 * way.y) + lamps_on(in.at) - sun;
-    let light = around * mix(0.75, 1.0, in.state.x) + sun * in.state.x;
+    // In the original's colours light and shade are further apart.
+    let deep = frame.air.w;
+    let light = around * mix(0.75, 1.0, in.state.x) * (1.0 - 0.15 * deep) + sun * in.state.x * (1.0 + 0.25 * deep);
     let shine = mix(220.0, 6.0, sqrt(rough));
-    let spark = pow(max(dot(way, half_way), 0.0), shine) * (1.0 - rough) * 1.6 * in.state.x;
+    let spark = pow(max(dot(way, half_way), 0.0), shine) * (1.0 - rough) * 1.6 * (1.0 + 0.8 * deep) * in.state.x;
     let edge = pow(1.0 - clamp(dot(way, to_eye), 0.0, 1.0), 5.0);
     let gives_back = mix(vec3f(0.04 + 0.5 * edge) * (1.0 - rough), base, metal);
     let around_it = mirrored(reflect(-to_eye, way)) * mix(0.6, 1.0, in.state.x);

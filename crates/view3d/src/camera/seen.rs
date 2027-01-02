@@ -60,6 +60,9 @@ pub struct Seen {
     pub turned: f32,
     /// So many metres before the eye count for nothing in what is less to be seen the further off it is.
     pub nearer: f32,
+    /// How much its colours are to be those of the picture from above: all in that leaned back, and none in a view
+    /// from near the road, which looks into the distance and into painted shadows.
+    pub as_above: f32,
     /// Half of the picture's height at a distance of 1.
     pub half: f32,
     /// [`Shot::letters`].
@@ -271,6 +274,7 @@ fn seen(shot: &Shot, shake: [f64; 2], (across, left): (f32, f32)) -> Seen {
         hides_car: shot.hides_car,
         turned: (-sin).atan2(cos).to_degrees(),
         nearer: shot.nearer,
+        as_above: shot.as_above,
         half: 1.0 / (wide * across),
         letters: shot.letters,
         goes: to_world([shot.goes[0], shot.goes[1], 0.0]),
@@ -296,6 +300,7 @@ mod tests {
             see_through: 0.0,
             shakes,
             nearer: 0.0,
+            as_above: 0.0,
             letters: 1.0,
             goes: [0.0; 2],
             past: [[at[0], at[1], 0.0]; 2],
@@ -346,6 +351,7 @@ mod tests {
                 see_through: 0.0,
                 shakes: 1.0,
                 nearer: 0.0,
+                as_above: 0.0,
                 letters: 1.0,
                 goes: [0.0; 2],
                 past: [[0.0; 3]; 2],
@@ -664,6 +670,7 @@ mod tests {
             hides_car: false,
             turned: 0.0,
             nearer: 0.0,
+            as_above: 0.0,
             half: 0.4,
             letters: 1.0,
             goes: Vec3::default(),

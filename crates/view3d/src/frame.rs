@@ -204,7 +204,11 @@ impl Frame<'_> {
         let mut numbers = self.seen.projection.0.as_flattened().to_vec();
         numbers.extend(view.as_flattened());
         numbers.extend(self.seen.others.iter().flat_map(|&(at, way)| with(at, way)));
-        numbers.extend(self.air.rows(number, land).as_flattened());
+        numbers.extend(
+            self.air
+                .rows(number, land, self.seen.as_above)
+                .as_flattened(),
+        );
         numbers.extend([x, z, 1.0 / LIT.1, f32::from(u8::from(self.pictures))]);
         numbers.extend(self.share);
         debug_assert_eq!(numbers.len(), NUMBERS);

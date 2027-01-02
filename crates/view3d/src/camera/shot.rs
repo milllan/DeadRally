@@ -21,6 +21,9 @@ pub struct Shot {
     /// So many metres of the way from the eye count for nothing in what is less to be seen the further off it
     /// is: from far off with a narrow lens one sees as from near by.
     pub nearer: f32,
+    /// How much its colours are to be those of the picture from above: all in that leaned back, and none in a view
+    /// from near the road, which looks into the distance and into painted shadows.
+    pub as_above: f32,
     /// How large a pixel of what is written over the race is, in rows of the picture from above, of which there
     /// are 800.
     pub letters: f32,

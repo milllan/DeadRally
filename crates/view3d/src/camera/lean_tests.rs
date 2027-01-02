@@ -219,6 +219,41 @@ fn on_every_flight_things_are_before_the_eye() {
     }
 }
 
+/// The road from above is as dark as the original painted it, and from High as bright as it has to be to see into
+/// the distance. V goes from one to the other with the flight, also with another V on the way: a picture that
+/// gets brighter at once is a flash.
+#[test]
+fn the_colours_change_with_the_flight() {
+    let cameras = cameras(Vec::new());
+    let wants = |view: View| f32::from(u8::from(view.is_fixed()));
+    let views = [
+        View::Above,
+        View::Tilted,
+        View::High,
+        View::Chase,
+        View::Bonnet,
+    ];
+    for (from, to) in views.into_iter().flat_map(|a| views.map(|b| (a, b))) {
+        for next in views {
+            let mut camera = Camera::new(from);
+            let mut last = wants(from);
+            for i in 0..200 {
+                match i {
+                    2 => camera.show(to),
+                    15 => camera.show(next),
+                    _ => {}
+                }
+                let car = on_road(&cameras, 30.0 + 20.0 * FRAME * i as f32, 20.0);
+                let now = camera.follow(&moment(&car, FRAME), &cameras).as_above;
+                let step = (now - last).abs();
+                assert!(step < 0.06, "{from:?} {to:?} {next:?} {i}: {last} to {now}");
+                last = now;
+            }
+            assert_eq!(last, wants(next), "{from:?} {to:?} {next:?}");
+        }
+    }
+}
+
 /// A car that is believed to go round the other way has the road before it behind it at once: what is seen
 /// through goes over there, and does not leap. The camera knows nothing of it.
 #[test]
