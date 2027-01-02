@@ -41,6 +41,16 @@ All of the world is made by code from the original's own data (`crates/view3d/sr
 
    So nearly all of it is the lift, and of the white lines the pressing together. Walls, roofs, plants and signs lose their lift too. Their paint has the original's own light and shade in it already, so the view's light on them is half as far apart and has little hue. A car mirrors less of the sky, which was chalk on dark paint, and light and shade on it are further apart. What a fire, a blast or a lamp throws on the road is still worked out with the lifted road, or nothing of it would show on a black one; from above it does. By night and in a storm the picture from above has lights of its own, and only the ground was too pale there by the same cause, by some ten steps: it loses most of its lift, and all of it in a storm. In the rain the picture from above is as pale as the view, and nothing changes. All of it goes with the lean and with a flight, so that nothing leaps, and the other three views are as they were. The shaders read nothing more for it: the ground's has a division and three mixes more, and the air by day, which is none there, less.
 
+7. **What an eye straight above never saw.** All 19 circuits were looked at by day in Tilted beside the picture from above, four moments each, and these were the faults:
+   - Downtown's roofs had blotches. They are black in entry 255 of the palette, and a sign's picture was made by the boards' painter, for which 255 is clear: so the pictures had holes, and the house showed through them. Now a sign's own rows say where it is clear (`Cutout::in_colours`).
+   - The original's rocks and domes end where its picture can still see them, and are open there. What can never be seen from above is known from its height and the track's size, so their open edges there are drawn on to the track's side and down to the ground (`looks/closed.rs`). Houses in a town are whole, and are left alone.
+   - Past the track's side the last row of the ground's pixels went on as streaks. Now the ground goes on as in a mirror and fades as before.
+   - The opening over a pit was drawn nearer to the eye by a share of the way there, which from 160 m is more than the gratings over circuit 3's shafts lie above it. It is a hand's breadth at most now.
+   - What is stuck on a rock wears as the rock does (`rocky` in `common.wgsl`), or it lay there as a smooth square. What is turned as on a lathe, the desert's barrels, is no rock.
+   - Black sides of houses and the dark side of a crown are lifted for an eye in the street. How much of its light the original has there goes along in the fourth part of a corner's colour, and a view as from above takes it back.
+
+   What is left is larger, and has issues: the patterns of the ground, the facets of rocks, and the Arena's embers at the track's sides.
+
 **Cost** on an Iris Xe, 1536x960, each variant against the whole within one run: the world is about 2 to 3 ms of the chip's time, the walls 0.5 of it, the ground's shader 1.0, the rain 0.3 to 0.5, the wet road 0.2. A frame that draws the cars alone waits some 3 ms for the chip all the same.
 
 ## 4. The measurement
