@@ -32,6 +32,8 @@ pub(super) struct Going {
     /// Metres a second, over the last tenth, and how fast over the last half.
     way: [f32; 2],
     pub(super) speed: f32,
+    /// The first as it has been seen to go: none as it is put somewhere, whatever speed it has in that frame.
+    pub(super) gone: [f32; 2],
     pub(super) heading: f32,
     /// Where on the road it is, how much it is on it, which way round it goes, and for how long it
     /// has been going the other way.
@@ -50,6 +52,7 @@ impl Going {
             slip: [0.0; 2],
             way: facing(car.heading).map(|f| f * car.speed),
             speed: car.speed.abs(),
+            gone: [0.0; 2],
             heading: car.heading,
             along: None,
             on: 0.0,
@@ -100,6 +103,7 @@ impl Going {
         let went = [0, 1].map(|k| (step[k] - odd[k] * part) / time.max(1e-4));
         let near = eased(time, 0.1);
         self.way = [0, 1].map(|k| self.way[k] + (went[k] - self.way[k]) * near);
+        self.gone = [0, 1].map(|k| self.gone[k] + (went[k] - self.gone[k]) * near);
         self.speed += (car.speed.abs() - self.speed) * eased(time, 0.4);
         (self.at, self.heading) = (car.at, car.heading);
         // Knocked round a corner: not from behind that.

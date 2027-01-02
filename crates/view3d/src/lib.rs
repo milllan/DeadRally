@@ -52,7 +52,6 @@ use self::frame::Frame;
 use self::ground::Metres;
 use self::kit::{Kit, Packing};
 use self::looks::{Shown, TrackLooks};
-use self::maths::Vec3;
 use self::sway::Sway;
 use self::target::Target;
 
@@ -67,8 +66,6 @@ pub use self::target::Pixels;
 const SPARE: Duration = Duration::from_millis(3);
 /// So many of them before it is looked at the clock again.
 const TILES: usize = 16;
-/// No car goes faster, nor the camera with it, in metres a second.
-const FASTEST: f32 = 150.0;
 
 pub struct View3d {
     chip: Chip,
@@ -84,8 +81,7 @@ pub struct View3d {
     known: Option<Arc<TrackLooks>>,
     camera: Follower,
     sway: Sway,
-    /// Where the camera was in the last frame ([`camera::Seen::stands`]), and how far that was turned.
-    was: Option<[Vec3; 2]>,
+    /// How far the camera was turned in the last frame.
     turned: f32,
     target: Option<Target>,
     coming_target: Option<Receiver<Result<Target, Error>>>,
@@ -143,7 +139,6 @@ impl View3d {
             known: None,
             camera: Follower::new(View::Tilted),
             sway: Sway::default(),
-            was: None,
             turned: 0.0,
             target: None,
             coming_target: None,
@@ -246,7 +241,6 @@ impl View3d {
             }
             self.sway = Sway::default();
             self.camera = Follower::new(View::Tilted);
-            self.was = None;
             let known = self.known.as_ref();
             self.coming = Some(Coming::new(&self.chip, track, &self.blank, known));
         }
@@ -328,19 +322,12 @@ impl View3d {
         };
         let number = world.track.number;
         let air = Air::of(&world.track, track.land, &world.weather);
-        let was = self.was.replace(seen.stands()).unwrap_or(seen.stands());
-        let goes = seen.went(was) * (1.0 / shape.elapsed.max(0.001));
         kit.shared.write(
             chip,
             &Frame {
                 seen: &seen,
                 width: width as f32 * (1.0 - left),
-                // One that is put elsewhere does not go there.
-                goes: if goes.length() < FASTEST {
-                    goes
-                } else {
-                    Vec3::default()
-                },
+                goes: seen.goes,
                 track: (number, world.track.metres(), track.land),
                 share: course.ground.share(),
                 air: &air,
@@ -420,7 +407,6 @@ impl View3d {
     pub fn see_as(&mut self, other: &View3d) {
         self.camera = other.camera.clone();
         self.sway = other.sway;
-        self.was = other.was;
         if let (Some(kit), Some(other)) = (&mut self.kit, &other.kit) {
             kit.cars.roll_as(&other.cars);
             kit.effects.go_on_as(&other.effects);

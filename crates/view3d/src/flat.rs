@@ -26,13 +26,10 @@ const ABOVE: f32 = 0.02;
 const PERSON: f32 = 1.0 / (4.0 * 6.75);
 /// The same of a power-up, which is small for what it is.
 const PICKUP: f32 = PERSON * 0.85;
-/// What is written is drawn at this part of the way to its place, each pixel of it as large as this
-/// part of how far that is: some 26 pixels of 960 are a letter.
+/// What is written is drawn at this part of the way to its place.
 const WRITTEN_AT: f32 = 0.2;
-const WRITTEN: f32 = 0.001_35;
-/// An eye far off has too narrow a lens for that: there each is one of the 800 rows of the picture from above,
-/// which has the word as large.
-const FROM_ABOVE: f32 = 1.0 / 400.0;
+/// Half of the rows that [`Seen::letters`] counts.
+const ROWS: f32 = 400.0;
 /// In the place of how dark a shadow is: a picture that is never made way for.
 const AS_IT_IS: f32 = -1.0;
 
@@ -213,18 +210,18 @@ pub fn shows(picture: &Picture) -> bool {
     !picture.pixels.is_empty()
 }
 
-/// How large a pixel of what is written is at a distance of 1.
-pub fn written(seen: &Seen) -> f32 {
-    WRITTEN + (seen.half * FROM_ABOVE - WRITTEN) * seen.is_far_off()
-}
-
 /// Its square, of a picture so many pixels wide and high.
-fn corners(one: &Stands, [width, height]: [f32; 2], seen: &Seen) -> Vec<f32> {
+pub(crate) fn corners(one: &Stands, [width, height]: [f32; 2], seen: &Seen) -> Vec<f32> {
     let eye = seen.eye;
     let away = eye - one.at;
     let to_eye = away.unit();
+    let ahead = (seen.to - eye).unit();
     let (right, up) = if one.how == How::Lies {
         (Vec3::new(1.0, 0.0, 0.0), Vec3::new(0.0, 0.0, -1.0))
+    } else if one.how == How::Written {
+        // Flat on the screen: towards the eye it would be drawn out at the picture's sides.
+        let right = ahead.cross(seen.up).unit();
+        (right, right.cross(ahead))
     } else {
         let right = Vec3::UP.cross(to_eye).unit();
         (right, to_eye.cross(right))
@@ -243,7 +240,8 @@ fn corners(one: &Stands, [width, height]: [f32; 2], seen: &Seen) -> Vec<f32> {
         // On the way to it, so near the eye that nothing is before it.
         How::Written => (
             eye - away * WRITTEN_AT,
-            away.length() * WRITTEN_AT * written(seen),
+            // As far before the eye as the screen counts it.
+            -away.dot(ahead) * WRITTEN_AT * seen.letters * seen.half / ROWS,
         ),
     };
     let corner = |[across, down]: [f32; 2]| {
