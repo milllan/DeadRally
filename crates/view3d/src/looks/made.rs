@@ -61,6 +61,11 @@ impl TrackLooks {
         if signs::over_embers(track) {
             maps.leave_out();
         }
+        // Nothing else of the lamps' fourth part is needed from here on.
+        let fourths = maps.lamps.pixels.iter_mut().skip(3).step_by(4);
+        fourths
+            .zip(&maps.speckled)
+            .for_each(|(part, &speckled)| *part = speckled);
         // The lamps of the Arena and the jungle are the tips of great hooks.
         let hooks = matches!(number, 0 | 9);
         let lamps = lamps::find(faces, &mut walls.corners, &maps.lamps, hooks);
