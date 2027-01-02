@@ -7,7 +7,6 @@ use std::sync::Arc;
 
 use deadrally_gamedata::image::Palette;
 
-use super::super::cutout::Cutout;
 use super::super::field::MARGIN;
 use super::super::letters::{Ink, Letters, SMALL};
 use super::super::moment::{Between, Piece};
@@ -24,14 +23,6 @@ use crate::world::{self, Area, BoardsPicture, Rgba};
 const SLACK: usize = 16 * CELL.0 * CELL.1;
 /// The status bar's columns, some whole cells.
 const BAR: usize = HUD * SCALE;
-/// A picture stuck on a building.
-pub(super) fn cutout(cutout: &Cutout, palette: &Palette) -> world::Picture {
-    let picture = &cutout.picture;
-    let mut sheer = Sheer::new(Picture::new(picture.width, picture.height()));
-    let bands = sheer.picture.bands();
-    bands.for_each(|mut band| band.paint_cutout(cutout, (0, 0), false));
-    sheer.whole_picture(palette)
-}
 
 /// Picture `which` of `sheet`, which has shown, in the middle of its soft edge.
 pub(super) fn small(hd: &Hd, sheet: Sheet, which: usize, palette: &Palette) -> world::Picture {

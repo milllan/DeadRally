@@ -357,7 +357,7 @@ fn tree(walls: &mut Walls, foot: V3, high: f32, (number, cuts): (u32, usize)) {
         }
     }
     let crown = crown(&facets, cuts, number);
-    walls.leaves(crown.as_deref().unwrap_or_default(), green);
+    walls.leaves(crown.as_deref().unwrap_or_default(), (green, 255));
     let thick = 0.16 + 0.1 * of(5);
     for side in 0..4 {
         let turn = |n: usize| {

@@ -748,6 +748,41 @@ fn the_ground_is_open_over_a_pit() {
     }
 }
 
+/// The works' pits have a grating over them, a hand's breadth over the ground. From Tilted's far eye the
+/// ground's opening was drawn nearer than that, and they had none.
+#[test]
+#[ignore = "needs a graphics chip or lavapipe"]
+fn a_grating_lies_over_a_pit_from_near_and_far() {
+    use deadrally_view3d::View;
+    let mut world = world(pit(4));
+    let [rim, foot] = [(6.0, -6.0), (18.0, 6.0)].map(|(ahead, aside)| at(ahead, aside, 0.0));
+    let (low, high) = (
+        [0, 1].map(|k| rim[k].min(foot[k])),
+        [0, 1].map(|k| rim[k].max(foot[k])),
+    );
+    let track = Arc::get_mut(&mut world.track).expect("nobody else has it");
+    track.signs = vec![Sign {
+        corner: [low[0], low[1], 0.004],
+        size: [high[0] - low[0], high[1] - low[1]],
+        object: 0,
+        picture: Arc::new(Picture {
+            width: 2,
+            height: 2,
+            pixels: vec![[200, 20, 20, 255]; 4],
+        }),
+    }];
+    let mut view = view();
+    let ground = Plain([30, 120, 30, 255], vec![1; ACROSS * DOWN]);
+    get_ready(&mut view, &world, &ground);
+    for from in [View::High, View::Tilted] {
+        // The flight there.
+        (0..90).for_each(|_| drop(drawn_as(&mut view, &world, &ground, from)));
+        let frame = drawn_as(&mut view, &world, &ground, from);
+        let red = frame.iter().filter(|[r, g, b]| *r > 60 && g < r && b < r);
+        assert!(red.count() > frame.len() / 50, "{from:?}: no grating");
+    }
+}
+
 /// A mine laid at a pit's very edge stood over the hole with nothing under it: where the race has painted
 /// one into the ground, or its crater, there is ground. Here each tile has one, on a quarter of it.
 #[test]

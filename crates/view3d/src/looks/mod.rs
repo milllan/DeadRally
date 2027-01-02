@@ -6,6 +6,7 @@
 
 mod around;
 mod clean;
+mod closed;
 mod facades;
 mod garden;
 mod lamps;
@@ -32,6 +33,7 @@ pub use self::garden::lamps as garden_lamps;
 pub use self::lumps::Lump;
 pub use self::made::{Ground, TrackLooks};
 pub use self::noise::grain;
+pub use self::objects::rocky;
 
 /// The drops and the splashes of rain that is 1 heavy.
 const DROPS: f32 = 3400.0;

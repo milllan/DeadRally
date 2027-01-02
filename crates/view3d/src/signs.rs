@@ -76,9 +76,12 @@ impl Signs {
         let signs: Vec<&Sign> = signs.into_iter().map(|(_, sign)| sign).collect();
         // They are large.
         let textures = together(&signs, |sign| flat::texture(chip, &sign.picture));
-        for (sign, texture) in signs.into_iter().zip(textures) {
+        for (at, (sign, texture)) in signs.into_iter().zip(textures).enumerate() {
             let first = (corners.len() / FLOATS) as u32;
-            corners.extend(corners_of(sign));
+            // What is in a pit is its water.
+            let is_above = parts[Part::Above as usize].contains(&at);
+            let on_rock = is_above && looks::rocky(track, sign.object);
+            corners.extend(corners_of(sign, on_rock));
             pictures.push((chip.skin(&texture, blank, false), first));
         }
         Signs {
@@ -109,13 +112,18 @@ impl Signs {
     }
 }
 
-fn corners_of(sign: &Sign) -> Vec<f32> {
+fn corners_of(sign: &Sign, on_rock: bool) -> Vec<f32> {
     let [x, y, height] = sign.corner;
     let corner = |[across, down]: [f32; 2]| {
         let at = [x + sign.size[0] * across, y + sign.size[1] * down, height];
         Vec3::in_scene(at) + Vec3::UP * ABOVE
     };
-    flat::square(corner, 0.0)
+    let mut numbers = flat::square(corner, 0.0);
+    // No shadow has to be dark here: it says what the shader is to wear it like.
+    for last in numbers.iter_mut().skip(FLOATS - 1).step_by(FLOATS) {
+        *last = f32::from(u8::from(on_rock));
+    }
+    numbers
 }
 
 pub fn pipeline(chip: &Chip) -> RenderPipeline {
@@ -131,7 +139,7 @@ fn drawn_by(chip: &Chip, shader: &str) -> RenderPipeline {
     let corner = VertexBufferLayout {
         array_stride: FLOATS as u64 * 4,
         step_mode: VertexStepMode::Vertex,
-        attributes: &vertex_attr_array![0 => Float32x3, 1 => Float32x2],
+        attributes: &vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Float32],
     };
     chip.pipeline(shader, &[corner], Over::LiesOn)
 }

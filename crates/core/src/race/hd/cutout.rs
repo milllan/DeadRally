@@ -1,11 +1,15 @@
 //! The pictures stuck on the HD race's buildings: made as the track is ([`super::painter`]), with
 //! what is clear in them left out and a soft edge round the rest.
 
+use deadrally_gamedata::image::Palette;
+
 use super::bands::Band;
 use super::effect_pictures::{Run, runs};
 use super::effects::edge;
 use super::picture::Picture;
+use crate::frame::colours;
 use crate::layer::Pixel;
+use crate::world;
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Cutout {
@@ -28,6 +32,41 @@ impl Cutout {
     /// The next rows, whose pixels hide so much of what is under them.
     pub(super) fn add_rows(&mut self, hides: &[u8]) {
         self.rows.extend(hides.chunks(self.picture.width).map(runs));
+    }
+
+    /// By itself, for a view in 3D. Where it is clear only its rows say: it may have any entry of the
+    /// palette as a colour.
+    pub(super) fn in_colours(&self, palette: &Palette) -> world::Picture {
+        let Picture {
+            width,
+            pixels: entries,
+            layer,
+            ..
+        } = &self.picture;
+        let palette = colours(&palette.0);
+        let mut pixels = vec![[0; 4]; entries.len()];
+        for (y, runs) in self.rows.iter().enumerate() {
+            let here = y * width..(y + 1) * width;
+            let (row, entries) = (&mut pixels[here.clone()], &entries[here]);
+            for Run { columns, whole } in runs {
+                for at in columns.clone() {
+                    row[at] = palette[usize::from(entries[at])];
+                }
+                if *whole {
+                    continue;
+                }
+                for (first, line) in layer.parts(y, columns.clone()) {
+                    for (pixel, [_, _, hides]) in row[first..].iter_mut().zip(line) {
+                        pixel[3] = *hides;
+                    }
+                }
+            }
+        }
+        world::Picture {
+            width: *width,
+            height: self.picture.height(),
+            pixels,
+        }
     }
 }
 
@@ -147,6 +186,35 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Downtown's roofs are black in entry 255, which the boards' clear picture takes for nothing: as a view
+    /// in 3D has them, they had holes through which the house showed, like camouflage.
+    #[test]
+    fn a_sign_is_clear_only_where_it_has_nothing() {
+        let mut palette = Palette::BLACK;
+        palette.0[9] = [63, 0, 0];
+        let entries: Vec<u8> = (0..=255).collect();
+        let mut picture = Picture::new(256, 2);
+        picture.pixels = entries.repeat(2);
+        // The first row is all there, of the second one pixel half and the rest not.
+        let mut hides = vec![255; 256];
+        hides.resize(512, 0);
+        hides[256 + 9] = 128;
+        picture.layer.put(9, 1, [9, 128, 128]);
+        let mut sign = Cutout::new(picture);
+        sign.add_rows(&hides);
+        let shown = sign.in_colours(&palette);
+        assert_eq!((shown.width, shown.height), (256, 2));
+        let (whole, rest) = shown.pixels.split_at(256);
+        assert!(whole.iter().all(|pixel| pixel[3] == 255));
+        assert_eq!((whole[9], whole[255]), ([252, 0, 0, 255], [0, 0, 0, 255]));
+        assert_eq!(rest[9], [252, 0, 0, 128]);
+        assert!(
+            rest.iter()
+                .enumerate()
+                .all(|(at, pixel)| at == 9 || pixel[3] == 0)
+        );
     }
 
     /// On a wall in the shade a sign's soft edges are as dark as the sign: were they not, each

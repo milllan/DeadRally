@@ -33,7 +33,8 @@ fn corner(corner: Given) -> Corner {
     out.normal = corner.normal.xyz;
     let c = corner.colour.rgb;
     let light = mix(c / 12.92, pow((c + 0.055) / 1.055, vec3f(2.4)), step(vec3f(0.04045), c));
-    out.colour = lifted(light, 1.0 - frame.air.w);
+    // Seen as from above it is as dark as the original has it there.
+    out.colour = lifted(light, 1.0 - frame.air.w) * mix(1.0, corner.colour.a, frame.air.w);
     out.size = corner.size;
     out.grid = corner.grid;
     out.about = corner.about;
@@ -48,7 +49,8 @@ fn opening(corner: Given) -> Under {
     let place = vec3f(corner.place.x, 0.0, corner.place.z);
     let at = frame.seen * vec4f(place, 1.0);
     let eye = frame.seen * vec4f(frame.eye.xyz, 1.0);
-    return Under(vec4f(at.xy, at.z + eye.z * 0.002, at.w), place);
+    // And by no more than a hand's breadth: a grating lies over it, and an eye can be far off.
+    return Under(vec4f(at.xy, at.z + eye.z * min(0.002, 0.05 / at.w), at.w), place);
 }
 
 @fragment
@@ -273,17 +275,6 @@ fn house(in: Corner, c: vec3f, soft: vec2f) -> Surface {
 
 fn round_to(x: f32) -> f32 { return floor(x + 0.5); }
 
-// What is grained the same on all sides: the grain laid on along the axis it faces most.
-fn all_round(at: vec3f, normal: vec3f, scale: f32, layer: i32) -> vec4f {
-    let n = abs(normal);
-    var p = at.xz;
-    if n.x > n.y && n.x > n.z { p = at.zy; } else if n.z > n.y { p = at.xy; }
-    // By the distance alone, for the axis may change from pixel to pixel.
-    let far = distance(at, frame.eye.xyz);
-    let size = far * frame.ahead.w * scale * 1024.0;
-    return textureSampleLevel(grain, again, p * scale, layer, max(log2(size) + 0.3, 0.0));
-}
-
 fn look(in: Corner, front: bool) -> vec3f {
     let kind = in.about.x;
     var normal = normalize(in.normal);
@@ -304,17 +295,9 @@ fn look(in: Corner, front: bool) -> vec3f {
         c *= 0.72 + 0.42 * grime.a + (grit.g - 0.5) * 0.7 + (grit.r - 0.5) * 0.4;
         let seam = abs(fract(in.place.xz / 3.6) - 0.5) * 3.6;
         let lines = between(max(seam.x, seam.y), 1.765, 9.0, max(fwidth(in.place.x), fwidth(in.place.z)));
-        c *= 1.0 - 0.30 * lines * (1.0 - smoothstep(0.05, 0.35, soft.x + soft.y));
+        c *= 1.0 - 0.30 * lines * (1.0 - smoothstep(0.05, 0.35, soft.x + soft.y)) * step(0.01, in.size.x);
     } else if kind == ROCK {
-        let large = all_round(in.place, normal, 0.045, 0);
-        let small = all_round(in.place, normal, 0.33, 0);
-        // Layers that lie nearly level, bent by the clouds.
-        let level = in.place.y * 0.9 + (large.a - 0.5) * 3.2;
-        let layer = textureSampleLevel(grain, again, vec2f(level * 0.11, 0.37), 0, 3.0).a;
-        let ledge = smoothstep(0.42, 0.50, fract(level * 0.55)) * (1.0 - smoothstep(0.55, 1.0, fract(level * 0.55)));
-        c *= 0.62 + 0.55 * large.a + (small.g - 0.5) * 0.95 + (grime.g - 0.5) * 1.35 + (large.g - 0.5) * 0.7;
-        c *= mix(1.0, 0.74 + 0.60 * layer + 0.22 * ledge, 1.0 - abs(normal.y) * 0.7);
-        c *= 1.0 - 0.55 * (1.0 - grime.b) - 0.35 * (1.0 - large.b);
+        c *= rocky(in.place, normal, grime);
     } else if kind == LEAVES {
         let leaf = all_round(in.place, normal, 0.36, 2);
         c *= select(0.55 + 0.9 * leaf.r, 0.05 + 1.9 * leaf.r, in.size.x == 1.0) * (0.72 + 0.56 * grime.a);
