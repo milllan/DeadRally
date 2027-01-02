@@ -1,6 +1,7 @@
 //! Keeps in `config.toml` what the player sets in the game, with the keys or on the pages in
 //! Configure, for the next start: only a setting that has changed since this one.
 
+use std::io::{self, Write};
 use std::path::PathBuf;
 
 use deadrally_gamedata::{GameSettings, HdPicture, save_settings};
@@ -84,7 +85,11 @@ impl Keeper {
         if let Some(failure) = failure
             && !std::mem::replace(&mut self.warned, true)
         {
-            eprintln!("warning: what you set in the game holds for this start only: {failure}");
+            // The terminal may be gone with the desktop, which must not keep the game (`desktop.rs`).
+            let _ = writeln!(
+                io::stderr(),
+                "warning: what you set in the game holds for this start only: {failure}"
+            );
         }
     }
 }

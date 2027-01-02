@@ -8,6 +8,6 @@
 
 - Time alone would not do: a compositor that stands still may hold the game up too, and that race is not lost.
 - Looking whether the compositor's name still answers would not do either: after a crash a new one often has the same name.
-- A game whose loop goes on, or that is at its orderly end, is left alone.
+- A game whose loop goes on, or that is at its orderly end, is left alone. After its compositor's end the loop went round twice at most. If it has gone round more than ten times, the connection that ended was not the game's own, or ended alone, and the thread lets go for good: a long load later must not end a race.
 
 It can go once SDL is mended.
