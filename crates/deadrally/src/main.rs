@@ -35,11 +35,13 @@
 
 use std::error::Error;
 use std::ffi::OsString;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use deadrally::bench3d::{self, Bench};
+use deadrally::desktop;
 use deadrally::keeper::{Keeper, Kept};
 use deadrally::key_strip::KeyStrip;
 use deadrally::keymap;
@@ -399,6 +401,11 @@ fn day() -> u32 {
     (year * 100 + month) * 100 + day
 }
 
+/// What the player has set, which the loop keeps and, if that stands, what ends the game.
+fn locked(keeper: &Mutex<Keeper>) -> MutexGuard<'_, Keeper> {
+    keeper.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 fn nanos(duration: Duration) -> u64 {
     u64::try_from(duration.as_nanos()).unwrap_or(u64::MAX)
 }
@@ -573,7 +580,7 @@ fn run() -> Result<(), Box<dyn Error>> {
         smart_opponents: game.smart_opponents(),
         view_rows: options.view_rows,
     };
-    let mut keeper = Keeper::new(config_path(), kept);
+    let keeper = Arc::new(Mutex::new(Keeper::new(config_path(), kept)));
     if let Some(dir) = options.car_pictures_dir(config_path().as_deref()) {
         let (pictures, warnings) = CarPictures::load(&dir);
         if !warnings.is_empty() {
@@ -697,8 +704,29 @@ fn run() -> Result<(), Box<dyn Error>> {
     // When the last pass had its frame shown, or had none that is another.
     let mut shown_at = start;
 
+    let on_wayland = options.vsync && video.current_video_driver() == "wayland";
+    let compositor = on_wayland.then(desktop::compositor).flatten();
+    let watch = compositor.map(|compositor| {
+        // The loop alone holds it: however that ends, its end writes what is left.
+        let keeper = Arc::downgrade(&keeper);
+        desktop::Watch::new(compositor, move || {
+            // The terminal may be gone with it, which must not keep the game.
+            let _ = writeln!(
+                io::stderr(),
+                "warning: the desktop is gone, and the game ends"
+            );
+            if let Some(keeper) = keeper.upgrade() {
+                locked(&keeper).write();
+            }
+            std::process::exit(0);
+        })
+    });
+
     let mut events = sdl.event_pump()?;
     'running: loop {
+        if let Some(watch) = &watch {
+            watch.pass();
+        }
         // The moment this pass's frame stands for.
         let mut waited = Duration::ZERO;
         let moment = if options.vsync {
@@ -995,7 +1023,7 @@ fn run() -> Result<(), Box<dyn Error>> {
         kept.smart_opponents = game.smart_opponents();
         kept.view_rows = race3d.next_rows();
         if bench.is_none() {
-            keeper.pass(ticks, kept);
+            locked(&keeper).pass(ticks, kept);
         }
         if let (Some(bytes), Some(path)) = (game.take_config(), &dr_cfg_path)
             && let Err(error) = dr_cfg::save(path, &bytes)
@@ -1179,6 +1207,8 @@ fn run() -> Result<(), Box<dyn Error>> {
         }
     }
 
+    // From here on the game ends by itself.
+    drop(watch);
     // A key pressed right before the window closed.
     kept.picture = game.hd_picture();
     kept.game = game.game_settings();
@@ -1186,7 +1216,7 @@ fn run() -> Result<(), Box<dyn Error>> {
     kept.view_rows = race3d.next_rows();
     // What a measurement has set is not the player's.
     if bench.is_none() {
-        keeper.pass(0, kept);
+        locked(&keeper).pass(0, kept);
     }
     drop(keeper);
     let audio = gate.report(0);
