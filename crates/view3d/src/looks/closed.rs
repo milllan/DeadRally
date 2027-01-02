@@ -59,12 +59,14 @@ pub fn sides(faces: &[Face], size: [f32; 2], on: Place) -> Vec<Face> {
         let (low, high) = reach[face.object];
         (0..2).any(|k| high[k] - low[k] > WIDE)
     };
-    // A palm's leaves end in the air.
+    // A palm's leaves end in the air. Nothing grows in the works, whose greys are greenish.
+    let is_leaf = |face: &Face| on != Place::Works && is_green(face);
     let high = faces.iter().filter(|face| {
-        face.corners.iter().any(|&at| out(at).is_some()) && is_wide(face) && !is_green(face)
+        face.corners.iter().any(|&at| out(at).is_some()) && is_wide(face) && !is_leaf(face)
     });
+    // Of all faces: one that gets no sides is a neighbour too.
     let mut count = BTreeMap::new();
-    for face in high.clone() {
+    for face in faces {
         (0..3).for_each(|k| *count.entry(edge(face, k)).or_insert(0) += 1);
     }
     let mut edges = Vec::new();
@@ -99,12 +101,13 @@ pub fn sides(faces: &[Face], size: [f32; 2], on: Place) -> Vec<Face> {
             [past_b, down(past_a), down(past_b)],
         ];
         // Where no other goes on beside it, it has a side there too, or it would be a roof in the air.
-        for (at, past) in [(a, past_a), (b, past_b)] {
+        for (at, past, is_first) in [(a, past_a, true), (b, past_b, false)] {
             let same = |(other, ends, _): &&(&Face, [[f32; 3]; 2], _)| {
                 other.object == face.object && ends.iter().any(|&end| place(end) == place(at))
             };
             if past != at && edges.iter().filter(same).count() == 1 {
-                all.extend([[at, past, down(past)], [at, down(past), down(at)]]);
+                let (from, to) = if is_first { (past, at) } else { (at, past) };
+                all.extend([[from, to, down(to)], [from, down(to), down(from)]]);
             }
         }
         sides.extend(all.into_iter().map(|corners| Face { corners, ..*face }));
@@ -114,7 +117,9 @@ pub fn sides(faces: &[Face], size: [f32; 2], on: Place) -> Vec<Face> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::space::{DOWN, cross, length, sub as plain_sub};
     use super::*;
+    use crate::maths::Vec3;
 
     /// A slab as high as a house whose far side is open, which begins so far from the track's side.
     fn slab(from: f32) -> Vec<Face> {
@@ -161,6 +166,19 @@ mod tests {
                 corner[2] = 0.0;
             }
         }
+        // Each looks up or away from the body: where only what looks at the eye is drawn, one that did not was a
+        // hole. The body's middle is at 430 down, and the sides go to the left of it.
+        for side in &sides {
+            let [a, b, c] = side.corners.map(|at| Vec3::in_scene(at).0);
+            let looks = cross(plain_sub(b, a), plain_sub(c, a));
+            let middle = (a[2] + b[2] + c[2]) / 3.0 - 430.0 * DOWN;
+            let is_end = looks[2].abs() > 0.5 * length(looks);
+            if is_end {
+                assert!(looks[2] * middle > 0.0, "{side:?}");
+            } else {
+                assert!(looks[1] > 0.0 || looks[0] < 0.0, "{side:?}");
+            }
+        }
         let wedge = super::sides(&slope, size, Place::Rock);
         let covers = |face: &Face| {
             [[5.0, 460.0, 0.0], [5.0, 400.0, 0.3], [-PAST, 400.0, 0.3]]
@@ -174,5 +192,23 @@ mod tests {
         leaf.iter_mut()
             .for_each(|face| face.colours = [[20, 60, 20]; 3]);
         assert!(super::sides(&leaf, size, Place::Rock).is_empty());
+    }
+
+    /// On circuit 8 one of two greys in a dome is a green by the palette's numbers, and what it shares with the
+    /// other was taken for an open edge: a wall stood inside the dome, over ground that cars drive on.
+    #[test]
+    fn what_has_a_face_on_both_sides_is_no_edge() {
+        let size = [960.0, 800.0];
+        let mut two = slab(5.0);
+        // The diagonal of its top is between them.
+        two[0].colours = [[32, 44, 32]; 3];
+        let diagonal = [two[0].corners[0], two[0].corners[2]];
+        for on in [Place::Works, Place::Rock] {
+            let sides = sides(&two, size, on);
+            let on_it = |side: &&Face| diagonal.iter().all(|at| side.corners.contains(at));
+            assert_eq!(sides.iter().filter(on_it).count(), 0, "{on:?}");
+            // And its side towards the track's is open in the works, whatever its colour.
+            assert_eq!(sides.len(), if on == Place::Works { 8 } else { 0 });
+        }
     }
 }
