@@ -948,7 +948,13 @@ fn run() -> Result<(), Box<dyn Error>> {
                     redraw = true;
                     clock.set_refresh(refresh_rate(canvas.window()));
                 }
-                Event::RenderTargetsReset { .. } | Event::RenderDeviceReset { .. } => {
+                Event::RenderTargetsReset { .. } => redraw = true,
+                Event::RenderDeviceReset { .. } => {
+                    // The graphics device was lost and is back, without the textures: an update of an old
+                    // one would fail. Each is made anew as it is next needed, which is for this frame.
+                    texture = None;
+                    overlay.forget_textures();
+                    race3d.forget_textures();
                     redraw = true;
                 }
                 _ => {}
