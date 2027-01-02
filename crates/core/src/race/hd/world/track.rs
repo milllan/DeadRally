@@ -8,7 +8,6 @@ use deadrally_gamedata::image::Palette;
 use super::super::super::scene::Fill;
 use super::super::making::StuckOn;
 use super::super::{Hd, SCALE};
-use super::boards;
 use super::colour;
 use crate::world::{Face, Picture, Sign, Track3d};
 
@@ -53,7 +52,7 @@ impl Hd {
         let mut pictures: Vec<(&StuckOn, Arc<Picture>)> = self.stuck_on.iter().map(blank).collect();
         self.helpers.each(pictures.iter_mut(), |(picture, made)| {
             if let StuckOn::Made(cutout) = picture {
-                *made = Arc::new(boards::cutout(cutout, palette));
+                *made = Arc::new(cutout.in_colours(palette));
             }
         });
         let signs = scene.textures.iter().zip(&self.which_stuck_on);
