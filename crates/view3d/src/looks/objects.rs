@@ -406,7 +406,8 @@ pub fn is_rough(own: &[[V3; 3]]) -> bool {
 }
 
 /// Whether it is round and made as if turned on a lathe, in a few rings of corners: the desert's barrels, whose
-/// rings have a colour each. No rock is.
+/// rings have a colour each. No rock is: one of circuit 4 has two rings too, but no two corners as far from their
+/// middle.
 fn is_turned(own: &[[V3; 3]], wide: f32) -> bool {
     const RINGS: std::ops::RangeInclusive<usize> = 2..=6;
     const ROUND: usize = 6;
@@ -418,7 +419,19 @@ fn is_turned(own: &[[V3; 3]], wide: f32) -> bool {
             .or_default()
             .insert([whole(x), whole(z)]);
     }
-    wide < 6.0 && RINGS.contains(&rings.len()) && rings.values().all(|ring| ring.len() >= ROUND)
+    // A barrel's corners are at most a fifth nearer to its middle than others.
+    let is_circle = |ring: &BTreeSet<[i32; 2]>| {
+        let share = 1.0 / ring.len() as f32;
+        let middle = [0, 1].map(|k| ring.iter().map(|at| at[k] as f32).sum::<f32>() * share);
+        let far = ring
+            .iter()
+            .map(|at| (at[0] as f32 - middle[0]).hypot(at[1] as f32 - middle[1]));
+        let (least, most) = far.fold((f32::MAX, 0.0f32), |(low, high), far| {
+            (low.min(far), high.max(far))
+        });
+        ring.len() >= ROUND && least > most * 0.7
+    };
+    wide < 6.0 && RINGS.contains(&rings.len()) && rings.values().all(is_circle)
 }
 
 /// Whether the object `index` of a track's scene is made of stone here.

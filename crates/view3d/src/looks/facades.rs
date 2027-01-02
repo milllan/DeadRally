@@ -121,11 +121,13 @@ impl Walls {
     pub fn new(own: &[Face], sides: &[Face], place: Place) -> Walls {
         let faces = &[own, sides].concat()[..];
         let mut places: Vec<[V3; 3]> = faces.iter().map(places_of).collect();
-        stand(faces, &mut places);
+        stand(own, &mut places, faces);
         let objects = objects(faces, &places);
+        // What each is its own faces say: with sides it is as much a rock, a house or a lamp as without.
+        let bare = super::objects::objects(own, &places[..own.len()]);
         let mut walls = Walls::default();
-        for object in &objects {
-            walls.object(object, &objects, (faces, &places), (own.len(), place));
+        for (object, bare) in objects.iter().zip(&bare) {
+            walls.object((object, bare), &objects, (faces, &places), place);
             walls.ends.push(walls.corners.len());
         }
         walls
@@ -133,24 +135,22 @@ impl Walls {
 
     fn object(
         &mut self,
-        object: &Object,
+        (object, bare): (&Object, &Object),
         all: &[Object],
         (faces, places): (&[Face], &[[V3; 3]]),
-        (of_scene, place): (usize, Place),
+        place: Place,
     ) {
-        if let Some(lamp) = garden::lamp(object.faces.iter().map(|&face| &faces[face])) {
+        if let Some(lamp) = garden::lamp(bare.faces.iter().map(|&face| &faces[face])) {
             return self.garden_lamp(lamp);
         }
-        let is_house = object.is_house(place);
-        // What it is its own faces say: with a side it is as much a rock as without.
-        let own = object.faces.iter().filter(|&&face| face < of_scene);
-        let own: Vec<[V3; 3]> = own.map(|&face| places[face]).collect();
+        let is_house = bare.is_house(place);
+        let own: Vec<[V3; 3]> = bare.faces.iter().map(|&face| places[face]).collect();
         let rough = is_rough(&own);
         let chance = (mixed(object.index as u32, 7) & 255) as u8;
-        let usual = object.usual_colour((faces, places), false);
+        let usual = bare.usual_colour((faces, places), false);
         let (leaves, grown) = (
-            object.usual_colour((faces, places), true),
-            object.grown((faces, places)),
+            bare.usual_colour((faces, places), true),
+            bare.grown((faces, places)),
         );
         let soft = object.soft(places, |face| not_black(faces[face].colours[0], usual));
         let grows = !matches!(place, Place::Works);
@@ -171,18 +171,18 @@ impl Walls {
         // A crown is on a trunk, and all of it that is not that: the side without light is nearly black in
         // the original and hardly green. What is green without a trunk is a cactus.
         let (trunk, top): (Vec<usize>, Vec<usize>) =
-            object.faces.iter().partition(|face| is_trunk(face));
+            bare.faces.iter().partition(|face| is_trunk(face));
         let top: Vec<_> = top.into_iter().map(|face| places[face]).collect();
         let is_tree = grows && !trunk.is_empty() && grown > TREE;
         let crown = is_tree.then(|| crown(&top, CUTS, object.index as u32));
         let crown = crown.flatten();
         let has_crown = crown.is_some();
-        let lit = object.lit_leaves((faces, places));
+        let lit = bare.lit_leaves((faces, places));
         self.leaves(
             crown.as_deref().unwrap_or_default(),
             (
                 lit,
-                as_painted(object.seen_from_above((faces, places), is_trunk), lit),
+                as_painted(bare.seen_from_above((faces, places), is_trunk), lit),
             ),
         );
         // Leaves that hang are a lump of their own, after the trunk: that has an inside, as a wall has.
@@ -218,7 +218,7 @@ impl Walls {
                 Kind::Rock
             } else if group.normal[1] > 0.8 && group.area > 2.5 {
                 Kind::Roof
-            } else if group.stands() && size[0] > 1.5 && object.top < 4.5 {
+            } else if group.stands() && size[0] > 1.5 && bare.top < 4.5 {
                 Kind::Low
             } else {
                 Kind::Plain
@@ -282,12 +282,12 @@ impl Walls {
 
 /// Many of the original's objects begin one step of its heights over the ground, 12 cm, which from above
 /// nobody sees: from beside one sees under them. They go down to it with their feet. What is no higher
-/// than that lies there.
-fn stand(faces: &[Face], places: &mut [[V3; 3]]) {
+/// than that lies there. How high they begin is said by their `own` faces: the sides they have got go down to it.
+fn stand(own: &[Face], places: &mut [[V3; 3]], faces: &[Face]) {
     const STEP: f32 = 0.2;
-    let count = faces.iter().map(|face| face.object + 1).max().unwrap_or(0);
+    let count = own.iter().map(|face| face.object + 1).max().unwrap_or(0);
     let mut heights = vec![[f32::MAX, f32::MIN]; count];
-    for (face, place) in faces.iter().zip(places.iter()) {
+    for (face, place) in own.iter().zip(places.iter()) {
         let [low, high] = &mut heights[face.object];
         for at in place {
             (*low, *high) = (low.min(at[1]), high.max(at[1]));
@@ -482,5 +482,52 @@ mod tests {
             }
         }
         assert_eq!(shut, 6);
+    }
+
+    /// A rock at the track's side whose feet are a hand's breadth over the ground stands on it, also with the
+    /// sides it gets, which go all the way down; and a dome those close is as little a house as without them.
+    #[test]
+    fn what_gets_sides_stays_what_it_is() {
+        // A roof at the track's side and the one wall across from that.
+        let mut body = block(0, [0.2, 60.0], [14.0, 9.0, 12.0]);
+        body.drain(4..8);
+        body.drain(..2);
+        for corner in body.iter_mut().flat_map(|face| &mut face.corners) {
+            corner[2] += 0.12 * 6.75 / 200.0;
+        }
+        let sides = super::super::closed::sides(&body, [960.0, 800.0], Place::Works);
+        assert!(!sides.is_empty());
+        let walls = Walls::new(&body, &sides, Place::Works);
+        let ups = walls.corners.iter().map(|corner| corner.place[1]);
+        let over = ups.filter(|&up| up > 1e-4 && up < 1.0).count();
+        assert_eq!(over, 0, "corners in the air");
+        let is_house = |sides: &[Face]| {
+            let walls = Walls::new(&body, sides, Place::Works);
+            walls
+                .corners
+                .iter()
+                .any(|corner| corner.kind == Kind::House)
+        };
+        assert!(!is_house(&[]) && !is_house(&sides));
+    }
+
+    /// The desert's barrels are turned, and one rock of circuit 4, two rings of corners, is not.
+    #[test]
+    fn a_rock_of_two_uneven_rings_is_no_barrel() {
+        let ring = |uneven: f32| -> Vec<[V3; 3]> {
+            let at = |k: usize, up: f32| {
+                let (sin, cos) = (k as f32 / 8.0 * std::f32::consts::TAU).sin_cos();
+                let far = (2.0 - up * 0.3) * if k % 8 < 4 { 1.0 } else { 1.0 - uneven };
+                [far * cos, up, far * sin]
+            };
+            let sides = (0..8).flat_map(|k| {
+                [
+                    [at(k, 0.0), at(k + 1, 2.0), at(k + 1, 0.0)],
+                    [at(k, 0.0), at(k, 2.0), at(k + 1, 2.0)],
+                ]
+            });
+            sides.collect()
+        };
+        assert!(!is_rough(&ring(0.15)) && is_rough(&ring(0.6)));
     }
 }

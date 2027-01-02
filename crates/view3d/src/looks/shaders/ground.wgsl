@@ -209,8 +209,9 @@ fn ground_look(at: vec3f) -> vec3f {
     if out > 0.0 {
         let plain = mix(land.rgb, frame.beyond.rgb, smoothstep(6.0, 40.0, out)) * frame.beyond.w * (0.32 + 0.45 * broad);
         // What shines on it stays with the track.
-        c *= mix(1.0, min(1.0, 0.05 / max(bright(c), 1e-4)), smoothstep(0.0, 3.0, out));
-        var gone = smoothstep(-0.5, 5.0, out + (broad - 0.5) * 5.0) * smoothstep(0.0, 0.5, out);
+        c *= mix(1.0, min(1.0, 0.05 / max(bright(c), 1e-4)), smoothstep(0.0, 1.0, out));
+        // A kerb along the side is soon gone, or it would be there twice.
+        var gone = smoothstep(-0.5, 3.0, out + (broad - 0.5) * 3.0) * smoothstep(0.0, 0.5, out);
         // Rocks stand on black, where nobody looks straight down on it.
         if frame.track.z > 1.5 {
             gone = max(gone, as_painted * (1.0 - smoothstep(0.1, 0.5, bright(own) / frame.ground.w)));
