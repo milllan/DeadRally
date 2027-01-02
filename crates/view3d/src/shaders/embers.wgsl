@@ -23,12 +23,14 @@ fn corner(@location(0) at: vec3f, @location(1) on: vec2f) -> Corner {
 
 @fragment
 fn pixel(in: Corner) -> @location(0) vec4f {
-    let picture = textureSample(first, soft, in.on);
+    // Past the track's side as in a mirror (`goes_on` in `signs.rs`).
+    let picture = textureSample(first, soft, 1.0 - abs(1.0 - abs(in.on)));
     let size = frame.track.xy;
-    let ground = textureSample(ground_land, held, in.through.xz / size * frame.share.xy).a;
-    // Past the track's sides there is land again.
+    let on = in.through.xz / size;
+    let ground = textureSample(ground_land, held, (1.0 - abs(1.0 - abs(on))) * frame.share.xy).a;
+    // And they go out there, where land begins again.
     let past = length(max(max(-in.through.xz, in.through.xz - size), vec2f(0.0)));
-    let shows = picture.a * (1.0 - ground) * (1.0 - smoothstep(0.0, 3.0, past));
+    let shows = picture.a * (1.0 - ground) * (1.0 - smoothstep(0.0, 6.0, past));
     // They have their own light.
     let light = picture.rgb / max(picture.a, 0.004) * 1.5;
     return vec4f(unbanded(through_air(light, in.at), in.place.xy) * shows, shows);

@@ -306,7 +306,10 @@ fn look(in: Corner, front: bool) -> vec3f {
         let lines = between(max(seam.x, seam.y), 1.765, 9.0, max(fwidth(in.place.x), fwidth(in.place.z)));
         c *= 1.0 - 0.30 * lines * (1.0 - smoothstep(0.05, 0.35, soft.x + soft.y)) * step(0.01, in.size.x);
     } else if kind == ROCK {
-        c *= mix(rocky(in.place, normal, grime), 1.0, frame.grains.w);
+        // Much to work out, and nothing of it is seen as from above.
+        if frame.grains.w < 1.0 {
+            c *= mix(rocky(in.place, normal, grime), 1.0, frame.grains.w);
+        }
     } else if kind == LEAVES {
         let leaf = all_round(in.place, normal, 0.36, 2);
         c *= select(0.55 + 0.9 * leaf.r, 0.05 + 1.9 * leaf.r, in.size.x == 1.0) * (0.72 + 0.56 * grime.a);

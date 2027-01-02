@@ -2,7 +2,7 @@
 
 use std::ops::Range;
 
-use deadrally_core::world::{Sign, Track3d};
+use deadrally_core::world::{SCALE, Sign, Track3d};
 use wgpu::{BindGroup, Buffer, BufferUsages, RenderPass, RenderPipeline, Texture, VertexStepMode};
 use wgpu::{VertexBufferLayout, vertex_attr_array};
 
@@ -81,7 +81,12 @@ impl Signs {
             // What is in a pit is its water.
             let is_above = parts[Part::Above as usize].contains(&at);
             let on_rock = is_above && looks::rocky(track, sign.object);
-            corners.extend(corners_of(sign, on_rock));
+            let past = if parts[Part::Embers as usize].contains(&at) {
+                goes_on(sign, track.size.map(|side| (side / SCALE) as f32))
+            } else {
+                [[0.0, 1.0]; 2]
+            };
+            corners.extend(corners_of(sign, on_rock, past));
             pictures.push((chip.skin(&texture, blank, false), first));
         }
         Signs {
@@ -112,13 +117,35 @@ impl Signs {
     }
 }
 
-fn corners_of(sign: &Sign, on_rock: bool) -> Vec<f32> {
+/// From where to where embers go across and down, in parts of their picture. Those at a side of a track of so many
+/// of the original's pixels go on past it, as in a mirror: they ended in a straight line for an eye that leans back.
+fn goes_on(sign: &Sign, track: [f32; 2]) -> [[f32; 2]; 2] {
+    /// In the original's pixels, some 9 m.
+    const PAST: f32 = 60.0;
+    std::array::from_fn(|k| {
+        let (from, size) = (sign.corner[k], sign.size[k]);
+        let more = (PAST / size).min(1.0);
+        let to = if from + size > track[k] { more } else { 0.0 };
+        [if from < 0.0 { -more } else { 0.0 }, 1.0 + to]
+    })
+}
+
+/// Its square, or so much more of it `across` and `down`.
+fn corners_of(sign: &Sign, on_rock: bool, [wide, high]: [[f32; 2]; 2]) -> Vec<f32> {
     let [x, y, height] = sign.corner;
+    let part = |on: f32, [from, to]: [f32; 2]| from + on * (to - from);
     let corner = |[across, down]: [f32; 2]| {
+        let (across, down) = (part(across, wide), part(down, high));
         let at = [x + sign.size[0] * across, y + sign.size[1] * down, height];
         Vec3::in_scene(at) + Vec3::UP * ABOVE
     };
     let mut numbers = flat::square(corner, 0.0);
+    for on in numbers
+        .chunks_exact_mut(FLOATS)
+        .map(|corner| &mut corner[3..5])
+    {
+        (on[0], on[1]) = (part(on[0], wide), part(on[1], high));
+    }
     // No shadow has to be dark here: it says what the shader is to wear it like.
     for last in numbers.iter_mut().skip(FLOATS - 1).step_by(FLOATS) {
         *last = f32::from(u8::from(on_rock));
@@ -142,4 +169,56 @@ fn drawn_by(chip: &Chip, shader: &str) -> RenderPipeline {
         attributes: &vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Float32],
     };
     chip.pipeline(shader, &[corner], Over::LiesOn)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use deadrally_core::world::Picture;
+
+    use super::*;
+
+    /// An eye that leans back sees what lies deep below the track's far side before that side: the Arena's embers
+    /// ended there in a straight line.
+    #[test]
+    fn embers_go_on_past_the_track_s_sides_and_nowhere_else() {
+        let track = [1000.0, 500.0];
+        let sign = |corner: [f32; 2], size| Sign {
+            corner: [corner[0], corner[1], -0.15],
+            size,
+            object: 0,
+            picture: Arc::new(Picture {
+                width: 1,
+                height: 1,
+                pixels: vec![[255; 4]],
+            }),
+        };
+        let within = sign([100.0, 100.0], [300.0, 200.0]);
+        assert_eq!(goes_on(&within, track), [[0.0, 1.0]; 2]);
+        // The upper left one of a field, a little larger than the track.
+        let first = sign([-1.0, -1.0], [300.0, 200.0]);
+        let past = goes_on(&first, track);
+        assert!(
+            past.iter().all(|&[from, to]| from < -0.1 && to == 1.0),
+            "{past:?}"
+        );
+        let last = sign([701.0, 301.0], [300.0, 200.0]);
+        let past_last = goes_on(&last, track);
+        assert!(
+            past_last.iter().all(|&[from, to]| from == 0.0 && to > 1.1),
+            "{past_last:?}"
+        );
+        // The picture goes with the ground it is for: no place within the track has another part of it.
+        for (sign, past) in [(&first, past), (&last, past_last)] {
+            let corners = corners_of(sign, false, past);
+            let zero = Vec3::in_scene([0.0, 0.0, 0.0]);
+            let pixel = Vec3::in_scene([1.0, 0.0, 0.0]).0[0] - zero.0[0];
+            for corner in corners.chunks_exact(FLOATS) {
+                let at = (corner[0] - zero.0[0]) / pixel;
+                let on = sign.corner[0] + sign.size[0] * corner[3];
+                assert!((at - on).abs() < 0.01, "{at} has what is for {on}");
+            }
+        }
+    }
 }

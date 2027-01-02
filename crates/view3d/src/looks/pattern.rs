@@ -11,20 +11,27 @@ use crate::together::together;
 
 /// So far round a place its pixels are looked at.
 const ROUND: usize = 6;
-/// From the first of these on neighbours are as like as no dots are by chance, and at the second all of it is
-/// a pattern.
-const ALIKE: [f32; 2] = [0.015, 0.04];
+/// So like their neighbours the pixels round a place are where none of it is a pattern, and where all of it is.
+const PLAINLY: [f32; 2] = [0.055, 0.08];
+/// The same where a pattern is fainter, as in sand. Dots are as like by chance, but only in specks: so a wider
+/// piece of ground has to be a pattern too.
+const FAINTLY: [f32; 2] = [0.01, 0.03];
+const NEARLY: usize = 8;
+const WIDELY: [f32; 2] = [0.025, 0.036];
+const WIDE: usize = 24;
 /// More than this is not more of a pattern, or it would reach out over the road beside it.
 const MOST: f32 = 0.09;
 
 /// How much of each pixel's detail `left` is a pattern's, from 0 to 1.
 pub fn patterned(left: &[f32], width: usize) -> Vec<f32> {
-    // Dots may be alike here and there by chance, but not all over a place.
-    let like = likeness(left, width);
-    let like: Vec<f32> = like.iter().map(|like| like.min(MOST)).collect();
-    let like = mean(&like, width);
-    like.iter()
-        .map(|&like| smooth(ALIKE[0], ALIKE[1], like))
+    let like: Vec<f32> = likeness(left, width)
+        .iter()
+        .map(|like| like.min(MOST))
+        .collect();
+    let [here, near, wide] = [ROUND, NEARLY, WIDE].map(|round| mean(&like, width, round));
+    let of = |[none, all]: [f32; 2], like: f32| smooth(none, all, like);
+    let all = here.iter().zip(near.iter().zip(&wide));
+    all.map(|(&here, (&near, &wide))| of(PLAINLY, here).max(of(FAINTLY, near) * of(WIDELY, wide)))
         .collect()
 }
 
@@ -42,7 +49,7 @@ fn likeness(left: &[f32], width: usize) -> Vec<f32> {
             let on = |x: usize| beside[x.saturating_add_signed(dx).min(width - 1)];
             both.extend(row(y).iter().enumerate().map(|(x, here)| here * on(x)));
         }
-        mean(&both, width)
+        mean(&both, width, ROUND)
     };
     // To the right, down, and the others: each of the two neighbours that are alike are told once.
     let mut ways = vec![(1, 0), (0, 1), (2, 0), (3, 0)];
@@ -87,12 +94,12 @@ fn likeness(left: &[f32], width: usize) -> Vec<f32> {
         .collect()
 }
 
-/// The mean of the places round each.
-fn mean(values: &[f32], width: usize) -> Vec<f32> {
+/// The mean of the places so far `round` each.
+fn mean(values: &[f32], width: usize, round: usize) -> Vec<f32> {
     let height = values.len() / width.max(1);
-    let share = 1.0 / (2 * ROUND + 1) as f32;
+    let share = 1.0 / (2 * round + 1) as f32;
     let on = |n: isize, count: usize| n.clamp(0, count as isize - 1) as usize;
-    let by = ROUND as isize;
+    let by = round as isize;
     let mut across = vec![0.0; values.len()];
     for (to, from) in across.chunks_mut(width).zip(values.chunks(width)) {
         let mut sum: f32 = (-by..=by).map(|x| from[on(x, width)]).sum();
@@ -124,7 +131,7 @@ mod tests {
     use super::*;
     use crate::looks::space::part;
 
-    const SIDE: usize = 64;
+    const SIDE: usize = 128;
 
     /// How much of a pattern a middling place has in this, as a part of all.
     fn much(of: impl Fn(usize, usize) -> f32) -> f32 {
@@ -133,9 +140,9 @@ mod tests {
             .collect();
         let much = patterned(&left, SIDE);
         let inside =
-            |at: &usize| (16..48).contains(&(at % SIDE)) && (16..48).contains(&(at / SIDE));
+            |at: &usize| (32..96).contains(&(at % SIDE)) && (32..96).contains(&(at / SIDE));
         let inside = (0..SIDE * SIDE).filter(inside).map(|at| much[at]);
-        inside.sum::<f32>() / 1024.0
+        inside.sum::<f32>() / 4096.0
     }
 
     /// From above one knows a place by its cobbles, its sand and its meshes. Asphalt is dots of chance, and a
@@ -156,7 +163,7 @@ mod tests {
         };
         let ripples =
             |x: usize, y: usize| 0.04 * ((x + 2 * y) as f32 * 0.9).sin() + 0.5 * dots(x, y);
-        assert!(much(dots) < 0.15, "dots {}", much(dots));
+        assert!(much(dots) < 0.02, "dots {}", much(dots));
         assert!(much(chequer) < 0.05, "a chequer {}", much(chequer));
         for (name, much) in [
             ("cobbles", much(cobbles)),
@@ -174,7 +181,7 @@ mod tests {
         let left: Vec<f32> = (0..SIDE * SIDE)
             .map(|at| (at % SIDE, at / SIDE))
             .map(|(x, y)| {
-                let is_mesh = x < 32;
+                let is_mesh = x < 64;
                 if is_mesh {
                     0.1 * chance(x / 3, y / 2).signum()
                 } else {
@@ -183,12 +190,12 @@ mod tests {
             })
             .collect();
         let much = patterned(&left, SIDE);
-        let column = |x: usize| (16..48).map(|y| much[y * SIDE + x]).sum::<f32>() / 32.0;
+        let column = |x: usize| (32..96).map(|y| much[y * SIDE + x]).sum::<f32>() / 64.0;
         assert!(
-            column(28) > 0.9 && column(44) < 0.2,
+            column(60) > 0.9 && column(80) < 0.2,
             "{} {}",
-            column(28),
-            column(44)
+            column(60),
+            column(80)
         );
     }
 }
