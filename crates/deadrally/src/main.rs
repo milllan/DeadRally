@@ -558,8 +558,10 @@ fn run() -> Result<(), Box<dyn Error>> {
     game.set_free_races(options.quick_race);
     game.set_hd_help(true);
     if let Some(dir) = dr_cfg_path.as_deref().and_then(Path::parent) {
-        // Also when it is off: the player may turn it on.
-        game.save_itself(save_game::load_autosave(dir));
+        // Also when it is off: the player may turn it on. The measurement goes through the menus as they are
+        // without a saved game.
+        let saved = save_game::load_autosave(dir).filter(|_| options.bench3d.is_none());
+        game.save_itself(saved);
     }
     game.set_game_settings(GameSettings::of(&config));
     if options.bench3d.is_some() {
