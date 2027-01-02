@@ -140,11 +140,8 @@ fn corners_of(sign: &Sign, on_rock: bool, [wide, high]: [[f32; 2]; 2]) -> Vec<f3
         Vec3::in_scene(at) + Vec3::UP * ABOVE
     };
     let mut numbers = flat::square(corner, 0.0);
-    for on in numbers
-        .chunks_exact_mut(FLOATS)
-        .map(|corner| &mut corner[3..5])
-    {
-        (on[0], on[1]) = (part(on[0], wide), part(on[1], high));
+    for [.., across, down, _] in numbers.as_chunks_mut::<FLOATS>().0 {
+        (*across, *down) = (part(*across, wide), part(*down, high));
     }
     // No shadow has to be dark here: it says what the shader is to wear it like.
     for last in numbers.iter_mut().skip(FLOATS - 1).step_by(FLOATS) {
@@ -214,7 +211,7 @@ mod tests {
             let corners = corners_of(sign, false, past);
             let zero = Vec3::in_scene([0.0, 0.0, 0.0]);
             let pixel = Vec3::in_scene([1.0, 0.0, 0.0]).0[0] - zero.0[0];
-            for corner in corners.chunks_exact(FLOATS) {
+            for corner in corners.as_chunks::<FLOATS>().0 {
                 let at = (corner[0] - zero.0[0]) / pixel;
                 let on = sign.corner[0] + sign.size[0] * corner[3];
                 assert!((at - on).abs() < 0.01, "{at} has what is for {on}");

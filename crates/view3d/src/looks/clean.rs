@@ -174,7 +174,9 @@ pub fn clean(own: &[Rgb], width: usize) -> Clean {
         let plain = [r, g, b].map(linear_part);
         let with: Rgb = std::array::from_fn(|k| own[here][k] - plain[k]);
         let base = light(plain) + 2e-4;
-        let times = 1.0 + light(with) * patterned[here] / base;
+        // Leaves are drawn with lone dots too, as asphalt is, but that is never green.
+        let leaves = smooth(1.15, 1.6, plain[1] / plain[0].max(plain[2]).max(1e-4));
+        let times = 1.0 + light(with) * patterned[here].max(leaves) / base;
         [r, g, b, (times.max(0.0).sqrt() * PLAIN).min(1.0)]
     });
     Clean {
@@ -360,6 +362,32 @@ mod tests {
             }
         }
         assert!(off < 0.015 && plain < 0.05, "{off} {plain}");
+    }
+
+    /// Downtown's hedges are dots as its road is, and were smooth boxes of green.
+    #[test]
+    fn a_hedge_keeps_its_leaves() {
+        // How far apart the brightest and the darkest places are, with the pattern.
+        let apart = |own: &[Rgb]| {
+            let clean = clean(own, SIDE);
+            let with = clean
+                .pixels
+                .iter()
+                .map(|&[_, g, _, root]| linear_part(g) * (root / PLAIN).powi(2));
+            let mut with: Vec<f32> = with.collect();
+            with.sort_by(f32::total_cmp);
+            with[with.len() * 9 / 10] - with[with.len() / 10]
+        };
+        let road = road(|_, _| None);
+        let hedge: Vec<Rgb> = road
+            .iter()
+            .map(|[_, dot, _]| [dot * 0.2, *dot, dot * 0.1])
+            .collect();
+        let [road, hedge] = [&road, &hedge].map(|own| apart(own));
+        assert!(
+            hedge > 0.045 && road < 0.035,
+            "{hedge} in a hedge, {road} on the road"
+        );
     }
 
     /// What has no dots at all stays as it is, to the last one of its 255.

@@ -11,33 +11,57 @@ use crate::together::together;
 
 /// So far round a place its pixels are looked at.
 const ROUND: usize = 6;
-/// So like their neighbours the pixels round a place are where none of it is a pattern, and where all of it is.
-const PLAINLY: [f32; 2] = [0.055, 0.08];
-/// The same where a pattern is fainter, as in sand. Dots are as like by chance, but only in specks: so a wider
-/// piece of ground has to be a pattern too.
+/// So like those one way off the pixels round a place are where none of it is a pattern by itself, and where all
+/// of it is: cobbles, gratings, hedges.
+const PLAINLY: [f32; 2] = [0.28, 0.36];
+/// Sand is fainter. All ways together say where it is, near by and, as dots are as like by chance in specks, over
+/// a wider piece of ground.
 const FAINTLY: [f32; 2] = [0.01, 0.03];
 const NEARLY: usize = 8;
 const WIDELY: [f32; 2] = [0.025, 0.036];
 const WIDE: usize = 24;
-/// More than this is not more of a pattern, or it would reach out over the road beside it.
-const MOST: f32 = 0.09;
+/// More than this is not more of a pattern, or it would reach out over the road beside it: of all ways, and of one.
+const MOST: [f32; 2] = [0.09, 0.6];
+/// Asphalt is as rough as sand in places. But so much of a track's ground looks like sand where it is asphalt, and
+/// where it is sand: some 0.5 to 0.6 of it, and 0.86 and more.
+const MOSTLY: [f32; 2] = [0.68, 0.82];
+/// What has less of dots than this, squared, is as good as plain: a hole, or paint.
+const PLAIN: f32 = 4e-5;
 
 /// How much of each pixel's detail `left` is a pattern's, from 0 to 1.
 pub fn patterned(left: &[f32], width: usize) -> Vec<f32> {
-    let like: Vec<f32> = likeness(left, width)
-        .iter()
-        .map(|like| like.min(MOST))
-        .collect();
-    let [here, near, wide] = [ROUND, NEARLY, WIDE].map(|round| mean(&like, width, round));
     let of = |[none, all]: [f32; 2], like: f32| smooth(none, all, like);
-    let all = here.iter().zip(near.iter().zip(&wide));
-    all.map(|(&here, (&near, &wide))| of(PLAINLY, here).max(of(FAINTLY, near) * of(WIDELY, wide)))
+    let Likeness { rough, all, one } = likeness(left, width);
+    let [near, wide] = [NEARLY, WIDE].map(|round| mean(&all, width, round));
+    let faint = near.iter().zip(&wide);
+    let faint: Vec<f32> = faint
+        .map(|(&near, &wide)| of(FAINTLY, near) * of(WIDELY, wide))
+        .collect();
+    let grounds = faint
+        .iter()
+        .zip(&rough)
+        .filter(|(_, rough)| **rough > PLAIN);
+    let (sum, count) = grounds.fold((0.0, 0), |(sum, count), (faint, _)| {
+        (sum + faint, count + 1)
+    });
+    let sandy = of(MOSTLY, sum / count.max(1) as f32);
+    let plain = mean(&one, width, ROUND);
+    let both = plain.iter().zip(&faint);
+    both.map(|(&one, faint)| of(PLAINLY, one).max(faint * sandy))
         .collect()
 }
 
-/// How like the pixels round each place are to their neighbours, whichever way that goes: the root of the mean of the
-/// squares of it over so many of them, less what it is by chance.
-fn likeness(left: &[f32], width: usize) -> Vec<f32> {
+/// How like the pixels round each place are to their neighbours.
+struct Likeness {
+    /// The mean of the squares of what is there.
+    rough: Vec<f32>,
+    /// Over all ways: the root of the mean of the squares, less what it is by chance.
+    all: Vec<f32>,
+    /// To those the way off in which they are most so, or least.
+    one: Vec<f32>,
+}
+
+fn likeness(left: &[f32], width: usize) -> Likeness {
     /// Nothing so faint is told from dots: a few of the 255 steps.
     const FAINT: f32 = 2e-5;
     let height = left.len() / width.max(1);
@@ -55,43 +79,46 @@ fn likeness(left: &[f32], width: usize) -> Vec<f32> {
     let mut ways = vec![(1, 0), (0, 1), (2, 0), (3, 0)];
     ways.extend((-3..=3).filter(|&dx| dx != 0).map(|dx| (dx, 1)));
     ways.extend((-3..=3).map(|dx| (dx, 2)));
-    let all = with((0, 0));
-    let sums: Vec<Mutex<Vec<f32>>> = (0..4).map(|_| Mutex::new(Vec::new())).collect();
-    let near = Mutex::new(Vec::new());
-    let count = ways.len() as f32;
-    let shares: Vec<_> = (0..sums.len()).collect();
-    together(&shares, |&share| {
-        let mut sum = vec![0.0f32; left.len()];
-        for (number, &way) in ways.iter().enumerate().skip(share).step_by(shares.len()) {
-            let mut like = with(way);
-            for ((sum, like), all) in sum.iter_mut().zip(&mut like).zip(&all) {
-                *like /= all + FAINT;
-                *sum += *like * *like;
-            }
-            if number < 2 {
-                near.lock().expect("nobody fails with it").push(like);
+    let rough = with((0, 0));
+    /// Of some of the ways: the sum of the squares, the most of one, and the most to the right or down.
+    type Share = Vec<[f32; 3]>;
+    let shares: Vec<(usize, Mutex<Share>)> = (0..4).map(|n| (n, Mutex::new(Vec::new()))).collect();
+    together(&shares, |(share, out)| {
+        let mut sums = vec![[0.0f32; 3]; left.len()];
+        for (number, &way) in ways.iter().enumerate().skip(*share).step_by(shares.len()) {
+            for ((sum, like), rough) in sums.iter_mut().zip(with(way)).zip(&rough) {
+                let like = like / (rough + FAINT);
+                let beside = if number < 2 { like } else { 0.0 };
+                *sum = [
+                    sum[0] + like * like,
+                    sum[1].max(like.abs()),
+                    sum[2].max(beside),
+                ];
             }
         }
-        *sums[share].lock().expect("nobody fails with it") = sum;
+        *out.lock().expect("nobody fails with it") = sums;
     });
-    let sums = sums
-        .into_iter()
-        .map(|sum| sum.into_inner().expect("nobody fails with it"));
-    let sums: Vec<Vec<f32>> = sums.collect();
+    let shares = shares.into_iter().map(|(_, share)| share.into_inner());
+    let shares: Vec<Share> = shares
+        .map(|share| share.expect("nobody fails with it"))
+        .collect();
     let chance = 1.0 / ((2 * ROUND + 1) * (2 * ROUND + 1)) as f32;
-    let near = near.into_inner().expect("nobody fails with it");
-    (0..left.len())
-        .map(|at| {
-            let sum: f32 = sums.iter().map(|sum| sum[at]).sum();
-            let like = (sum / count - chance).max(0.0).sqrt();
-            // A chequer of dots is regular too, but no pixel in it is like the one beside it.
-            like * smooth(
-                0.06,
-                0.18,
-                near.iter().map(|like| like[at]).fold(0.0, f32::max),
-            )
-        })
-        .collect()
+    let count = ways.len() as f32;
+    let like = |at: usize| {
+        let most = |which: usize| {
+            shares
+                .iter()
+                .map(|share| share[at][which])
+                .fold(0.0, f32::max)
+        };
+        let sum: f32 = shares.iter().map(|share| share[at][0]).sum();
+        // A chequer of dots is regular too, but no pixel in it is like the one beside it.
+        let real = smooth(0.06, 0.18, most(2));
+        let all = (sum / count - chance).max(0.0).sqrt() * real;
+        (all.min(MOST[0]), (most(1) * real).min(MOST[1]))
+    };
+    let (all, one) = (0..left.len()).map(like).unzip();
+    Likeness { rough, all, one }
 }
 
 /// The mean of the places so far `round` each.
@@ -151,7 +178,13 @@ mod tests {
     fn a_pattern_is_told_from_dots() {
         let chance = |x: usize, y: usize| part((y * SIDE + x) as u32, 5) - 0.5;
         let dots = |x: usize, y: usize| 0.1 * chance(x, y).signum();
-        let chequer = |x: usize, y: usize| if (x + y) % 2 == 0 { 0.05 } else { -0.05 };
+        let chequer = |x: usize, y: usize| {
+            if (x + y).is_multiple_of(2) {
+                0.05
+            } else {
+                -0.05
+            }
+        };
         // Each stone two or three pixels large, in rows that are not in line.
         let cobbles = |x: usize, y: usize| 0.1 * chance((x + y / 2 % 2) / 3, y / 2).signum();
         let mesh = |x: usize, y: usize| {
@@ -172,6 +205,21 @@ mod tests {
         ] {
             assert!(much > 0.9, "{name}: {much}");
         }
+    }
+
+    /// The Arena's road is rougher by its start than elsewhere. That was taken for sand, and the road was rough in
+    /// one place and smooth in the next.
+    #[test]
+    fn a_rough_piece_of_a_road_is_no_sand() {
+        let chance = |x: usize, y: usize| part((y * SIDE + x) as u32, 5) - 0.5;
+        let dots = |x: usize, y: usize| 0.05 * chance(x, y).signum();
+        let sand = |x: usize, y: usize| 0.035 * ((x + 2 * y) as f32 * 0.9).sin() + dots(x, y);
+        let rough = |x: usize, y: usize| if x < 72 { sand(x, y) } else { dots(x, y) };
+        let [all, piece] = [much(sand), much(rough)];
+        assert!(
+            all > 0.9 && piece < 0.05,
+            "{all} where all is sand, {piece}"
+        );
     }
 
     /// A pavement's mesh does not bring back the dots of the road beside it.
