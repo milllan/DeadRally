@@ -182,7 +182,7 @@ impl Walls {
             crown.as_deref().unwrap_or_default(),
             (
                 lit,
-                as_painted(object.from_above((faces, places), is_trunk), lit),
+                as_painted(object.seen_from_above((faces, places), is_trunk), lit),
             ),
         );
         // Leaves that hang are a lump of their own, after the trunk: that has an inside, as a wall has.

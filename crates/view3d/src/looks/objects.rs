@@ -215,7 +215,7 @@ impl Object {
     }
 
     /// What of it is not trunk as one sees it from above, all in all.
-    pub fn from_above(
+    pub fn seen_from_above(
         &self,
         (faces, places): (&[Face], &[[V3; 3]]),
         is_trunk: impl Fn(&usize) -> bool,
