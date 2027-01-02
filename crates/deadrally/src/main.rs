@@ -35,6 +35,7 @@
 
 use std::error::Error;
 use std::ffi::OsString;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -709,7 +710,11 @@ fn run() -> Result<(), Box<dyn Error>> {
         // The loop alone holds it: however that ends, its end writes what is left.
         let keeper = Arc::downgrade(&keeper);
         desktop::Watch::new(compositor, move || {
-            eprintln!("warning: the desktop is gone, and the game ends");
+            // The terminal may be gone with it, which must not keep the game.
+            let _ = writeln!(
+                io::stderr(),
+                "warning: the desktop is gone, and the game ends"
+            );
             if let Some(keeper) = keeper.upgrade() {
                 locked(&keeper).write();
             }
