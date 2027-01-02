@@ -328,6 +328,11 @@ impl<'a> Race3d<'a> {
         ["3D VIEW FAILED", "THE NEXT RACE TRIES AGAIN"]
     }
 
+    /// SDL no longer has the textures: the next frame makes them anew, in a pause too.
+    pub fn forget_textures(&mut self) {
+        (self.frame, self.boards) = (None, None);
+    }
+
     /// Draws the world `game` gives for `moment`, in nanoseconds, as `camera` sees it, if it gives one
     /// that is not in the frame yet. If that fails the race has its picture from above again, painted
     /// for this very frame, and what to tell the player comes back.
@@ -377,7 +382,7 @@ impl<'a> Race3d<'a> {
         let stands = self.took.stands && self.from == from && !view.is_changing();
         let elapsed = moment.saturating_sub(std::mem::replace(&mut self.at, moment));
         // The ground's last changes come a frame or some after that.
-        let draws = !stands || self.photo || view.is_behind();
+        let draws = !stands || self.photo || view.is_behind() || self.frame.is_none();
         if draws {
             let shape = Shape {
                 size,

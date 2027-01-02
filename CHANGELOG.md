@@ -124,6 +124,7 @@
 - The rain in the 3D views leans by how your car drives. It also went by how the camera turned and flew, so in a bend it slanted to the side, and with V it lay down for a moment.
 - The view in 3D is easier to find: the list of keys says "V 3D OFF", the help's page "VIEWS IN 3D", and Configure names the key on the row "HD Picture". They spoke of a view from above, tilted, chase and bonnet, and nothing on the screen said 3D.
 - On an enlarged desktop under Wayland everything is as sharp as the screen can show it: films, menus, races from above and in 3D, and all there is to read, in the same places and as large as before. The game drew fewer pixels there, and the desktop enlarged them. `-nogl` is as it was. On every system the 3D view has more than 960 rows only in a window that is so high.
+- On Windows the game goes on when the graphics driver is updated or starts again. It ended with an error.
 
 ## 1.0.0 (2026-10-10)
 
