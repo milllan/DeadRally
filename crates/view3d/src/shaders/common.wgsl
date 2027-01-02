@@ -139,6 +139,31 @@ fn lifted(c: vec3f, much: f32) -> vec3f {
     return mix(c, hue * to, much);
 }
 
+// What is grained the same on all sides: the grain laid on along the axis it faces most.
+fn all_round(at: vec3f, normal: vec3f, scale: f32, layer: i32) -> vec4f {
+    let n = abs(normal);
+    var p = at.xz;
+    if n.x > n.y && n.x > n.z { p = at.zy; } else if n.z > n.y { p = at.xy; }
+    // By the distance alone, for the axis may change from pixel to pixel.
+    let far = distance(at, frame.eye.xyz);
+    let size = far * frame.ahead.w * scale * 1024.0;
+    return textureSampleLevel(grain, again, p * scale, layer, max(log2(size) + 0.3, 0.0));
+}
+
+// How bright a stone is at a place, which has `grime` on it.
+fn rocky(at: vec3f, normal: vec3f, grime: vec4f) -> f32 {
+    let large = all_round(at, normal, 0.045, 0);
+    let small = all_round(at, normal, 0.33, 0);
+    // Layers that lie nearly level, bent by the clouds.
+    let level = at.y * 0.9 + (large.a - 0.5) * 3.2;
+    let layer = textureSampleLevel(grain, again, vec2f(level * 0.11, 0.37), 0, 3.0).a;
+    let ledge = smoothstep(0.42, 0.50, fract(level * 0.55)) * (1.0 - smoothstep(0.55, 1.0, fract(level * 0.55)));
+    var c = 0.62 + 0.55 * large.a + (small.g - 0.5) * 0.95 + (grime.g - 0.5) * 1.35 + (large.g - 0.5) * 0.7;
+    c *= mix(1.0, 0.74 + 0.60 * layer + 0.22 * ledge, 1.0 - abs(normal.y) * 0.7);
+    c *= 1.0 - 0.55 * (1.0 - grime.b) - 0.35 * (1.0 - large.b);
+    return c;
+}
+
 // How deep the water stands at a place: from 0.5 on it is a puddle, 0 on a dry road. And whether it is
 // a wall.
 fn water_at(at: vec3f) -> vec2f {

@@ -6,8 +6,8 @@ use deadrally_core::world::Face;
 
 use super::garden;
 use super::leaves::{crown, hang};
-use super::objects::{Group, Object, is_green, objects};
-use super::space::{V3, mixed, places as places_of};
+use super::objects::{Group, Object, is_green, is_rough, objects};
+use super::space::{V3, light, linear, mixed, places as places_of};
 use crate::place::Place;
 
 /// Each side of a facet of a tree's crown is cut into so many; and of a tree so much is green at least,
@@ -27,7 +27,7 @@ pub enum Kind {
     Plain = 0,
     /// A house's wall, with a grid of [`Cell`]s.
     House = 1,
-    /// What lies flat, on a house or anything else.
+    /// What lies flat, on a house or anything else; one with no `size` is without seams.
     Roof = 2,
     /// Uneven stone.
     Rock = 3,
@@ -61,6 +61,8 @@ pub enum Cell {
 pub struct Corner {
     pub place: V3,
     pub normal: V3,
+    /// The fourth is how much of its light the original has there, whose black and dark sides are paler from
+    /// the street: a view as from above has them as dark.
     pub colour: [u8; 4],
     /// Metres to the right along its wall and up from the wall's foot, as seen from outside.
     pub wall: [f32; 2],
@@ -115,13 +117,15 @@ pub struct Walls {
 }
 
 impl Walls {
-    pub fn new(faces: &[Face], place: Place) -> Walls {
+    /// Of the scene's own faces and the `sides` it has got ([`super::closed`]).
+    pub fn new(own: &[Face], sides: &[Face], place: Place) -> Walls {
+        let faces = &[own, sides].concat()[..];
         let mut places: Vec<[V3; 3]> = faces.iter().map(places_of).collect();
         stand(faces, &mut places);
         let objects = objects(faces, &places);
         let mut walls = Walls::default();
         for object in &objects {
-            walls.object(object, &objects, (faces, &places), place);
+            walls.object(object, &objects, (faces, &places), (own.len(), place));
             walls.ends.push(walls.corners.len());
         }
         walls
@@ -132,13 +136,16 @@ impl Walls {
         object: &Object,
         all: &[Object],
         (faces, places): (&[Face], &[[V3; 3]]),
-        place: Place,
+        (of_scene, place): (usize, Place),
     ) {
         if let Some(lamp) = garden::lamp(object.faces.iter().map(|&face| &faces[face])) {
             return self.garden_lamp(lamp);
         }
         let is_house = object.is_house(place);
-        let rough = object.is_rough(places);
+        // What it is its own faces say: with a side it is as much a rock as without.
+        let own = object.faces.iter().filter(|&&face| face < of_scene);
+        let own: Vec<[V3; 3]> = own.map(|&face| places[face]).collect();
+        let rough = is_rough(&own);
         let chance = (mixed(object.index as u32, 7) & 255) as u8;
         let usual = object.usual_colour((faces, places), false);
         let (leaves, grown) = (
@@ -151,10 +158,7 @@ impl Walls {
             let [r, g, _] = faces[face].colours[0];
             r > 20 && u32::from(r) * 5 > u32::from(g) * 6
         };
-        let hangs = grows && grown > PLANT && {
-            let own: Vec<_> = object.faces.iter().map(|&face| places[face]).collect();
-            hang(&own)
-        };
+        let hangs = grows && grown > PLANT && hang(&own);
         // What is nearly black is a crown's side without light; but where leaves hang, a side of the trunk.
         let is_leafy = |group: &Group| {
             grows
@@ -173,9 +177,13 @@ impl Walls {
         let crown = is_tree.then(|| crown(&top, CUTS, object.index as u32));
         let crown = crown.flatten();
         let has_crown = crown.is_some();
+        let lit = object.lit_leaves((faces, places));
         self.leaves(
             crown.as_deref().unwrap_or_default(),
-            object.lit_leaves((faces, places)),
+            (
+                lit,
+                as_painted(object.from_above((faces, places), is_trunk), lit),
+            ),
         );
         // Leaves that hang are a lump of their own, after the trunk: that has an inside, as a wall has.
         let mut groups: Vec<(usize, &Group)> = object.groups.iter().enumerate().collect();
@@ -188,7 +196,7 @@ impl Walls {
                 continue;
             }
             let leafy = is_leafy(group);
-            let stone = matches!(place, Place::Rock | Place::Desert | Place::Jungle);
+            let stone = place.has_rocks();
             let kind = if leafy {
                 if hangs {
                     cells.0 = HANGS;
@@ -215,21 +223,27 @@ impl Walls {
             } else {
                 Kind::Plain
             };
+            // The flat top of a mesa is no roof, and has no seams.
+            let is_mesa = kind == Kind::Roof && matches!(place, Place::Rock | Place::Desert);
+            let size = if is_mesa { [0.0; 2] } else { size };
             for &face in &group.faces {
                 for k in 0..3 {
                     let at = places[face][k];
                     let is_soft = matches!(kind, Kind::Rock | Kind::Leaves) || rough;
                     let (way, colour) = soft[object.faces.binary_search(&face).unwrap_or(0)][k];
                     let normal = if is_soft { way } else { group.normal };
+                    let painted = faces[face].colours[k];
+                    let lifted = not_black(painted, if leafy { leaves } else { usual });
+                    let much = as_painted(painted.map(f32::from), lifted.map(f32::from));
                     let [r, g, b] = if is_soft && stone && !leafy {
                         colour
                     } else {
-                        not_black(faces[face].colours[k], if leafy { leaves } else { usual })
+                        lifted
                     };
                     self.corners.push(Corner {
                         place: at,
                         normal,
-                        colour: [r, g, b, 255],
+                        colour: [r, g, b, much],
                         wall: group.on(at),
                         size,
                         grid: cells.1,
@@ -245,14 +259,14 @@ impl Walls {
 }
 
 impl Walls {
-    /// A crown of leaves of this colour.
-    pub fn leaves(&mut self, crown: &[super::leaves::Corner], colour: [f32; 3]) {
+    /// A crown of leaves of this colour, of which the original has so much ([`Corner::colour`]).
+    pub fn leaves(&mut self, crown: &[super::leaves::Corner], (colour, much): ([f32; 3], u8)) {
         let corner = |&(place, normal, light): &super::leaves::Corner| {
             let [r, g, b] = colour.map(|part| (part * light).min(255.0) as u8);
             Corner {
                 place,
                 normal,
-                colour: [r, g, b, 255],
+                colour: [r, g, b, much],
                 wall: [0.0; 2],
                 size: [1.0, 0.0],
                 grid: [0.0; 4],
@@ -317,6 +331,12 @@ fn not_black(colour: [u8; 3], usual: [f32; 3]) -> [u8; 3] {
     std::array::from_fn(|k| colour[k].max((usual[k] * 0.42) as u8))
 }
 
+/// How much of the light of `shown` the original's own colour has, as [`Corner::colour`] wants it.
+fn as_painted(own: [f32; 3], shown: [f32; 3]) -> u8 {
+    let [own, shown] = [own, shown].map(|colour| light(colour.map(|part| linear(part as u8))));
+    (own / shown.max(1e-5) * 255.0).min(255.0) as u8
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::leaves::tests::{fern, round};
@@ -357,7 +377,7 @@ mod tests {
             for corner in faces.iter_mut().flat_map(|face| &mut face.corners) {
                 corner[2] += from * 6.75 / 200.0;
             }
-            let walls = Walls::new(&faces, Place::Works);
+            let walls = Walls::new(&faces, &[], Place::Works);
             let ups = walls.corners.iter().map(|corner| corner.place[1]);
             ups.fold(f32::MAX, f32::min)
         };
@@ -378,7 +398,7 @@ mod tests {
         };
         let round: Vec<Face> = round().into_iter().enumerate().map(leaf).collect();
         let crowned = |faces: &[Face]| {
-            let walls = Walls::new(faces, Place::City);
+            let walls = Walls::new(faces, &[], Place::City);
             let leaves = walls.corners.iter().filter(|corner| corner.size[0] == 1.0);
             leaves.count()
         };
@@ -407,7 +427,7 @@ mod tests {
         let trunk = palm.len() * 3;
         // The original has the leaves among the trunk's sides.
         palm.splice(4..4, fern().into_iter().map(leaf));
-        let walls = Walls::new(&palm, Place::Rock);
+        let walls = Walls::new(&palm, &[], Place::Rock);
         assert_eq!(walls.ends, [trunk, palm.len() * 3]);
         let (trunk, leaves) = walls.corners.split_at(trunk);
         assert!(trunk.iter().all(|corner| corner.kind != Kind::Leaves));
@@ -423,7 +443,7 @@ mod tests {
     /// A house has windows; the same thing as low as a garden wall, or as thin as one, has not.
     #[test]
     fn only_what_is_as_large_as_a_house_has_windows() {
-        let walls = |size| Walls::new(&block(0, [10.0, 10.0], size), Place::City);
+        let walls = |size| Walls::new(&block(0, [10.0, 10.0], size), &[], Place::City);
         let house = walls([14.0, 9.3, 12.0]);
         assert!(
             house
@@ -446,8 +466,8 @@ mod tests {
     fn a_window_looks_out() {
         let mut faces = block(0, [10.0, 10.0], [14.0, 9.3, 12.0]);
         faces.extend(block(1, [24.5, 5.0], [14.0, 12.4, 22.0]));
-        let walls = Walls::new(&faces, Place::City);
-        assert_eq!(walls.cells, Walls::new(&faces, Place::City).cells);
+        let walls = Walls::new(&faces, &[], Place::City);
+        assert_eq!(walls.cells, Walls::new(&faces, &[], Place::City).cells);
         let mut shut = 0;
         for corner in &walls.corners {
             if corner.kind == Kind::House && corner.normal[0] > 0.9 && corner.place[0] < 24.1 {

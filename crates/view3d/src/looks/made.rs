@@ -2,15 +2,15 @@
 
 use std::sync::Arc;
 
-use deadrally_core::world::{Rgba, Track3d};
+use deadrally_core::world::{Rgba, SCALE, Track3d};
 use wgpu::{Buffer, BufferUsages, Texture, TextureFormat, TextureView};
 
-use super::around;
 use super::facades::{Corner, Walls};
 use super::lamps::{self, Lamp};
 use super::lumps::Lump;
 use super::maps::{Map, Maps};
 use super::space::Picture;
+use super::{around, closed};
 use crate::air::Land;
 use crate::chip::{COLOUR, Chip, PLAIN};
 use crate::ground::Metres;
@@ -44,7 +44,9 @@ pub struct TrackLooks {
 
 impl TrackLooks {
     pub fn new(chip: &Chip, track: &Arc<Track3d>, ground: &Ground) -> TrackLooks {
-        let (number, faces) = (track.number, &track.faces);
+        let number = track.number;
+        let size = track.size.map(|side| (side / SCALE) as f32);
+        let faces = &track.faces;
         let place = Place::of(number);
         let picture = Picture {
             width: ground.width,
@@ -53,7 +55,7 @@ impl TrackLooks {
         };
         let (mut maps, mut walls) = std::thread::scope(|scope| {
             let maps = scope.spawn(|| Maps::new(picture, place));
-            let walls = Walls::new(faces, place);
+            let walls = Walls::new(faces, &closed::sides(faces, size), place);
             (maps.join().expect("nothing in it can fail"), walls)
         });
         if signs::over_embers(track) {

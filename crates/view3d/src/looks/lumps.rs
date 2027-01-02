@@ -163,7 +163,7 @@ mod tests {
                 object: 0,
             };
             let faces = [face(at(10.0, 20.0, low)), face(at(10.0 + wide, 20.0, low))];
-            let walls = Walls::new(&faces, Place::Rock);
+            let walls = Walls::new(&faces, &[], Place::Rock);
             let lumps = Lump::all(&walls, walls.corners.len());
             assert_eq!(lumps.len(), 1);
             lumps[0].is_pit()

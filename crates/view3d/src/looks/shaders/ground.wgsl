@@ -175,13 +175,15 @@ fn ground_look(at: vec3f) -> vec3f {
     let p = at.xz;
     let dpx = dpdx(p);
     let dpy = dpdy(p);
-    let place = p / size;
     // How far past the picture's sides.
     let past = max(max(-p, p - size), vec2f(0.0));
     let out = length(past);
+    // There it goes on with what is before them, as in a mirror: its last pixels alone would be streaks.
+    let straight = p / size;
+    let place = select(straight, 1.0 - abs(1.0 - abs(straight)), out > 0.0);
     let share = frame.share.xy;
     let wide = 1.0 + out * 0.9;
-    // The clean picture has a pixel for two of the other's. Past the track's side both go on with its last.
+    // The clean picture has a pixel for two of the other's. Past the track's side both are softer and softer.
     let to_clean = PIXELS * 0.5 * wide;
 
     // How much of a grain's 256th a pixel sees: the grain's own levels fade it out.
@@ -203,12 +205,16 @@ fn ground_look(at: vec3f) -> vec3f {
     let as_painted = frame.drops.w;
     var depth = mix(vec3f(1.0), own / max(c, vec3f(1e-6)), as_painted);
 
-    // Past the picture: its last pixels run out into plain land.
+    // Past the picture: its mirrored sides run out into plain land.
     if out > 0.0 {
         let plain = mix(land.rgb, frame.beyond.rgb, smoothstep(6.0, 40.0, out)) * frame.beyond.w * (0.32 + 0.45 * broad);
         // What shines on it stays with the track.
-        c *= min(1.0, 0.05 / max(bright(c), 1e-4));
-        let gone = smoothstep(-0.5, 5.0, out + (broad - 0.5) * 5.0);
+        c *= mix(1.0, min(1.0, 0.05 / max(bright(c), 1e-4)), smoothstep(0.0, 3.0, out));
+        var gone = smoothstep(-0.5, 5.0, out + (broad - 0.5) * 5.0) * smoothstep(0.0, 0.5, out);
+        // Rocks stand on black, where nobody looks straight down on it.
+        if frame.track.z > 1.5 {
+            gone = max(gone, as_painted * (1.0 - smoothstep(0.1, 0.5, bright(own) / frame.ground.w)));
+        }
         c = mix(c, plain, gone);
         depth = mix(depth, vec3f(mix(1.0, 1.0 / frame.beyond.w, as_painted)), gone);
     }

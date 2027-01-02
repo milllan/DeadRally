@@ -27,4 +27,9 @@ impl Place {
             _ => Place::City,
         }
     }
+
+    /// Whether what has sides that go every which way there is a rock.
+    pub fn has_rocks(self) -> bool {
+        matches!(self, Place::Rock | Place::Desert | Place::Jungle)
+    }
 }

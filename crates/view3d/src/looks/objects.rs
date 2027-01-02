@@ -1,10 +1,14 @@
 //! The scene's objects taken apart: which of their triangles are one wall, whether that is a house's, a
 //! rock's or a tree's, and what is in each cell of a house's wall ([`super::facades`]).
 
-use deadrally_core::world::Face;
+use std::collections::{BTreeMap, BTreeSet};
+
+use deadrally_core::world::{Face, Track3d};
 
 use super::facades::Cell;
-use super::space::{V3, add, cross, dot, length, mixed, part, sub, times, unit};
+use super::space::{
+    V3, add, cross, dot, encoded_part, length, linear, mixed, part, places, sub, times, unit,
+};
 use crate::place::Place;
 
 /// Triangles of an object that are in one plane and hang together.
@@ -210,19 +214,20 @@ impl Object {
         sum.map(|part| part / all)
     }
 
-    /// Whether its sides go every which way, as rocks' do.
-    pub fn is_rough(&self, places: &[[V3; 3]]) -> bool {
-        let (mut odd, mut all) = (0.0, 0.0);
-        for &face in &self.faces {
+    /// What of it is not trunk as one sees it from above, all in all.
+    pub fn from_above(
+        &self,
+        (faces, places): (&[Face], &[[V3; 3]]),
+        is_trunk: impl Fn(&usize) -> bool,
+    ) -> [f32; 3] {
+        let (mut sum, mut all) = ([0.0; 3], 1e-3);
+        for &face in self.faces.iter().filter(|face| !is_trunk(face)) {
             let (normal, area) = normal(places[face]);
-            all += area;
-            let up = normal[1].abs();
-            if (0.12..0.97).contains(&up) {
-                odd += area;
-            }
+            let much = normal[1].max(0.0) * area;
+            sum = add(sum, times(faces[face].colours[0].map(linear), much));
+            all += much;
         }
-        let wide = (self.high[0] - self.low[0]).max(self.high[2] - self.low[2]);
-        odd > all * 0.4 && wide > 1.5 && self.faces.len() > 6
+        sum.map(|part| encoded_part(part / all) * 255.0)
     }
 
     /// Each face's corners' normals and `colours`, those of the faces round a point smoothed where they
@@ -376,6 +381,51 @@ impl Object {
             (0.0..far).contains(&at) && holds([a, b, c], add(from, times(along, at)), normal)
         })
     }
+}
+
+/// Whether the sides of what has these triangles go every which way, as rocks' do.
+pub fn is_rough(own: &[[V3; 3]]) -> bool {
+    let (mut odd, mut all) = (0.0, 0.0);
+    for &face in own {
+        let (normal, area) = normal(face);
+        all += area;
+        let up = normal[1].abs();
+        if (0.12..0.97).contains(&up) {
+            odd += area;
+        }
+    }
+    let side = |k: usize| {
+        let side = own.iter().flatten().map(|at| at[k]);
+        let (low, high) = side.fold((f32::MAX, f32::MIN), |(low, high), at| {
+            (low.min(at), high.max(at))
+        });
+        high - low
+    };
+    let wide = side(0).max(side(2));
+    odd > all * 0.4 && wide > 1.5 && own.len() > 6 && !is_turned(own, wide)
+}
+
+/// Whether it is round and made as if turned on a lathe, in a few rings of corners: the desert's barrels, whose
+/// rings have a colour each. No rock is.
+fn is_turned(own: &[[V3; 3]], wide: f32) -> bool {
+    const RINGS: std::ops::RangeInclusive<usize> = 2..=6;
+    const ROUND: usize = 6;
+    let mut rings: BTreeMap<i32, BTreeSet<[i32; 2]>> = BTreeMap::new();
+    let whole = |part: f32| (part * 20.0).round() as i32;
+    for &[x, y, z] in own.iter().flatten() {
+        rings
+            .entry(whole(y))
+            .or_default()
+            .insert([whole(x), whole(z)]);
+    }
+    wide < 6.0 && RINGS.contains(&rings.len()) && rings.values().all(|ring| ring.len() >= ROUND)
+}
+
+/// Whether the object `index` of a track's scene is made of stone here.
+pub fn rocky(track: &Track3d, index: usize) -> bool {
+    let own = track.faces.iter().filter(|face| face.object == index);
+    let own: Vec<[V3; 3]> = own.map(places).collect();
+    Place::of(track.number).has_rocks() && is_rough(&own)
 }
 
 /// Whether a point in a triangle's plane is inside it.
