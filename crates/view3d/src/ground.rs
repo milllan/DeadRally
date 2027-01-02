@@ -28,6 +28,8 @@ const UNDER: u32 = 5;
 /// has changed meanwhile and is in sight comes with the frame, and so many more tiles with each after it.
 const AWAY: f64 = 18.0;
 const BEHIND: usize = 32;
+/// Past its sides the track is seen as in a mirror for less than so many metres (`looks/shaders/ground.wgsl`).
+const MIRRORED: f32 = 10.0;
 /// A pixel one of whose colours is so far off the track's own, of 255, is all the race's: two steps of the
 /// palette, for on a dark road a tire's mark is no more.
 const CHANGED: u32 = 8;
@@ -217,6 +219,19 @@ impl GroundTexture {
         Vec3::on_track(self.place(which).map(middle))
     }
 
+    /// Whether any of a tile is in sight, or of what is seen of it past the track's side, as in a mirror.
+    fn is_seen(&self, which: usize, seen: &Seen) -> bool {
+        let Vec3([x, _, z]) = self.middle(which);
+        let images = |at: f32, size: f32| {
+            let past = [-at, 2.0 * size - at].into_iter();
+            std::iter::once(at)
+                .chain(past.filter(move |&at| at > -MIRRORED && at < size + MIRRORED))
+        };
+        let [wide, deep] = self.track.metres();
+        images(x, wide)
+            .any(|x| images(z, deep).any(|z| seen.shows(Vec3::new(x, 0.0, z), half().length())))
+    }
+
     fn take_these(&mut self, chip: &Chip, tiles: &dyn Tiles, which: impl Iterator<Item = usize>) {
         for which in which {
             let (tile, clean) = (tiles.tile(which), tiles.clean(which));
@@ -248,7 +263,7 @@ impl GroundTexture {
             let is_new = far < UNDER * UNDER || tiles.pictures(which) != self.with[which];
             // What the last frame alone had is off again too.
             let is_new = is_new || over.contains(&which);
-            is_new || since > AWAY && seen.shows(self.middle(which), half().length())
+            is_new || since > AWAY && self.is_seen(which, seen)
         });
         if since > AWAY {
             self.behind = later.into_iter().rev().map(|(_, which)| which).collect();
