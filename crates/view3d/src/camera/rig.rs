@@ -12,6 +12,9 @@ const STEP: f32 = 0.004;
 /// The views' lenses are for a picture so many times as wide as high; a wider one shows more to the
 /// sides.
 const ACROSS: f32 = 1.6;
+/// Half of the picture's height at a distance of 1 is so much for letters as large as from above; through a
+/// narrower lens they are larger, as all else is: some 26 pixels of 960 each.
+const LETTERS: f32 = 0.54;
 /// The fastest the arm goes from the usual to the steep one or back, in ways a second.
 const FASTEST_LIFT: f32 = 1.6;
 /// From this speed on, in metres a second, the view from the car is of the road and not of its nose.
@@ -43,6 +46,8 @@ pub(super) struct Pose {
     pub(super) shakes: f32,
     pub(super) nearer: f32,
     pub(super) as_above: f32,
+    /// [`Shot::letters`].
+    pub(super) letters: f32,
 }
 
 impl Pose {
@@ -75,6 +80,8 @@ impl Pose {
             shakes: self.shakes,
             nearer: self.nearer,
             as_above: self.as_above,
+            letters: self.letters,
+            goes: going.gone,
             past: [[at[0], at[1], MIDDLE], [before[0], before[1], 0.0]],
             hides_car: in_car(at) || in_car(going.at),
         }
@@ -183,6 +190,7 @@ impl Rig {
             shakes: 1.0,
             nearer: 0.0,
             as_above: 0.0,
+            letters: LETTERS / high,
         };
         if tuning.has_arm() {
             let arm = self.arm(going, tuning, circuit, time);

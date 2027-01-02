@@ -109,7 +109,7 @@ fn drop_corner(@builtin(vertex_index) index: u32, @builtin(instance_index) numbe
     let fall = FALL * (0.85 + 0.3 * hash1(which + 90001u));
     let middle = looks_at(rain, rain.before.x) + vec3f(0.0, box.y * 0.5, 0.0);
     let p = wrapped(own * box * 7.0 + fall * frame.eye.w, middle, box);
-    // As long as it falls while a frame is seen, past an eye that moves.
+    // As long as it falls while a frame is seen, past an eye that moves as the car does.
     let past = fall - frame.goes.xyz * 0.45;
     let tail = p - past * rain.lasts;
     let a = frame.seen * vec4f(p, 1.0);

@@ -130,7 +130,10 @@ fn from_above_to_tilted_the_car_stays_where_it_is() {
         }
         assert!(!camera.is_changing(), "{to:?}");
     }
-    assert_eq!(camera.follow(&moment, &cameras), first);
+    let last = camera.follow(&moment, &cameras);
+    // It stands by now.
+    let goes = last.goes;
+    assert_eq!(last, Shot { goes, ..first });
 }
 
 /// From far off with a narrow lens to near by with a wide one: the car goes on being in the picture, and gets

@@ -78,6 +78,7 @@ impl Lean {
             shakes: 0.0,
             nearer: self.far - ABOVE,
             as_above: 1.0,
+            letters: 1.0,
         }
     }
 }

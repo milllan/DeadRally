@@ -24,6 +24,12 @@ pub struct Shot {
     /// How much its colours are to be those of the picture from above: all in that leaned back, and none in a view
     /// from near the road, which looks into the distance and into painted shadows.
     pub as_above: f32,
+    /// How large a pixel of what is written over the race is, in rows of the picture from above, of which there
+    /// are 800.
+    pub letters: f32,
+    /// How the car goes, in metres a second: what the rain's streaks lean by. The eye goes as it does but for its
+    /// turning, and from one view to another far and fast, which would lay the rain down.
+    pub goes: [f32; 2],
     /// Whether the eye is in the player's car, which is not to be drawn then.
     pub hides_car: bool,
 }

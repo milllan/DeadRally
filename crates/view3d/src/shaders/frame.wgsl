@@ -14,7 +14,7 @@ struct Frame {
     right: vec4f,
     up: vec4f,
     ahead: vec4f,
-    // How fast the camera goes, in metres a second; how hard it rains, 0 for not at all.
+    // How the player's car goes, in metres a second; how hard it rains, 0 for not at all.
     goes: vec4f,
     // The track's size in metres; what kind of place it is (`Place` in `place.rs`), and its number.
     track: vec4f,

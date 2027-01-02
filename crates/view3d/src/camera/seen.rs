@@ -44,8 +44,9 @@ const OWN_WAY: f32 = 2.8;
 pub struct Seen {
     pub projection: Mat4,
     pub eye: Vec3,
-    /// What it looks at.
+    /// What it looks at, and the way that is up in the picture.
     pub to: Vec3,
+    pub up: Vec3,
     /// The middle of the player's car, and the road before it: what is nearer to the lines there from
     /// the eye than `see_through` metres is in the way.
     pub car: Vec3,
@@ -64,6 +65,10 @@ pub struct Seen {
     pub as_above: f32,
     /// Half of the picture's height at a distance of 1.
     pub half: f32,
+    /// [`Shot::letters`].
+    pub letters: f32,
+    /// How the player's car goes, in metres a second.
+    pub goes: Vec3,
 }
 
 impl Seen {
@@ -94,18 +99,6 @@ impl Seen {
     fn middle(&self) -> Vec3 {
         let way = (self.to - self.eye).unit();
         self.eye + way * (self.eye.0[1] / (-way.0[1]).max(0.1))
-    }
-
-    /// Where its eye and the player's car are, for [`Seen::went`] in the next frame.
-    pub fn stands(&self) -> [Vec3; 2] {
-        [self.eye, self.car]
-    }
-
-    /// How far the camera went from where it `stood`. An eye far off goes as the car does: on its way
-    /// there and back it goes far and fast, and the rain is not to lie down for that.
-    pub fn went(&self, stood: [Vec3; 2]) -> Vec3 {
-        let [eye, car] = [0, 1].map(|k| self.stands()[k] - stood[k]);
-        eye + (car - eye) * self.is_far_off()
     }
 
     /// Where the player's car is to be drawn if only its bonnet shows.
@@ -273,6 +266,7 @@ fn seen(shot: &Shot, shake: [f64; 2], (across, left): (f32, f32)) -> Seen {
         projection: projection * Mat4::look(eye, target, to_world(shot.up)),
         eye,
         to: target,
+        up: to_world(shot.up),
         car: to_world(shot.past[0]),
         before: to_world(shot.past[1]),
         see_through: shot.see_through,
@@ -282,6 +276,8 @@ fn seen(shot: &Shot, shake: [f64; 2], (across, left): (f32, f32)) -> Seen {
         nearer: shot.nearer,
         as_above: shot.as_above,
         half: 1.0 / (wide * across),
+        letters: shot.letters,
+        goes: to_world([shot.goes[0], shot.goes[1], 0.0]),
     }
 }
 
@@ -290,6 +286,7 @@ mod tests {
     use deadrally_core::world;
 
     use super::*;
+    use crate::flat;
 
     /// Straight down on the ground at `at`, as the picture from above is.
     fn down(at: [f32; 2], shakes: f32, shake: [f64; 2]) -> Seen {
@@ -304,6 +301,8 @@ mod tests {
             shakes,
             nearer: 0.0,
             as_above: 0.0,
+            letters: 1.0,
+            goes: [0.0; 2],
             past: [[at[0], at[1], 0.0]; 2],
             hides_car: false,
         };
@@ -353,6 +352,8 @@ mod tests {
                 shakes: 1.0,
                 nearer: 0.0,
                 as_above: 0.0,
+                letters: 1.0,
+                goes: [0.0; 2],
                 past: [[0.0; 3]; 2],
                 hides_car: false,
             };
@@ -508,10 +509,145 @@ mod tests {
                     assert!((car[0][1] - car[1][1]).abs() < 2e-3, "{told}: {car:?}");
                     assert!((car[0][0] - car[1][0]).abs() < 0.07, "{told}: {car:?}");
                     assert_eq!(tilted.turned, 0.0);
-                    // And what a power-up gave is written as large: a pixel of it is a row there.
-                    let row = crate::flat::written(&tilted) / tilted.half / 2.0 * ROWS as f32;
-                    assert!((row - 1.0).abs() < 1e-3, "{told}: {row}");
+                    // And what a power-up gave is written as large.
+                    let row = written((&tilted, across * (1.0 - left)), world.cars[0].at);
+                    assert!((row - 1.0).abs() < 1e-2, "{told}: {row}");
                 }
+            }
+        }
+    }
+
+    /// How large a pixel of a message over this place of the track is on a screen `across` times as wide as high,
+    /// in rows of the picture from above. It is as wide as high, and nowhere drawn out.
+    fn written((seen, across): (&Seen, f32), at: [f64; 2]) -> f32 {
+        let word = world::Word {
+            text: b"$500".to_vec(),
+            picture: Default::default(),
+            at: at.map(|at| at as f32),
+            risen: 0.0,
+        };
+        let size = [90.0, 30.0];
+        let corners = flat::corners(&flat::Stands::word(&word), size, seen);
+        let on = |corner: usize| {
+            let of = &corners[corner * flat::FLOATS..];
+            let [x, y, _, far] = seen.projection.apply(Vec3([of[0], of[1], of[2]]));
+            [x / far * across, y / far].map(|at| at * ROWS as f32 / 2.0)
+        };
+        // Its upper left corner, its lower left and its lower right.
+        let [a, b, c] = [0, 1, 2].map(on);
+        let long = |a: [f32; 2], b: [f32; 2]| (a[0] - b[0]).hypot(a[1] - b[1]);
+        let (high, wide) = (long(a, b) / size[1], long(b, c) / size[0]);
+        assert!((wide / high - 1.0).abs() < 0.01, "{high}, {wide}");
+        high
+    }
+
+    /// The next frame of a race: the car is at `at`, in metres, `ticks` ticks after its start.
+    fn next(
+        follower: &mut Follower,
+        race: &mut World,
+        view: View,
+        (at, ticks): ([f64; 2], f64),
+    ) -> Seen {
+        race.cars[0].at = [at[0] * 6.75, at[1] * 6.75 / 1.2];
+        race.ticks = ticks;
+        let cameras = cameras(&race.track);
+        let of = (&*race, &cameras);
+        let seen = follower.follow(of, (view, 1.0 / 60.0), |_| [0.45, 1.4], (1.6, 0.0));
+        seen.expect("there is a car")
+    }
+
+    const ALL: [View; 5] = [
+        View::Above,
+        View::Tilted,
+        View::High,
+        View::Chase,
+        View::Bonnet,
+    ];
+
+    /// The rain leans by how the car goes. While the eye flies from one view to another it goes at a hundred
+    /// metres a second, up and to the side, and turns round a car that stands: the streaks ran out from the
+    /// picture's middle and lay down.
+    #[test]
+    fn the_rain_s_streaks_go_by_the_car_and_not_by_the_eye() {
+        for speed in [0.0, 20.0] {
+            for (from, to) in ALL.into_iter().flat_map(|a| ALL.map(|b| (a, b))) {
+                let mut race = world([1000.0; 2], [600, 600], 0);
+                let mut follower = Follower::new(from);
+                for i in 0..120 {
+                    let time = f64::from(i) / 60.0;
+                    let place = [40.0 + speed * time, 40.0];
+                    let view = if i < 40 { from } else { to };
+                    race.cars[0].angle = 270.0;
+                    race.cars[0].speed = (speed * TICK * 6.75) as f32;
+                    let seen = next(&mut follower, &mut race, view, (place, time / TICK));
+                    let off = (seen.goes - Vec3::new(speed as f32, 0.0, 0.0)).length();
+                    // That is known some tenths after the first frame.
+                    assert!(i < 35 || off < 0.8, "{from:?} {to:?} {i}: {off}");
+                }
+            }
+        }
+    }
+
+    /// Back on the grid for another try: the car has not driven there, neither from far off nor from a few
+    /// metres beside it, and the rain does not fall towards it.
+    #[test]
+    fn a_car_put_back_has_no_way_there() {
+        for view in ALL {
+            for from in [90.0, 43.0] {
+                for later in [true, false] {
+                    let mut race = world([1000.0; 2], [600, 600], 0);
+                    race.cars[0].speed = 0.0;
+                    let mut follower = Follower::new(view);
+                    for i in 0..30 {
+                        next(
+                            &mut follower,
+                            &mut race,
+                            view,
+                            ([from, 40.0], f64::from(i) * 1.2),
+                        );
+                    }
+                    // A practice's clock begins anew with it, or goes on.
+                    let start = if later { 36.0 } else { 0.0 };
+                    for i in 0..30 {
+                        let ticks = start + f64::from(i) * 1.2;
+                        // Between two ticks it still has some of its speed.
+                        race.cars[0].speed = if i == 0 { 2.5 } else { 0.0 };
+                        let seen = next(&mut follower, &mut race, view, ([40.0, 40.0], ticks));
+                        let fast = seen.goes.length();
+                        assert!(fast < 3.0, "{view:?}, {from}, frame {i}: {fast}");
+                    }
+                }
+            }
+        }
+    }
+
+    /// What a power-up gave is there to be read while the view changes: it goes from the size it has in one to
+    /// that in the other, and is never larger or smaller than both.
+    #[test]
+    fn a_message_goes_evenly_from_one_size_to_the_other() {
+        for (from, to) in ALL.into_iter().flat_map(|a| ALL.map(|b| (a, b))) {
+            let mut race = world([1000.0; 2], [600, 600], 0);
+            race.cars[0].angle = 0.0;
+            let mut follower = Follower::new(from);
+            let sizes: Vec<f32> = (0..160)
+                .map(|i| {
+                    let view = if i < 20 { from } else { to };
+                    let of = ([40.0, 40.0], f64::from(i) * 1.2);
+                    let seen = next(&mut follower, &mut race, view, of);
+                    // Before the car, where it is to be seen from in it too.
+                    let [x, y] = race.cars[0].at;
+                    written((&seen, 1.6), [x, y - 12.0 * 6.75 / 1.2])
+                })
+                .collect();
+            let (first, last) = (sizes[0], sizes[159]);
+            let way = (last - first).signum();
+            for (i, pair) in sizes.windows(2).enumerate() {
+                let step = (pair[1] - pair[0]) * way;
+                assert!(step > -1e-3, "{from:?} {to:?} {i}: {pair:?}");
+                assert!(step < 0.06, "{from:?} {to:?} {i}: {pair:?}");
+            }
+            if from == View::Above {
+                assert!((first - 1.0).abs() < 1e-3, "{first}");
             }
         }
     }
@@ -526,6 +662,7 @@ mod tests {
             projection,
             eye,
             to,
+            up: Vec3::UP,
             car: Vec3::default(),
             before: Vec3::default(),
             see_through: 0.0,
@@ -535,6 +672,8 @@ mod tests {
             nearer: 0.0,
             as_above: 0.0,
             half: 0.4,
+            letters: 1.0,
+            goes: Vec3::default(),
         };
         let within = |at: Vec3| {
             let [x, y, _, away] = seen.projection.apply(at);

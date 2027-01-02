@@ -55,7 +55,7 @@ pub struct Frame<'a> {
     pub seen: &'a Seen,
     /// Its columns.
     pub width: f32,
-    /// How fast the camera goes, in metres a second.
+    /// How the player's car goes, in metres a second.
     pub goes: Vec3,
     /// The track's number, its size in metres and its ground.
     pub track: (usize, [f32; 2], Land),

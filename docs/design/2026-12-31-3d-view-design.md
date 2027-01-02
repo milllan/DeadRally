@@ -29,7 +29,7 @@ All of the world is made by code from the original's own data (`crates/view3d/sr
 4. **The skies** (`air.rs`) are numbers for each sky and track. The world carries the sky, the weather's clock, the lightning and the water. The puddles are the core's own map, as from above, also where rain is only a look: V must not move a puddle. Night and rain take colour out of the road as they do from above. A reversed circuit has a palette of its own and so its sky takes the track's hue.
 5. **The rain** is drops that stand in the world, lit by the lamps, with splashes where they land. Of the two tried it was the cheaper, and it passes the car as one drives.
 
-6. **In Tilted the colours are those of the picture from above** (`Seen::as_above`). High, Chase and Bonnet look into the distance and into painted shadows from near by, and for that the darkest paint is lifted most, the air has its haze and the brightest light is pressed together. Side by side with the picture from above that is pale. Measured by day at the same 85,000 places of six circuits and the Arena, a mean over nine pixels each, as the screen has it, 0 to 255:
+6. **In Tilted the colours are those of the picture from above** (`Seen::as_above`). High, Chase and Bonnet look into the distance and into painted shadows from near by, and for that the darkest paint is lifted most, the air has its haze and the brightest light is pressed together. Side by side with the picture from above that is pale. Measured by day at the same 85,000 places of six circuits and the Arena, a mean over 9x9 pixels each, as the screen has it, 0 to 255:
 
    | From above, the ground | 2 | 16 | 37 | 73 | 134 | 235 |
    |---|---|---|---|---|---|---|
