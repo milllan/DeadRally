@@ -525,10 +525,10 @@ fn tilted_has_the_dark_and_the_light_of_the_road_as_painted() {
     assert!(high[0] > painted[0] + 12.0, "{high:?} of {painted:?}");
 }
 
-/// Cobbles, two of the original's pixels to a side, every other one lighter.
+/// Cobbles, three of the original's pixels wide and two high, a little lighter or darker as it comes.
 struct Cobbles(Vec<u32>);
 
-const STONES: [Rgba; 2] = [[120, 80, 50, 255], [60, 40, 25, 255]];
+const STONES: [Rgba; 2] = [[99, 66, 41, 255], [81, 54, 33, 255]];
 
 impl Tiles for Cobbles {
     fn revisions(&self) -> (usize, &[u32]) {
@@ -536,7 +536,13 @@ impl Tiles for Cobbles {
     }
 
     fn tile(&self, _: usize) -> Vec<Rgba> {
-        let stone = |at: usize| (at % TILE / SCALE / 2 + at / TILE / SCALE / 2) % 2;
+        let stone = |at: usize| {
+            let mut mixed = at / TILE / SCALE / 2 * TILE + at % TILE / SCALE / 3 + 1;
+            for _ in 0..3 {
+                mixed = (mixed ^ (mixed >> 29)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+            }
+            (mixed >> 40) % 2
+        };
         (0..TILE * TILE).map(|at| STONES[stone(at)]).collect()
     }
 
@@ -566,21 +572,15 @@ fn from_both(world: &World, ground: &dyn Tiles) -> [Vec<[u8; 3]>; 2] {
 fn tilted_shows_the_ground_s_pattern() {
     let ground = Cobbles(vec![1; ACROSS * DOWN]);
     let frames = from_both(&world(Vec::new()), &ground);
-    // How many of the steps from a dark stone to a light one there are, in the middle of the picture's left.
+    // How far apart places a stone's width from each other are, in steps from a dark one to a light one.
     let [tilted, high] = frames.map(|frame| {
-        let rows = (150..250).flat_map(|y| &frame[y * SIZE[0] as usize..][80..180]);
-        let mut reds: Vec<u8> = rows.map(|pixel| pixel[0]).collect();
-        reds.sort_unstable();
-        (f32::from(reds[9000]) - f32::from(reds[1000])) / 60.0
+        let rows = (150..250).map(|y| &frame[y * SIZE[0] as usize..][80..180]);
+        let apart = rows.flat_map(|row| row.iter().zip(&row[3..]));
+        let apart: Vec<f32> = apart.map(|(a, b)| f32::from(a[0].abs_diff(b[0]))).collect();
+        apart.iter().sum::<f32>() / apart.len() as f32 / 18.0
     });
-    assert!(
-        tilted > 0.6,
-        "{tilted} of a stone's light, {high} from near by"
-    );
-    assert!(
-        high < tilted * 0.6,
-        "{high} of a stone's light, {tilted} as from above"
-    );
+    assert!(tilted > 0.28, "{tilted}, and {high} from near by");
+    assert!(high < 0.18, "{high}, and {tilted} as from above");
 }
 
 /// The original's rocks are a few flat facets, each in a shade of its own, and so they are in Tilted. They were
