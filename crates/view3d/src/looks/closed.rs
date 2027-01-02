@@ -71,8 +71,13 @@ pub fn sides(faces: &[Face], size: [f32; 2], on: Place) -> Vec<Face> {
     for face in high {
         for k in 0..3 {
             let [a, b, c] = [0, 1, 2].map(|n| face.corners[(k + n) % 3]);
-            let (Some(past_a), Some(past_b)) = (out(a), out(b)) else {
-                continue;
+            // An edge may slope down to the ground, and ends there.
+            let is_foot = |at: [f32; 3]| at[2] <= LOW;
+            let (past_a, past_b) = match (out(a), out(b)) {
+                (Some(past_a), Some(past_b)) => (past_a, past_b),
+                (Some(past), None) if is_foot(b) => (past, b),
+                (None, Some(past)) if is_foot(a) => (a, past),
+                _ => continue,
             };
             // Whether the face ends there on its way out, and does not begin.
             let along = [b[0] - a[0], b[1] - a[1]];
@@ -98,7 +103,7 @@ pub fn sides(faces: &[Face], size: [f32; 2], on: Place) -> Vec<Face> {
             let same = |(other, ends, _): &&(&Face, [[f32; 3]; 2], _)| {
                 other.object == face.object && ends.iter().any(|&end| place(end) == place(at))
             };
-            if edges.iter().filter(same).count() == 1 {
+            if past != at && edges.iter().filter(same).count() == 1 {
                 all.extend([[at, past, down(past)], [at, down(past), down(at)]]);
             }
         }
@@ -149,6 +154,20 @@ mod tests {
         for y in [400.0, 460.0] {
             assert!(reaches([-PAST, y, 0.3]) && reaches([-PAST, y, 0.0]));
         }
+        // One whose edge towards the side slopes down to the ground had a black corner there.
+        let mut slope = slab(5.0);
+        for corner in slope.iter_mut().flat_map(|face| &mut face.corners) {
+            if corner[1] > 400.0 {
+                corner[2] = 0.0;
+            }
+        }
+        let wedge = super::sides(&slope, size, Place::Rock);
+        let covers = |face: &Face| {
+            [[5.0, 460.0, 0.0], [5.0, 400.0, 0.3], [-PAST, 400.0, 0.3]]
+                .iter()
+                .all(|corner| face.corners.contains(corner))
+        };
+        assert!(wedge.iter().any(covers));
         assert!(super::sides(&slab(400.0), size, Place::Rock).is_empty());
         assert!(super::sides(&slab(5.0), size, Place::City).is_empty());
         let mut leaf = slab(5.0);
