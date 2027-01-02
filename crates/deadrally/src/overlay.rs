@@ -85,6 +85,11 @@ impl<'a> Overlay<'a> {
         ([list, note], there)
     }
 
+    /// SDL no longer has the textures: they are made anew.
+    pub fn forget_textures(&mut self) {
+        self.textures = [None, None];
+    }
+
     /// Lays it over the frame, which has just been drawn in `view`.
     pub fn draw(
         &mut self,
