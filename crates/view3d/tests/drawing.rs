@@ -525,6 +525,102 @@ fn tilted_has_the_dark_and_the_light_of_the_road_as_painted() {
     assert!(high[0] > painted[0] + 12.0, "{high:?} of {painted:?}");
 }
 
+/// Cobbles, three of the original's pixels wide and two high, a little lighter or darker as it comes.
+struct Cobbles(Vec<u32>);
+
+const STONES: [Rgba; 2] = [[99, 66, 41, 255], [81, 54, 33, 255]];
+
+impl Tiles for Cobbles {
+    fn revisions(&self) -> (usize, &[u32]) {
+        (ACROSS, &self.0)
+    }
+
+    fn tile(&self, _: usize) -> Vec<Rgba> {
+        let stone = |at: usize| {
+            let mut mixed = at / TILE / SCALE / 2 * TILE + at % TILE / SCALE / 3 + 1;
+            for _ in 0..3 {
+                mixed = (mixed ^ (mixed >> 29)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+            }
+            (mixed >> 40) % 2
+        };
+        (0..TILE * TILE).map(|at| STONES[stone(at)]).collect()
+    }
+
+    fn clean(&self, _: usize) -> Option<Vec<Rgba>> {
+        None
+    }
+
+    fn pictured(&self, _: usize) -> Option<Vec<Rgba>> {
+        None
+    }
+}
+
+/// Both views once V has got there: Tilted, and High.
+fn from_both(world: &World, ground: &dyn Tiles) -> [Vec<[u8; 3]>; 2] {
+    let mut view = view();
+    get_ready(&mut view, world, ground);
+    [deadrally_view3d::View::Tilted, deadrally_view3d::View::High].map(|from| {
+        (0..200).for_each(|_| drop(drawn_as(&mut view, world, ground, from)));
+        drawn_as(&mut view, world, ground, from)
+    })
+}
+
+/// In Tilted cobbles are cobbles, as from above, where the ground was smooth earth. From near by, where each of
+/// them is a blot, it is that still.
+#[test]
+#[ignore = "needs a graphics chip or lavapipe"]
+fn tilted_shows_the_ground_s_pattern() {
+    let ground = Cobbles(vec![1; ACROSS * DOWN]);
+    let frames = from_both(&world(Vec::new()), &ground);
+    // How far apart places a stone's width from each other are, in steps from a dark one to a light one.
+    let [tilted, high] = frames.map(|frame| {
+        let rows = (150..250).map(|y| &frame[y * SIZE[0] as usize..][80..180]);
+        let apart = rows.flat_map(|row| row.iter().zip(&row[3..]));
+        let apart: Vec<f32> = apart.map(|(a, b)| f32::from(a[0].abs_diff(b[0]))).collect();
+        apart.iter().sum::<f32>() / apart.len() as f32 / 18.0
+    });
+    assert!(tilted > 0.28, "{tilted}, and {high} from near by");
+    assert!(high < 0.18, "{high}, and {tilted} as from above");
+}
+
+/// The original's rocks are a few flat facets, each in a shade of its own, and so they are in Tilted. They were
+/// round there and of grainy stone, which they stay for the views from near by.
+#[test]
+#[ignore = "needs a graphics chip or lavapipe"]
+fn tilted_has_the_facets_of_a_rock() {
+    const SHADES: [[u8; 3]; 2] = [[120, 90, 80], [60, 45, 40]];
+    // A hill of eight sides, from 8 to 20 m before the car.
+    let foot = |k: usize| {
+        let (sin, cos) = (k as f32 / 8.0 * std::f32::consts::TAU).sin_cos();
+        at(14.0 + 6.0 * cos, 6.0 * sin, 0.0)
+    };
+    let side = |k: usize| Face {
+        corners: [at(14.0, 0.0, 5.0), foot(k + 1), foot(k)],
+        colours: [SHADES[k % 2]; 3],
+        object: 0,
+    };
+    let mut world = world((0..8).map(side).collect());
+    // The valley has rocks.
+    Arc::get_mut(&mut world.track)
+        .expect("nobody else has it")
+        .number = 4;
+    let ground = Plain([30, 120, 30, 255], vec![1; ACROSS * DOWN]);
+    let [tilted, high] = from_both(&world, &ground).map(|frame| {
+        let is_rock = |[r, g, _]: &&[u8; 3]| r > g;
+        let is_shade = |pixel: &&[u8; 3]| {
+            let near = |shade: &[u8; 3]| (0..3).all(|k| pixel[k].abs_diff(shade[k]) < 9);
+            SHADES.iter().any(near)
+        };
+        let rock = frame.iter().filter(is_rock);
+        rock.clone().filter(is_shade).count() as f32 / rock.count().max(1) as f32
+    });
+    assert!(
+        tilted > 0.8,
+        "{tilted} of it as painted, {high} from near by"
+    );
+    assert!(high < 0.5, "{high} of it is as flat from near by");
+}
+
 /// The ground lies where the cars, the walls and the mines have it, whatever the track's size: on one
 /// that is not made of whole tiles it was up to two metres off.
 #[test]

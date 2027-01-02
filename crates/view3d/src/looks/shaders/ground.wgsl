@@ -28,6 +28,12 @@ const PIXELS = vec2f(27.0, 22.5);
 const SOFT: f32 = 3.0;
 const WIDE: f32 = 7.0;
 
+// How many times as bright a place is for its pattern (`clean.rs`).
+fn patterned(there: f32) -> f32 {
+    let root = there * 255.0 / 128.0;
+    return mix(1.0, root * root, frame.grains.w);
+}
+
 // The picture at `at` (0 to 1 each way), without the original's speckles, which from here are blots as
 // large as a plate. A line's side is drawn sharp: each side takes its colour from a little further in,
 // where the picture is not soft any more. From one pixel to those beside it it is `dx` and `dy` of the clean
@@ -35,9 +41,11 @@ const WIDE: f32 = 7.0;
 fn painted(at: vec2f, dx: vec2f, dy: vec2f, softer: f32, near: f32, rough: f32) -> Painted {
     let now = textureSampleBias(ground_picture, held, at, softer);
     let clean = textureSampleBias(ground_clean, held, at, softer);
+    // From above, and as from there, cobbles and ripples show; near by they are blots as the speckles are.
+    let pattern = patterned(clean.a);
     // Far off, where a speckle is no larger than the grain close up, some of them are left.
     let sees = max(length(dx), length(dy));
-    var out = Painted(mix(clean.rgb, now.rgb, 0.3 * smoothstep(1.0, 4.0, sees)), 0.0, clean.a);
+    var out = Painted(mix(clean.rgb, now.rgb, 0.3 * smoothstep(1.0, 4.0, sees)), 0.0, textureSampleLevel(ground_lamps, held, at, 0.0).a);
     if near > 0.0 {
         let level = max(0.5 * log2(min(dot(dx, dx), dot(dy, dy))), 0.0);
         let edge = textureSampleLevel(ground_edges, held, at, level);
@@ -55,6 +63,7 @@ fn painted(at: vec2f, dx: vec2f, dy: vec2f, softer: f32, near: f32, rough: f32) 
             out.paint = much * smoothstep(0.5, 0.9, side);
         }
     }
+    out.colour *= pattern;
     // What the race has left there since the start lies over all that.
     let along = vec2f(length(dx), length(dy)) * 2.0;
     // Most of the road has nothing of it near by, which a small copy tells for next to nothing.
@@ -84,7 +93,7 @@ fn painted(at: vec2f, dx: vec2f, dy: vec2f, softer: f32, near: f32, rough: f32) 
     let is_tire = (1.0 - smoothstep(0.03, 0.08, red)) * (1.0 - smoothstep(0.85, 1.0, darker)) * (1.0 - pictured);
     let left = smoothstep(0.1, 0.55, mix(1.0 - shape.a, 1.0 - there.a, 0.3));
     let other = mix(out.colour, now.rgb, clamp((1.0 - now.a) * 4.0, 0.0, 1.0));
-    out.colour = mix(other, mix(out.colour, clean.rgb * darker, left), is_tire);
+    out.colour = mix(other, mix(out.colour, clean.rgb * pattern * darker, left), is_tire);
     out.paint *= 1.0 - left;
     return out;
 }
@@ -230,7 +239,9 @@ fn ground_look(at: vec3f) -> vec3f {
     rough += (fine.r - 0.5) * 1.35 * amounts.x * speckled;
     rough += (other.r - 0.5) * 0.9 * amounts.x * speckled;
     // Pebbles lie in drifts.
-    let drift = amounts.y * smoothstep(0.30, 0.62, other.a) * 1.25 + amounts.y * 0.18;
+    // Seen as from above the original has its own.
+    let pebbles = amounts.y * (1.0 - 0.6 * frame.grains.w);
+    let drift = pebbles * smoothstep(0.30, 0.62, other.a) * 1.25 + pebbles * 0.18;
     // A town's road has hardly any.
     if frame.grains.y > 0.2 {
         rough += (textureSample(grain, again, turned * 0.62, 0).g - 0.5) * 1.35 * drift;

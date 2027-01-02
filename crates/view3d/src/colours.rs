@@ -28,7 +28,11 @@ static TABLES: LazyLock<Tables> = LazyLock::new(|| {
 
 /// The light that a byte of a colour stands for, from 0 to 1.
 pub fn linear(byte: u8) -> f32 {
-    let part = f32::from(byte) / 255.0;
+    linear_part(f32::from(byte) / 255.0)
+}
+
+/// The same of a part from 0 to 1.
+pub fn linear_part(part: f32) -> f32 {
     if part <= 0.040_45 {
         part / 12.92
     } else {

@@ -12,11 +12,13 @@ use crate::place::Place;
 #[derive(Clone, Debug)]
 pub struct Maps {
     /// One pixel for each 2x2 of the ground's own, as of all but the last two: its colours without the
-    /// original's speckles, and in the alpha how many of them there were.
+    /// original's speckles, and in the alpha its pattern ([`super::clean::Clean`]).
     pub clean: Map,
     /// How far on the bright side of an edge it is
     /// (128 is the edge itself), how much of an edge there is, and which way the bright side is.
     pub edges: Map,
+    /// For each of the original's pixels how much it was speckled.
+    pub speckled: Vec<u8>,
     /// One for each of the original's: the light of the lamps painted there, and in the alpha
     /// how far off the picture's black is, 0 where there is no ground at all.
     pub lamps: Map,
@@ -59,22 +61,26 @@ impl Maps {
                 own.push(sum.map(|part| part / (SCALE * SCALE) as f32));
             }
         }
-        let ((lamps, land), (twice, edges)) = std::thread::scope(|scope| {
+        let ((lamps, land), (twice, edges, speckled)) = std::thread::scope(|scope| {
             let lamps = scope.spawn(|| {
                 let lamps = Lamps::new(&own, width, place);
                 let land = land(&own, width, lamps.usual);
                 (lamps, land)
             });
-            let twice = clean(&own, width).twice();
+            let clean = clean(&own, width);
+            let twice = clean.twice();
             let edges = edges(&twice, width * 2);
+            let speckled = clean.speckled.iter();
+            let speckled = speckled.map(|part| (part * 255.0 + 0.5) as u8).collect();
             (
                 lamps.join().expect("nothing in it can fail"),
-                (twice, edges),
+                (twice, edges, speckled),
             )
         });
         let beyond = beyond(&own, &land, width);
         Maps {
             edges,
+            speckled,
             clean: Map {
                 size: [width * 2, height * 2],
                 pixels: twice

@@ -4,7 +4,7 @@
 
 use deadrally_core::world::Face;
 
-use super::facades::{Corner, Kind, Walls};
+use super::facades::{Corner, Kind, Walls, facet};
 use super::leaves::crown;
 use super::space::{
     V3, add, cross, encoded, length, light, linear, mixed, part, places, sub, times, unit,
@@ -274,7 +274,7 @@ fn ridge(walls: &mut Walls, size: [f32; 2], colour: [u8; 3], heights: [f32; 2], 
                     colour: [r, g, b, 255],
                     wall: [at[0] + at[2], at[1]],
                     size: [10.0; 2],
-                    grid: [0.0; 4],
+                    grid: facet([r, g, b]),
                     kind: Kind::Rock,
                     cells: [0; 2],
                     chance: 9,

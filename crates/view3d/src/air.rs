@@ -314,7 +314,7 @@ impl Air {
         // What has the original's colours has its light's hue in them already.
         let hueless = |c: Rgb| grey(c, 0.8 * own);
         [
-            with(GRAINS[number.min(GRAINS.len() - 1)], 0.0),
+            with(GRAINS[number.min(GRAINS.len() - 1)], as_above),
             with(self.zenith, self.night),
             with(self.far, self.wet),
             with(self.glow, narrow),

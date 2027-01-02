@@ -35,6 +35,10 @@ fn corner(corner: Given) -> Corner {
     let light = mix(c / 12.92, pow((c + 0.055) / 1.055, vec3f(2.4)), step(vec3f(0.04045), c));
     // Seen as from above it is as dark as the original has it there.
     out.colour = lifted(light, 1.0 - frame.air.w) * mix(1.0, corner.colour.a, frame.air.w);
+    if corner.about.x == ROCK {
+        // And each facet of a rock has a colour of its own.
+        out.colour = mix(out.colour, lifted(corner.grid.rgb, 1.0 - frame.air.w), frame.grains.w);
+    }
     out.size = corner.size;
     out.grid = corner.grid;
     out.about = corner.about;
@@ -280,6 +284,11 @@ fn look(in: Corner, front: bool) -> vec3f {
     var normal = normalize(in.normal);
     let to_eye = normalize(frame.eye.xyz - in.place);
     let soft = max(fwidth(in.wall), vec2f(1e-4));
+    if kind == ROCK && frame.grains.w > 0.0 {
+        // Of its facet, seen as from above, and not of the stone it is near by.
+        let facet = normalize(cross(dpdx(in.place), dpdy(in.place)));
+        normal = normalize(mix(normal, facet * sign(dot(facet, normal) + 1e-6), frame.grains.w));
+    }
     var c = in.colour;
     var shines = vec3f(0.0);
     let grime = all_round(in.place, normal, 0.11, 0);
@@ -297,7 +306,10 @@ fn look(in: Corner, front: bool) -> vec3f {
         let lines = between(max(seam.x, seam.y), 1.765, 9.0, max(fwidth(in.place.x), fwidth(in.place.z)));
         c *= 1.0 - 0.30 * lines * (1.0 - smoothstep(0.05, 0.35, soft.x + soft.y)) * step(0.01, in.size.x);
     } else if kind == ROCK {
-        c *= rocky(in.place, normal, grime);
+        // Much to work out, and nothing of it is seen as from above.
+        if frame.grains.w < 1.0 {
+            c *= mix(rocky(in.place, normal, grime), 1.0, frame.grains.w);
+        }
     } else if kind == LEAVES {
         let leaf = all_round(in.place, normal, 0.36, 2);
         c *= select(0.55 + 0.9 * leaf.r, 0.05 + 1.9 * leaf.r, in.size.x == 1.0) * (0.72 + 0.56 * grime.a);
@@ -327,9 +339,12 @@ fn look(in: Corner, front: bool) -> vec3f {
 
     // Dirt and shade where it meets the ground.
     if kind != LAMP && kind != LEAVES {
-        c *= 1.0 - 0.62 * near_foot * (0.6 + 0.8 * grime.a);
+        let less = select(1.0, 1.0 - frame.grains.w, kind == ROCK);
+        c *= 1.0 - 0.62 * near_foot * (0.6 + 0.8 * grime.a) * less;
     }
     if !front && kind != LEAVES { normal = -normal; }
+    // The original's facets have all of its light and shade in them.
+    if kind == ROCK { normal = normalize(mix(normal, vec3f(0.0, 1.0, 0.0), 0.98 * frame.air.w)); }
     var light = light_on(normal);
     // The road gives back some of its light, and its colour with it, to what stands there or hangs over it.
     light += frame.beyond.rgb * frame.ground.rgb * frame.beyond.w * (1.0 - normal.y) * 0.9 * exp(-max(in.place.y, 0.0) * 0.22);

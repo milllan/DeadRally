@@ -16,6 +16,7 @@ mod made;
 mod maps;
 mod noise;
 mod objects;
+mod pattern;
 mod pipelines;
 mod space;
 

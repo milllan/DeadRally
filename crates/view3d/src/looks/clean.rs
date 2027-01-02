@@ -8,7 +8,8 @@
 
 use std::sync::Mutex;
 
-use super::space::{Rgb, encoded_part, smooth};
+use super::pattern::patterned;
+use super::space::{Rgb, encoded_part, light, linear_part, smooth};
 use crate::together::together;
 
 /// The lines go so many ways, and so far from the middle to either side.
@@ -23,11 +24,17 @@ const AS_EVEN: [f32; 3] = [0.45, 2.0, 1.5e-4];
 /// The threads' shares, in rows.
 const ROWS: usize = 24;
 
-/// A ground's colours, sRGB from 0 to 1, and as the fourth part how much they were speckled.
+/// A ground's colours, sRGB from 0 to 1, and as the fourth part its pattern: the root of how many times as bright
+/// a place is with it ([`super::pattern`]), by [`PLAIN`].
 pub struct Clean {
     width: usize,
     pixels: Vec<[f32; 4]>,
+    /// How much each place was speckled.
+    pub speckled: Vec<f32>,
 }
+
+/// The fourth part where there is no pattern.
+pub const PLAIN: f32 = 128.0 / 255.0;
 
 /// `of` each place, worked out on several threads, right where it stays: the largest of them is 44 MB.
 fn each<T: Copy + Default + Send>(
@@ -145,12 +152,38 @@ pub fn clean(own: &[Rgb], width: usize) -> Clean {
         let out = near(x, y, 1, &left).abs();
         let usual = (3.0 * near(x, y, 3, &|at| unlike[at])).sqrt();
         let stays = smooth(0.8, 1.5, out / (usual + 0.012));
-        let [u, v, w] = even[here];
-        let speckled = dots[here] * 3.0 / (0.3 * u + 0.5 * v + 0.2 * w + 0.05);
         let of = |k: usize| even[here][k] + (seen[here][k] - even[here][k]) * stays;
-        [of(0), of(1), of(2), speckled.min(1.0)]
+        [of(0), of(1), of(2), PLAIN]
     });
-    Clean { width, pixels }
+    let speckled = each(width, own.len(), |x, y| {
+        let here = y * width + x;
+        let [u, v, w] = even[here];
+        (dots[here] * 3.0 / (0.3 * u + 0.5 * v + 0.2 * w + 0.05)).min(1.0)
+    });
+    // What is gone now, and how much of that is a pattern.
+    let gone = each(width, own.len(), |x, y| {
+        let here = y * width + x;
+        let [r, g, b, _] = pixels[here];
+        let [u, v, w] = seen[here];
+        0.3 * (u - r) + 0.5 * (v - g) + 0.2 * (w - b)
+    });
+    let patterned = patterned(&gone, width);
+    let pixels = each(width, own.len(), |x, y| {
+        let here = y * width + x;
+        let [r, g, b, _] = pixels[here];
+        let plain = [r, g, b].map(linear_part);
+        let with: Rgb = std::array::from_fn(|k| own[here][k] - plain[k]);
+        let base = light(plain) + 2e-4;
+        // Leaves are drawn with lone dots too, as asphalt is, but that is never green.
+        let leaves = smooth(1.15, 1.6, plain[1] / plain[0].max(plain[2]).max(1e-4));
+        let times = 1.0 + light(with) * patterned[here].max(leaves) / base;
+        [r, g, b, (times.max(0.0).sqrt() * PLAIN).min(1.0)]
+    });
+    Clean {
+        width,
+        pixels,
+        speckled,
+    }
 }
 
 impl Clean {
@@ -221,7 +254,9 @@ impl Clean {
                 }
                 shares += share;
             }
-            std::array::from_fn(|k| own[k] + (sum[k] / shares - own[k]) * one)
+            // A pattern goes every way, and is what it is.
+            let of = |k: usize| own[k] + (sum[k] / shares - own[k]) * one;
+            [of(0), of(1), of(2), own[3]]
         })
     }
 
@@ -300,8 +335,59 @@ mod tests {
         // The dots are 0.08 off.
         let off = (offs.iter().sum::<f32>() / offs.len() as f32).sqrt();
         assert!(off < 0.03, "{off}");
-        let speckled = |x: usize, y: usize| clean.pixels[y * SIDE + x][3];
+        let speckled = |x: usize, y: usize| clean.speckled[y * SIDE + x];
         assert!(speckled(45, 12) > 0.5);
+    }
+
+    /// A mesh is rough as the dots are, and from above it is a mesh: the clean picture with its pattern on it has
+    /// the original's light again. On the road beside it there is none.
+    #[test]
+    fn a_pattern_goes_along_with_the_clean_picture() {
+        let mesh = |x: usize, y: usize| {
+            if (x + 2 * y) % 6 < 2 || (x + 4 * y) % 6 < 2 {
+                0.12
+            } else {
+                0.03
+            }
+        };
+        let own = road(|x, y| Some(mesh(x, y)));
+        let (with, dots) = (clean(&own, SIDE), clean(&road(|_, _| None), SIDE));
+        let (mut off, mut plain) = (0.0f32, 0.0f32);
+        for y in 20..40 {
+            for x in 20..40 {
+                let [_, green, _, pattern] = with.pixels[y * SIDE + x];
+                let root = pattern / PLAIN;
+                off = off.max((linear_part(green) * root * root - mesh(x, y)).abs());
+                plain += (dots.pixels[y * SIDE + x][3] / PLAIN - 1.0).abs() / 400.0;
+            }
+        }
+        assert!(off < 0.015 && plain < 0.05, "{off} {plain}");
+    }
+
+    /// Downtown's hedges are dots as its road is, and were smooth boxes of green.
+    #[test]
+    fn a_hedge_keeps_its_leaves() {
+        // How far apart the brightest and the darkest places are, with the pattern.
+        let apart = |own: &[Rgb]| {
+            let clean = clean(own, SIDE);
+            let with = clean
+                .pixels
+                .iter()
+                .map(|&[_, g, _, root]| linear_part(g) * (root / PLAIN).powi(2));
+            let mut with: Vec<f32> = with.collect();
+            with.sort_by(f32::total_cmp);
+            with[with.len() * 9 / 10] - with[with.len() / 10]
+        };
+        let road = road(|_, _| None);
+        let hedge: Vec<Rgb> = road
+            .iter()
+            .map(|[_, dot, _]| [dot * 0.2, *dot, dot * 0.1])
+            .collect();
+        let [road, hedge] = [&road, &hedge].map(|own| apart(own));
+        assert!(
+            hedge > 0.045 && road < 0.035,
+            "{hedge} in a hedge, {road} on the road"
+        );
     }
 
     /// What has no dots at all stays as it is, to the last one of its 255.

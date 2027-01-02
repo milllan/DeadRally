@@ -30,7 +30,10 @@ fn pixel(in: Corner) -> Pixel {
     let grime = textureSample(grain, again, in.at.xz * 0.11, 0);
     var worn = 0.72 + 0.42 * grime.a;
     if in.on_rock > 0.5 {
-        worn = rocky(in.at, vec3f(0.0, 1.0, 0.0), grime);
+        worn = 1.0;
+        if frame.grains.w < 1.0 {
+            worn = mix(rocky(in.at, vec3f(0.0, 1.0, 0.0), grime), 1.0, frame.grains.w);
+        }
     }
     let colour = lifted(picture.rgb / there, 1.0 - frame.air.w) * worn;
     let light = colour * light_as_painted(light_at(in.at, vec3f(0.0, 1.0, 0.0)));

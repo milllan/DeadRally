@@ -68,7 +68,8 @@ pub struct Corner {
     pub wall: [f32; 2],
     /// How long and how high that wall is.
     pub size: [f32; 2],
-    /// Where the first cell begins, and a cell's size.
+    /// Where the first cell begins, and a cell's size. Of a rock its facet's own colour as light, which a view as
+    /// from above shows.
     pub grid: [f32; 4],
     pub kind: Kind,
     /// How many cells it has across and up; of leaves, [`HANGS`] if they do.
@@ -246,7 +247,11 @@ impl Walls {
                         colour: [r, g, b, much],
                         wall: group.on(at),
                         size,
-                        grid: cells.1,
+                        grid: if kind == Kind::Rock {
+                            facet(painted)
+                        } else {
+                            cells.1
+                        },
                         kind,
                         cells: cells.0,
                         chance,
@@ -329,6 +334,12 @@ fn not_black(colour: [u8; 3], usual: [f32; 3]) -> [u8; 3] {
         return colour;
     }
     std::array::from_fn(|k| colour[k].max((usual[k] * 0.42) as u8))
+}
+
+/// [`Corner::grid`] of a rock with a facet of this colour.
+pub fn facet(colour: [u8; 3]) -> [f32; 4] {
+    let [r, g, b] = colour.map(linear);
+    [r, g, b, 0.0]
 }
 
 /// How much of the light of `shown` the original's own colour has, as [`Corner::colour`] wants it.

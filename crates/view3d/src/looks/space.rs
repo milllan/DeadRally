@@ -5,7 +5,7 @@ use deadrally_core::world::Face;
 
 use crate::maths::Vec3;
 
-pub use crate::colours::{encoded, encoded_part, linear};
+pub use crate::colours::{encoded, encoded_part, linear, linear_part};
 pub use crate::plain::{V3, add, dot, length, smooth, sub, times};
 
 /// A pixel of the original is so many metres wide and high.
